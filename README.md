@@ -70,26 +70,63 @@ This tool should assist with compliance-aware drafting, not replace broker/legal
 
 ### Development Setup
 
-1. **Clone and install dependencies**
-```bash
-cd realestateagent-ai
-```
-
-2. **Set up environment variables**
+1. **Set up environment variables**
 ```bash
 cp .env.example .env
 # Edit .env with your configuration
 ```
 
-3. **Start services with Docker**
+2. **Run the backend locally**
+```bash
+cd backend
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+3. **Run the frontend locally**
+```bash
+cd frontend
+npm install
+npm run dev -- --hostname 0.0.0.0
+```
+
+4. **Access the application**
+- Frontend workspace: http://localhost:3000/workspace
+- Backend API: http://localhost:8000
+- API docs: http://localhost:8000/docs
+
+5. **Optional Docker stack**
 ```bash
 docker-compose up -d
 ```
 
-4. **Access the application**
-- Frontend: http://localhost:3000
-- Backend API: http://localhost:8000
-- Database admin (pgAdmin): http://localhost:5050
+### What works now
+
+The current MVP supports:
+- MLS listing generation with required California-oriented input fields
+- lead reply generation
+- investment analysis with cap rate, cash flow, cash-on-cash return, and ROI
+
+### Lightweight validation
+
+Backend checks:
+```bash
+cd backend
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+PYTHONPATH=. python test_imports.py
+PYTHONPATH=. python test_investment.py
+```
+
+Frontend check:
+```bash
+cd frontend
+npm install
+npm run build
+```
 
 ### Production Deployment
 
