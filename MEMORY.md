@@ -21,6 +21,7 @@
 ## Product Direction
 - The product is a real estate agent assistant for listings, investment analysis, client communication, lead conversion, marketing, open houses, and negotiation support.
 - The product should prioritize concise, professional, persuasive, copy-paste-ready outputs.
+- Riz wants autonomous execution on this project: keep working without waiting for repeated prompts, and only interrupt when genuinely blocked or when a meaningful update is useful.
 
 ## Compliance
 - MLS-facing outputs should follow conservative California MLS / DRE-oriented compliance guardrails.
