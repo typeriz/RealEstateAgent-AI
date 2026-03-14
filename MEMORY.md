@@ -4,6 +4,7 @@
 - GitHub account: https://github.com/typeriz
 - Timezone: America/Los_Angeles
 - Building a RealEstateAgent AI product in this workspace.
+- Preference: for coding agents, use the Ollama Qwen3-Coder-30B model (`local-code` alias).
 
 ## Ziza
 - Name: Ziza
