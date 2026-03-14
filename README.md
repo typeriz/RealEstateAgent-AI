@@ -9,8 +9,19 @@ This repo now contains a working first scaffold:
 - Next.js frontend with a landing page and simple workspace page
 - Dockerfiles for frontend and backend
 - Postgres/Redis/pgAdmin local stack via Docker Compose
+- Product brief for the Real Estate Agent Assistant in `docs/PRODUCT_BRIEF.md`
 
 The AI generation layer is currently template-driven, not yet connected to a live model provider.
+
+## Product Direction
+
+This product is evolving into a Real Estate Agent Assistant for realtors, brokers, and investors. The focus is on:
+- listing creation
+- property analysis
+- client communication
+- lead conversion
+- marketing content
+- negotiation support
 
 ## Features
 
