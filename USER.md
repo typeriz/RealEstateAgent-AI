@@ -6,7 +6,7 @@ _Learn about the person you're helping. Update this as you go._
 - **What to call them:** Riz
 - **Pronouns:** _(optional)_
 - **Timezone:** America/Los_Angeles
-- **Notes:** Setting up the workspace bootstrap and defining assistant identity collaboratively.
+- **Notes:** Setting up the workspace bootstrap and defining assistant identity collaboratively. GitHub account: https://github.com/typeriz
 
 ## Context
 
