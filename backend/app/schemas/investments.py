@@ -1,11 +1,10 @@
 from pydantic import BaseModel, Field
-from typing import Optional
 
 
 class FinancingTerms(BaseModel):
     down_payment: int = Field(..., gt=0)
     loan_term: int = Field(..., gt=0)
-    interest_rate: float = Field(..., gt=0)
+    interest_rate: float = Field(..., ge=0)
 
 
 class InvestmentAnalysisRequest(BaseModel):
@@ -15,8 +14,17 @@ class InvestmentAnalysisRequest(BaseModel):
     financing_terms: FinancingTerms
 
 
+class InvestmentAnalysisResults(BaseModel):
+    cap_rate: float
+    cash_flow: float
+    cash_on_cash_return: float
+    roi: float
+    monthly_mortgage_payment: float
+    net_operating_income: float
+
+
 class InvestmentAnalysisResponse(BaseModel):
     property_analysis: InvestmentAnalysisRequest
-    analysis_results: dict[str, float]
+    analysis_results: InvestmentAnalysisResults
     investment_summary: str
     recommendations: list[str]
