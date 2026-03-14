@@ -1,6 +1,16 @@
 # RealEstateAgent AI
 
-A production-ready SaaS platform that helps real estate agents generate compliant property descriptions, marketing materials, and lead responses using AI.
+An in-progress SaaS platform for real estate agents to generate compliant property descriptions, marketing materials, and lead responses with AI.
+
+## Current MVP Status
+
+This repo now contains a working first scaffold:
+- FastAPI backend with health, listing-generation, and lead-reply endpoints
+- Next.js frontend with a landing page and simple workspace page
+- Dockerfiles for frontend and backend
+- Postgres/Redis/pgAdmin local stack via Docker Compose
+
+The AI generation layer is currently template-driven, not yet connected to a live model provider.
 
 ## Features
 

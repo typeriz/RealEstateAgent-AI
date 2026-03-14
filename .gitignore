@@ -1,0 +1,8 @@
+node_modules/
+.next/
+.env
+__pycache__/
+*.pyc
+venv/
+postgres_data/
+redis_data/

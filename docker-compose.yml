@@ -15,6 +15,11 @@ services:
       - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql
     ports:
       - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-realestate_ai} -d ${POSTGRES_DB:-realestate_ai_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     networks:
       - realestate_network
 
