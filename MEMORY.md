@@ -15,6 +15,7 @@
 ## Workspace State
 - Bootstrap is complete.
 - The repo now contains an MVP scaffold for RealEstateAgent AI with FastAPI backend, Next.js frontend, Docker setup, and initial product docs.
+- Browser runtime available for agent QA/testing: Chromium at `/usr/bin/chromium-browser`.
 
 ## Product Direction
 - The product is a real estate agent assistant for listings, investment analysis, client communication, lead conversion, marketing, open houses, and negotiation support.

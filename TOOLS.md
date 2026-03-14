@@ -35,6 +35,11 @@ Things like:
 
 Skills are shared. Your setup is yours. Keeping them apart means you can update skills without losing your notes, and share skills without leaking your infrastructure.
 
+## Browser
+
+- Chromium path: `/usr/bin/chromium-browser`
+- Use for browser-based QA, testing, and automation tasks.
+
 ---
 
 Add whatever helps you do your job. This is your cheat sheet.
