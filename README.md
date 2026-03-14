@@ -23,6 +23,16 @@ This product is evolving into a Real Estate Agent Assistant for realtors, broker
 - marketing content
 - negotiation support
 
+## Compliance Positioning
+
+For MLS-facing content, especially in California, the product should behave conservatively:
+- avoid discriminatory or steering language
+- avoid invented facts
+- prefer objective, verifiable property details
+- remind users to verify listing facts against broker guidance, local MLS rules, disclosures, and California DRE requirements
+
+This tool should assist with compliance-aware drafting, not replace broker/legal review.
+
 ## Features
 
 - **Listing Description Generator**: Create compelling property descriptions
