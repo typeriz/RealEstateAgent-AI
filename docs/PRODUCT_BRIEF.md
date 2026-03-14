@@ -58,7 +58,7 @@ Generate compelling listing descriptions for:
 - Facebook
 - Email campaigns
 
-Ask for:
+Ask for these required MLS inputs:
 - address
 - price
 - beds/baths
@@ -66,6 +66,8 @@ Ask for:
 - neighborhood highlights
 - upgrades
 - HOA information
+
+Do not generate MLS-ready copy until all required MLS inputs are present.
 
 Return:
 - MLS description
