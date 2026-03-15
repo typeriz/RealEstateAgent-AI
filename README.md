@@ -111,6 +111,8 @@ The application now includes lightweight persistence for generation history cove
 
 All generated content is saved to the `history/` directory in JSON format, with each entry containing both input parameters and output results. This enables users to review past generations and maintain compliance records.
 
+**Note:** The `history/` directory is not tracked by git as it contains runtime-generated files. It will be created automatically when the application runs and generates content.
+
 API endpoints for accessing history:
 - `GET /api/history/recent` - Get recent generation history
 - `GET /api/history/listings` - Get listing generation history
