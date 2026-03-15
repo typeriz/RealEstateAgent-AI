@@ -130,3 +130,12 @@ Provide suggestions for:
 - counter offers
 - seller concessions
 - inspection negotiations
+
+## Generation History
+
+The system maintains a lightweight history of all generated content including:
+- MLS listings
+- Lead replies  
+- Investment analyses
+
+This history is stored in JSON format and can be accessed via new API endpoints to help agents review past generations, maintain compliance records, and track their workflow.

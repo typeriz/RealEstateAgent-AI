@@ -102,6 +102,21 @@ npm run dev -- --hostname 0.0.0.0
 docker-compose up -d
 ```
 
+## Generation History
+
+The application now includes lightweight persistence for generation history covering:
+- MLS listings
+- Lead replies  
+- Investment analyses
+
+All generated content is saved to the `history/` directory in JSON format, with each entry containing both input parameters and output results. This enables users to review past generations and maintain compliance records.
+
+API endpoints for accessing history:
+- `GET /api/history/recent` - Get recent generation history
+- `GET /api/history/listings` - Get listing generation history
+- `GET /api/history/leads` - Get lead reply history
+- `GET /api/history/investments` - Get investment analysis history
+
 ### What works now
 
 The current MVP supports:
