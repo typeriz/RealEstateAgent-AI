@@ -13,48 +13,93 @@ const requiredFields = [
   'HOA information',
 ];
 
-const sectionStyle: React.CSSProperties = {
-  marginTop: 32,
-  padding: 24,
-  border: '1px solid #d9e0ea',
-  borderRadius: 16,
-  backgroundColor: '#ffffff',
-  boxShadow: '0 10px 30px rgba(15, 23, 42, 0.05)',
+// Glass theme styles
+const glassBackgroundStyle: React.CSSProperties = {
+  background: 'linear-gradient(135deg, #f5f7fb, #eef2ff, #f8fafc)',
+  fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif',
+  padding: 32,
+  maxWidth: 1100,
+  margin: '0 auto',
+  minHeight: '100vh',
 };
 
-const inputStyle: React.CSSProperties = {
+const glassCardStyle: React.CSSProperties = {
+  marginTop: 32,
+  padding: 24,
+  backgroundColor: 'rgba(255, 255, 255, 0.75)',
+  borderRadius: 18,
+  border: '1px solid rgba(255, 255, 255, 0.3)',
+  backdropFilter: 'blur(12px) saturate(180%)',
+  boxShadow: '0 10px 30px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.5)',
+  WebkitBackdropFilter: 'blur(12px) saturate(180%)',
+};
+
+const sectionStyle: React.CSSProperties = {
+  ...glassCardStyle,
+  marginTop: 32,
+  padding: 24,
+};
+
+const glassInputStyle: React.CSSProperties = {
   display: 'block',
   width: '100%',
   marginTop: 6,
   padding: '10px 12px',
-  borderRadius: 8,
-  border: '1px solid #cbd5e1',
+  borderRadius: 12,
+  border: '1px solid rgba(255, 255, 255, 0.3)',
   fontSize: 14,
-  fontFamily: 'inherit',
+  fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif',
   boxSizing: 'border-box',
+  backgroundColor: 'rgba(255, 255, 255, 0.8)',
+  backdropFilter: 'blur(4px) saturate(120%)',
+  WebkitBackdropFilter: 'blur(4px) saturate(120%)',
+  color: '#1e293b',
 };
 
 const primaryButtonStyle: React.CSSProperties = {
   marginTop: 20,
   padding: '12px 24px',
-  backgroundColor: '#2563eb',
+  background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
   color: 'white',
   border: 'none',
-  borderRadius: 8,
+  borderRadius: 12,
   cursor: 'pointer',
   fontWeight: 600,
+  boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.08)',
+  transition: 'all 0.2s ease',
 };
 
 const secondaryButtonStyle: React.CSSProperties = {
   padding: '8px 12px',
-  backgroundColor: '#eff6ff',
+  backgroundColor: 'rgba(255, 255, 255, 0.7)',
   color: '#1d4ed8',
-  border: '1px solid #bfdbfe',
-  borderRadius: 8,
+  border: '1px solid rgba(255, 255, 255, 0.3)',
+  borderRadius: 12,
   cursor: 'pointer',
   fontWeight: 600,
   marginRight: 8,
   marginTop: 8,
+  backdropFilter: 'blur(4px) saturate(120%)',
+  WebkitBackdropFilter: 'blur(4px) saturate(120%)',
+  transition: 'all 0.2s ease',
+};
+
+const headingStyle: React.CSSProperties = {
+  fontWeight: 600,
+  letterSpacing: -0.5,
+  lineHeight: 1.2,
+};
+
+const sectionHeadingStyle: React.CSSProperties = {
+  ...headingStyle,
+  fontSize: 24,
+  marginBottom: 8,
+};
+
+const subheadingStyle: React.CSSProperties = {
+  ...headingStyle,
+  fontSize: 18,
+  marginBottom: 12,
 };
 
 type HealthResponse = { status: string };
@@ -85,9 +130,9 @@ type InvestmentOutput = {
     cap_rate: number;
     cash_flow: number;
     cash_on_cash_return: number;
-    roi: number;
-    monthly_mortgage_payment?: number;
-    net_operating_income?: number;
+    roi: number,
+    monthly_mortgage_payment?: number,
+    net_operating_income?: number,
   };
   investment_summary: string;
   recommendations: string[];
@@ -145,6 +190,15 @@ function getHistoryPreview(entry: HistoryEntry): string {
   return 'Generation saved';
 }
 
+function getHistoryTypeColor(kind: string): string {
+  switch (kind) {
+    case 'listing': return '#3b82f6'; // blue
+    case 'lead': return '#10b981'; // green
+    case 'investment': return '#8b5cf6'; // purple
+    default: return '#64748b'; // gray
+  }
+}
+
 export default function WorkspacePage() {
   const apiBaseUrl = useMemo(() => getApiBaseUrl(), []);
   const [health, setHealth] = useState<HealthResponse>({ status: 'loading' });
@@ -161,12 +215,22 @@ export default function WorkspacePage() {
   const [listingError, setListingError] = useState<string | null>(null);
   const [leadError, setLeadError] = useState<string | null>(null);
   const [investmentError, setInvestmentError] = useState<string | null>(null);
+  const [historyFilter, setHistoryFilter] = useState<'all' | 'listing' | 'lead' | 'investment'>('all');
 
-  const loadRecentHistory = async () => {
+  const loadRecentHistory = async (filter: 'all' | 'listing' | 'lead' | 'investment' = 'all') => {
     setHistoryLoading(true);
     setHistoryError(null);
     try {
-      const response = await fetch(`${apiBaseUrl}/history/recent?limit=10`, { cache: 'no-store' });
+      let url = `${apiBaseUrl}/history/recent?limit=20`;
+      if (filter !== 'all') {
+        const historyPathByFilter = {
+          listing: 'listings',
+          lead: 'leads',
+          investment: 'investments',
+        } as const;
+        url = `${apiBaseUrl}/history/${historyPathByFilter[filter]}?limit=20`;
+      }
+      const response = await fetch(url, { cache: 'no-store' });
       if (!response.ok) {
         throw new Error(await response.text());
       }
@@ -232,14 +296,14 @@ export default function WorkspacePage() {
       });
 
       if (!response.ok) {
-        throw new Error(await response.text());
+        throw new Error(`HTTP error! status: ${response.status} - ${await response.text()}`);
       }
 
       const result: ListingOutput = await response.json();
       setListingOutput(result);
-      loadRecentHistory();
+      loadRecentHistory(historyFilter);
     } catch (error) {
-      setListingError(error instanceof Error ? error.message : 'Failed to generate listing');
+      setListingError(error instanceof Error ? error.message : 'Failed to generate listing. Please check your inputs and try again.');
     } finally {
       setListingLoading(false);
     }
@@ -266,14 +330,14 @@ export default function WorkspacePage() {
       });
 
       if (!response.ok) {
-        throw new Error(await response.text());
+        throw new Error(`HTTP error! status: ${response.status} - ${await response.text()}`);
       }
 
       const result: LeadOutput = await response.json();
       setLeadOutput(result);
-      loadRecentHistory();
+      loadRecentHistory(historyFilter);
     } catch (error) {
-      setLeadError(error instanceof Error ? error.message : 'Failed to generate lead reply');
+      setLeadError(error instanceof Error ? error.message : 'Failed to generate lead reply. Please check your inputs and try again.');
     } finally {
       setLeadLoading(false);
     }
@@ -304,24 +368,39 @@ export default function WorkspacePage() {
       });
 
       if (!response.ok) {
-        throw new Error(await response.text());
+        throw new Error(`HTTP error! status: ${response.status} - ${await response.text()}`);
       }
 
       const result: InvestmentOutput = await response.json();
       setInvestmentOutput(result);
-      loadRecentHistory();
+      loadRecentHistory(historyFilter);
     } catch (error) {
-      setInvestmentError(error instanceof Error ? error.message : 'Failed to analyze investment');
+      setInvestmentError(error instanceof Error ? error.message : 'Failed to analyze investment. Please check your inputs and try again.');
     } finally {
       setInvestmentLoading(false);
     }
   };
 
+  const handleFilterChange = (filter: 'all' | 'listing' | 'lead' | 'investment') => {
+    setHistoryFilter(filter);
+    loadRecentHistory(filter);
+  };
+
   return (
-    <main style={{ fontFamily: 'Inter, Arial, sans-serif', padding: 32, maxWidth: 1100, margin: '0 auto', background: '#f8fafc', minHeight: '100vh' }}>
-      <h1 style={{ marginBottom: 8 }}>Agent workspace</h1>
+    <main style={glassBackgroundStyle}>
+      <style>{`
+        @keyframes spin {
+          0% { transform: rotate(0deg); }
+          100% { transform: rotate(360deg); }
+        }
+        input:focus, textarea:focus {
+          outline: 2px solid #3b82f6;
+          outline-offset: 2px;
+        }
+      `}</style>
+      <h1 style={{ marginBottom: 8, ...headingStyle }}>Agent workspace</h1>
       <p style={{ color: '#475569' }}>
-        Current backend status: <strong>{health.status}</strong>
+        Current backend status: <strong style={health.status === 'healthy' ? { color: '#10b981' } : { color: '#ef4444' }}>{health.status}</strong>
       </p>
       {copyMessage ? <p style={{ color: '#166534', fontWeight: 600 }}>{copyMessage}</p> : null}
 
@@ -331,16 +410,112 @@ export default function WorkspacePage() {
             <h2 style={{ marginBottom: 8 }}>Recent History</h2>
             <p style={{ marginTop: 0, color: '#475569' }}>Latest saved generations across listings, leads, and investments.</p>
           </div>
-          <button onClick={loadRecentHistory} style={{ ...secondaryButtonStyle, marginTop: 0 }}>Refresh history</button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button onClick={() => {
+              loadRecentHistory(historyFilter);
+              setCopyMessage('History refreshed successfully!');
+              setTimeout(() => setCopyMessage(null), 2200);
+            }} style={{ ...secondaryButtonStyle, marginTop: 0 }}>Refresh history</button>
+            <div style={{ display: 'flex', gap: 4, marginLeft: 8 }}>
+              <button
+                onClick={() => handleFilterChange('all')}
+                style={{
+                  ...secondaryButtonStyle,
+                  marginTop: 0,
+                  backgroundColor: historyFilter === 'all' ? '#2563eb' : '#eff6ff',
+                  color: historyFilter === 'all' ? 'white' : '#1d4ed8'
+                }}
+              >
+                All
+              </button>
+              <button
+                onClick={() => handleFilterChange('listing')}
+                style={{
+                  ...secondaryButtonStyle,
+                  marginTop: 0,
+                  backgroundColor: historyFilter === 'listing' ? '#3b82f6' : '#eff6ff',
+                  color: historyFilter === 'listing' ? 'white' : '#1d4ed8'
+                }}
+              >
+                Listings
+              </button>
+              <button
+                onClick={() => handleFilterChange('lead')}
+                style={{
+                  ...secondaryButtonStyle,
+                  marginTop: 0,
+                  backgroundColor: historyFilter === 'lead' ? '#10b981' : '#eff6ff',
+                  color: historyFilter === 'lead' ? 'white' : '#1d4ed8'
+                }}
+              >
+                Leads
+              </button>
+              <button
+                onClick={() => handleFilterChange('investment')}
+                style={{
+                  ...secondaryButtonStyle,
+                  marginTop: 0,
+                  backgroundColor: historyFilter === 'investment' ? '#8b5cf6' : '#eff6ff',
+                  color: historyFilter === 'investment' ? 'white' : '#1d4ed8'
+                }}
+              >
+                Investments
+              </button>
+            </div>
+          </div>
         </div>
-        {historyError ? <p style={{ color: '#b91c1c' }}>{historyError}</p> : null}
-        {historyLoading ? <p>Loading recent history...</p> : null}
-        {!historyLoading && recentHistory.length === 0 ? <p>No saved generations yet.</p> : null}
-        <div style={{ display: 'grid', gap: 12 }}>
+        {historyError ? (
+          <div style={{
+            padding: 16,
+            backgroundColor: '#fee2e2',
+            color: '#b91c1c',
+            borderRadius: 8,
+            marginTop: 16,
+            border: '1px solid #fecaca'
+          }}>
+            <strong>Error loading history:</strong> {historyError}
+          </div>
+        ) : null}
+        {historyLoading ? (
+          <div style={{ padding: 16, textAlign: 'center', color: '#475569' }}>
+            Loading recent history...
+          </div>
+        ) : null}
+        {!historyLoading && recentHistory.length === 0 ? (
+          <div style={{ padding: 16, textAlign: 'center', color: '#475569', fontStyle: 'italic' }}>
+            No saved generations yet. Try generating a listing, lead reply, or investment analysis to see results here.
+          </div>
+        ) : null}
+        <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
           {recentHistory.map((entry) => (
-            <div key={`${entry.kind}-${entry.created_at}`} style={{ border: '1px solid #e2e8f0', borderRadius: 12, padding: 16 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center', marginBottom: 8 }}>
-                <strong style={{ textTransform: 'capitalize' }}>{entry.kind}</strong>
+            <div
+              key={`${entry.kind}-${entry.created_at}`}
+              style={{
+                border: `1px solid #e2e8f0`,
+                borderRadius: 12,
+                padding: 16,
+                position: 'relative'
+              }}
+            >
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                gap: 12,
+                alignItems: 'center',
+                marginBottom: 8
+              }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <span
+                    style={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: '50%',
+                      backgroundColor: getHistoryTypeColor(entry.kind),
+                      display: 'inline-block'
+                    }}
+                  ></span>
+                  <strong style={{ textTransform: 'capitalize' }}>{entry.kind}</strong>
+                </div>
                 <span style={{ color: '#64748b', fontSize: 13 }}>{formatTimestamp(entry.created_at)}</span>
               </div>
               <p style={{ margin: 0, color: '#334155' }}>{getHistoryPreview(entry)}</p>
@@ -358,15 +533,15 @@ export default function WorkspacePage() {
 
         <form onSubmit={handleGenerateListing} style={{ marginTop: 20 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 16 }}>
-            <label>Address<input name="address" style={inputStyle} placeholder="123 Main St, Los Angeles, CA" required /></label>
-            <label>Price<input name="price" type="number" style={inputStyle} placeholder="1250000" required /></label>
-            <label>Property Type<input name="propertyType" style={inputStyle} defaultValue="Single-family home" /></label>
-            <label>City<input name="city" style={inputStyle} placeholder="Los Angeles" required /></label>
-            <label>Beds<input name="beds" type="number" style={inputStyle} placeholder="3" required /></label>
-            <label>Baths<input name="baths" type="number" step="0.5" style={inputStyle} placeholder="2.5" required /></label>
-            <label>Square footage<input name="sqft" type="number" style={inputStyle} placeholder="1850" required /></label>
-            <label>Neighborhood<input name="neighborhood" style={inputStyle} placeholder="Westwood" required /></label>
-            <label>Tone<select name="tone" style={inputStyle}>
+            <label>Address<input name="address" style={glassInputStyle} placeholder="123 Main St, Los Angeles, CA" required /></label>
+            <label>Price<input name="price" type="number" style={glassInputStyle} placeholder="1250000" required /></label>
+            <label>Property Type<input name="propertyType" style={glassInputStyle} defaultValue="Single-family home" /></label>
+            <label>City<input name="city" style={glassInputStyle} placeholder="Los Angeles" required /></label>
+            <label>Beds<input name="beds" type="number" style={glassInputStyle} placeholder="3" required /></label>
+            <label>Baths<input name="baths" type="number" step="0.5" style={glassInputStyle} placeholder="2.5" required /></label>
+            <label>Square footage<input name="sqft" type="number" style={glassInputStyle} placeholder="1850" required /></label>
+            <label>Neighborhood<input name="neighborhood" style={glassInputStyle} placeholder="Westwood" required /></label>
+            <label>Tone<select name="tone" style={glassInputStyle}>
               <option value="modern, confident, warm">Modern & Warm</option>
               <option value="luxury, sophisticated, elegant">Luxury & Sophisticated</option>
               <option value="casual, friendly, approachable">Casual & Friendly</option>
@@ -374,22 +549,31 @@ export default function WorkspacePage() {
           </div>
 
           <div style={{ marginTop: 16, display: 'grid', gap: 16 }}>
-            <label>Neighborhood highlights<textarea name="neighborhoodHighlights" style={{ ...inputStyle, minHeight: 96 }} placeholder="Walkability&#10;Dining&#10;Parks" required /></label>
-            <label>Upgrades<textarea name="upgrades" style={{ ...inputStyle, minHeight: 96 }} placeholder="New kitchen&#10;Updated roof&#10;EV charger" required /></label>
-            <label>HOA information<textarea name="hoaInfo" style={{ ...inputStyle, minHeight: 96 }} placeholder="HOA dues, amenities, rules, transfer fees" required /></label>
-            <label>Features<textarea name="features" style={{ ...inputStyle, minHeight: 96 }} placeholder="Pool&#10;Garage&#10;Fireplace" /></label>
+            <label>Neighborhood highlights<textarea name="neighborhoodHighlights" style={{ ...glassInputStyle, minHeight: 96 }} placeholder="Walkability&#10;Dining&#10;Parks" required /></label>
+            <label>Upgrades<textarea name="upgrades" style={{ ...glassInputStyle, minHeight: 96 }} placeholder="New kitchen&#10;Updated roof&#10;EV charger" required /></label>
+            <label>HOA information<textarea name="hoaInfo" style={{ ...glassInputStyle, minHeight: 96 }} placeholder="HOA dues, amenities, rules, transfer fees" required /></label>
+            <label>Features<textarea name="features" style={{ ...glassInputStyle, minHeight: 96 }} placeholder="Pool&#10;Garage&#10;Fireplace" /></label>
           </div>
 
           <button type="submit" disabled={listingLoading} style={{ ...primaryButtonStyle, opacity: listingLoading ? 0.7 : 1 }}>
-            {listingLoading ? 'Generating...' : 'Generate MLS Listing'}
+            {listingLoading ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="loading-spinner" style={{ width: '16px', height: '16px', border: '2px solid #ffffff', borderTop: '2px solid transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></span>
+                Generating...
+              </span>
+            ) : 'Generate MLS Listing'}
           </button>
           {listingError ? <p style={{ color: '#b91c1c', marginTop: 12 }}>{listingError}</p> : null}
         </form>
 
         {listingOutput && (
           <div style={{ marginTop: 32, display: 'grid', gap: 16 }}>
-            <div style={sectionStyle}>
-              <h3 style={{ marginTop: 0 }}>{listingOutput.headline}</h3>
+            <div style={{
+              ...sectionStyle,
+              border: '2px solid #10b981',
+              backgroundColor: '#f0fdf4'
+            }}>
+              <h3 style={{ marginTop: 0, color: '#10b981' }}>✅ MLS Listing Generated Successfully!</h3>
               <h4>MLS Description</h4>
               <p>{listingOutput.mls_description}</p>
               <button onClick={() => copyText('MLS description', listingOutput.mls_description)} style={secondaryButtonStyle}>Copy MLS description</button>
@@ -419,21 +603,26 @@ export default function WorkspacePage() {
         <p>Generate a professional, copy-paste-ready reply to an inbound lead.</p>
         <form onSubmit={handleGenerateLeadReply} style={{ marginTop: 20 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 16 }}>
-            <label>Lead Name<input name="leadName" style={inputStyle} placeholder="Jordan Lee" required /></label>
-            <label>Property Address<input name="propertyAddress" style={inputStyle} placeholder="123 Main St, Los Angeles, CA" required /></label>
-            <label style={{ gridColumn: '1 / -1' }}>Agent Name<input name="agentName" style={inputStyle} placeholder="Riz" defaultValue="Riz" required /></label>
+            <label>Lead Name<input name="leadName" style={glassInputStyle} placeholder="Jordan Lee" required /></label>
+            <label>Property Address<input name="propertyAddress" style={glassInputStyle} placeholder="123 Main St, Los Angeles, CA" required /></label>
+            <label style={{ gridColumn: '1 / -1' }}>Agent Name<input name="agentName" style={glassInputStyle} placeholder="Riz" defaultValue="Riz" required /></label>
           </div>
           <div style={{ marginTop: 16 }}>
-            <label>Lead Message<textarea name="leadMessage" style={{ ...inputStyle, minHeight: 120 }} placeholder="I'm interested in this property and would like to schedule a showing." required /></label>
+            <label>Lead Message<textarea name="leadMessage" style={{ ...glassInputStyle, minHeight: 120 }} placeholder="I'm interested in this property and would like to schedule a showing." required /></label>
           </div>
           <button type="submit" disabled={leadLoading} style={{ ...primaryButtonStyle, opacity: leadLoading ? 0.7 : 1 }}>
-            {leadLoading ? 'Generating...' : 'Generate Lead Reply'}
+            {leadLoading ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="loading-spinner" style={{ width: '16px', height: '16px', border: '2px solid #ffffff', borderTop: '2px solid transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></span>
+                Generating...
+              </span>
+            ) : 'Generate Lead Reply'}
           </button>
           {leadError ? <p style={{ color: '#b91c1c', marginTop: 12 }}>{leadError}</p> : null}
         </form>
         {leadOutput && (
-          <div style={{ marginTop: 24, ...sectionStyle }}>
-            <h3 style={{ marginTop: 0 }}>Generated Reply</h3>
+          <div style={{ marginTop: 24, ...sectionStyle, border: '2px solid #3b82f6', backgroundColor: '#eff6ff' }}>
+            <h3 style={{ marginTop: 0, color: '#3b82f6' }}>✅ Lead Reply Generated Successfully!</h3>
             <p>{leadOutput.reply}</p>
             <button onClick={() => copyText('Lead reply', leadOutput.reply)} style={secondaryButtonStyle}>Copy lead reply</button>
           </div>
@@ -445,22 +634,31 @@ export default function WorkspacePage() {
         <p>Calculate cap rate, cash flow, cash-on-cash return, and ROI from a deal scenario.</p>
         <form onSubmit={handleGenerateInvestmentAnalysis} style={{ marginTop: 20 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 16 }}>
-            <label>Property Price<input name="investmentPrice" type="number" style={inputStyle} placeholder="500000" required /></label>
-            <label>Rent Estimate (monthly)<input name="rentEstimate" type="number" style={inputStyle} placeholder="3000" required /></label>
-            <label>Expenses (monthly)<input name="expenses" type="number" style={inputStyle} placeholder="1200" required /></label>
-            <label>Down Payment<input name="downPayment" type="number" style={inputStyle} placeholder="100000" required /></label>
-            <label>Loan Term (years)<input name="loanTerm" type="number" style={inputStyle} defaultValue="30" required /></label>
-            <label>Interest Rate (%)<input name="interestRate" type="number" step="0.1" style={inputStyle} defaultValue="6.5" required /></label>
+            <label>Property Price<input name="investmentPrice" type="number" style={glassInputStyle} placeholder="500000" required /></label>
+            <label>Rent Estimate (monthly)<input name="rentEstimate" type="number" style={glassInputStyle} placeholder="3000" required /></label>
+            <label>Expenses (monthly)<input name="expenses" type="number" style={glassInputStyle} placeholder="1200" required /></label>
+            <label>Down Payment<input name="downPayment" type="number" style={glassInputStyle} placeholder="100000" required /></label>
+            <label>Loan Term (years)<input name="loanTerm" type="number" style={glassInputStyle} defaultValue="30" required /></label>
+            <label>Interest Rate (%)<input name="interestRate" type="number" step="0.1" style={glassInputStyle} defaultValue="6.5" required /></label>
           </div>
           <button type="submit" disabled={investmentLoading} style={{ ...primaryButtonStyle, opacity: investmentLoading ? 0.7 : 1 }}>
-            {investmentLoading ? 'Analyzing...' : 'Analyze Investment'}
+            {investmentLoading ? (
+              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <span className="loading-spinner" style={{ width: '16px', height: '16px', border: '2px solid #ffffff', borderTop: '2px solid transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></span>
+                Analyzing...
+              </span>
+            ) : 'Analyze Investment'}
           </button>
           {investmentError ? <p style={{ color: '#b91c1c', marginTop: 12 }}>{investmentError}</p> : null}
         </form>
         {investmentOutput && (
           <div style={{ marginTop: 24, display: 'grid', gap: 16 }}>
-            <div style={sectionStyle}>
-              <h3 style={{ marginTop: 0 }}>Investment Summary</h3>
+            <div style={{
+              ...sectionStyle,
+              border: '2px solid #8b5cf6',
+              backgroundColor: '#f5f3ff'
+            }}>
+              <h3 style={{ marginTop: 0, color: '#8b5cf6' }}>✅ Investment Analysis Complete!</h3>
               <p>{investmentOutput.investment_summary}</p>
               <button onClick={() => copyText('Investment summary', investmentOutput.investment_summary)} style={secondaryButtonStyle}>Copy investment summary</button>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
