@@ -15,14 +15,24 @@
 
 ## Workspace State
 - Bootstrap is complete.
-- The repo now contains an MVP scaffold for RealEstateAgent AI with FastAPI backend, Next.js frontend, Docker setup, and initial product docs.
 - Browser runtime available for agent QA/testing: Chromium at `/usr/bin/chromium-browser`.
+- RealEstateAgent AI is now a working local MVP with FastAPI backend, Next.js frontend, lightweight persistence, and product docs.
+- Repo hygiene was improved so runtime-generated files/directories are excluded from git.
 
 ## Product Direction
 - The product is a real estate agent assistant for listings, investment analysis, client communication, lead conversion, marketing, open houses, and negotiation support.
 - The product should prioritize concise, professional, persuasive, copy-paste-ready outputs.
 - Riz wants autonomous execution on this project: keep working without waiting for repeated prompts, and only interrupt when genuinely blocked or when a meaningful update is useful.
 - Riz wants important project progress continuously written to memory so crashes or hangs do not lose context.
+
+## Current MVP Capabilities
+- MLS listing generation with required MLS inputs
+- California-oriented compliance notes and verification checklist for MLS outputs
+- lead reply writing
+- investment analysis with cap rate, cash flow, cash-on-cash return, and ROI
+- file-based generation history persistence
+- Recent History panel in the workspace UI
+- copy-to-clipboard actions for key generated outputs
 
 ## Compliance
 - MLS-facing outputs should follow conservative California MLS / DRE-oriented compliance guardrails.
@@ -38,3 +48,9 @@
 - upgrades
 - HOA information
 - MLS-ready copy should not be generated until all required MLS inputs are present.
+
+## Resume Priorities
+- improve history UX/filtering
+- refine persistence/storage structure if needed
+- improve UI polish (success states, toasts, layout clarity)
+- add stronger test coverage
