@@ -7,3 +7,8 @@ venv/
 .venv/
 postgres_data/
 redis_data/
+data/
+history/
+openclaw-dashboard/
+.clawhub/
+skills/
