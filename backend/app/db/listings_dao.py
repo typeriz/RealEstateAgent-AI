@@ -1,0 +1,54 @@
+from sqlalchemy.orm import Session
+from app.models.listing import Listing
+
+
+def get_listing_by_id(db: Session, listing_id: int) -> Listing | None:
+    return db.query(Listing).filter(Listing.id == listing_id).first()
+
+
+def get_all_listings(db: Session) -> list[Listing]:
+    return db.query(Listing).order_by(Listing.created_at.desc()).all()
+
+
+def create_listing(db: Session, listing_data: dict) -> Listing:
+    listing = Listing(**listing_data)
+    db.add(listing)
+    db.commit()
+    db.refresh(listing)
+    return listing
+
+
+def update_listing(db: Session, listing_id: int, update_data: dict) -> Listing | None:
+    listing = get_listing_by_id(db, listing_id)
+    if listing is None:
+        return None
+
+    # Define allowed fields for updates
+    allowed_fields = {
+        'address', 'price', 'property_type', 'bedrooms', 'bathrooms',
+        'square_feet', 'city', 'neighborhood', 'features', 'upgrades',
+        'neighborhood_highlights', 'hoa_information', 'tone', 'mls_description',
+        'social_version', 'luxury_version'
+    }
+
+    # Validate and sanitize input data
+    for key, value in update_data.items():
+        # Skip any field that's not in our allowed list to prevent arbitrary code execution
+        if key in allowed_fields:
+            # Basic sanitization - ensure we don't allow dangerous attributes
+            if hasattr(listing, key):
+                setattr(listing, key, value)
+
+    db.commit()
+    db.refresh(listing)
+    return listing
+
+
+def delete_listing(db: Session, listing_id: int) -> bool:
+    listing = get_listing_by_id(db, listing_id)
+    if listing is None:
+        return False
+
+    db.delete(listing)
+    db.commit()
+    return True

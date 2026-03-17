@@ -1,0 +1,51 @@
+from sqlalchemy.orm import Session
+from app.models.lead import Lead
+
+
+def get_lead_by_id(db: Session, lead_id: int) -> Lead | None:
+    return db.query(Lead).filter(Lead.id == lead_id).first()
+
+
+def get_all_leads(db: Session) -> list[Lead]:
+    return db.query(Lead).order_by(Lead.created_at.desc()).all()
+
+
+def create_lead(db: Session, lead_data: dict) -> Lead:
+    lead = Lead(**lead_data)
+    db.add(lead)
+    db.commit()
+    db.refresh(lead)
+    return lead
+
+
+def update_lead(db: Session, lead_id: int, update_data: dict) -> Lead | None:
+    lead = get_lead_by_id(db, lead_id)
+    if lead is None:
+        return None
+
+    # Define allowed fields for updates
+    allowed_fields = {
+        'lead_name', 'lead_message', 'property_address', 'agent_name', 'reply'
+    }
+
+    # Validate and sanitize input data
+    for key, value in update_data.items():
+        # Skip any field that's not in our allowed list to prevent arbitrary code execution
+        if key in allowed_fields:
+            # Basic sanitization - ensure we don't allow dangerous attributes
+            if hasattr(lead, key):
+                setattr(lead, key, value)
+
+    db.commit()
+    db.refresh(lead)
+    return lead
+
+
+def delete_lead(db: Session, lead_id: int) -> bool:
+    lead = get_lead_by_id(db, lead_id)
+    if lead is None:
+        return False
+
+    db.delete(lead)
+    db.commit()
+    return True
