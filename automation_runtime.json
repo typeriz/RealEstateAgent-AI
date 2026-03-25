@@ -1,0 +1,8 @@
+{
+  "enabled": true,
+  "interval_seconds": 900,
+  "last_started_at": "2026-03-25T15:32:27.790022+00:00",
+  "last_completed_at": null,
+  "last_error": null,
+  "last_sequence_summary": null
+}

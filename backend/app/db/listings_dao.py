@@ -28,7 +28,9 @@ def update_listing(db: Session, listing_id: int, update_data: dict) -> Listing |
         'address', 'price', 'property_type', 'bedrooms', 'bathrooms',
         'square_feet', 'city', 'neighborhood', 'features', 'upgrades',
         'neighborhood_highlights', 'hoa_information', 'tone', 'mls_description',
-        'social_version', 'luxury_version'
+        'social_version', 'luxury_version', 'status', 'image_url', 'gallery_images',
+        'monthly_views', 'lead_count', 'estimated_revenue', 'description', 'notes',
+        'lot_size_sqft', 'generated_assets'
     }
 
     # Validate and sanitize input data

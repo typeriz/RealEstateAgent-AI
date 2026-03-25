@@ -1,0 +1,273 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname } from 'next/navigation';
+
+import CommandPalette from './system/CommandPalette';
+import QuickMenu from './system/QuickMenu';
+import {
+  createRouteItems,
+  systemRoutes,
+  type SystemRouteItem,
+} from './system/systemRoutes';
+import {
+  loadPinnedRecords,
+  loadRecentActions,
+  recordRecentAction,
+  routeItemForPathname,
+  shellMemoryFallbackRecent,
+  togglePinnedRecord,
+} from './system/systemMemory';
+import styles from './SystemChrome.module.css';
+
+function formatDateParts(value: Date) {
+  return {
+    day: value.toLocaleDateString('en-US', { weekday: 'short' }),
+    date: value.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
+    time: value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+  };
+}
+
+export default function SystemChrome() {
+  const pathname = usePathname();
+  const closeLockRef = useRef(0);
+  const [now, setNow] = useState(() => new Date());
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const [recentMenuOpen, setRecentMenuOpen] = useState(false);
+  const [pinnedMenuOpen, setPinnedMenuOpen] = useState(false);
+  const [recentActions, setRecentActions] = useState<SystemRouteItem[]>([]);
+  const [pinnedRecords, setPinnedRecords] = useState<SystemRouteItem[]>([]);
+  const [currentRoute, setCurrentRoute] = useState<SystemRouteItem | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    setRecentActions(loadRecentActions());
+    setPinnedRecords(loadPinnedRecords());
+  }, []);
+
+  useEffect(() => {
+    const current = routeItemForPathname(pathname);
+    setCurrentRoute(current);
+    if (!current) return;
+    recordRecentAction(current, 'route');
+    setRecentActions(loadRecentActions());
+  }, [pathname]);
+
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      const editable = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
+      if (editable) return;
+      const mod = event.metaKey || event.ctrlKey;
+      if (!mod) return;
+      const key = event.key.toLowerCase();
+      if (key === 'k') {
+        event.preventDefault();
+        openPaletteMenu();
+        return;
+      }
+      if (event.shiftKey && key === 'p') {
+        event.preventDefault();
+        openCreateMenu();
+        return;
+      }
+      if (event.shiftKey && key === 'r') {
+        event.preventDefault();
+        openRecentMenu();
+        return;
+      }
+      if (event.shiftKey && key === 'u') {
+        event.preventDefault();
+        openPinnedMenu();
+        return;
+      }
+      if (event.shiftKey && key === 'a') {
+        event.preventDefault();
+        openAssistant();
+        return;
+      }
+      if (key === 'escape') {
+        event.preventDefault();
+        closeMenus();
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const parts = useMemo(() => formatDateParts(now), [now]);
+  const recentItems = useMemo(() => recentActions.length ? recentActions : shellMemoryFallbackRecent(), [recentActions]);
+  const pinnedItems = useMemo(() => pinnedRecords.length ? pinnedRecords : [], [pinnedRecords]);
+  const currentPinned = useMemo(() => (currentRoute ? pinnedRecords.some((item) => item.route === currentRoute.route) : false), [currentRoute, pinnedRecords]);
+
+  if (pathname === '/' || pathname?.startsWith('/command-center')) {
+    return null;
+  }
+
+  function markClosed() {
+    closeLockRef.current = Date.now();
+  }
+
+  function canOpenMenu() {
+    return Date.now() - closeLockRef.current > 180;
+  }
+
+  function closeMenus() {
+    markClosed();
+    setPaletteOpen(false);
+    setCreateMenuOpen(false);
+    setRecentMenuOpen(false);
+    setPinnedMenuOpen(false);
+  }
+
+  function openPaletteMenu() {
+    if (paletteOpen) {
+      closeMenus();
+      return;
+    }
+    if (!canOpenMenu()) return;
+    recordRecentAction({ label: 'Search', description: 'Open the command palette', route: 'action://open-palette', meta: 'Ctrl K' }, 'action');
+    setRecentActions(loadRecentActions());
+    setPaletteOpen(true);
+    setCreateMenuOpen(false);
+    setRecentMenuOpen(false);
+    setPinnedMenuOpen(false);
+  }
+
+  function openAssistant() {
+    recordRecentAction({ label: 'Assistant', description: 'Open the assistant shell', route: 'action://assistant', meta: 'Copilot' }, 'action');
+    setRecentActions(loadRecentActions());
+    window.dispatchEvent(new CustomEvent('assistant:set-context', { detail: { open: true, prompt: 'What should I focus on next?' } }));
+  }
+
+  function openCreateMenu() {
+    if (createMenuOpen) {
+      closeMenus();
+      return;
+    }
+    if (!canOpenMenu()) return;
+    recordRecentAction({ label: 'Create', description: 'Open the global create menu', route: 'action://create-menu', meta: 'Launcher' }, 'action');
+    setRecentActions(loadRecentActions());
+    setCreateMenuOpen(true);
+    setPaletteOpen(false);
+    setRecentMenuOpen(false);
+    setPinnedMenuOpen(false);
+  }
+
+  function openRecentMenu() {
+    if (recentMenuOpen) {
+      closeMenus();
+      return;
+    }
+    if (!canOpenMenu()) return;
+    recordRecentAction({ label: 'Recent', description: 'Open recent actions', route: 'action://recent-actions', meta: 'Launcher' }, 'action');
+    setRecentActions(loadRecentActions());
+    setRecentMenuOpen(true);
+    setPaletteOpen(false);
+    setCreateMenuOpen(false);
+    setPinnedMenuOpen(false);
+  }
+
+  function openPinnedMenu() {
+    if (pinnedMenuOpen) {
+      closeMenus();
+      return;
+    }
+    if (!canOpenMenu()) return;
+    recordRecentAction({ label: 'Pinned', description: 'Open pinned records', route: 'action://pinned-records', meta: 'Launcher' }, 'action');
+    setRecentActions(loadRecentActions());
+    setPinnedMenuOpen(true);
+    setPaletteOpen(false);
+    setCreateMenuOpen(false);
+    setRecentMenuOpen(false);
+  }
+
+  function toggleCurrentPin() {
+    if (!currentRoute) return;
+    const pinned = togglePinnedRecord(currentRoute);
+    setPinnedRecords(loadPinnedRecords());
+    recordRecentAction({
+      label: pinned ? `Pinned ${currentRoute.label}` : `Unpinned ${currentRoute.label}`,
+      description: currentRoute.description,
+      route: 'action://toggle-pin-current',
+      meta: pinned ? 'Pinned' : 'Removed',
+    }, 'pin');
+    setRecentActions(loadRecentActions());
+  }
+
+  useEffect(() => {
+    const open = () => openPaletteMenu();
+    const create = () => openCreateMenu();
+    const recent = () => openRecentMenu();
+    const pinned = () => openPinnedMenu();
+    const assistant = () => openAssistant();
+    const pinCurrent = () => toggleCurrentPin();
+
+    window.addEventListener('system:open-palette', open);
+    window.addEventListener('system:open-create', create);
+    window.addEventListener('system:open-recent', recent);
+    window.addEventListener('system:open-pinned', pinned);
+    window.addEventListener('system:open-assistant', assistant);
+    window.addEventListener('system:toggle-pin-current', pinCurrent);
+
+    return () => {
+      window.removeEventListener('system:open-palette', open);
+      window.removeEventListener('system:open-create', create);
+      window.removeEventListener('system:open-recent', recent);
+      window.removeEventListener('system:open-pinned', pinned);
+      window.removeEventListener('system:open-assistant', assistant);
+    window.removeEventListener('system:toggle-pin-current', pinCurrent);
+    };
+  }, [openPaletteMenu, openCreateMenu, openRecentMenu, openPinnedMenu, openAssistant, toggleCurrentPin]);
+
+  return (
+    <div className={styles.chrome}>
+      <div className={styles.pill}>
+        <div className={styles.label}>Command OS</div>
+        <div className={styles.subtle}>Broker workspace</div>
+      </div>
+
+      <div className={styles.clock}>
+        <div className={styles.time}>{parts.time}</div>
+        <div className={styles.date}>{parts.day} {parts.date}</div>
+      </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={closeMenus}
+        routes={systemRoutes}
+        recent={recentItems}
+        pinned={pinnedItems}
+        quickActions={createRouteItems}
+      />
+
+      <QuickMenu
+        open={createMenuOpen}
+        onClose={closeMenus}
+        title="Global Create"
+        items={createRouteItems}
+      />
+
+      <QuickMenu
+        open={recentMenuOpen}
+        onClose={closeMenus}
+        title="Recent Actions"
+        items={recentItems}
+      />
+
+      <QuickMenu
+        open={pinnedMenuOpen}
+        onClose={closeMenus}
+        title="Pinned Records"
+        items={pinnedItems}
+      />
+
+    </div>
+  );
+}

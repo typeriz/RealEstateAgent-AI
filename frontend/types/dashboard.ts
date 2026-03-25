@@ -1,0 +1,715 @@
+export type ListingStatus = 'available' | 'pending' | 'sold';
+export type LeadStage = 'new' | 'contacted' | 'qualified' | 'nurturing' | 'appointment_set' | 'active_buyer' | 'active_seller' | 'touring' | 'offer' | 'closed' | 'lost';
+export type LeadHeatScore = 'hot' | 'warm' | 'cold';
+export type TaskPriority = 'low' | 'medium' | 'high';
+export type TaskStatus = 'open' | 'in_progress' | 'completed';
+export type PipelineStage = 'lead' | 'showing' | 'offer' | 'pending' | 'closed';
+export type AssistantRole = 'user' | 'assistant' | 'system';
+export type RecommendationPriority = 'critical' | 'high' | 'medium' | 'low';
+export type InsightSeverity = 'info' | 'warning' | 'opportunity';
+export type AutomationAggressiveness = 'conservative' | 'balanced' | 'aggressive';
+export type AutomationMode = 'manual_only' | 'review_before_send' | 'safe_auto_send';
+
+export interface Insight {
+  id: string;
+  type: string;
+  title: string;
+  summary: string;
+  severity?: InsightSeverity;
+}
+
+export interface Recommendation {
+  id: string;
+  recommendation_type?: string | null;
+  title: string;
+  reason: string;
+  priority: RecommendationPriority;
+  related_entity_type?: 'property' | 'lead' | 'deal' | 'task' | 'document' | 'conversation' | 'dashboard' | null;
+  related_entity_id?: number | null;
+  entity_label?: string | null;
+  cta_label?: string | null;
+  action_path?: string | null;
+  suggested_prompt?: string | null;
+  source_signals?: string[];
+  surface_targets?: string[];
+  confidence?: number | null;
+  score?: number;
+  status?: 'open' | 'done' | 'snoozed' | 'not_relevant';
+  snoozed_until?: string | null;
+  suppressed_until?: string | null;
+  acknowledged_at?: string | null;
+  resolved_task_id?: number | null;
+  resolved_task_title?: string | null;
+  resolution_path?: string | null;
+}
+
+export interface RecommendationHistoryItem {
+  id: string;
+  recommendation_type?: string | null;
+  title?: string | null;
+  reason?: string | null;
+  related_entity_type?: 'property' | 'lead' | 'deal' | 'task' | 'document' | 'conversation' | 'dashboard' | null;
+  related_entity_id?: number | null;
+  entity_label?: string | null;
+  action_path?: string | null;
+  suggested_prompt?: string | null;
+  source_signals?: string[];
+  status?: 'open' | 'done' | 'snoozed' | 'not_relevant';
+  last_action?: 'open' | 'done' | 'snoozed' | 'not_relevant' | null;
+  snoozed_until?: string | null;
+  suppressed_until?: string | null;
+  acknowledged_at?: string | null;
+  updated_at?: string | null;
+  resolved_task_id?: number | null;
+  resolved_task_title?: string | null;
+  resolution_path?: string | null;
+}
+
+export interface Notification {
+  id: string;
+  type: string;
+  title: string;
+  message: string;
+  priority: RecommendationPriority;
+  created_at: string;
+  read: boolean;
+  related_entity_type?: string | null;
+  related_entity_id?: number | null;
+  action_path?: string | null;
+  score?: number;
+}
+
+export interface MlsBuyerMatch {
+  mls_id: string;
+  address: string;
+  city?: string | null;
+  state?: string | null;
+  status?: string | null;
+  list_price?: number | null;
+  bedrooms?: number | null;
+  bathrooms?: number | null;
+  sqft?: number | null;
+  photo?: string | null;
+  score: number;
+  priority: RecommendationPriority;
+  summary: string;
+  lead_id: number;
+  lead_name: string;
+  lead_heat_score?: LeadHeatScore | null;
+  source_view_id?: string | null;
+  source_view_name?: string | null;
+  listing_payload: Record<string, unknown>;
+}
+
+export interface MlsWatchSummary {
+  id: string;
+  name: string;
+  route: string;
+  watch_status?: 'active' | 'paused' | 'archived';
+  last_refreshed_at?: string | null;
+  last_error?: string | null;
+  cache_status?: 'fresh' | 'stale' | 'empty';
+  next_refresh_at?: string | null;
+  refresh_recommended?: boolean;
+  event_count?: number;
+  result_count: number;
+  high_fit_count: number;
+  top_matches: MlsBuyerMatch[];
+  filters: Record<string, string>;
+}
+
+export interface Opportunity {
+  id: string;
+  listing_id: number;
+  type: 'price-drop' | 'high-demand' | 'buyer-match' | 'undervalued';
+  title: string;
+  summary: string;
+  severity: InsightSeverity;
+  priority: RecommendationPriority;
+  cta_label?: string | null;
+}
+
+export interface GeneratedMessage {
+  id: string;
+  type: 'followup' | 'listing-kit' | 'email' | 'text';
+  subject?: string | null;
+  body: string;
+  tone?: string | null;
+  channel?: string | null;
+  template?: string | null;
+  status?: 'draft' | 'approved' | 'sent-ready' | 'sent';
+  metadata?: Record<string, unknown>;
+}
+
+export interface SavedView {
+  id: string;
+  name: string;
+  route: string;
+  filters: Record<string, string>;
+  created_at: string;
+  watch_status?: 'active' | 'paused' | 'archived';
+  last_refreshed_at?: string | null;
+  last_error?: string | null;
+}
+
+export interface MlsWatchEvent {
+  id: string;
+  watch_id: string;
+  watch_name: string;
+  event_type: 'new-match' | 'price-drop' | 'status-change' | 'score-upgrade';
+  title: string;
+  summary: string;
+  priority: RecommendationPriority;
+  created_at: string;
+  lead_id?: number | null;
+  lead_name?: string | null;
+  mls_id?: string | null;
+  address?: string | null;
+  action_path?: string | null;
+}
+
+export interface HistoryEntry {
+  kind: string;
+  created_at: string;
+  input: Record<string, unknown>;
+  output?: Record<string, unknown> | null;
+}
+
+export interface ListingCard {
+  id: number;
+  image: string;
+  price: number;
+  address: string;
+  beds: number;
+  baths: number;
+  sqft: number;
+  status: ListingStatus;
+  city: string;
+  neighborhood: string;
+  views: number;
+  leads: number;
+  revenue: number;
+  description?: string | null;
+  property_type: string;
+  tags: string[];
+  insights: Insight[];
+  created_at?: string | null;
+}
+
+export interface ListingDetail extends ListingCard {
+  notes?: string | null;
+  lot_size_sqft?: number | null;
+  features: string[];
+  upgrades: string[];
+  neighborhood_highlights: string[];
+  hoa_information: string;
+  tone: string;
+  mls_description?: string | null;
+  social_version?: string | null;
+  luxury_version?: string | null;
+  gallery_images: string[];
+  generated_assets: GeneratedMessage[];
+}
+
+export interface ListingRelationships {
+  leads: LeadSummary[];
+  tasks: TaskItem[];
+  pipeline_items: PipelineItem[];
+}
+
+export interface ListingStudioImagePayload {
+  filename: string;
+  content_type: string;
+  data_url: string;
+}
+
+export interface ListingStudioFacts {
+  bedrooms: number | null;
+  bathrooms: number | null;
+  square_feet: number | null;
+  lot_size_sqft: number | null;
+  property_type: string;
+  features: string[];
+  upgrades: string[];
+  neighborhood_highlights: string[];
+  confidence_summary: string;
+}
+
+export interface ListingStudioDraft {
+  headline: string;
+  facts: ListingStudioFacts;
+  mls_description: string;
+  zillow_description: string;
+  redfin_description: string;
+  social_version: string;
+  luxury_version?: string | null;
+  compliance_notes: string[];
+  verification_checklist: string[];
+  image_urls: string[];
+}
+
+export interface LeadInteraction {
+  id: number;
+  lead_id: number;
+  interaction_type: string;
+  direction?: 'inbound' | 'outbound' | 'internal';
+  channel?: 'email' | 'text' | 'call' | 'note';
+  content: string;
+  metadata?: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface LeadConversationMessage {
+  id: string;
+  direction: 'inbound' | 'outbound' | 'internal';
+  channel: 'email' | 'text' | 'call' | 'note';
+  content: string;
+  created_at: string;
+  author_label: string;
+  metadata?: Record<string, unknown>;
+}
+
+export interface LeadQualificationSummary {
+  budget?: number | null;
+  timeline?: string | null;
+  motivation?: string | null;
+  financing_status?: string | null;
+  location_preference: string[];
+  property_type_interest?: string | null;
+  readiness?: string | null;
+}
+
+export interface LeadScoreDetails {
+  category: LeadHeatScore;
+  value: number;
+  reason: string;
+}
+
+export interface NextBestLeadAction {
+  title: string;
+  reason: string;
+  priority: string;
+  kind: string;
+}
+
+export interface LeadFollowUpSequence {
+  template: string;
+  template_id?: string | null;
+  mode?: string | null;
+  mode_override?: AutomationMode | null;
+  status: string;
+  current_step: string;
+  current_step_index: number;
+  scheduled_for?: string | null;
+  touchpoints: string[];
+  pause_on_reply: boolean;
+  default_channel: 'email' | 'text';
+  default_tone: 'professional' | 'friendly' | 'urgent' | 'luxury';
+  execution_status: string;
+  last_executed_at?: string | null;
+  review_required: boolean;
+  review_reason?: string | null;
+  pause_reason?: string | null;
+  blocked_reason?: string | null;
+  unanswered_outbound_count: number;
+  last_guardrail_decision?: string | null;
+}
+
+export interface LeadAppointmentIntent {
+  ready: boolean;
+  confidence: string;
+  recommended_type?: string | null;
+  suggested_message?: string | null;
+}
+
+export type ReplySuggestionTone = 'professional' | 'friendly' | 'urgent' | 'luxury';
+export type ReplySuggestionStrategy = 'auto' | 'qualify' | 'book_appointment' | 'finance' | 're_engage' | 'follow_up';
+
+export interface ReplySuggestion {
+  id: string;
+  text: string;
+  strategy: ReplySuggestionStrategy;
+  tone: ReplySuggestionTone;
+  confidence: number;
+  source_context_summary?: string | null;
+  generated_at: string;
+}
+
+export interface LeadIntakeSource {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface LeadSequenceTemplateStage {
+  label: string;
+  delay_hours: number;
+}
+
+export interface LeadSequenceTemplate {
+  id: string;
+  name: string;
+  description?: string | null;
+  default_channel: 'email' | 'text';
+  default_tone: 'professional' | 'friendly' | 'urgent' | 'luxury';
+  pause_on_reply: boolean;
+  stages: LeadSequenceTemplateStage[];
+  created_at?: string | null;
+  updated_at?: string | null;
+}
+
+export interface LeadSummary {
+  id: number;
+  name: string;
+  phone?: string | null;
+  email?: string | null;
+  budget?: number | null;
+  preferences: string[];
+  stage: LeadStage;
+  heat_score: LeadHeatScore;
+  notes?: string | null;
+  property_address?: string | null;
+  source: string;
+  last_contacted_at?: string | null;
+  next_follow_up_at?: string | null;
+  next_best_action?: string | null;
+  created_at: string;
+  latest_message_preview?: string | null;
+  unread_count: number;
+  reply_needed: boolean;
+  ai_summary?: string | null;
+  tags: string[];
+  score_details: LeadScoreDetails;
+}
+
+export interface LeadDetail extends LeadSummary {
+  updated_at?: string | null;
+  latest_reply?: string | null;
+  qualification_summary: LeadQualificationSummary;
+  next_best_actions: NextBestLeadAction[];
+  follow_up_sequence: LeadFollowUpSequence;
+  appointment_intent: LeadAppointmentIntent;
+  conversation_messages: LeadConversationMessage[];
+  interactions: LeadInteraction[];
+  recommendations: Recommendation[];
+  followup_drafts: GeneratedMessage[];
+}
+
+export interface TaskItem {
+  id: number;
+  title: string;
+  due_date: string;
+  priority: TaskPriority;
+  status: TaskStatus;
+  review_state: 'new' | 'reviewed' | 'waiting';
+  recurring_rule: 'none' | 'daily' | 'weekly' | 'monthly' | 'sla_followup';
+  related_entity_type: 'listing' | 'lead' | 'pipeline';
+  related_entity_id?: number | null;
+  origin_type?: string | null;
+  origin_id?: string | null;
+  origin_title?: string | null;
+  origin_action_path?: string | null;
+  notes?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+}
+
+export interface PipelineItem {
+  id: number;
+  title: string;
+  stage: PipelineStage;
+  deal_value: number;
+  probability?: number | null;
+  confidence_label?: string | null;
+  at_risk?: boolean;
+  lead_id?: number | null;
+  listing_id?: number | null;
+  client_name?: string | null;
+  next_action?: string | null;
+  days_in_stage: number;
+  stage_updated_at: string;
+  created_at: string;
+  updated_at?: string | null;
+  recommendations?: Recommendation[];
+}
+
+export interface RecentActivityItem {
+  id: string;
+  type: string;
+  title: string;
+  description: string;
+  created_at: string;
+  related_entity_type?: string | null;
+  related_entity_id?: number | null;
+}
+
+export interface DashboardMetrics {
+  active_listings: number;
+  new_leads: number;
+  pending_deals: number;
+  pipeline_value: number;
+  tasks_due_today: number;
+}
+
+export interface DashboardStats {
+  metrics: DashboardMetrics;
+  featured_listings: ListingCard[];
+  recent_leads: LeadSummary[];
+  hot_leads: LeadSummary[];
+  due_today_tasks: TaskItem[];
+  pipeline_items: PipelineItem[];
+  at_risk_deals: PipelineItem[];
+  recent_activity: RecentActivityItem[];
+  recommendations: Recommendation[];
+  notifications: Notification[];
+  mls_watch_summaries: MlsWatchSummary[];
+  mls_buyer_matches: MlsBuyerMatch[];
+  total_listings: number;
+  total_leads: number;
+  total_investments: number;
+  active_listings: number;
+  pending_listings: number;
+  sold_listings: number;
+  total_views: number;
+  estimated_revenue: number;
+  recent_entries: HistoryEntry[];
+  activity_by_day: Array<{ date: string; count: number }>;
+  investment_summary: Record<string, unknown>;
+}
+
+export interface AssistantMessage {
+  role: AssistantRole;
+  content: string;
+}
+
+export interface AssistantActionCard {
+  id: string;
+  tool_name: string;
+  title: string;
+  description: string;
+  status: 'completed' | 'pending_confirmation' | 'failed';
+  requires_confirmation: boolean;
+  route?: string | null;
+  entity_type?: string | null;
+  entity_id?: string | null;
+  result_payload: Record<string, unknown>;
+  error_message?: string | null;
+  created_at?: string | null;
+}
+
+export interface AssistantAttachment {
+  id: string;
+  kind: 'pdf' | 'image';
+  source: string;
+  file_name: string;
+  original_filename?: string | null;
+  content_type: string;
+  size_bytes: number;
+  url: string;
+  caption?: string | null;
+  created_at: string;
+}
+
+export interface AssistantTranscriptMessage {
+  id: string;
+  role: AssistantRole;
+  content: string;
+  provider?: string | null;
+  model?: string | null;
+  suggested_prompts: string[];
+  actions: AssistantActionCard[];
+  attachments: AssistantAttachment[];
+  created_at: string;
+}
+
+export interface AssistantSessionSummary {
+  id: string;
+  title?: string | null;
+  route?: string | null;
+  summary?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+}
+
+export interface AssistantSession {
+  id: string;
+  title?: string | null;
+  route?: string | null;
+  entity_context: Record<string, unknown>;
+  summary?: string | null;
+  created_at: string;
+  updated_at?: string | null;
+  attachments: AssistantAttachment[];
+  messages: AssistantTranscriptMessage[];
+}
+
+export interface AssistantPreferencePayload {
+  preferred_provider?: string | null;
+  preferred_model?: string | null;
+  preferred_ollama_model?: string | null;
+  assistant_name: string;
+  tone_style: string;
+  confirm_high_risk_actions: boolean;
+}
+
+export interface AssistantProviderStatus {
+  selected_provider: string;
+  selected_model: string;
+  fallback_provider: string;
+  providers: Array<{
+    id: string;
+    label: string;
+    configured: boolean;
+    healthy: boolean | null;
+    selected: boolean;
+    model: string;
+    capabilities: {
+      supports_streaming: boolean;
+      supports_json_mode: boolean;
+      supports_native_tool_calling: boolean;
+    };
+  }>;
+}
+
+export interface SmsProviderStatus {
+  selected_provider: string;
+  providers: Array<{
+    id: string;
+    label: string;
+    configured: boolean;
+    can_send: boolean;
+  }>;
+  message: string;
+}
+
+export interface LeadAutomationRunSummary {
+  processed_leads: number;
+  drafts_prepared: number;
+  messages_sent: number;
+  review_queued: number;
+  blocked_sequences: number;
+  paused_sequences: number;
+  completed_sequences: number;
+  auto_send_enabled: boolean;
+}
+
+export interface AssistantChatResponse {
+  session_id: string;
+  reply: string;
+  provider: string;
+  model: string;
+  context_summary?: string | null;
+  actions: AssistantActionCard[];
+  suggested_prompts: string[];
+  attachments: AssistantAttachment[];
+}
+
+export interface AutomationPreferences {
+  agent_key: string;
+  quiet_hours_enabled: boolean;
+  quiet_hours_start: string;
+  quiet_hours_end: string;
+  escalation_delay_hours: number;
+  sla_enabled: boolean;
+  recurring_task_generation_enabled: boolean;
+  allow_weekend_automation: boolean;
+  automation_aggressiveness: AutomationAggressiveness;
+  automation_mode: AutomationMode;
+  safe_auto_send_enabled: boolean;
+  max_unanswered_outbound: number;
+  human_review_on_financing: boolean;
+  human_review_on_negative_sentiment: boolean;
+  stage_sla_hours: Record<string, number>;
+  updated_at?: string | null;
+}
+
+export interface AutomationAnalytics {
+  worker_runs: number;
+  escalations: number;
+  holds: number;
+  sla_tasks_created: number;
+  suppressed_recommendations: number;
+}
+
+export interface AutomationEvent {
+  id: string;
+  event_type: string;
+  title: string;
+  summary: string;
+  severity: 'info' | 'warning' | 'critical';
+  created_at: string;
+  related_entity_type?: string | null;
+  related_entity_id?: string | null;
+  action_path?: string | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface AutomationWorkerStatus {
+  enabled: boolean;
+  interval_seconds: number;
+  last_started_at?: string | null;
+  last_completed_at?: string | null;
+  last_error?: string | null;
+  last_sequence_summary?: Record<string, unknown> | null;
+}
+
+export interface AutomationProviderSetupStatus {
+  shared_webhook_secret_configured: boolean;
+  facebook_signature_ready: boolean;
+  twilio_signature_ready: boolean;
+  twilio_send_ready: boolean;
+  auto_send_enabled: boolean;
+  docs_path: string;
+  endpoints: Record<string, string>;
+  cards: Array<{
+    id: string;
+    label: string;
+    status: string;
+    checklist: Array<{ label: string; configured: boolean }>;
+  }>;
+}
+
+export interface LeadAutomationPerformance {
+  lead_id: number;
+  lead_name: string;
+  source: string;
+  current_sequence_stage: string;
+  sequence_template_id?: string | null;
+  sequence_template_name?: string | null;
+  automation_enabled: boolean;
+  total_messages_attempted: number;
+  total_messages_sent: number;
+  total_delivery_failures: number;
+  reply_detected: boolean;
+  sequence_completed: boolean;
+  sequence_paused: boolean;
+  last_automation_run_at?: string | null;
+  next_scheduled_run_at?: string | null;
+  last_outcome_summary: string;
+  appointment_booked: boolean;
+  performance_status: string;
+  response_rate: number;
+  reply_latency_hours?: number | null;
+  message_count_before_reply?: number | null;
+  conversion_ready: boolean;
+  high_engagement: boolean;
+  action_path: string;
+  automation_mode: AutomationMode;
+  automation_mode_override?: AutomationMode | null;
+  review_required_count: number;
+  blocked_reason?: string | null;
+}
+
+export interface AutomationReviewQueueItem {
+  lead_id: number;
+  lead_name: string;
+  draft_id: string;
+  channel: string;
+  body_preview: string;
+  created_at?: string | null;
+  sequence_step?: string | null;
+  template?: string | null;
+  review_reason: string;
+  safety_decision: string;
+  action_path: string;
+}

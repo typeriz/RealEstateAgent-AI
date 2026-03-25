@@ -53,7 +53,7 @@ def generate_listing_copy(request: ListingGenerateRequest) -> tuple[str, str, st
 def generate_lead_reply(request: LeadReplyRequest) -> str:
     return (
         f"Hi {request.lead_name}, thanks for reaching out about {request.property_address}. "
-        f"I appreciate your note: '{request.lead_message}'. I’d be happy to share pricing details, disclosures, "
+        f"I appreciate your note: '{request.lead_message}'. I'd be happy to share pricing details, disclosures, "
         f"recent activity, and available showing times. Let me know what questions you want answered first, and I can help from there. "
-        f"— {request.agent_name}"
+        f"- {request.agent_name}"
     )

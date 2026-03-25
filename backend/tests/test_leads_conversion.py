@@ -1,0 +1,284 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.core.config import settings
+
+
+client = TestClient(app)
+
+
+def test_leads_list_returns_conversion_fields():
+    response = client.get("/api/leads")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload
+    lead = payload[0]
+    assert "ai_summary" in lead
+    assert "tags" in lead
+    assert "score_details" in lead
+    assert "latest_message_preview" in lead
+    assert "reply_needed" in lead
+
+
+def test_lead_detail_returns_conversion_snapshot_and_thread():
+    leads = client.get("/api/leads")
+    lead_id = leads.json()[0]["id"]
+
+    response = client.get(f"/api/leads/{lead_id}")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["qualification_summary"]
+    assert payload["follow_up_sequence"]
+    assert payload["appointment_intent"]
+    assert isinstance(payload["next_best_actions"], list)
+    assert isinstance(payload["conversation_messages"], list)
+
+
+def test_smart_draft_generation_returns_email_or_text_draft():
+    leads = client.get("/api/leads")
+    lead_id = leads.json()[0]["id"]
+
+    response = client.post(
+        f"/api/leads/{lead_id}/smart-drafts/generate",
+        json={"channel": "text", "tone": "friendly", "draft_kind": "appointment_booking"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["type"] == "followup"
+    assert payload["channel"] == "text"
+    assert payload["template"] == "appointment_booking"
+    assert payload["body"]
+
+
+def test_reply_suggestions_are_generated_from_thread_context():
+    response = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Taylor Followup",
+                "email": "taylor@example.com",
+                "phone": "555-818-2222",
+                "message": "Is this still available? We want to move in 2 months and need help understanding affordability.",
+                "budget": 875000,
+                "property_address": "42 Harbor View",
+            },
+        },
+    )
+    assert response.status_code == 200
+    lead_id = response.json()["id"]
+
+    suggestions = client.post(
+        f"/api/leads/{lead_id}/reply-suggestions",
+        json={"tone": "friendly", "strategy": "auto", "count": 3},
+    )
+    assert suggestions.status_code == 200
+    payload = suggestions.json()
+    assert len(payload) >= 2
+    assert all(item["text"] for item in payload)
+    assert any(item["strategy"] in {"qualify", "finance"} for item in payload)
+    assert any("available" in item["source_context_summary"].lower() or "financing" in item["source_context_summary"].lower() for item in payload)
+
+
+def test_reply_suggestions_respect_selected_strategy():
+    leads = client.get("/api/leads")
+    lead_id = leads.json()[0]["id"]
+
+    suggestions = client.post(
+        f"/api/leads/{lead_id}/reply-suggestions",
+        json={"tone": "professional", "strategy": "finance", "count": 3},
+    )
+    assert suggestions.status_code == 200
+    payload = suggestions.json()
+    assert payload
+    assert all(item["strategy"] == "finance" for item in payload[:1]) or any(item["strategy"] == "finance" for item in payload)
+
+
+def test_inbound_lead_intake_creates_lead_with_sequence_and_draft():
+    response = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Avery Buyer",
+                "email": "avery@example.com",
+                "phone": "555-111-2222",
+                "message": "Is this home still available? We want to move soon.",
+                "budget": 950000,
+            },
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["source"] == "website"
+    assert payload["follow_up_sequence"]["template"]
+    assert payload["conversation_messages"]
+    assert payload["followup_drafts"]
+
+
+def test_sequence_templates_list_and_update():
+    list_response = client.get("/api/leads/sequence-templates")
+    assert list_response.status_code == 200
+    templates = list_response.json()
+    assert templates
+    template_id = templates[0]["id"]
+
+    update_response = client.put(
+        f"/api/leads/sequence-templates/{template_id}",
+        json={"description": "Updated from test"},
+    )
+    assert update_response.status_code == 200
+    assert update_response.json()["description"] == "Updated from test"
+
+
+def test_source_webhook_ingests_lead_and_run_automation_advances_sequence():
+    webhook_response = client.post(
+        "/api/leads/webhooks/zillow",
+        json={
+            "full_name": "Jordan Zillow",
+            "email": "jordan@example.com",
+            "phone": "5553334444",
+            "message": "Is this still available? We want to tour it this week.",
+            "budget": 1100000,
+        },
+    )
+    assert webhook_response.status_code == 200
+    payload = webhook_response.json()
+    lead_id = payload["id"]
+    assert payload["follow_up_sequence"]["template_id"] == "new-lead-speed-to-lead"
+
+    update_response = client.put(
+        f"/api/leads/{lead_id}",
+        json={"next_follow_up_at": "2026-03-20T10:00:00+00:00"},
+    )
+    assert update_response.status_code == 200
+
+    with client as run_client:
+        response = run_client.post("/api/leads/automation/run?limit=100", json={})
+    assert response.status_code == 200
+    summary = response.json()
+    assert summary["processed_leads"] >= 1
+
+    detail_response = client.get(f"/api/leads/{lead_id}")
+    assert detail_response.status_code == 200
+    detail = detail_response.json()
+    assert detail["followup_drafts"]
+    assert detail["follow_up_sequence"]["execution_status"] in {"draft_ready", "completed", "sent", "queued_for_review"}
+
+
+def test_source_webhook_secret_validation(monkeypatch):
+    monkeypatch.setattr(settings, "lead_webhook_secret", "top-secret")
+    response = client.post(
+        "/api/leads/webhooks/website",
+        headers={"X-Webhook-Secret": "wrong-secret"},
+        json={"name": "Blocked Lead", "message": "Hello"},
+    )
+    assert response.status_code == 401
+    monkeypatch.setattr(settings, "lead_webhook_secret", None)
+
+
+def test_automation_guardrails_queue_financing_sensitive_followup_for_review():
+    client.put(
+        "/api/automation/preferences",
+        json={
+            "automation_mode": "review_before_send",
+            "safe_auto_send_enabled": False,
+            "human_review_on_financing": True,
+        },
+    )
+    intake = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Morgan Financing",
+                "email": "morgan@example.com",
+                "phone": "5551119999",
+                "message": "Can you help explain mortgage rates and whether we should get pre-approved first?",
+            },
+        },
+    )
+    assert intake.status_code == 200
+    lead_id = intake.json()["id"]
+
+    run_response = client.post("/api/leads/automation/run?limit=100", json={})
+    assert run_response.status_code == 200
+    summary = run_response.json()
+    assert summary["review_queued"] >= 1
+
+    detail = client.get(f"/api/leads/{lead_id}")
+    assert detail.status_code == 200
+    payload = detail.json()
+    assert payload["follow_up_sequence"]["review_required"] is True
+    assert payload["follow_up_sequence"]["execution_status"] == "queued_for_review"
+    assert any((draft.get("metadata") or {}).get("approval_state") == "review_required" for draft in payload["followup_drafts"])
+
+
+def test_review_queue_item_can_be_discarded_and_lead_can_be_paused():
+    client.put("/api/automation/preferences", json={"automation_mode": "review_before_send"})
+    intake = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Queue Review Lead",
+                "phone": "5551010101",
+                "message": "Can you explain lender options before we decide?",
+            },
+        },
+    )
+    assert intake.status_code == 200
+    lead_id = intake.json()["id"]
+
+    client.post("/api/leads/automation/run?limit=100", json={})
+    queue = client.get("/api/automation/review-queue").json()
+    item = next(row for row in queue if row["lead_id"] == lead_id)
+
+    discard = client.post(f"/api/leads/{lead_id}/followup-drafts/{item['draft_id']}/review", json={"action": "discard"})
+    assert discard.status_code == 200
+
+    pause = client.put(f"/api/leads/{lead_id}/automation-state", json={"enabled": False, "pause_reason": "Paused from test"})
+    assert pause.status_code == 200
+    assert pause.json()["follow_up_sequence"]["status"] == "paused"
+
+
+def test_lead_automation_state_supports_mode_override_and_template_reassignment():
+    intake = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Override Sequence Lead",
+                "phone": "5552020202",
+                "message": "We want to see a few options next month.",
+            },
+        },
+    )
+    assert intake.status_code == 200
+    lead_id = intake.json()["id"]
+
+    update = client.put(
+        f"/api/leads/{lead_id}/automation-state",
+        json={
+            "automation_mode": "manual_only",
+            "sequence_template_id": "long-term-nurture",
+        },
+    )
+    assert update.status_code == 200
+    payload = update.json()
+    assert payload["follow_up_sequence"]["template_id"] == "long-term-nurture"
+    assert payload["follow_up_sequence"]["template"] == "Long-Term Nurture"
+    assert payload["follow_up_sequence"]["mode_override"] == "manual_only"
+    assert payload["follow_up_sequence"]["current_step"] == "Market pulse"
+
+    performance = client.get("/api/automation/performance")
+    assert performance.status_code == 200
+    row = next(item for item in performance.json() if item["lead_id"] == lead_id)
+    assert row["sequence_template_id"] == "long-term-nurture"
+    assert row["sequence_template_name"] == "Long-Term Nurture"
+    assert row["automation_mode_override"] == "manual_only"

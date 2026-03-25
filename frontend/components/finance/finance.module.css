@@ -1,0 +1,322 @@
+.page {
+  display: grid;
+  gap: 20px;
+}
+
+.hero,
+.panel,
+.calculatorPanel,
+.referencePanel {
+  border: 1px solid var(--border-1);
+  border-radius: 28px;
+  background: var(--surface-1);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-card);
+}
+
+.hero {
+  padding: 28px;
+  display: grid;
+  gap: 22px;
+}
+
+.eyebrow {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.76rem;
+  margin-bottom: 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(2.1rem, 4vw, 3.5rem);
+  line-height: 0.96;
+  letter-spacing: -0.06em;
+}
+
+.subtitle {
+  margin: 14px 0 0;
+  max-width: 760px;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.heroStats,
+.productGrid,
+.glossaryGrid,
+.tipsGrid,
+.calculatorGrid,
+.comparisonGrid {
+  display: grid;
+  gap: 14px;
+}
+
+.heroStats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.summaryCard,
+.productCard,
+.glossaryCard,
+.tipCard,
+.calculatorCard,
+.resultCard,
+.comparisonCard {
+  border-radius: 22px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+}
+
+.summaryCard,
+.productCard,
+.glossaryCard,
+.tipCard,
+.calculatorCard,
+.comparisonCard {
+  padding: 18px;
+  min-width: 0;
+}
+
+.summaryLabel,
+.cardKicker,
+.fieldLabel,
+.helperText {
+  color: var(--text-3);
+  font-size: 0.8rem;
+}
+
+.summaryValue {
+  display: block;
+  margin-top: 8px;
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: var(--text-1);
+}
+
+.summaryDetail {
+  margin-top: 8px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.layout {
+  display: grid;
+  gap: 18px;
+}
+
+.stack {
+  display: grid;
+  gap: 18px;
+}
+
+.panel,
+.calculatorPanel,
+.referencePanel {
+  padding: 22px;
+}
+
+.panelHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+
+.panelHeader h2,
+.calculatorTitle,
+.productTitle,
+.glossaryTerm,
+.tipTitle,
+.comparisonTitle {
+  margin: 0;
+  color: var(--text-1);
+}
+
+.panelHeader span,
+.productMeta,
+.glossaryLabel,
+.tipBody,
+.productBody,
+.glossaryBody {
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.productGrid,
+.glossaryGrid,
+.tipsGrid,
+.comparisonGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.productBadge,
+.bandGood,
+.bandWarn,
+.bandRisk,
+.tabActive,
+.tabButton {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.productBadge {
+  background: color-mix(in srgb, var(--accent-solid) 10%, var(--surface-2));
+  color: var(--accent-solid);
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 24%, var(--border-1));
+}
+
+.productMeta {
+  margin-top: 10px;
+}
+
+.productBody,
+.glossaryBody {
+  margin-top: 10px;
+}
+
+.calculatorTabs {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  align-items: center;
+}
+
+.tabButton {
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.tabActive {
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 30%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 10%, var(--surface-2));
+  color: var(--text-1);
+}
+
+.calculatorGrid {
+  grid-template-columns: minmax(0, 1.15fr) minmax(240px, 0.85fr);
+  align-items: start;
+  min-width: 0;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldWide {
+  grid-column: 1 / -1;
+}
+
+.input,
+.select {
+  width: 100%;
+  min-height: 46px;
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  color: var(--text-1);
+  padding: 12px 14px;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.resultStack {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.resultCard {
+  padding: 16px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.resultLabel {
+  color: var(--text-3);
+  font-size: 0.78rem;
+}
+
+.resultValue {
+  display: block;
+  margin-top: 8px;
+  color: var(--text-1);
+  font-size: 1.2rem;
+  font-weight: 800;
+}
+
+.resultNote {
+  margin-top: 8px;
+  color: var(--text-2);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.bandGood {
+  background: color-mix(in srgb, var(--accent-success) 12%, var(--surface-2));
+  color: var(--accent-success);
+}
+
+.bandWarn {
+  background: color-mix(in srgb, var(--accent-warning) 12%, var(--surface-2));
+  color: var(--accent-warning);
+}
+
+.bandRisk {
+  background: color-mix(in srgb, var(--accent-danger) 12%, var(--surface-2));
+  color: var(--accent-danger);
+}
+
+.comparisonCard {
+  display: grid;
+  gap: 14px;
+}
+
+.comparisonValue {
+  color: var(--text-1);
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+
+@media (max-width: 1180px) {
+  .layout,
+  .calculatorGrid,
+  .heroStats,
+  .productGrid,
+  .glossaryGrid,
+  .tipsGrid,
+  .comparisonGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 1320px) {
+  .calculatorGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .formGrid {
+    grid-template-columns: 1fr;
+  }
+}

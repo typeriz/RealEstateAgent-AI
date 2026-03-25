@@ -1,0 +1,132 @@
+.card,
+.collapsedBar {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 20%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 6%, var(--surface-2));
+}
+
+.eyebrow {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.68rem;
+}
+
+.title {
+  margin: 6px 0 0;
+  font-size: 1rem;
+}
+
+.header,
+.headerActions,
+.actions,
+.metaChips,
+.topRow,
+.collapsedBar {
+  display: flex;
+  gap: 10px;
+}
+
+.header,
+.topRow,
+.collapsedBar {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.headerActions,
+.actions,
+.metaChips {
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.list {
+  display: grid;
+  gap: 10px;
+}
+
+.suggestion {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+}
+
+.metaChip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 80%, transparent);
+  color: var(--text-2);
+  font-size: 0.72rem;
+  text-transform: capitalize;
+}
+
+.text {
+  margin: 0;
+  color: var(--text-1);
+  line-height: 1.55;
+}
+
+.context {
+  color: var(--text-3);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
+.select,
+.primaryButton,
+.secondaryButton,
+.ghostButton {
+  min-height: 38px;
+  border-radius: 14px;
+  font: inherit;
+}
+
+.select {
+  min-width: 0;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  padding: 0 12px;
+}
+
+.primaryButton,
+.secondaryButton,
+.ghostButton {
+  padding: 0 14px;
+  font-weight: 700;
+}
+
+.primaryButton {
+  border: none;
+  color: #fff;
+  background: var(--accent-gradient);
+}
+
+.secondaryButton,
+.ghostButton {
+  border: 1px solid var(--border-1);
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+
+.ghostButton {
+  color: var(--text-2);
+}
+
+@media (max-width: 1080px) {
+  .header,
+  .collapsedBar {
+    flex-direction: column;
+  }
+}

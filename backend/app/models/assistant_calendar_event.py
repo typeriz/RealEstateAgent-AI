@@ -1,0 +1,22 @@
+from __future__ import annotations
+
+from sqlalchemy import Column, DateTime, Integer, String, Text
+from sqlalchemy.sql import func
+
+from .base import Base
+
+
+class AssistantCalendarEvent(Base):
+    __tablename__ = "assistant_calendar_events"
+
+    id = Column(String(64), primary_key=True, index=True)
+    user_id = Column(Integer, nullable=True, index=True)
+    title = Column(String(255), nullable=False)
+    description = Column(Text, nullable=True)
+    starts_at = Column(DateTime(timezone=True), nullable=False)
+    ends_at = Column(DateTime(timezone=True), nullable=False)
+    location = Column(String(255), nullable=True)
+    source = Column(String(64), nullable=False, default="assistant-local")
+    route = Column(String(255), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

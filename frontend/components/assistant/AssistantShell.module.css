@@ -1,0 +1,310 @@
+.launcher {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 30;
+  min-width: 132px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  box-shadow: var(--shadow-panel);
+  color: var(--text-1);
+  text-align: left;
+}
+
+.launcher:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent-solid) 26%, var(--border-1));
+}
+
+.launcherLabel {
+  display: block;
+  font-weight: 800;
+}
+
+.launcherMeta {
+  display: block;
+  margin-top: 4px;
+  color: var(--text-3);
+  font-size: 0.8rem;
+}
+
+.panel {
+  position: fixed;
+  top: 24px;
+  right: 24px;
+  bottom: 88px;
+  width: min(420px, calc(100vw - 40px));
+  z-index: 29;
+  transform: translateX(calc(100% + 40px));
+  transition: transform 180ms ease;
+  border: 1px solid var(--border-1);
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--surface-1) 94%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-panel);
+  display: grid;
+  grid-template-rows: auto auto 1fr auto auto;
+  overflow: hidden;
+}
+
+.panelOpen {
+  transform: translateX(0);
+}
+
+.header,
+.settings,
+.composer,
+.promptRow {
+  padding: 14px 16px;
+}
+
+.header {
+  border-bottom: 1px solid var(--border-1);
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.eyebrow {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.72rem;
+}
+
+.title {
+  margin: 6px 0 0;
+  font-size: 1.08rem;
+}
+
+.subtitle,
+.contextText,
+.messageRole,
+.actionDescription,
+.emptyState {
+  color: var(--text-2);
+}
+
+.subtitle {
+  margin-top: 6px;
+  font-size: 0.82rem;
+}
+
+.headerActions,
+.actionButtons,
+.composerActions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.iconButton,
+.secondaryButton,
+.promptChip {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.settings {
+  display: grid;
+  gap: 10px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.field {
+  display: grid;
+  gap: 6px;
+}
+
+.field span {
+  font-size: 0.8rem;
+  color: var(--text-3);
+}
+
+.field input,
+.field select,
+.textarea {
+  border: 1px solid var(--border-1);
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text-1);
+  padding: 12px 14px;
+}
+
+.checkboxRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-2);
+}
+
+.messages {
+  overflow: auto;
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.emptyState,
+.assistantBubble,
+.userBubble,
+.actionCard {
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+}
+
+.emptyState,
+.assistantBubble,
+.userBubble {
+  padding: 12px;
+}
+
+.userBubble {
+  background: color-mix(in srgb, var(--accent-solid) 10%, var(--surface-2));
+}
+
+.messageRole {
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.72rem;
+  margin-bottom: 8px;
+}
+
+.messageText {
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+
+.actionList {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.actionCard {
+  padding: 10px;
+}
+
+.financeCard {
+  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent-solid) 24%, var(--border-1));
+}
+
+.actionTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.actionStatus {
+  font-size: 0.76rem;
+  text-transform: capitalize;
+}
+
+.financeMetrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.financeMetric {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-1) 86%, transparent);
+  border: 1px solid var(--border-1);
+}
+
+.financeMetric span {
+  color: var(--text-3);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.financeMetric strong {
+  color: var(--text-1);
+  font-size: 0.96rem;
+}
+
+.financeNote {
+  margin-top: 10px;
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.completed {
+  color: var(--accent-success);
+}
+
+.pending {
+  color: var(--accent-warning);
+}
+
+.failed {
+  color: var(--accent-danger);
+}
+
+.promptRow {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--border-1);
+}
+
+.promptChip {
+  min-height: 30px;
+  font-size: 0.74rem;
+}
+
+.composer {
+  border-top: 1px solid var(--border-1);
+  display: grid;
+  gap: 10px;
+}
+
+.textarea {
+  min-height: 98px;
+  resize: vertical;
+}
+
+.primaryButton {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: none;
+  background: var(--accent-gradient);
+  color: #fff;
+  font-weight: 700;
+  font-size: 0.84rem;
+}
+
+@media (max-width: 900px) {
+  .panel {
+    top: auto;
+    left: 18px;
+    right: 18px;
+    bottom: 88px;
+    width: auto;
+  }
+
+  .launcher {
+    right: 18px;
+    bottom: 18px;
+  }
+
+  .financeMetrics {
+    grid-template-columns: 1fr;
+  }
+}

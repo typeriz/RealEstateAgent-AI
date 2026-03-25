@@ -24,7 +24,10 @@ class InvestmentAnalysisResults(BaseModel):
 
 
 class InvestmentAnalysisResponse(BaseModel):
+    id: int | None = None
     property_analysis: InvestmentAnalysisRequest
     analysis_results: InvestmentAnalysisResults
     investment_summary: str
     recommendations: list[str]
+
+    model_config = {"from_attributes": True}

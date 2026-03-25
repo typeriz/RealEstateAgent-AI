@@ -25,7 +25,9 @@ def update_lead(db: Session, lead_id: int, update_data: dict) -> Lead | None:
 
     # Define allowed fields for updates
     allowed_fields = {
-        'lead_name', 'lead_message', 'property_address', 'agent_name', 'reply'
+        'lead_name', 'lead_message', 'property_address', 'agent_name', 'reply',
+        'email', 'status', 'source', 'budget', 'phone', 'preferences', 'notes',
+        'last_contacted_at', 'next_follow_up_at'
     }
 
     # Validate and sanitize input data

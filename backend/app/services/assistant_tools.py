@@ -1,0 +1,943 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from typing import Any, Callable, Literal
+
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+
+from app.db import create_lead_interaction, create_task, get_all_tasks, get_lead_by_id, update_lead, update_task
+from app.models.lead import Lead
+from app.models.listing import Listing
+from app.schemas.leads import LeadReplyRequest
+from app.schemas.tasks import TaskPriority, TaskStatus
+from app.services.finance_workspace import (
+    calculate_dti,
+    calculate_ltv,
+    create_proposal_sheet,
+    estimate_closing_costs,
+    estimate_mortgage_scenario,
+    link_proposal_sheet_to_draft,
+)
+from app.services.generator import generate_lead_reply
+from app.services.lead_scoring import normalize_preferences
+from app.services.mail_integrations import create_calendar_event, save_email_draft, send_email_draft
+
+
+ActionStatus = Literal["completed", "pending_confirmation", "failed"]
+
+
+class ToolExecutionResult(BaseModel):
+    tool_name: str
+    title: str
+    description: str
+    status: ActionStatus
+    requires_confirmation: bool = False
+    route: str | None = None
+    entity_type: str | None = None
+    entity_id: str | None = None
+    result_payload: dict[str, Any] = Field(default_factory=dict)
+
+
+class EmptyToolInput(BaseModel):
+    pass
+
+
+class NavigationToolInput(BaseModel):
+    route: str
+    label: str | None = None
+    workflow: dict[str, Any] | None = None
+
+
+class ListTasksToolInput(BaseModel):
+    due_today: bool = False
+    status: TaskStatus | None = None
+
+
+class CreateTaskToolInput(BaseModel):
+    title: str = Field(min_length=2)
+    due_date: datetime | None = None
+    priority: TaskPriority = "medium"
+    notes: str | None = None
+    related_entity_type: Literal["listing", "lead", "pipeline"] | None = None
+    related_entity_id: int | None = None
+
+
+class UpdateTaskToolInput(BaseModel):
+    task_id: int
+    title: str | None = Field(default=None, min_length=2)
+    due_date: datetime | None = None
+    priority: TaskPriority | None = None
+    status: TaskStatus | None = None
+    notes: str | None = None
+
+
+class CalendarEventToolInput(BaseModel):
+    title: str = Field(min_length=2)
+    starts_at: datetime
+    ends_at: datetime | None = None
+    description: str | None = None
+    location: str | None = None
+
+
+class DraftEmailToolInput(BaseModel):
+    to_email: str | None = None
+    subject: str = Field(min_length=2)
+    body: str = Field(min_length=4)
+    tone: str | None = None
+    related_entity_type: str | None = None
+    related_entity_id: int | None = None
+
+
+class SendEmailToolInput(BaseModel):
+    to_email: str
+    subject: str = Field(min_length=2)
+    body: str = Field(min_length=4)
+    tone: str | None = None
+    related_entity_type: str | None = None
+    related_entity_id: int | None = None
+
+
+class SummarizeLeadToolInput(BaseModel):
+    lead_id: int | None = None
+
+
+class CreateLeadFollowupToolInput(BaseModel):
+    lead_id: int | None = None
+    tone: str = "warm"
+
+
+class AttachNoteToContactToolInput(BaseModel):
+    lead_id: int | None = None
+    note: str = Field(min_length=2)
+
+
+class SearchContactsToolInput(BaseModel):
+    query: str = Field(min_length=1)
+
+
+class SearchPropertiesToolInput(BaseModel):
+    query: str = Field(min_length=1)
+
+
+class MortgageScenarioToolInput(BaseModel):
+    home_price: float = Field(gt=0)
+    down_payment: float = Field(ge=0)
+    annual_rate_percent: float = Field(ge=0)
+    term_years: int = Field(default=30, ge=1, le=40)
+    annual_taxes: float = Field(default=0, ge=0)
+    annual_insurance: float = Field(default=0, ge=0)
+    monthly_pmi: float = Field(default=0, ge=0)
+    monthly_hoa: float = Field(default=0, ge=0)
+
+
+class AffordabilityToolInput(BaseModel):
+    gross_monthly_income: float = Field(gt=0)
+    monthly_debt_payments: float = Field(default=0, ge=0)
+    proposed_housing_payment: float = Field(default=0, ge=0)
+
+
+class LtvToolInput(BaseModel):
+    property_value: float = Field(gt=0)
+    loan_amount: float = Field(ge=0)
+
+
+class ClosingCostToolInput(BaseModel):
+    loan_amount: float = Field(gt=0)
+    low_percent: float = Field(default=2, ge=0)
+    high_percent: float = Field(default=5, ge=0)
+
+
+class ProposalSpreadsheetToolInput(MortgageScenarioToolInput):
+    client_name: str | None = None
+    to_email: str | None = None
+    title: str = Field(default="Mortgage proposal")
+    variant: Literal["buyer", "agent", "refinance"] = "buyer"
+    fixed30_rate: float | None = Field(default=None, ge=0)
+    arm5_rate: float | None = Field(default=None, ge=0)
+    arm7_rate: float | None = Field(default=None, ge=0)
+    arm10_rate: float | None = Field(default=None, ge=0)
+    current_loan_balance: float | None = Field(default=None, ge=0)
+    current_rate_percent: float | None = Field(default=None, ge=0)
+    current_term_years: int | None = Field(default=None, ge=1, le=40)
+    current_monthly_payment: float | None = Field(default=None, ge=0)
+
+
+class SendProposalEmailToolInput(ProposalSpreadsheetToolInput):
+    to_email: str
+
+
+ToolHandler = Callable[[Session, BaseModel, dict[str, Any]], ToolExecutionResult]
+
+
+@dataclass
+class ToolDefinition:
+    name: str
+    input_model: type[BaseModel]
+    handler: ToolHandler
+    requires_confirmation: bool = False
+
+
+def normalize_route(route: str) -> str:
+    if not route.startswith("/"):
+        route = f"/{route}"
+    allowed_roots = {"/", "/dashboard", "/workspace", "/leads", "/pipeline", "/tasks", "/mls", "/calendar", "/mail", "/listings", "/notifications", "/automation", "/finance"}
+    for root in sorted(allowed_roots, key=len, reverse=True):
+        if route == root or route.startswith(f"{root}/") or route.startswith(f"{root}?"):
+            return route
+    return "/dashboard"
+
+
+def _default_related_entity(context: dict[str, Any]) -> tuple[str, int | None]:
+    entity_type = context.get("entity_type")
+    entity_id = context.get("entity_id")
+    if entity_type in {"listing", "lead", "pipeline"}:
+        return str(entity_type), int(entity_id) if entity_id is not None else None
+    return "lead", None
+
+
+def _calendar_route(event_id: str) -> str:
+    return f"/calendar?event={event_id}"
+
+
+def _mail_route(draft_id: str) -> str:
+    return f"/mail?draft={draft_id}"
+
+
+def _lead_route(lead_id: int) -> str:
+    return f"/leads/{lead_id}"
+
+
+def _task_route(task_id: int) -> str:
+    return f"/tasks?task={task_id}"
+
+
+def _proposal_download_path(proposal_id: str) -> str:
+    return f"/api/integrations/mail/proposals/{proposal_id}/download"
+
+
+def _handle_navigate(_: Session, payload: NavigationToolInput, __: dict[str, Any]) -> ToolExecutionResult:
+    route = normalize_route(payload.route)
+    result_payload: dict[str, Any] = {"route": route}
+    if payload.workflow:
+        workflow = dict(payload.workflow)
+        if workflow.get("type") == "workspace.studio" and workflow.get("listing_id"):
+            listing = _.query(Listing).filter(Listing.id == int(workflow["listing_id"])).first()
+            if listing:
+                listing_copy = listing.mls_description or listing.description or ""
+                workflow = {
+                    **workflow,
+                    "address": listing.address,
+                    "city": listing.city,
+                    "neighborhood": listing.neighborhood,
+                    "price": listing.price,
+                    "property_type": listing.property_type,
+                    "hoa_information": getattr(listing, "hoa_information", "") or "No HOA details added",
+                    "tone": getattr(listing, "tone", "") or "modern, confident, warm",
+                    "broker_notes": getattr(listing, "notes", "") or "",
+                    "bedrooms": listing.bedrooms,
+                    "bathrooms": listing.bathrooms,
+                    "square_feet": listing.square_feet,
+                    "lot_size_sqft": getattr(listing, "lot_size_sqft", None),
+                    "draft": {
+                        "headline": f"{listing.address} | {listing.city}",
+                        "mls_description": listing_copy,
+                        "zillow_description": getattr(listing, "social_version", None) or listing_copy,
+                        "redfin_description": getattr(listing, "luxury_version", None) or listing_copy,
+                        "social_version": getattr(listing, "social_version", None) or listing_copy,
+                        "luxury_version": getattr(listing, "luxury_version", None) or "",
+                        "features": list(getattr(listing, "features", []) or []),
+                        "upgrades": list(getattr(listing, "upgrades", []) or []),
+                        "neighborhood_highlights": list(getattr(listing, "neighborhood_highlights", []) or []),
+                        "confidence_summary": "Loaded from the current listing record. Review facts and copy before publishing.",
+                        "image_urls": list(getattr(listing, "gallery_images", []) or []),
+                        "verification_checklist": [
+                            "Verify price, HOA details, and inventory status before publishing.",
+                            "Confirm bedroom, bathroom, square footage, and lot size facts.",
+                            "Review MLS, Zillow, and Redfin copy for portal-specific compliance.",
+                        ],
+                    },
+                }
+        result_payload["workflow"] = workflow
+    return ToolExecutionResult(
+        tool_name="navigateToRoute",
+        title=payload.label or f"Navigating to {route}",
+        description=f"Opening {route}.",
+        status="completed",
+        route=route,
+        result_payload=result_payload,
+    )
+
+
+def _handle_list_tasks(db: Session, payload: ListTasksToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+    tasks = get_all_tasks(db)
+    now = datetime.now(timezone.utc)
+    items = []
+    for task in tasks:
+        due = task.due_date if task.due_date.tzinfo else task.due_date.replace(tzinfo=timezone.utc)
+        if payload.due_today and due.date() != now.date():
+            continue
+        if payload.status and task.status != payload.status:
+            continue
+        items.append({"id": task.id, "title": task.title, "due_date": due.isoformat(), "priority": task.priority, "status": task.status})
+    label = "today" if payload.due_today else "matching"
+    return ToolExecutionResult(
+        tool_name="listTasks",
+        title=f"Tasks for {label}",
+        description=f"Found {len(items)} tasks.",
+        status="completed",
+        route="/tasks",
+        result_payload={"items": items},
+    )
+
+
+def _handle_create_task(db: Session, payload: CreateTaskToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    related_entity_type, related_entity_id = _default_related_entity(context)
+    task = create_task(
+        db,
+        {
+            "title": payload.title,
+            "due_date": payload.due_date or datetime.now(timezone.utc) + timedelta(hours=24),
+            "priority": payload.priority,
+            "status": "open",
+            "related_entity_type": payload.related_entity_type or related_entity_type,
+            "related_entity_id": payload.related_entity_id if payload.related_entity_id is not None else related_entity_id,
+            "notes": payload.notes,
+            "origin_type": "assistant",
+            "origin_id": context.get("session_id"),
+            "origin_title": "Assistant task",
+            "origin_action_path": "/assistant",
+        },
+    )
+    return ToolExecutionResult(
+        tool_name="createTask",
+        title="Task created",
+        description=f"{task.title} was added to your task queue.",
+        status="completed",
+        route=_task_route(task.id),
+        entity_type="task",
+        entity_id=str(task.id),
+        result_payload={
+            "task_id": task.id,
+            "title": task.title,
+            "due_date": task.due_date.isoformat(),
+            "workflow": {"type": "task.edit", "task_id": task.id},
+        },
+    )
+
+
+def _handle_update_task(db: Session, payload: UpdateTaskToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+    task = update_task(db, payload.task_id, payload.model_dump(exclude_none=True))
+    if task is None:
+        return ToolExecutionResult(tool_name="updateTask", title="Task update failed", description="Task not found.", status="failed")
+    return ToolExecutionResult(
+        tool_name="updateTask",
+        title="Task updated",
+        description=f"{task.title} has been updated.",
+        status="completed",
+        route=_task_route(task.id),
+        entity_type="task",
+        entity_id=str(task.id),
+        result_payload={"task_id": task.id, "status": task.status, "workflow": {"type": "task.edit", "task_id": task.id}},
+    )
+
+
+def _handle_create_calendar_event(db: Session, payload: CalendarEventToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+    created = create_calendar_event(
+        db,
+        title=payload.title,
+        starts_at=payload.starts_at,
+        ends_at=payload.ends_at,
+        description=payload.description,
+        location=payload.location,
+    )
+    event = created["event"]
+    return ToolExecutionResult(
+        tool_name="createCalendarEvent",
+        title="Calendar event scheduled",
+        description=f"{event['title']} is scheduled on the calendar.",
+        status="completed",
+        route=_calendar_route(event["id"]),
+        entity_type="calendar_event",
+        entity_id=event["id"],
+        result_payload={
+            "event_id": event["id"],
+            "starts_at": event["starts_at"],
+            "ends_at": event["ends_at"],
+            "workflow": {"type": "calendar.event", "event_id": event["id"]},
+        },
+    )
+
+
+def _handle_list_calendar_events(db: Session, _: EmptyToolInput, __: dict[str, Any]) -> ToolExecutionResult:
+    from app.services.mail_integrations import fetch_calendar_events
+
+    payload = fetch_calendar_events(db, limit=10)
+    events = payload["events"]
+    return ToolExecutionResult(
+        tool_name="listCalendarEvents",
+        title="Upcoming calendar events",
+        description=f"Found {len(events)} assistant-managed calendar entries.",
+        status="completed",
+        route="/calendar",
+        result_payload={"items": events},
+    )
+
+
+def _handle_draft_email(db: Session, payload: DraftEmailToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+    draft = save_email_draft(
+        db,
+        draft_id=None,
+        to_email=payload.to_email,
+        subject=payload.subject,
+        body=payload.body,
+        tone=payload.tone,
+        related_entity_type=payload.related_entity_type,
+        related_entity_id=payload.related_entity_id,
+    )
+    return ToolExecutionResult(
+        tool_name="draftEmail",
+        title="Draft email ready",
+        description=f"Prepared draft: {draft['subject']}",
+        status="completed",
+        route=_mail_route(draft["id"]),
+        entity_type="email_draft",
+        entity_id=draft["id"],
+        result_payload={
+            "draft_id": draft["id"],
+            "subject": draft["subject"],
+            "to_email": draft["to_email"],
+            "body": draft["body"],
+            "workflow": {"type": "mail.draft", "draft_id": draft["id"]},
+        },
+    )
+
+
+def _handle_reply_to_email(db: Session, payload: DraftEmailToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = _handle_draft_email(db, payload, context)
+    return result.model_copy(update={"tool_name": "replyToEmail", "title": "Reply draft ready"})
+
+
+def _handle_send_email(db: Session, payload: SendEmailToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+    draft = save_email_draft(
+        db,
+        draft_id=None,
+        to_email=payload.to_email,
+        subject=payload.subject,
+        body=payload.body,
+        tone=payload.tone,
+        related_entity_type=payload.related_entity_type,
+        related_entity_id=payload.related_entity_id,
+    )
+    sent = send_email_draft(db, draft["id"])
+    return ToolExecutionResult(
+        tool_name="sendEmail",
+        title="Email sent",
+        description=f"Sent {draft['subject']} to {draft['to_email']}.",
+        status="completed",
+        route=_mail_route(draft["id"]),
+        entity_type="email_draft",
+        entity_id=draft["id"],
+        result_payload={
+            "draft_id": draft["id"],
+            "provider": sent["provider"],
+            "web_link": sent.get("web_link"),
+            "workflow": {"type": "mail.draft", "draft_id": draft["id"]},
+        },
+    )
+
+
+def _resolve_lead(db: Session, payload_id: int | None, context: dict[str, Any]) -> Lead | None:
+    if payload_id is not None:
+        return get_lead_by_id(db, payload_id)
+    if context.get("entity_type") == "lead" and context.get("entity_id") is not None:
+        return get_lead_by_id(db, int(context["entity_id"]))
+    return None
+
+
+def _default_recipient_email(db: Session, context: dict[str, Any]) -> str | None:
+    lead = _resolve_lead(db, None, context)
+    return lead.email if lead and lead.email else None
+
+
+def _handle_summarize_lead(db: Session, payload: SummarizeLeadToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    lead = _resolve_lead(db, payload.lead_id, context)
+    if lead is None:
+        return ToolExecutionResult(tool_name="summarizeLead", title="Lead summary unavailable", description="No lead context was available.", status="failed")
+    summary = (
+        f"{lead.lead_name} is in {lead.status} stage"
+        f"{f', interested in {lead.property_address}' if lead.property_address else ''}. "
+        f"Source: {lead.source}. "
+        f"{f'Budget ${lead.budget:,.0f}. ' if lead.budget else ''}"
+        f"{lead.notes or 'No note is stored yet.'}"
+    )
+    return ToolExecutionResult(
+        tool_name="summarizeLead",
+        title=f"Lead summary for {lead.lead_name}",
+        description=summary,
+        status="completed",
+        route=_lead_route(lead.id),
+        entity_type="lead",
+        entity_id=str(lead.id),
+        result_payload={"lead_id": lead.id, "summary": summary},
+    )
+
+
+def _handle_create_lead_followup(db: Session, payload: CreateLeadFollowupToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    lead = _resolve_lead(db, payload.lead_id, context)
+    if lead is None:
+        return ToolExecutionResult(tool_name="createLeadFollowup", title="Follow-up unavailable", description="No lead context was available.", status="failed")
+    body = generate_lead_reply(
+        LeadReplyRequest(
+            lead_name=lead.lead_name,
+            lead_message=lead.lead_message or "Following up on your interest.",
+            property_address=lead.property_address or "the property",
+            agent_name=lead.agent_name or "Agent",
+            email=lead.email,
+            source=lead.source,
+            status=lead.status,
+            budget=lead.budget,
+            phone=lead.phone,
+            preferences=normalize_preferences(lead.preferences),
+            notes=lead.notes,
+            next_follow_up_at=lead.next_follow_up_at,
+        )
+    )
+    draft = save_email_draft(
+        db,
+        draft_id=None,
+        to_email=lead.email,
+        subject=f"Follow-up for {lead.lead_name}",
+        body=body,
+        tone=payload.tone,
+        related_entity_type="lead",
+        related_entity_id=lead.id,
+    )
+    return ToolExecutionResult(
+        tool_name="createLeadFollowup",
+        title="Lead follow-up drafted",
+        description=f"A follow-up draft for {lead.lead_name} is ready.",
+        status="completed",
+        route=_mail_route(draft["id"]),
+        entity_type="email_draft",
+        entity_id=draft["id"],
+        result_payload={"draft_id": draft["id"], "lead_id": lead.id, "body": body, "workflow": {"type": "mail.draft", "draft_id": draft["id"]}},
+    )
+
+
+def _handle_attach_note(db: Session, payload: AttachNoteToContactToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    lead = _resolve_lead(db, payload.lead_id, context)
+    if lead is None:
+        return ToolExecutionResult(tool_name="attachNoteToContact", title="Note attach failed", description="No lead context was available.", status="failed")
+    existing = lead.notes or ""
+    separator = "\n\n" if existing.strip() else ""
+    updated = update_lead(db, lead.id, {"notes": f"{existing}{separator}{payload.note}"})
+    if updated is None:
+        return ToolExecutionResult(tool_name="attachNoteToContact", title="Note attach failed", description="Lead update failed.", status="failed")
+    create_lead_interaction(db, {"lead_id": lead.id, "interaction_type": "note", "content": payload.note})
+    return ToolExecutionResult(
+        tool_name="attachNoteToContact",
+        title="Note attached to contact",
+        description=f"Added note to {lead.lead_name}.",
+        status="completed",
+        route=_lead_route(lead.id),
+        entity_type="lead",
+        entity_id=str(lead.id),
+        result_payload={"lead_id": lead.id, "note": payload.note},
+    )
+
+
+def _handle_search_contacts(db: Session, payload: SearchContactsToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+    needle = payload.query.lower().strip()
+    items = []
+    for lead in db.query(Lead).order_by(Lead.created_at.desc()).all():
+        haystack = " ".join(filter(None, [lead.lead_name, lead.email, lead.property_address, lead.notes or ""])).lower()
+        if needle in haystack:
+            items.append({"id": lead.id, "name": lead.lead_name, "stage": lead.status, "route": _lead_route(lead.id)})
+    return ToolExecutionResult(
+        tool_name="searchContacts",
+        title=f'Contact search for "{payload.query}"',
+        description=f"Found {len(items)} matching contacts.",
+        status="completed",
+        route="/leads",
+        result_payload={"items": items},
+    )
+
+
+def _handle_search_properties(db: Session, payload: SearchPropertiesToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+    needle = payload.query.lower().strip()
+    items = []
+    for listing in db.query(Listing).order_by(Listing.created_at.desc()).all():
+        haystack = " ".join(filter(None, [listing.address, listing.city, listing.neighborhood, listing.description or ""])).lower()
+        if needle in haystack:
+            items.append({"id": listing.id, "address": listing.address, "route": f"/listings/{listing.id}"})
+    return ToolExecutionResult(
+        tool_name="searchProperties",
+        title=f'Property search for "{payload.query}"',
+        description=f"Found {len(items)} matching properties.",
+        status="completed",
+        route="/workspace",
+        result_payload={"items": items},
+    )
+
+
+def _handle_calculate_mortgage(_: Session, payload: MortgageScenarioToolInput, __: dict[str, Any]) -> ToolExecutionResult:
+    result = estimate_mortgage_scenario(
+        home_price=payload.home_price,
+        down_payment=payload.down_payment,
+        annual_rate_percent=payload.annual_rate_percent,
+        term_years=payload.term_years,
+        annual_taxes=payload.annual_taxes,
+        annual_insurance=payload.annual_insurance,
+        monthly_pmi=payload.monthly_pmi,
+        monthly_hoa=payload.monthly_hoa,
+    )
+    return ToolExecutionResult(
+        tool_name="calculateMortgageScenario",
+        title="Mortgage scenario calculated",
+        description=f"Estimated total monthly payment is ${result['total_monthly_payment']:,.0f} on a ${result['loan_amount']:,.0f} loan.",
+        status="completed",
+        route="/finance",
+        result_payload={
+            **result,
+            "workflow": {
+                "type": "finance.mortgage",
+                "home_price": payload.home_price,
+                "down_payment": payload.down_payment,
+                "annual_rate_percent": payload.annual_rate_percent,
+                "term_years": payload.term_years,
+                "annual_taxes": payload.annual_taxes,
+                "annual_insurance": payload.annual_insurance,
+                "monthly_pmi": payload.monthly_pmi,
+                "monthly_hoa": payload.monthly_hoa,
+                "fixed30_rate": payload.annual_rate_percent,
+                "arm5_rate": max(payload.annual_rate_percent - 0.75, 0),
+                "arm7_rate": max(payload.annual_rate_percent - 0.55, 0),
+                "arm10_rate": max(payload.annual_rate_percent - 0.35, 0),
+            },
+        },
+    )
+
+
+def _handle_calculate_affordability(_: Session, payload: AffordabilityToolInput, __: dict[str, Any]) -> ToolExecutionResult:
+    result = calculate_dti(payload.gross_monthly_income, payload.monthly_debt_payments, payload.proposed_housing_payment)
+    return ToolExecutionResult(
+        tool_name="calculateAffordability",
+        title="Affordability snapshot ready",
+        description=f"Back-end DTI is {float(result['back_end_ratio']):.1f}% with a {float(result['front_end_ratio']):.1f}% housing ratio.",
+        status="completed",
+        route="/finance",
+        result_payload={
+            **result,
+            "workflow": {
+                "type": "finance.affordability",
+                "gross_monthly_income": payload.gross_monthly_income,
+                "monthly_debt_payments": payload.monthly_debt_payments,
+                "proposed_housing_payment": payload.proposed_housing_payment,
+            },
+        },
+    )
+
+
+def _handle_calculate_ltv(_: Session, payload: LtvToolInput, __: dict[str, Any]) -> ToolExecutionResult:
+    result = calculate_ltv(payload.property_value, payload.loan_amount)
+    return ToolExecutionResult(
+        tool_name="calculateLtv",
+        title="LTV calculated",
+        description=f"LTV is {float(result['ltv']):.1f}%. {result['band']}",
+        status="completed",
+        route="/finance",
+        result_payload={
+            **result,
+            "workflow": {
+                "type": "finance.ltv",
+                "property_value": payload.property_value,
+                "loan_amount": payload.loan_amount,
+            },
+        },
+    )
+
+
+def _handle_estimate_closing_costs(_: Session, payload: ClosingCostToolInput, __: dict[str, Any]) -> ToolExecutionResult:
+    result = estimate_closing_costs(payload.loan_amount, payload.low_percent, payload.high_percent)
+    return ToolExecutionResult(
+        tool_name="estimateClosingCosts",
+        title="Closing cost estimate ready",
+        description=f"Estimated closing costs range from ${result['low']:,.0f} to ${result['high']:,.0f}.",
+        status="completed",
+        route="/finance",
+        result_payload={
+            **result,
+            "workflow": {
+                "type": "finance.closing",
+                "loan_amount": payload.loan_amount,
+                "low_percent": payload.low_percent,
+                "high_percent": payload.high_percent,
+            },
+        },
+    )
+
+
+def _handle_create_proposal_spreadsheet(db: Session, payload: ProposalSpreadsheetToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    recipient_email = payload.to_email or _default_recipient_email(db, context)
+    greeting_name = payload.client_name or "there"
+    proposal = create_proposal_sheet(
+        db,
+        title=payload.title,
+        client_name=payload.client_name,
+        recipient_email=recipient_email,
+        variant=payload.variant,
+        home_price=payload.home_price,
+        down_payment=payload.down_payment,
+        annual_rate_percent=payload.annual_rate_percent,
+        term_years=payload.term_years,
+        annual_taxes=payload.annual_taxes,
+        annual_insurance=payload.annual_insurance,
+        monthly_pmi=payload.monthly_pmi,
+        monthly_hoa=payload.monthly_hoa,
+        fixed30_rate=payload.fixed30_rate,
+        arm5_rate=payload.arm5_rate,
+        arm7_rate=payload.arm7_rate,
+        arm10_rate=payload.arm10_rate,
+        current_loan_balance=payload.current_loan_balance,
+        current_rate_percent=payload.current_rate_percent,
+        current_term_years=payload.current_term_years,
+        current_monthly_payment=payload.current_monthly_payment,
+    )
+    draft = save_email_draft(
+        db,
+        draft_id=None,
+        to_email=recipient_email,
+        subject=f"{payload.title} proposal",
+        body=(
+            f"Hi {greeting_name},\n\n"
+            f"I prepared a financing proposal for review. The proposal sheet is attached and includes the monthly payment snapshot plus 30-year fixed and ARM comparisons.\n\n"
+            "Let me know if you want me to revise the structure or run a second scenario.\n"
+        ).strip(),
+        tone="professional and concise",
+        related_entity_type=context.get("entity_type"),
+        related_entity_id=context.get("entity_id"),
+    )
+    link_proposal_sheet_to_draft(db, proposal.proposal_id, draft["id"])
+    return ToolExecutionResult(
+        tool_name="createProposalSpreadsheet",
+        title="Proposal spreadsheet ready",
+        description=proposal.summary,
+        status="completed",
+        route=_mail_route(draft["id"]),
+        entity_type="email_draft",
+        entity_id=draft["id"],
+        result_payload={
+            "draft_id": draft["id"],
+            "proposal_sheet_id": proposal.proposal_id,
+            "file_name": proposal.file_name,
+            "download_url": _proposal_download_path(proposal.proposal_id),
+            "variant": payload.variant,
+            "workflow": {"type": "mail.draft", "draft_id": draft["id"]},
+        },
+    )
+
+
+def _handle_send_proposal_email(db: Session, payload: SendProposalEmailToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    recipient_email = payload.to_email or _default_recipient_email(db, context)
+    greeting_name = payload.client_name or "there"
+    proposal = create_proposal_sheet(
+        db,
+        title=payload.title,
+        client_name=payload.client_name,
+        recipient_email=recipient_email,
+        variant=payload.variant,
+        home_price=payload.home_price,
+        down_payment=payload.down_payment,
+        annual_rate_percent=payload.annual_rate_percent,
+        term_years=payload.term_years,
+        annual_taxes=payload.annual_taxes,
+        annual_insurance=payload.annual_insurance,
+        monthly_pmi=payload.monthly_pmi,
+        monthly_hoa=payload.monthly_hoa,
+        fixed30_rate=payload.fixed30_rate,
+        arm5_rate=payload.arm5_rate,
+        arm7_rate=payload.arm7_rate,
+        arm10_rate=payload.arm10_rate,
+        current_loan_balance=payload.current_loan_balance,
+        current_rate_percent=payload.current_rate_percent,
+        current_term_years=payload.current_term_years,
+        current_monthly_payment=payload.current_monthly_payment,
+    )
+    draft = save_email_draft(
+        db,
+        draft_id=None,
+        to_email=recipient_email,
+        subject=f"{payload.title} proposal",
+        body=(
+            f"Hi {greeting_name},\n\n"
+            "Attached is the financing proposal we discussed. It includes the primary scenario plus a side-by-side fixed and ARM comparison so you can review the structure clearly.\n\n"
+            "Let me know if you want me to revise the assumptions or add another option.\n"
+        ).strip(),
+        tone="professional and concise",
+        related_entity_type=context.get("entity_type"),
+        related_entity_id=context.get("entity_id"),
+    )
+    link_proposal_sheet_to_draft(db, proposal.proposal_id, draft["id"])
+    sent = send_email_draft(db, draft["id"])
+    return ToolExecutionResult(
+        tool_name="sendProposalEmail",
+        title="Proposal email sent",
+        description=f"Sent the {payload.variant} proposal to {recipient_email}.",
+        status="completed",
+        route=_mail_route(draft["id"]),
+        entity_type="email_draft",
+        entity_id=draft["id"],
+        result_payload={
+            "draft_id": draft["id"],
+            "proposal_sheet_id": proposal.proposal_id,
+            "file_name": proposal.file_name,
+            "download_url": _proposal_download_path(proposal.proposal_id),
+            "provider": sent["provider"],
+            "variant": payload.variant,
+            "workflow": {"type": "mail.draft", "draft_id": draft["id"]},
+        },
+    )
+
+
+def _handle_create_reminder(db: Session, payload: CreateTaskToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = _handle_create_task(db, payload, context)
+    return result.model_copy(update={"tool_name": "createReminder", "title": "Reminder created", "description": f"{payload.title} has been scheduled."})
+
+
+TOOLS: dict[str, ToolDefinition] = {
+    "navigateToRoute": ToolDefinition("navigateToRoute", NavigationToolInput, _handle_navigate, False),
+    "listTasks": ToolDefinition("listTasks", ListTasksToolInput, _handle_list_tasks, False),
+    "createTask": ToolDefinition("createTask", CreateTaskToolInput, _handle_create_task, True),
+    "updateTask": ToolDefinition("updateTask", UpdateTaskToolInput, _handle_update_task, True),
+    "createCalendarEvent": ToolDefinition("createCalendarEvent", CalendarEventToolInput, _handle_create_calendar_event, True),
+    "listCalendarEvents": ToolDefinition("listCalendarEvents", EmptyToolInput, _handle_list_calendar_events, False),
+    "draftEmail": ToolDefinition("draftEmail", DraftEmailToolInput, _handle_draft_email, False),
+    "replyToEmail": ToolDefinition("replyToEmail", DraftEmailToolInput, _handle_reply_to_email, False),
+    "sendEmail": ToolDefinition("sendEmail", SendEmailToolInput, _handle_send_email, True),
+    "createReminder": ToolDefinition("createReminder", CreateTaskToolInput, _handle_create_reminder, True),
+    "summarizeLead": ToolDefinition("summarizeLead", SummarizeLeadToolInput, _handle_summarize_lead, False),
+    "createLeadFollowup": ToolDefinition("createLeadFollowup", CreateLeadFollowupToolInput, _handle_create_lead_followup, False),
+    "attachNoteToContact": ToolDefinition("attachNoteToContact", AttachNoteToContactToolInput, _handle_attach_note, True),
+    "searchContacts": ToolDefinition("searchContacts", SearchContactsToolInput, _handle_search_contacts, False),
+    "searchProperties": ToolDefinition("searchProperties", SearchPropertiesToolInput, _handle_search_properties, False),
+    "calculateMortgageScenario": ToolDefinition("calculateMortgageScenario", MortgageScenarioToolInput, _handle_calculate_mortgage, False),
+    "calculateAffordability": ToolDefinition("calculateAffordability", AffordabilityToolInput, _handle_calculate_affordability, False),
+    "calculateLtv": ToolDefinition("calculateLtv", LtvToolInput, _handle_calculate_ltv, False),
+    "estimateClosingCosts": ToolDefinition("estimateClosingCosts", ClosingCostToolInput, _handle_estimate_closing_costs, False),
+    "createProposalSpreadsheet": ToolDefinition("createProposalSpreadsheet", ProposalSpreadsheetToolInput, _handle_create_proposal_spreadsheet, False),
+    "sendProposalEmail": ToolDefinition("sendProposalEmail", SendProposalEmailToolInput, _handle_send_proposal_email, True),
+}
+
+
+def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context: dict[str, Any], *, confirmed: bool = False) -> ToolExecutionResult:
+    definition = TOOLS.get(tool_name)
+    if definition is None:
+        return ToolExecutionResult(tool_name=tool_name, title="Unknown action", description=f"Tool {tool_name} is not registered.", status="failed")
+    payload = definition.input_model(**raw_input)
+    if definition.requires_confirmation and not confirmed:
+        preview_title = str(raw_input.get("title") or raw_input.get("subject") or tool_name)
+        return ToolExecutionResult(
+            tool_name=tool_name,
+            title=f"Confirm {tool_name}",
+            description=f"Review and confirm: {preview_title}",
+            status="pending_confirmation",
+            requires_confirmation=True,
+            route=normalize_route(str(raw_input.get("route"))) if raw_input.get("route") else ("/tasks" if tool_name in {"createTask", "updateTask", "createReminder"} else "/mail" if tool_name in {"sendEmail", "sendProposalEmail"} else "/calendar" if tool_name == "createCalendarEvent" else "/leads" if tool_name == "attachNoteToContact" else None),
+            result_payload={"preview": raw_input, **({
+                "workflow": {
+                    "type": "task.create",
+                    "title": raw_input.get("title"),
+                    "due_date": raw_input.get("due_date"),
+                    "priority": raw_input.get("priority"),
+                    "related_entity_type": raw_input.get("related_entity_type"),
+                    "related_entity_id": raw_input.get("related_entity_id"),
+                    "notes": raw_input.get("notes"),
+                }
+            } if tool_name in {"createTask", "createReminder"} else {
+                "workflow": {"type": "task.edit", "task_id": raw_input.get("task_id")}
+            } if tool_name == "updateTask" else {
+                "workflow": {
+                    "type": "calendar.compose",
+                    "title": raw_input.get("title"),
+                    "starts_at": raw_input.get("starts_at"),
+                    "ends_at": raw_input.get("ends_at"),
+                    "location": raw_input.get("location"),
+                    "description": raw_input.get("description"),
+                }
+            } if tool_name == "createCalendarEvent" else {
+                "workflow": {
+                    "type": "lead.note",
+                    "lead_id": raw_input.get("lead_id") or context.get("entity_id"),
+                    "note": raw_input.get("note"),
+                    "interaction_type": "note",
+                }
+            } if tool_name == "attachNoteToContact" else {
+                "workflow": {
+                    "type": "proposal.compose",
+                    "client_name": raw_input.get("client_name"),
+                    "to_email": raw_input.get("to_email"),
+                    "title": raw_input.get("title"),
+                    "variant": raw_input.get("variant"),
+                    "home_price": raw_input.get("home_price"),
+                    "down_payment": raw_input.get("down_payment"),
+                    "annual_rate_percent": raw_input.get("annual_rate_percent"),
+                    "term_years": raw_input.get("term_years"),
+                    "annual_taxes": raw_input.get("annual_taxes"),
+                    "annual_insurance": raw_input.get("annual_insurance"),
+                    "monthly_pmi": raw_input.get("monthly_pmi"),
+                    "monthly_hoa": raw_input.get("monthly_hoa"),
+                    "fixed30_rate": raw_input.get("fixed30_rate"),
+                    "arm5_rate": raw_input.get("arm5_rate"),
+                    "arm7_rate": raw_input.get("arm7_rate"),
+                    "arm10_rate": raw_input.get("arm10_rate"),
+                    "current_loan_balance": raw_input.get("current_loan_balance"),
+                    "current_rate_percent": raw_input.get("current_rate_percent"),
+                    "current_term_years": raw_input.get("current_term_years"),
+                    "current_monthly_payment": raw_input.get("current_monthly_payment"),
+                }
+            } if tool_name == "sendProposalEmail" else {
+                "workflow": {
+                    "type": "mail.compose",
+                    "to_email": raw_input.get("to_email"),
+                    "subject": raw_input.get("subject") or f"{raw_input.get('title', 'Proposal')} proposal",
+                }
+            } if tool_name == "sendEmail" else {})},
+        )
+    return definition.handler(db, payload, context)
+
+
+def tool_manifest() -> list[dict[str, Any]]:
+    descriptions = {
+        "navigateToRoute": "Navigate the app to a supported route.",
+        "listTasks": "List tasks, optionally filtered to today or status.",
+        "createTask": "Create a new task for a lead, listing, or pipeline item.",
+        "updateTask": "Update title, due date, priority, notes, or status for a task.",
+        "createCalendarEvent": "Create a calendar event in the app or connected provider.",
+        "listCalendarEvents": "List assistant-managed upcoming calendar events.",
+        "draftEmail": "Create an email draft without sending it.",
+        "replyToEmail": "Draft a reply email without sending it.",
+        "sendEmail": "Send an email through a connected provider after confirmation.",
+        "createReminder": "Create a reminder task.",
+        "summarizeLead": "Summarize a lead using CRM data.",
+        "createLeadFollowup": "Generate a follow-up draft for a lead.",
+        "attachNoteToContact": "Attach a note to a lead record.",
+        "searchContacts": "Search CRM contacts/leads.",
+        "searchProperties": "Search listings and properties.",
+        "calculateMortgageScenario": "Calculate monthly mortgage payment details for a loan scenario.",
+        "calculateAffordability": "Calculate front-end and back-end DTI affordability ratios.",
+        "calculateLtv": "Calculate loan-to-value and leverage banding.",
+        "estimateClosingCosts": "Estimate low, mid, and high closing-cost ranges.",
+        "createProposalSpreadsheet": "Create an Excel-compatible proposal sheet and attach it to an email draft.",
+        "sendProposalEmail": "Send a proposal email with the finance comparison sheet attached after confirmation.",
+    }
+    return [
+        {
+            "name": name,
+            "description": descriptions.get(name, name),
+            "requires_confirmation": definition.requires_confirmation,
+            "input_schema": definition.input_model.model_json_schema(),
+        }
+        for name, definition in TOOLS.items()
+    ]

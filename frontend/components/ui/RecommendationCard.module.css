@@ -1,0 +1,86 @@
+.card {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--card-soft-bg);
+  border: 1px solid var(--card-soft-border);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.title {
+  margin: 0;
+  font-weight: 700;
+}
+
+.reason {
+  color: var(--text-2);
+  line-height: 1.45;
+  font-size: 0.88rem;
+}
+
+.footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.meta {
+  color: var(--text-3);
+  font-size: 0.8rem;
+  text-transform: capitalize;
+}
+
+.action {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: none;
+  background: var(--accent-gradient);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+  font-size: 0.84rem;
+}
+
+.secondaryAction,
+.subtleAction {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
+  color: var(--button-secondary-text);
+  font-weight: 700;
+  cursor: pointer;
+  font-size: 0.84rem;
+}
+
+.secondaryAction {
+  border: 1px solid var(--button-secondary-border);
+  background: var(--button-secondary-bg);
+}
+
+.subtleAction {
+  border: 1px solid var(--button-secondary-border);
+  background: transparent;
+}
+
+.action:disabled,
+.secondaryAction:disabled,
+.subtleAction:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

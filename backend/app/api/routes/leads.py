@@ -1,53 +1,613 @@
-from fastapi一个重要= APIRouter, Depends, HTTPException, Security
-from sqlalchemy.orm import Session
-from typing import Optional
+from __future__ import annotations
 
-from app.schemas.leads import LeadReplyRequest, LeadReplyResponse
-from app.services.generator import generate_lead_reply
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from sqlalchemy.orm import Session
+
 from app.core.database import get_db
-from app.db import create_lead, get_all_leads, update_lead
-from app.core.security import get_current_user
+from app.db import (
+    create_task,
+    create_lead,
+    create_lead_interaction,
+    get_all_leads,
+    get_interactions_for_lead,
+    get_lead_by_id,
+    save_generation_history,
+    update_lead,
+)
+from app.schemas.leads import (
+    LeadAutomationRunResponse,
+    LeadConversionDraftGenerateRequest,
+    LeadCreateRequest,
+    LeadDraftUpdateRequest,
+    LeadFollowUpGenerateRequest,
+    LeadInboundCreateRequest,
+    LeadIntakeSourceResponse,
+    LeadInteractionCreateRequest,
+    LeadInteractionResponse,
+    LeadReplyRequest,
+    LeadReplyResponse,
+    LeadResponse,
+    ReplySuggestionRequest,
+    ReplySuggestionResponse,
+    LeadSequenceTemplateResponse,
+    LeadSequenceTemplateUpdateRequest,
+    LeadSummaryResponse,
+    LeadUpdateRequest,
+)
+from app.schemas.automation import LeadAutomationStateUpdateRequest, ReviewQueueDecisionRequest
+from app.schemas.generated_messages import GeneratedMessageResponse
+from app.schemas.recommendations import RecommendationResponse
+from app.services.generator import generate_lead_reply
+from app.services.lead_automation import run_sequence_automation
+from app.services.lead_conversion import build_conversion_snapshot, generate_conversion_draft, persist_conversion_snapshot
+from app.services.lead_intake import SOURCE_LABELS, ingest_inbound_lead, list_lead_sources
+from app.services.reply_suggestions import generate_reply_suggestions
+from app.services.lead_autosend import resolve_review_queue_item, update_lead_automation_state
+from app.services.lead_scoring import compute_next_best_action, normalize_preferences
+from app.services.lead_sequences import list_sequence_templates, serialize_sequence_template, update_sequence_template
+from app.services.webhook_security import validate_facebook_signature, validate_shared_webhook_secret
 
 
 router = APIRouter(prefix="/leads", tags=["leads"])
 
 
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _serialize_interaction(interaction) -> LeadInteractionResponse:
+    return LeadInteractionResponse(
+        id=interaction.id,
+        lead_id=interaction.lead_id,
+        interaction_type=interaction.interaction_type,
+        direction=interaction.direction or "internal",
+        channel=interaction.channel or "note",
+        content=interaction.content,
+        metadata=interaction.interaction_metadata or {},
+        created_at=_iso(interaction.created_at) or datetime.now(timezone.utc).isoformat(),
+    )
+
+
+VALID_STAGES = {"new", "contacted", "qualified", "nurturing", "appointment_set", "active_buyer", "active_seller", "touring", "offer", "closed", "lost"}
+
+
+def _serialize_lead(lead, interactions=None) -> LeadResponse:
+    stage = lead.status if lead.status in VALID_STAGES else "new"
+    interaction_items = interactions or []
+    snapshot = build_conversion_snapshot(lead, interaction_items)
+    next_best_action = compute_next_best_action(
+        name=lead.lead_name,
+        stage=stage,
+        next_follow_up_at=lead.next_follow_up_at,
+        heat_score=snapshot.score_category,
+    )
+    return LeadResponse(
+        id=lead.id,
+        name=lead.lead_name,
+        phone=lead.phone,
+        email=lead.email,
+        budget=lead.budget,
+        preferences=normalize_preferences(lead.preferences),
+        stage=stage,
+        heat_score=snapshot.score_category,
+        notes=lead.notes,
+        property_address=lead.property_address,
+        source=lead.source,
+        last_contacted_at=_iso(lead.last_contacted_at),
+        next_follow_up_at=_iso(lead.next_follow_up_at),
+        next_best_action=next_best_action,
+        created_at=_iso(lead.created_at) or datetime.now(timezone.utc).isoformat(),
+        updated_at=_iso(lead.updated_at),
+        latest_reply=lead.reply,
+        latest_message_preview=snapshot.latest_message_preview,
+        unread_count=snapshot.unread_count,
+        reply_needed=snapshot.reply_needed,
+        ai_summary=snapshot.ai_summary,
+        tags=snapshot.tags,
+        qualification_summary=snapshot.qualification,
+        score_details={"category": snapshot.score_category, "value": snapshot.score_value, "reason": snapshot.score_reason},
+        next_best_actions=snapshot.next_best_actions,
+        follow_up_sequence=snapshot.follow_up_sequence,
+        appointment_intent=snapshot.appointment_intent,
+        conversation_messages=snapshot.conversation_messages,
+        interactions=[_serialize_interaction(item) for item in interaction_items],
+        recommendations=[
+            RecommendationResponse(
+                id=f"lead-{lead.id}-action",
+                title=next_best_action,
+                reason=snapshot.score_reason,
+                priority="high" if snapshot.score_category == "hot" else "medium",
+                related_entity_type="lead",
+                related_entity_id=lead.id,
+                cta_label="Open lead",
+            )
+        ],
+        followup_drafts=[GeneratedMessageResponse(**draft) for draft in (lead.followup_drafts or [])],
+    )
+
+
+def _serialize_preferences_for_storage(value):
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return ", ".join(item.strip() for item in value if item and item.strip())
+    return value
+
+
+@router.get("/intake/sources", response_model=list[LeadIntakeSourceResponse])
+def get_lead_intake_sources():
+    return [LeadIntakeSourceResponse(**item) for item in list_lead_sources()]
+
+
+@router.post("/intake", response_model=LeadResponse)
+def ingest_lead_route(request: LeadInboundCreateRequest, db: Session = Depends(get_db)):
+    lead = ingest_inbound_lead(
+        db,
+        source=request.source,
+        payload=request.payload,
+        sequence_template_id=request.sequence_template_id,
+    )
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead.id))
+
+
+@router.post("/webhooks/{source}", response_model=LeadResponse)
+async def ingest_source_webhook(
+    source: str,
+    request: Request,
+    sequence_template_id: str | None = Query(default="new-lead-speed-to-lead"),
+    x_webhook_secret: str | None = Header(default=None),
+    x_hub_signature_256: str | None = Header(default=None),
+    db: Session = Depends(get_db),
+):
+    normalized_source = source.strip().lower()
+    if normalized_source not in {key for key in SOURCE_LABELS if key != "manual"}:
+        raise HTTPException(status_code=404, detail="Unsupported lead source")
+    raw_body = await request.body()
+    if normalized_source == "facebook":
+        validate_facebook_signature(x_hub_signature_256, raw_body)
+    else:
+        validate_shared_webhook_secret(x_webhook_secret)
+    payload = await request.json()
+    lead = ingest_inbound_lead(
+        db,
+        source=normalized_source,
+        payload=payload,
+        sequence_template_id=sequence_template_id,
+    )
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead.id))
+
+
+@router.get("/sequence-templates", response_model=list[LeadSequenceTemplateResponse])
+def get_sequence_templates(db: Session = Depends(get_db)):
+    return [LeadSequenceTemplateResponse(**serialize_sequence_template(item)) for item in list_sequence_templates(db)]
+
+
+@router.put("/sequence-templates/{template_id}", response_model=LeadSequenceTemplateResponse)
+def update_sequence_template_route(template_id: str, request: LeadSequenceTemplateUpdateRequest, db: Session = Depends(get_db)):
+    template = update_sequence_template(db, template_id, request.model_dump(exclude_none=True))
+    if template is None:
+        raise HTTPException(status_code=404, detail="Sequence template not found")
+    return LeadSequenceTemplateResponse(**serialize_sequence_template(template))
+
+
+@router.post("/automation/run", response_model=LeadAutomationRunResponse)
+def run_lead_automation(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+    return LeadAutomationRunResponse(**run_sequence_automation(db, limit=limit))
+
+
+@router.put("/{lead_id}/automation-state", response_model=LeadResponse)
+def update_lead_automation_state_route(lead_id: int, request: LeadAutomationStateUpdateRequest, db: Session = Depends(get_db)):
+    try:
+        lead = update_lead_automation_state(
+            db,
+            lead_id=lead_id,
+            enabled=request.enabled,
+            force_manual=request.force_manual,
+            require_review=request.require_review,
+            pause_reason=request.pause_reason,
+            automation_mode=request.automation_mode,
+            sequence_template_id=request.sequence_template_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id))
+
+
+@router.post("/{lead_id}/followup-drafts/{draft_id}/review", response_model=LeadResponse)
+def resolve_review_queue_item_route(
+    lead_id: int,
+    draft_id: str,
+    request: ReviewQueueDecisionRequest,
+    db: Session = Depends(get_db),
+):
+    try:
+        resolved = resolve_review_queue_item(db, lead_id=lead_id, draft_id=draft_id, action=request.action, provider=request.provider)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    lead = resolved["lead"]
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id))
+
+
+@router.get("/", response_model=list[LeadSummaryResponse])
+def list_leads(
+    stage: str | None = Query(default=None),
+    search: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+):
+    leads = get_all_leads(db)
+    filtered = []
+    for lead in leads:
+        if stage and lead.status != stage:
+            continue
+        if search:
+            needle = search.lower().strip()
+            haystack = " ".join(filter(None, [lead.lead_name, lead.email, lead.property_address, lead.preferences or ""])).lower()
+            if needle not in haystack:
+                continue
+        filtered.append(lead)
+
+    responses = []
+    for lead in filtered:
+        interactions = get_interactions_for_lead(db, lead.id)
+        snapshot = build_conversion_snapshot(lead, interactions)
+        responses.append(
+            LeadSummaryResponse(
+            id=lead.id,
+            name=lead.lead_name,
+            phone=lead.phone,
+            email=lead.email,
+            budget=lead.budget,
+            preferences=normalize_preferences(lead.preferences),
+            stage=lead.status if lead.status in VALID_STAGES else "new",
+            heat_score=snapshot.score_category,
+            notes=lead.notes,
+            property_address=lead.property_address,
+            source=lead.source,
+            last_contacted_at=_iso(lead.last_contacted_at),
+            next_follow_up_at=_iso(lead.next_follow_up_at),
+            next_best_action=compute_next_best_action(
+                name=lead.lead_name,
+                stage=lead.status,
+                next_follow_up_at=lead.next_follow_up_at,
+                heat_score=snapshot.score_category,
+            ),
+            created_at=_iso(lead.created_at) or datetime.now(timezone.utc).isoformat(),
+            latest_message_preview=snapshot.latest_message_preview,
+            unread_count=snapshot.unread_count,
+            reply_needed=snapshot.reply_needed,
+            ai_summary=snapshot.ai_summary,
+            tags=snapshot.tags,
+            score_details={
+                "category": snapshot.score_category,
+                "value": snapshot.score_value,
+                "reason": snapshot.score_reason,
+            },
+        )
+        )
+    return responses
+
+
+@router.post("/", response_model=LeadResponse)
+def create_lead_route(request: LeadCreateRequest, db: Session = Depends(get_db)):
+    payload = {
+        "lead_name": request.name,
+        "lead_message": request.lead_message,
+        "property_address": request.property_address or "",
+        "agent_name": request.agent_name,
+        "email": request.email,
+        "status": request.stage,
+        "source": request.source,
+        "budget": request.budget,
+        "phone": request.phone,
+        "preferences": _serialize_preferences_for_storage(request.preferences),
+        "notes": request.notes,
+        "last_contacted_at": request.last_contacted_at,
+        "next_follow_up_at": request.next_follow_up_at,
+        "reply": request.reply,
+    }
+    lead = create_lead(db, payload)
+    snapshot = build_conversion_snapshot(lead, [])
+    persist_conversion_snapshot(lead, snapshot)
+    db.commit()
+    db.refresh(lead)
+    return _serialize_lead(lead)
+
+
+@router.get("/{lead_id}", response_model=LeadResponse)
+def get_lead_route(lead_id: int, db: Session = Depends(get_db)):
+    lead = get_lead_by_id(db, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id))
+
+
+@router.put("/{lead_id}", response_model=LeadResponse)
+def update_lead_route(lead_id: int, request: LeadUpdateRequest, db: Session = Depends(get_db)):
+    payload = request.model_dump(exclude_none=True)
+    if "name" in payload:
+        payload["lead_name"] = payload.pop("name")
+    if "stage" in payload:
+        payload["status"] = payload.pop("stage")
+    if "preferences" in payload:
+        payload["preferences"] = _serialize_preferences_for_storage(payload["preferences"])
+    lead = update_lead(db, lead_id, payload)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    snapshot = build_conversion_snapshot(lead, get_interactions_for_lead(db, lead_id))
+    persist_conversion_snapshot(lead, snapshot)
+    db.commit()
+    db.refresh(lead)
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id))
+
+
+@router.post("/{lead_id}/interactions", response_model=LeadInteractionResponse)
+def add_lead_interaction_route(lead_id: int, request: LeadInteractionCreateRequest, db: Session = Depends(get_db)):
+    lead = get_lead_by_id(db, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    interaction = create_lead_interaction(
+        db,
+        {
+            "lead_id": lead_id,
+            "interaction_type": request.interaction_type,
+            "direction": request.direction,
+            "channel": request.channel or ("email" if request.interaction_type == "email" else "call" if request.interaction_type == "call" else "text" if request.interaction_type == "note" and request.direction != "internal" else "note"),
+            "content": request.content,
+            "interaction_metadata": request.metadata,
+        },
+    )
+    updated_lead = get_lead_by_id(db, lead_id)
+    if updated_lead is not None:
+        if request.direction == "inbound":
+            updated_lead.last_inbound_at = datetime.now(timezone.utc)
+        elif request.direction == "outbound":
+            updated_lead.last_contacted_at = datetime.now(timezone.utc)
+        snapshot = build_conversion_snapshot(updated_lead, get_interactions_for_lead(db, lead_id))
+        persist_conversion_snapshot(updated_lead, snapshot)
+        db.commit()
+    return _serialize_interaction(interaction)
+
+
+@router.post("/{lead_id}/draft-follow-up", response_model=LeadReplyResponse)
+def draft_follow_up_route(lead_id: int, db: Session = Depends(get_db)):
+    lead = get_lead_by_id(db, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    reply = generate_lead_reply(
+        LeadReplyRequest(
+            lead_name=lead.lead_name,
+            lead_message=lead.lead_message or "Following up on your interest.",
+            property_address=lead.property_address or "the property",
+            agent_name=lead.agent_name or "Agent",
+            email=lead.email,
+            source=lead.source,
+            status=lead.status,
+            budget=lead.budget,
+            phone=lead.phone,
+            preferences=_serialize_preferences_for_storage(lead.preferences),
+            notes=lead.notes,
+            next_follow_up_at=lead.next_follow_up_at,
+        )
+    )
+    drafts = list(lead.followup_drafts or [])
+    drafts.append(
+        GeneratedMessageResponse(
+            id=f"lead-draft-{uuid4().hex[:10]}",
+            type="followup",
+            subject=f"Follow-up for {lead.lead_name}",
+            body=reply,
+            tone="warm",
+            channel="email",
+            template="follow_up",
+            status="draft",
+        ).model_dump()
+    )
+    lead.followup_drafts = drafts
+    lead.reply = reply
+    lead.last_contacted_at = datetime.now(timezone.utc)
+    snapshot = build_conversion_snapshot(lead, get_interactions_for_lead(db, lead_id))
+    persist_conversion_snapshot(lead, snapshot)
+    db.commit()
+    db.refresh(lead)
+    save_generation_history("lead", {"lead_id": lead.id}, {"reply": reply})
+    return LeadReplyResponse(id=lead.id, reply=reply)
+
+
+@router.post("/{lead_id}/followup-drafts/generate", response_model=GeneratedMessageResponse)
+def generate_follow_up_draft_route(
+    lead_id: int,
+    request: LeadFollowUpGenerateRequest,
+    db: Session = Depends(get_db),
+):
+    lead = get_lead_by_id(db, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    reply = generate_lead_reply(
+        LeadReplyRequest(
+            lead_name=lead.lead_name,
+            lead_message=lead.lead_message or "Following up on your interest.",
+            property_address=lead.property_address or "the property",
+            agent_name=lead.agent_name or "Agent",
+            email=lead.email,
+            source=lead.source,
+            status=lead.status,
+            budget=lead.budget,
+            phone=lead.phone,
+            preferences=_serialize_preferences_for_storage(lead.preferences),
+            notes=f"{lead.notes or ''}\nTone: {request.tone}".strip(),
+            next_follow_up_at=lead.next_follow_up_at,
+        )
+    )
+    draft = GeneratedMessageResponse(
+        id=f"lead-draft-{uuid4().hex[:10]}",
+        type="followup",
+        subject=f"{request.tone.title()} follow-up for {lead.lead_name}",
+        body=reply,
+        tone=request.tone,
+        channel="email",
+        template="follow_up",
+        status="draft",
+    )
+    drafts = list(lead.followup_drafts or [])
+    drafts.append(draft.model_dump())
+    lead.followup_drafts = drafts
+    lead.reply = reply
+    lead.last_contacted_at = datetime.now(timezone.utc)
+    snapshot = build_conversion_snapshot(lead, get_interactions_for_lead(db, lead_id))
+    persist_conversion_snapshot(lead, snapshot)
+    db.commit()
+    db.refresh(lead)
+    save_generation_history("lead", {"lead_id": lead.id, "tone": request.tone}, draft.model_dump())
+    return draft
+
+
+@router.post("/{lead_id}/smart-drafts/generate", response_model=GeneratedMessageResponse)
+def generate_smart_draft_route(
+    lead_id: int,
+    request: LeadConversionDraftGenerateRequest,
+    db: Session = Depends(get_db),
+):
+    lead = get_lead_by_id(db, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    interactions = get_interactions_for_lead(db, lead_id)
+    snapshot = build_conversion_snapshot(lead, interactions)
+    draft = generate_conversion_draft(
+        lead=lead,
+        snapshot=snapshot,
+        channel=request.channel,
+        tone=request.tone,
+        draft_kind=request.draft_kind,
+    )
+    drafts = list(lead.followup_drafts or [])
+    drafts.append(draft.model_dump())
+    lead.followup_drafts = drafts
+    persist_conversion_snapshot(lead, snapshot)
+    db.commit()
+    db.refresh(lead)
+    return draft
+
+
+@router.post("/{lead_id}/reply-suggestions", response_model=list[ReplySuggestionResponse])
+def generate_reply_suggestions_route(
+    lead_id: int,
+    request: ReplySuggestionRequest,
+    db: Session = Depends(get_db),
+):
+    lead = get_lead_by_id(db, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    interactions = get_interactions_for_lead(db, lead_id)
+    snapshot = build_conversion_snapshot(lead, interactions)
+    return generate_reply_suggestions(lead=lead, snapshot=snapshot, request=request)
+
+
+@router.get("/{lead_id}/followup-drafts", response_model=list[GeneratedMessageResponse])
+def list_follow_up_drafts_route(lead_id: int, db: Session = Depends(get_db)):
+    lead = get_lead_by_id(db, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    return [GeneratedMessageResponse(**draft) for draft in (lead.followup_drafts or [])]
+
+
+@router.put("/{lead_id}/followup-drafts/{draft_id}", response_model=GeneratedMessageResponse)
+def update_follow_up_draft_route(
+    lead_id: int,
+    draft_id: str,
+    request: LeadDraftUpdateRequest,
+    db: Session = Depends(get_db),
+):
+    lead = get_lead_by_id(db, lead_id)
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    drafts = list(lead.followup_drafts or [])
+    updated_draft = None
+    for index, draft in enumerate(drafts):
+        if draft.get("id") != draft_id:
+            continue
+        if request.subject is not None:
+            draft["subject"] = request.subject
+        if request.body is not None:
+            draft["body"] = request.body
+        if request.tone is not None:
+            draft["tone"] = request.tone
+        if request.status is not None:
+            draft["status"] = request.status
+        drafts[index] = draft
+        updated_draft = draft
+        break
+
+    if updated_draft is None:
+        raise HTTPException(status_code=404, detail="Follow-up draft not found")
+
+    lead.followup_drafts = drafts
+    if request.status == "sent-ready":
+        lead.reply = updated_draft["body"]
+    if request.status == "sent":
+        lead.reply = updated_draft["body"]
+        lead.last_contacted_at = datetime.now(timezone.utc)
+        draft_channel = (updated_draft.get("channel") or "email").lower()
+        if request.log_interaction:
+            create_lead_interaction(
+                db,
+                {
+                    "lead_id": lead.id,
+                    "interaction_type": "email" if draft_channel == "email" else "note",
+                    "direction": "outbound",
+                    "channel": "email" if draft_channel == "email" else "text",
+                    "content": updated_draft["body"],
+                    "interaction_metadata": {"draft_id": draft_id},
+                },
+            )
+        if lead.next_follow_up_at is None:
+            create_task(
+                db,
+                {
+                    "title": f"Check back with {lead.lead_name}",
+                    "due_date": datetime.now(timezone.utc) + timedelta(days=3),
+                    "priority": "medium",
+                    "status": "open",
+                    "related_entity_type": "lead",
+                    "related_entity_id": lead.id,
+                    "notes": "Auto-created after logging the outbound follow-up as sent.",
+                },
+            )
+    db.commit()
+    db.refresh(lead)
+    return GeneratedMessageResponse(**updated_draft)
+
+
 @router.post("/reply", response_model=LeadReplyResponse)
 def reply_to_lead(request: LeadReplyRequest, db: Session = Depends(get_db)):
-    """Generate reply to a lead and save to database."""
     reply = generate_lead_reply(request)
-
-    # Save to database
-    lead_data = {
+    payload = {
         "lead_name": request.lead_name,
         "lead_message": request.lead_message,
         "property_address": request.property_address,
         "agent_name": request.agent_name,
+        "email": request.email,
+        "status": request.status,
+        "source": request.source,
+        "budget": request.budget,
+        "phone": request.phone,
+        "preferences": _serialize_preferences_for_storage(request.preferences),
+        "notes": request.notes,
+        "next_follow_up_at": request.next_follow_up_at,
+        "last_contacted_at": datetime.now(timezone.utc),
         "reply": reply,
     }
-    db_lead = create_lead(db, lead_data)
-
-    response = LeadReplyResponse(
-        id=db_lead.id,
-        reply=reply,
-    )
-
-    return response
-
-
-@router.get("/")
-def list_leads(db: Session = Depends(get_db)):
-    """Get all leads."""
-    leads = get_all_leads(db)
-    return leads
-
-
-@router.put("/{lead_id}")
-def update_lead_route(lead_id: int, updates: dict, db: Session = Depends(get_db), current_user: Optional[dict] = Security(get_current_user)):
-    """Update a lead."""
-    # TODO: Add proper authorization check - for now we'll allow all updates
-    # In a real implementation, you would verify that the user has permission to update this lead
-    result = update_lead(db, lead_id, updates)
-    if result is None:
-        raise HTTPException(status_code=404, detail="Lead not found")
-    return result
+    lead = create_lead(db, payload)
+    create_lead_interaction(db, {"lead_id": lead.id, "interaction_type": "email", "content": reply})
+    snapshot = build_conversion_snapshot(lead, get_interactions_for_lead(db, lead.id))
+    persist_conversion_snapshot(lead, snapshot)
+    db.commit()
+    save_generation_history("lead", request.model_dump(), {"id": lead.id, "reply": reply})
+    return LeadReplyResponse(id=lead.id, reply=reply)

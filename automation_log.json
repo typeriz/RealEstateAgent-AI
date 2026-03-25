@@ -1,0 +1,306 @@
+[
+  {
+    "id": "auto-9fddac991428",
+    "event_type": "sla-task-created",
+    "title": "SLA task created for Morgan Lee",
+    "summary": "Make first contact with Morgan Lee was generated with a due window of 4 hours.",
+    "severity": "info",
+    "created_at": "2026-03-24T09:11:10.656962+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "17",
+    "action_path": "/leads/17",
+    "metadata": {},
+    "dedupe_key": "sla-task-lead-sla-17-new"
+  },
+  {
+    "id": "auto-0a1bac405b76",
+    "event_type": "recommendation-suppressed",
+    "title": "Suppressed recommendation: Task overdue",
+    "summary": "This recommendation is currently suppressed and will stay out of the queue until its suppression window expires.",
+    "severity": "info",
+    "created_at": "2026-03-24T09:11:11.972479+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "4",
+    "action_path": "/leads/4",
+    "metadata": {},
+    "dedupe_key": "suppressed-notification-task-overdue-21"
+  },
+  {
+    "id": "auto-45df649ea219",
+    "event_type": "recurring-successor",
+    "title": "Recurring task created",
+    "summary": "A new daily successor was created for 'Daily nurture follow-up'.",
+    "severity": "info",
+    "created_at": "2026-03-24T09:11:12.156463+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "1",
+    "action_path": "/tasks",
+    "metadata": {},
+    "dedupe_key": "recurring-42-daily"
+  },
+  {
+    "id": "auto-c1cf319ec40b",
+    "event_type": "sla-hold",
+    "title": "SLA automation held",
+    "summary": "New SLA tasks were held because the current time is inside quiet hours or a blocked automation window.",
+    "severity": "info",
+    "created_at": "2026-03-24T09:11:12.356115+00:00",
+    "related_entity_type": null,
+    "related_entity_id": null,
+    "action_path": null,
+    "metadata": {},
+    "dedupe_key": "sla-hold-2026032409"
+  },
+  {
+    "id": "auto-307e0c57f66c",
+    "event_type": "worker-cycle",
+    "title": "Automation cycle started",
+    "summary": "Background automation is refreshing watches and evaluating SLA workflow.",
+    "severity": "info",
+    "created_at": "2026-03-24T09:11:12.373766+00:00",
+    "related_entity_type": null,
+    "related_entity_id": null,
+    "action_path": null,
+    "metadata": {},
+    "dedupe_key": "worker-cycle-202603240911"
+  },
+  {
+    "id": "auto-3f817de901fe",
+    "event_type": "sla-task-created",
+    "title": "SLA task created for Quiet Hours Lead",
+    "summary": "Make first contact with Quiet Hours Lead was generated with a due window of 4 hours.",
+    "severity": "info",
+    "created_at": "2026-03-24T09:11:12.383112+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "18",
+    "action_path": "/leads/18",
+    "metadata": {},
+    "dedupe_key": "sla-task-lead-sla-18-new"
+  },
+  {
+    "id": "auto-0f897d835f85",
+    "event_type": "worker-cycle",
+    "title": "Automation cycle started",
+    "summary": "Background automation is refreshing watches, evaluating SLA workflow, and executing lead sequences.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:27.793113+00:00",
+    "related_entity_type": null,
+    "related_entity_id": null,
+    "action_path": null,
+    "metadata": {},
+    "dedupe_key": "worker-cycle-202603251532"
+  },
+  {
+    "id": "auto-9c211898cf04",
+    "event_type": "lead-sequence-decision",
+    "title": "Lead automation evaluated",
+    "summary": "This touchpoint needs agent review before it sends.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:28.362820+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "64",
+    "action_path": "/leads/64",
+    "metadata": {
+      "sequence_step": "Immediate first response",
+      "draft_id": "lead-draft-93efa9d729",
+      "decision": "review_required",
+      "reasons": [
+        "financing_sensitive"
+      ],
+      "mode": "review_before_send",
+      "strategy": "follow_up"
+    },
+    "dedupe_key": null
+  },
+  {
+    "id": "auto-d8e08e936867",
+    "event_type": "automation-review-required",
+    "title": "Lead automation held",
+    "summary": "Taylor Followup: This touchpoint needs agent review before it sends.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:28.363826+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "64",
+    "action_path": "/leads/64",
+    "metadata": {
+      "reasons": [
+        "financing_sensitive"
+      ],
+      "draft_id": "lead-draft-93efa9d729",
+      "mode": "review_before_send"
+    },
+    "dedupe_key": "lead-hold-64-review_required"
+  },
+  {
+    "id": "auto-5fc288f224e2",
+    "event_type": "lead-sequence-decision",
+    "title": "Lead automation evaluated",
+    "summary": "Review-before-send mode queued this for approval.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:28.371533+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "65",
+    "action_path": "/leads/65",
+    "metadata": {
+      "sequence_step": "Immediate first response",
+      "draft_id": "lead-draft-cef4bf07e4",
+      "decision": "review_required",
+      "reasons": [],
+      "mode": "review_before_send",
+      "strategy": "follow_up"
+    },
+    "dedupe_key": null
+  },
+  {
+    "id": "auto-7cb3d93c0195",
+    "event_type": "automation-review-required",
+    "title": "Lead automation held",
+    "summary": "Avery Buyer: Review-before-send mode queued this for approval.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:28.373763+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "65",
+    "action_path": "/leads/65",
+    "metadata": {
+      "reasons": [],
+      "draft_id": "lead-draft-cef4bf07e4",
+      "mode": "review_before_send"
+    },
+    "dedupe_key": "lead-hold-65-review_required"
+  },
+  {
+    "id": "auto-9f1e223f2600",
+    "event_type": "lead-sequence-decision",
+    "title": "Lead automation evaluated",
+    "summary": "Review-before-send mode queued this for approval.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:28.382424+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "66",
+    "action_path": "/leads/66",
+    "metadata": {
+      "sequence_step": "Immediate first response",
+      "draft_id": "lead-draft-7ce58d8c86",
+      "decision": "review_required",
+      "reasons": [],
+      "mode": "review_before_send",
+      "strategy": "follow_up"
+    },
+    "dedupe_key": null
+  },
+  {
+    "id": "auto-f000a7bc72cd",
+    "event_type": "automation-review-required",
+    "title": "Lead automation held",
+    "summary": "Jordan Zillow: Review-before-send mode queued this for approval.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:28.382424+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "66",
+    "action_path": "/leads/66",
+    "metadata": {
+      "reasons": [],
+      "draft_id": "lead-draft-7ce58d8c86",
+      "mode": "review_before_send"
+    },
+    "dedupe_key": "lead-hold-66-review_required"
+  },
+  {
+    "id": "auto-82e26b30bd01",
+    "event_type": "lead-sequence-decision",
+    "title": "Lead automation evaluated",
+    "summary": "This touchpoint needs agent review before it sends.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:30.669229+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "67",
+    "action_path": "/leads/67",
+    "metadata": {
+      "sequence_step": "Immediate first response",
+      "draft_id": "lead-draft-0df8bf1df4",
+      "decision": "review_required",
+      "reasons": [
+        "financing_sensitive"
+      ],
+      "mode": "review_before_send",
+      "strategy": "follow_up"
+    },
+    "dedupe_key": null
+  },
+  {
+    "id": "auto-ce3d4c4b1c67",
+    "event_type": "automation-review-required",
+    "title": "Lead automation held",
+    "summary": "Morgan Financing: This touchpoint needs agent review before it sends.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:30.669744+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "67",
+    "action_path": "/leads/67",
+    "metadata": {
+      "reasons": [
+        "financing_sensitive"
+      ],
+      "draft_id": "lead-draft-0df8bf1df4",
+      "mode": "review_before_send"
+    },
+    "dedupe_key": "lead-hold-67-review_required"
+  },
+  {
+    "id": "auto-bd647362afb1",
+    "event_type": "lead-sequence-decision",
+    "title": "Lead automation evaluated",
+    "summary": "This touchpoint needs agent review before it sends.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:30.831772+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "68",
+    "action_path": "/leads/68",
+    "metadata": {
+      "sequence_step": "Immediate first response",
+      "draft_id": "lead-draft-287e8bcd4d",
+      "decision": "review_required",
+      "reasons": [
+        "financing_sensitive"
+      ],
+      "mode": "review_before_send",
+      "strategy": "follow_up"
+    },
+    "dedupe_key": null
+  },
+  {
+    "id": "auto-62d585296329",
+    "event_type": "automation-review-required",
+    "title": "Lead automation held",
+    "summary": "Queue Review Lead: This touchpoint needs agent review before it sends.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:30.833955+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "68",
+    "action_path": "/leads/68",
+    "metadata": {
+      "reasons": [
+        "financing_sensitive"
+      ],
+      "draft_id": "lead-draft-287e8bcd4d",
+      "mode": "review_before_send"
+    },
+    "dedupe_key": "lead-hold-68-review_required"
+  },
+  {
+    "id": "auto-d536a86e8a0a",
+    "event_type": "review-queue-action",
+    "title": "Automation review item updated",
+    "summary": "Discard for Queue Review Lead.",
+    "severity": "info",
+    "created_at": "2026-03-25T15:32:30.952359+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "68",
+    "action_path": "/leads/68",
+    "metadata": {
+      "draft_id": "lead-draft-287e8bcd4d",
+      "action": "discard"
+    },
+    "dedupe_key": null
+  }
+]

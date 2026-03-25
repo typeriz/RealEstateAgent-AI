@@ -8,9 +8,9 @@ router = APIRouter(prefix="/history", tags=["history"])
 
 
 @router.get("/recent", response_model=List[GenerationHistoryEntry])
-def get_recent_history_endpoint(limit: int = 10):
+def get_recent_history_endpoint(limit: int = 10, kind: str | None = None, search: str | None = None):
     """Get recent generation history entries"""
-    return get_recent_history(limit=limit)
+    return get_recent_history(limit=limit, kind=kind, search=search)
 
 
 @router.get("/listings", response_model=List[GenerationHistoryEntry])

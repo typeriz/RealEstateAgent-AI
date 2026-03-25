@@ -1,0 +1,12 @@
+[
+  {
+    "id": "a9f66109823e",
+    "name": "Hot LA Inventory",
+    "route": "workspace",
+    "filters": {
+      "cityFilter": "Los Angeles",
+      "filter": "available"
+    },
+    "created_at": "2026-03-24T05:04:39.689024+00:00"
+  }
+]

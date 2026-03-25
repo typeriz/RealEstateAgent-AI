@@ -1,0 +1,275 @@
+from datetime import datetime, timezone
+
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.api.routes import integrations as integrations_route
+from app.core.config import settings
+from app.models.integration_connection import IntegrationConnection
+from app.core.database import SessionLocal
+from app.services import mail_integrations
+
+
+client = TestClient(app)
+
+
+def test_mail_integrations_reports_connected_provider():
+    with SessionLocal() as db:
+        db.query(IntegrationConnection).delete()
+        db.add(
+            IntegrationConnection(
+                provider="gmail",
+                account_email="agent@example.com",
+                access_token="token",
+                refresh_token="refresh",
+                token_type="Bearer",
+                scopes="gmail.readonly",
+                is_active=True,
+                created_at=datetime.now(timezone.utc),
+                updated_at=datetime.now(timezone.utc),
+            )
+        )
+        db.commit()
+
+    response = client.get("/api/integrations/mail")
+
+    assert response.status_code == 200
+    payload = response.json()
+    gmail = next(item for item in payload["providers"] if item["provider"] == "gmail")
+    assert gmail["connected"] is True
+    assert gmail["account_email"] == "agent@example.com"
+
+    with SessionLocal() as db:
+        db.query(IntegrationConnection).delete()
+        db.commit()
+
+
+def test_mail_callback_redirects_after_token_exchange(monkeypatch):
+    state = mail_integrations.sign_state({"provider": "gmail", "target": "http://127.0.0.1:3000/mail"})
+
+    monkeypatch.setattr(integrations_route, "exchange_code_for_token", lambda provider, code: {"access_token": "abc", "refresh_token": "xyz"})
+    monkeypatch.setattr(integrations_route, "upsert_connection", lambda db, provider, token_payload: None)
+
+    response = client.get(f"/api/integrations/mail/gmail/callback?code=sample-code&state={state}", follow_redirects=False)
+
+    assert response.status_code == 302
+    assert response.headers["location"] == "http://127.0.0.1:3000/mail?provider=gmail&status=connected"
+
+
+def test_mail_draft_save_and_send(monkeypatch):
+    saved_response = client.post(
+        "/api/integrations/mail/drafts",
+        json={"to_email": "client@example.com", "subject": "Test send", "body": "Hello from the app"},
+    )
+    assert saved_response.status_code == 200
+    draft_id = saved_response.json()["id"]
+
+    monkeypatch.setattr(
+        integrations_route,
+        "send_email_draft",
+        lambda db, draft_id, provider=None: {
+            "draft": {
+                "id": draft_id,
+                "to_email": "client@example.com",
+                "subject": "Test send",
+                "body": "Hello from the app",
+                "tone": None,
+                "status": "sent",
+                "related_entity_type": None,
+                "related_entity_id": None,
+                "created_at": None,
+                "updated_at": None,
+            },
+            "provider": "gmail",
+            "account_email": "agent@example.com",
+            "external_id": "abc123",
+            "web_link": "https://mail.google.com",
+        },
+    )
+
+    send_response = client.post(f"/api/integrations/mail/drafts/{draft_id}/send")
+    assert send_response.status_code == 200
+    payload = send_response.json()
+    assert payload["provider"] == "gmail"
+    assert payload["draft"]["status"] == "sent"
+
+
+def test_calendar_event_create(monkeypatch):
+    monkeypatch.setattr(
+        integrations_route,
+        "create_calendar_event",
+        lambda db, title, starts_at, ends_at=None, description=None, location=None, provider=None: {
+            "provider": "gmail",
+            "account_email": "agent@example.com",
+            "event": {
+                "id": "evt-1",
+                "title": title,
+                "starts_at": starts_at.isoformat(),
+                "ends_at": ends_at.isoformat() if ends_at else starts_at.isoformat(),
+                "location": location,
+                "web_link": "https://calendar.google.com",
+            },
+        },
+    )
+
+    response = client.post(
+        "/api/integrations/calendar/events",
+        json={
+            "title": "Showing",
+            "starts_at": "2026-03-25T10:00:00+00:00",
+            "ends_at": "2026-03-25T11:00:00+00:00",
+            "location": "123 Main St",
+            "description": "Property tour",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"] == "gmail"
+    assert payload["event"]["id"] == "evt-1"
+
+
+def test_mail_proposal_download():
+    session_response = client.post("/api/assistant/sessions", json={"route": "/finance"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Create a proposal spreadsheet for borrower@example.com for $700000 with 20% down at 6.1%",
+            "context": {"route": "/finance"},
+        },
+    )
+    assert message_response.status_code == 200
+    action = message_response.json()["actions"][0]
+    download_path = action["result_payload"]["download_url"]
+
+    draft_id = action["result_payload"]["draft_id"]
+    draft_response = client.get(f"/api/integrations/mail/drafts/{draft_id}")
+    assert draft_response.status_code == 200
+    draft_payload = draft_response.json()
+    assert draft_payload["proposal_sheets"]
+    assert draft_payload["proposal_sheets"][0]["file_name"].endswith(".xls")
+
+    download_response = client.get(download_path)
+    assert download_response.status_code == 200
+    assert "application/vnd.ms-excel" in download_response.headers["content-type"]
+    assert "Fixed and ARM Comparison" in download_response.text
+
+
+def test_create_mail_proposal_route_returns_downloads_and_optional_draft():
+    response = client.post(
+        "/api/integrations/mail/proposals",
+        json={
+            "client_name": "Jamie Client",
+            "to_email": "jamie@example.com",
+            "title": "Mortgage options",
+            "variant": "buyer",
+            "home_price": 700000,
+            "down_payment": 140000,
+            "annual_rate_percent": 6.1,
+            "term_years": 30,
+            "annual_taxes": 0,
+            "annual_insurance": 0,
+            "monthly_pmi": 0,
+            "monthly_hoa": 0,
+            "fixed30_rate": 6.1,
+            "arm5_rate": 5.4,
+            "arm7_rate": 5.6,
+            "arm10_rate": 5.8,
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["proposal_id"]
+    assert payload["draft_id"]
+    assert payload["download_url"].endswith("/download")
+    assert payload["pdf_download_url"].endswith("format=pdf")
+
+    pdf_response = client.get(payload["pdf_download_url"])
+    assert pdf_response.status_code == 200
+    assert pdf_response.headers["content-type"].startswith("application/pdf")
+    assert pdf_response.content.startswith(b"%PDF")
+
+
+def test_sms_integration_status_and_local_send():
+    status_response = client.get("/api/integrations/sms")
+    assert status_response.status_code == 200
+    status_payload = status_response.json()
+    assert status_payload["selected_provider"]
+    assert status_payload["providers"]
+
+    send_response = client.post(
+        "/api/integrations/sms/send",
+        json={"to_phone": "5551112222", "body": "Quick follow-up from the agent."},
+    )
+    assert send_response.status_code == 200
+    payload = send_response.json()
+    assert payload["provider"] in {"local", "twilio"}
+    assert payload["to_phone"] == "5551112222"
+
+
+def test_sms_inbound_sync_attaches_to_lead_timeline():
+    intake_response = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Taylor Text",
+                "phone": "5557778888",
+                "message": "Can you text me details?",
+            },
+        },
+    )
+    assert intake_response.status_code == 200
+    lead_id = intake_response.json()["id"]
+
+    inbound_response = client.post(
+        "/api/integrations/sms/inbound",
+        json={
+            "from_phone": "5557778888",
+            "body": "Yes, I can talk tomorrow after 5.",
+            "provider": "local",
+        },
+    )
+    assert inbound_response.status_code == 200
+    payload = inbound_response.json()
+    assert payload["lead_id"] == lead_id
+
+    detail_response = client.get(f"/api/leads/{lead_id}")
+    assert detail_response.status_code == 200
+    detail = detail_response.json()
+    assert any(message["channel"] == "text" and "tomorrow after 5" in message["content"] for message in detail["conversation_messages"])
+
+
+def test_twilio_webhook_status_sync_uses_shared_secret():
+    monkeypatch_secret = "shared-secret"
+    settings.lead_webhook_secret = monkeypatch_secret
+    intake_response = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Casey Callback",
+                "phone": "5551239876",
+                "message": "Text me the details.",
+            },
+        },
+    )
+    assert intake_response.status_code == 200
+    lead_id = intake_response.json()["id"]
+
+    response = client.post(
+        "/api/integrations/sms/twilio/webhook",
+        headers={"X-Webhook-Secret": monkeypatch_secret, "Content-Type": "application/x-www-form-urlencoded"},
+        data={"To": "5551239876", "MessageStatus": "delivered", "MessageSid": "SM123"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["lead_id"] == lead_id
+    assert payload["status"] == "delivered"
+    settings.lead_webhook_secret = None

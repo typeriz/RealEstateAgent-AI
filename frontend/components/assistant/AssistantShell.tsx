@@ -1,0 +1,555 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { usePathname, useRouter } from 'next/navigation';
+
+import ToastStack from '@/components/ui/ToastStack';
+import { useToastStack } from '@/hooks/useToastStack';
+import { fetchJson, sendJson, streamJsonEvents, updateJson } from '@/lib/api';
+import { dispatchAssistantWorkflow, persistAssistantWorkflow, type AssistantWorkflow } from '@/lib/assistantWorkflow';
+import { recordRecentAction } from '@/components/system/systemMemory';
+import type {
+  AssistantActionCard,
+  AssistantPreferencePayload,
+  AssistantProviderStatus,
+  AssistantSession,
+  AssistantTranscriptMessage,
+} from '@/types/dashboard';
+
+import styles from './AssistantShell.module.css';
+
+const STORAGE_KEY = 'assistant-session-id';
+
+function formatCurrency(value: unknown) {
+  const amount = typeof value === 'number' ? value : Number(value);
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 0,
+  }).format(Number.isFinite(amount) ? amount : 0);
+}
+
+function formatPercent(value: unknown, digits = 1) {
+  const amount = typeof value === 'number' ? value : Number(value);
+  return `${(Number.isFinite(amount) ? amount : 0).toFixed(digits)}%`;
+}
+
+function isFinanceAction(action: AssistantActionCard) {
+  return [
+    'calculateMortgageScenario',
+    'calculateAffordability',
+    'calculateLtv',
+    'estimateClosingCosts',
+    'createProposalSpreadsheet',
+    'sendProposalEmail',
+  ].includes(action.tool_name);
+}
+
+function financeMetrics(action: AssistantActionCard) {
+  const payload = action.result_payload || {};
+  if (action.tool_name === 'calculateMortgageScenario') {
+    return [
+      { label: 'Total Payment', value: formatCurrency(payload.total_monthly_payment) },
+      { label: 'Loan Amount', value: formatCurrency(payload.loan_amount) },
+      { label: 'Down %', value: formatPercent(payload.down_payment_percent) },
+    ];
+  }
+  if (action.tool_name === 'calculateAffordability') {
+    return [
+      { label: 'Front-End', value: formatPercent(payload.front_end_ratio) },
+      { label: 'Back-End', value: formatPercent(payload.back_end_ratio) },
+    ];
+  }
+  if (action.tool_name === 'calculateLtv') {
+    return [
+      { label: 'LTV', value: formatPercent(payload.ltv) },
+    ];
+  }
+  if (action.tool_name === 'estimateClosingCosts') {
+    return [
+      { label: 'Low', value: formatCurrency(payload.low) },
+      { label: 'Mid', value: formatCurrency(payload.mid) },
+      { label: 'High', value: formatCurrency(payload.high) },
+    ];
+  }
+  if (action.tool_name === 'createProposalSpreadsheet' || action.tool_name === 'sendProposalEmail') {
+    return [
+      { label: 'Proposal', value: String(payload.variant || 'buyer') },
+      { label: 'Attachment', value: String(payload.file_name || 'proposal sheet') },
+    ];
+  }
+  return [];
+}
+
+function actionOpenLabel(action: AssistantActionCard) {
+  const workflow = action.result_payload?.workflow as AssistantWorkflow | undefined;
+  if (workflow?.type === 'workspace.studio') {
+    return workflow.draft ? 'Send to Listing Draft' : 'Open in Workspace';
+  }
+  if (workflow?.type === 'lead.note') {
+    return 'Open Note Flow';
+  }
+  if (workflow?.type === 'proposal.compose') {
+    return 'Open Proposal';
+  }
+  if (action.route?.startsWith('/finance')) return 'Open Finance';
+  if (action.route?.startsWith('/mail')) return 'Open Mail';
+  if (action.route?.startsWith('/calendar')) return 'Open Calendar';
+  if (action.route?.startsWith('/tasks')) return 'Open Tasks';
+  if (action.route?.startsWith('/workspace')) return 'Open in Workspace';
+  return 'Open';
+}
+
+function isModalWorkflow(workflow?: AssistantWorkflow) {
+  return workflow?.type === 'task.create'
+    || workflow?.type === 'mail.compose'
+    || workflow?.type === 'calendar.compose'
+    || workflow?.type === 'workspace.studio'
+    || workflow?.type === 'lead.note'
+    || workflow?.type === 'proposal.compose';
+}
+
+function deriveEntityContext(pathname: string): { route: string; entity_type?: string; entity_id?: number } {
+  const listingMatch = pathname.match(/^\/listings\/(\d+)/);
+  if (listingMatch) {
+    return { route: pathname, entity_type: 'listing', entity_id: Number(listingMatch[1]) };
+  }
+  const leadMatch = pathname.match(/^\/leads\/(\d+)/);
+  if (leadMatch) {
+    return { route: pathname, entity_type: 'lead', entity_id: Number(leadMatch[1]) };
+  }
+  return { route: pathname };
+}
+
+export default function AssistantShell() {
+  const pathname = usePathname();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [session, setSession] = useState<AssistantSession | null>(null);
+  const [messages, setMessages] = useState<AssistantTranscriptMessage[]>([]);
+  const [contextOverride, setContextOverride] = useState<{ route: string; entity_type?: string; entity_id?: number } | null>(null);
+  const [providerStatus, setProviderStatus] = useState<AssistantProviderStatus | null>(null);
+  const [preferences, setPreferences] = useState<AssistantPreferencePayload | null>(null);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
+  const messagesRef = useRef<HTMLDivElement | null>(null);
+
+  async function ensureSession() {
+    const existingId = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null;
+    if (existingId) {
+      try {
+        const existing = await fetchJson<AssistantSession>(`/assistant/sessions/${existingId}`);
+        setSession(existing);
+        setMessages(existing.messages);
+        return existing;
+      } catch {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
+    }
+    const created = await sendJson<AssistantSession>('/assistant/sessions', { route: pathname, entity_context: deriveEntityContext(pathname) });
+    window.localStorage.setItem(STORAGE_KEY, created.id);
+    setSession(created);
+    setMessages(created.messages);
+    return created;
+  }
+
+  async function refreshAssistantMeta() {
+    const [status, prefs] = await Promise.all([
+      fetchJson<AssistantProviderStatus>('/assistant/providers/status'),
+      fetchJson<AssistantPreferencePayload>('/assistant/preferences'),
+    ]);
+    setProviderStatus(status);
+    setPreferences(prefs);
+  }
+
+  useEffect(() => {
+    ensureSession().catch((error: Error) => notifyError(error.message));
+    refreshAssistantMeta().catch((error: Error) => notifyError(error.message));
+  }, []);
+
+  useEffect(() => {
+    setContextOverride(null);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (messagesRef.current) {
+      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+    }
+  }, [messages, open]);
+
+  useEffect(() => {
+    function onContextEvent(event: Event) {
+      const customEvent = event as CustomEvent<{
+        open?: boolean;
+        prompt?: string;
+        context?: { route: string; entity_type?: string; entity_id?: number };
+      }>;
+      if (customEvent.detail?.open) {
+        setOpen(true);
+      }
+      if (customEvent.detail?.prompt) {
+        setInput(customEvent.detail.prompt);
+      }
+      if (customEvent.detail?.context) {
+        setContextOverride(customEvent.detail.context);
+      }
+    }
+    window.addEventListener('assistant:set-context', onContextEvent as EventListener);
+    return () => window.removeEventListener('assistant:set-context', onContextEvent as EventListener);
+  }, []);
+
+  async function sendMessage(content: string) {
+    const trimmed = content.trim();
+    if (!trimmed) return;
+    setLoading(true);
+    let placeholderId: string | null = null;
+    try {
+      const activeSession = session ?? await ensureSession();
+      const messageContext = contextOverride ?? deriveEntityContext(pathname);
+      const userMessage: AssistantTranscriptMessage = {
+        id: `optimistic-user-${Date.now()}`,
+        role: 'user',
+        content: trimmed,
+        suggested_prompts: [],
+        actions: [],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      };
+      const streamId = `streaming-${Date.now()}`;
+      placeholderId = streamId;
+      setStreamingMessageId(streamId);
+      setMessages((current) => [
+        ...current,
+        userMessage,
+        { id: streamId, role: 'assistant', content: '', suggested_prompts: [], actions: [], attachments: [], created_at: new Date().toISOString() },
+      ]);
+      await streamJsonEvents(`/assistant/sessions/${activeSession.id}/messages/stream`, {
+        content: trimmed,
+        context: messageContext,
+        selected_provider: preferences?.preferred_provider ?? providerStatus?.selected_provider ?? undefined,
+        selected_model: preferences?.preferred_model ?? providerStatus?.selected_model ?? undefined,
+      }, {
+        onDelta: (payload) => {
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === placeholderId
+                ? { ...message, content: `${message.content}${payload.content || ''}` }
+                : message,
+            ),
+          );
+        },
+        onComplete: (payload) => {
+          const finalMessage = payload as AssistantTranscriptMessage;
+          setMessages((current) => current.map((message) => (message.id === placeholderId ? finalMessage : message)));
+          handleAutoNavigation(finalMessage.actions);
+          setStreamingMessageId(null);
+        },
+      });
+      setInput('');
+    } catch (error) {
+      if (placeholderId) {
+        setMessages((current) => current.filter((message) => message.id !== placeholderId));
+      }
+      setStreamingMessageId(null);
+      notifyError(error instanceof Error ? error.message : 'Assistant request failed.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleAutoNavigation(actions: AssistantActionCard[]) {
+    const navigation = actions.find((action) => action.tool_name === 'navigateToRoute' && action.status === 'completed' && action.route);
+    const workflow = actions.find((action) => action.result_payload?.workflow)?.result_payload?.workflow as AssistantWorkflow | undefined;
+    const primaryAction = actions[0];
+    if (primaryAction) {
+      recordRecentAction(
+        {
+          label: primaryAction.title,
+          description: primaryAction.description,
+          route: primaryAction.route || activeContext.route,
+          workflow,
+          meta: 'Assistant',
+        },
+        'action',
+      );
+    }
+    if (workflow) {
+      if (isModalWorkflow(workflow)) {
+        dispatchAssistantWorkflow(workflow);
+      } else {
+        persistAssistantWorkflow(workflow);
+      }
+    }
+    if (navigation?.route) {
+      if (workflow && isModalWorkflow(workflow) && navigation.route === '/workspace') {
+        return;
+      }
+      window.dispatchEvent(new CustomEvent('assistant:navigate', { detail: { route: navigation.route } }));
+      router.push(navigation.route);
+    }
+  }
+
+  async function confirmAction(action: AssistantActionCard) {
+    if (!session) return;
+    try {
+      const updated = await sendJson<AssistantActionCard>(`/assistant/sessions/${session.id}/actions/${action.id}/confirm`, {});
+      setMessages((current) =>
+        current.map((message) =>
+          message.actions.some((item) => item.id === action.id)
+            ? { ...message, actions: message.actions.map((item) => (item.id === action.id ? updated : item)) }
+            : message,
+        ),
+      );
+      recordRecentAction({ label: updated.title, description: updated.description, route: updated.route || activeContext.route, workflow: updated.result_payload?.workflow as AssistantWorkflow | undefined, meta: 'Assistant' }, 'action');
+      notifySuccess(updated.title);
+      handleAutoNavigation([updated]);
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to confirm assistant action.');
+    }
+  }
+
+  async function savePreferences() {
+    if (!preferences) return;
+    try {
+      const updated = await updateJson<AssistantPreferencePayload>('/assistant/preferences', preferences);
+      setPreferences(updated);
+      const status = await fetchJson<AssistantProviderStatus>('/assistant/providers/status');
+      setProviderStatus(status);
+      notifySuccess('Assistant settings saved.');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to save assistant settings.');
+    }
+  }
+
+  const suggestedPrompts = useMemo(() => {
+    const latestAssistant = [...messages].reverse().find((message) => message.role === 'assistant');
+    return latestAssistant?.suggested_prompts?.length
+      ? latestAssistant.suggested_prompts
+      : ['Show my tasks for today', 'Draft an email to the listing agent', 'Take me to my leads dashboard'];
+  }, [messages]);
+
+  const activeContext = contextOverride ?? deriveEntityContext(pathname);
+
+  if (pathname === '/' || pathname?.startsWith('/command-center')) {
+    return <ToastStack toasts={toasts} onDismiss={dismissToast} />;
+  }
+
+  function renderActionCard(action: AssistantActionCard) {
+    if (isFinanceAction(action)) {
+      const openLabel = actionOpenLabel(action);
+      return (
+        <div key={action.id} className={`${styles.actionCard} ${styles.financeCard}`}>
+          <div className={styles.actionTop}>
+            <strong>{action.title}</strong>
+            <span className={`${styles.actionStatus} ${action.status === 'completed' ? styles.completed : action.status === 'pending_confirmation' ? styles.pending : styles.failed}`}>
+              {action.status.replace('_', ' ')}
+            </span>
+          </div>
+          <div className={styles.financeMetrics}>
+            {financeMetrics(action).map((metric) => (
+              <div key={metric.label} className={styles.financeMetric}>
+                <span>{metric.label}</span>
+                <strong>{metric.value}</strong>
+              </div>
+            ))}
+          </div>
+          <div className={styles.actionDescription}>{action.description}</div>
+          {typeof action.result_payload?.band === 'string' ? <div className={styles.financeNote}>{String(action.result_payload.band)}</div> : null}
+          {typeof action.result_payload?.interpretation === 'string' ? <div className={styles.financeNote}>{String(action.result_payload.interpretation)}</div> : null}
+          <div className={styles.actionButtons}>
+            {action.route ? (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => {
+                  if (action.result_payload?.workflow) {
+                    const workflow = action.result_payload.workflow as AssistantWorkflow;
+                    if (isModalWorkflow(workflow)) {
+                      dispatchAssistantWorkflow(workflow);
+                    } else {
+                      persistAssistantWorkflow(workflow);
+                    }
+                  }
+                  if (action.route && !(action.result_payload?.workflow && isModalWorkflow(action.result_payload.workflow as AssistantWorkflow))) {
+                    router.push(action.route!);
+                  }
+                }}
+              >
+                {openLabel}
+              </button>
+            ) : null}
+            {typeof action.result_payload?.download_url === 'string' ? (
+              <a
+                className={styles.secondaryButton}
+                href={`http://127.0.0.1:8000${action.result_payload.download_url}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Download Sheet
+              </a>
+            ) : null}
+            {action.requires_confirmation && action.status === 'pending_confirmation' ? (
+              <button type="button" className={styles.primaryButton} onClick={() => confirmAction(action)}>Confirm</button>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div key={action.id} className={styles.actionCard}>
+        <div className={styles.actionTop}>
+          <strong>{action.title}</strong>
+          <span className={`${styles.actionStatus} ${action.status === 'completed' ? styles.completed : action.status === 'pending_confirmation' ? styles.pending : styles.failed}`}>
+            {action.status.replace('_', ' ')}
+          </span>
+        </div>
+        <div className={styles.actionDescription}>{action.description}</div>
+        <div className={styles.actionButtons}>
+          {action.route ? (
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => {
+                if (action.result_payload?.workflow) {
+                  const workflow = action.result_payload.workflow as AssistantWorkflow;
+                  if (isModalWorkflow(workflow)) {
+                    dispatchAssistantWorkflow(workflow);
+                  } else {
+                    persistAssistantWorkflow(workflow);
+                  }
+                }
+                if (action.route && !(action.result_payload?.workflow && isModalWorkflow(action.result_payload.workflow as AssistantWorkflow))) {
+                  router.push(action.route!);
+                }
+              }}
+            >
+              {actionOpenLabel(action)}
+            </button>
+          ) : null}
+          {typeof action.result_payload?.download_url === 'string' ? (
+            <a
+              className={styles.secondaryButton}
+              href={`http://127.0.0.1:8000${action.result_payload.download_url}`}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Download
+            </a>
+          ) : null}
+          {action.requires_confirmation && action.status === 'pending_confirmation' ? (
+            <button type="button" className={styles.primaryButton} onClick={() => confirmAction(action)}>Confirm</button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+
+      <button type="button" className={styles.launcher} onClick={() => setOpen((current) => !current)}>
+        <span className={styles.launcherLabel}>Assistant</span>
+        <span className={styles.launcherMeta}>{providerStatus?.selected_provider || 'ready'}</span>
+      </button>
+
+      <aside className={`${styles.panel} ${open ? styles.panelOpen : ''}`}>
+        <div className={styles.header}>
+          <div>
+            <div className={styles.eyebrow}>{preferences?.assistant_name || 'Avery'}</div>
+            <h2 className={styles.title}>Operations Copilot</h2>
+            <div className={styles.subtitle}>
+              {providerStatus ? `${providerStatus.selected_provider} | ${providerStatus.selected_model}` : 'Loading provider status...'}
+            </div>
+            <div className={styles.subtitle}>
+              Context: {activeContext.entity_type && activeContext.entity_id ? `${activeContext.entity_type} ${activeContext.entity_id}` : activeContext.route}
+            </div>
+          </div>
+          <div className={styles.headerActions}>
+            <button type="button" className={styles.iconButton} onClick={() => setSettingsOpen((current) => !current)}>Settings</button>
+            <button type="button" className={styles.iconButton} onClick={() => setOpen(false)}>Close</button>
+          </div>
+        </div>
+
+        {settingsOpen && preferences && providerStatus ? (
+          <section className={styles.settings}>
+            <label className={styles.field}>
+              <span>Name</span>
+              <input value={preferences.assistant_name} onChange={(event) => setPreferences((current) => current ? { ...current, assistant_name: event.target.value } : current)} />
+            </label>
+            <label className={styles.field}>
+              <span>Provider</span>
+              <select value={preferences.preferred_provider ?? providerStatus.selected_provider} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_provider: event.target.value } : current)}>
+                {providerStatus.providers.map((provider) => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.label}{provider.configured ? '' : ' (unconfigured)'}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={styles.field}>
+              <span>Model</span>
+              <input value={preferences.preferred_model ?? providerStatus.selected_model} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)} />
+            </label>
+            <label className={styles.field}>
+              <span>Tone</span>
+              <input value={preferences.tone_style} onChange={(event) => setPreferences((current) => current ? { ...current, tone_style: event.target.value } : current)} />
+            </label>
+            <label className={styles.checkboxRow}>
+              <input type="checkbox" checked={preferences.confirm_high_risk_actions} onChange={(event) => setPreferences((current) => current ? { ...current, confirm_high_risk_actions: event.target.checked } : current)} />
+              <span>Confirm high-risk actions</span>
+            </label>
+            <button type="button" className={styles.primaryButton} onClick={savePreferences}>Save Settings</button>
+          </section>
+        ) : null}
+
+        <div className={styles.messages} ref={messagesRef}>
+          {messages.length === 0 ? (
+            <div className={styles.emptyState}>
+              Ask for tasks, reminders, routing, drafts, summaries, or follow-up help. The assistant uses your current route as context.
+            </div>
+          ) : (
+            messages.map((message) => (
+              <article key={message.id} className={message.role === 'user' ? styles.userBubble : styles.assistantBubble}>
+                <div className={styles.messageRole}>{message.role === 'user' ? 'You' : preferences?.assistant_name || 'Assistant'}</div>
+                <div className={styles.messageText}>{message.content}</div>
+                {message.actions.length ? (
+                  <div className={styles.actionList}>
+                    {message.actions.map((action) => renderActionCard(action))}
+                  </div>
+                ) : null}
+              </article>
+            ))
+          )}
+        </div>
+
+        <div className={styles.promptRow}>
+          {suggestedPrompts.map((prompt) => (
+            <button key={prompt} type="button" className={styles.promptChip} onClick={() => setInput(prompt)}>{prompt}</button>
+          ))}
+        </div>
+
+        <div className={styles.composer}>
+          <textarea
+            className={styles.textarea}
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            placeholder="Create a task to call John tomorrow at 10am. Draft an email. Schedule a showing reminder. Take me to my leads dashboard."
+          />
+          <div className={styles.composerActions}>
+            <div className={styles.contextText}>
+              Context: {activeContext.entity_type && activeContext.entity_id ? `${activeContext.route} (${activeContext.entity_type} ${activeContext.entity_id})` : activeContext.route}
+            </div>
+            <button type="button" className={styles.primaryButton} onClick={() => sendMessage(input)} disabled={loading || !input.trim()}>
+              {loading || streamingMessageId ? 'Working...' : 'Send'}
+            </button>
+          </div>
+        </div>
+      </aside>
+    </>
+  );
+}

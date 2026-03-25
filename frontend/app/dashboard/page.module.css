@@ -1,0 +1,305 @@
+.page {
+  display: grid;
+  gap: 16px;
+}
+
+.state {
+  min-height: 60vh;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+}
+
+.hero,
+.metricCard,
+.panel {
+  border: 1px solid var(--border-1);
+  border-radius: 28px;
+  background: var(--surface-1);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-card);
+}
+
+.hero {
+  padding: 24px;
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.eyebrow {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.76rem;
+  margin-bottom: 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(2.2rem, 4vw, 3.6rem);
+  line-height: 0.95;
+  letter-spacing: -0.06em;
+}
+
+.subtitle {
+  margin: 12px 0 0;
+  max-width: 680px;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.helperText {
+  margin-top: 10px;
+  color: var(--text-2);
+}
+
+.heroActions {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.primaryAction,
+.secondaryAction {
+  min-height: 42px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 16px;
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.primaryAction {
+  background: linear-gradient(135deg, #f59e0b, #f97316);
+  color: #fff;
+}
+
+.secondaryAction {
+  color: var(--text-1);
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+}
+
+.metricGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.actionGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.9fr);
+  gap: 14px;
+}
+
+.metricCard {
+  padding: 18px;
+}
+
+.metricLabel {
+  color: var(--text-2);
+  font-size: 0.9rem;
+}
+
+.metricValue {
+  margin-top: 8px;
+  font-size: clamp(1.7rem, 3vw, 2.3rem);
+  font-weight: 800;
+  letter-spacing: -0.06em;
+}
+
+.metricDetail {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: 0.9rem;
+}
+
+.contentGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.9fr);
+  gap: 14px;
+}
+
+.panel {
+  padding: 18px;
+}
+
+.panelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+
+.panelHeader h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.panelHeader span {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+
+.listingGrid {
+  display: grid;
+  gap: 12px;
+}
+
+.recommendationList {
+  display: grid;
+  gap: 12px;
+}
+
+.linkReset {
+  text-decoration: none;
+}
+
+.sideStack {
+  display: grid;
+  gap: 14px;
+}
+
+.leadList {
+  display: grid;
+  gap: 10px;
+}
+
+.taskRowAction {
+  display: grid;
+  gap: 8px;
+}
+
+.inlineTaskEditor {
+  display: grid;
+  gap: 8px;
+}
+
+.inlineInput,
+.inlineSelect {
+  min-height: 36px;
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  padding: 0 10px;
+}
+
+.taskActions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.inlineLink {
+  min-height: 34px;
+  padding: 0 12px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 12px;
+  text-decoration: none;
+  color: var(--text-1);
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  font-weight: 700;
+  font-size: 0.84rem;
+}
+
+.leadRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-1);
+}
+
+.leadRow:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.leadName {
+  font-weight: 700;
+}
+
+.leadMeta {
+  color: var(--text-3);
+  font-size: 0.8rem;
+  margin-top: 4px;
+}
+
+.leadRight {
+  text-align: right;
+}
+
+.leadStatus {
+  text-transform: capitalize;
+  color: var(--accent-solid);
+  font-weight: 700;
+}
+
+.activityChart {
+  height: 190px;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.activityBarWrap {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-3);
+  font-size: 0.78rem;
+}
+
+.activityBar {
+  width: 100%;
+  min-height: 10px;
+  border-radius: 16px 16px 8px 8px;
+  background: linear-gradient(180deg, #fbbf24, #f97316);
+}
+
+.investmentSummary {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.investmentSummary strong {
+  display: block;
+  font-size: 1.15rem;
+}
+
+.investmentSummary span {
+  display: block;
+  margin-top: 6px;
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+
+@media (max-width: 1024px) {
+  .metricGrid,
+  .actionGrid,
+  .contentGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .hero {
+    flex-direction: column;
+  }
+
+  .investmentSummary {
+    grid-template-columns: 1fr;
+  }
+}

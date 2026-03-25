@@ -1,182 +1,229 @@
 # RealEstateAgent AI
 
-An in-progress SaaS platform for real estate agents to generate compliant property descriptions, marketing materials, and lead responses with AI.
+RealEstateAgent AI is a premium real estate agent productivity app built on Next.js and FastAPI. It helps agents manage listings, leads, tasks, pipeline activity, calendar work, email drafts, and an AI assistant/copilot from one operating-system-style dashboard.
 
-## Current MVP Status
+## Current Product Surface
 
-This repo now contains a working first scaffold:
-- FastAPI backend with health, listing-generation, and lead-reply endpoints
-- Next.js frontend with a landing page and simple workspace page
-- Dockerfiles for frontend and backend
-- Postgres/Redis/pgAdmin local stack via Docker Compose
-- Product brief for the Real Estate Agent Assistant in `docs/PRODUCT_BRIEF.md`
+Active routes:
+- `/` landing / command center
+- `/dashboard` daily operating dashboard
+- `/workspace` listings workspace + AI listing studio
+- `/calendar` system calendar surface
+- `/mail` inbox + provider-connect surface
+- `/listings/[id]` property detail
+- `/leads` CRM surface
+- `/pipeline` deal pipeline board
+- `/tasks` follow-up and reminders
 
-The AI generation layer is currently template-driven, not yet connected to a live model provider.
+Active backend API groups:
+- `/api/health`
+- `/api/dashboard`
+- `/api/listings`
+- `/api/leads`
+- `/api/tasks`
+- `/api/pipeline`
+- `/api/history`
+- `/api/auth`
+- `/api/assistant`
+- `/api/integrations`
+- `/api/investments`
 
-## Product Direction
+## Stack
 
-This product is evolving into a Real Estate Agent Assistant for realtors, brokers, and investors. The focus is on:
-- listing creation
-- property analysis
-- client communication
-- lead conversion
-- marketing content
-- negotiation support
-
-## Compliance Positioning
-
-For MLS-facing content, especially in California, the product should behave conservatively:
-- avoid discriminatory or steering language
-- avoid invented facts
-- prefer objective, verifiable property details
-- remind users to verify listing facts against broker guidance, local MLS rules, disclosures, and California DRE requirements
-
-This tool should assist with compliance-aware drafting, not replace broker/legal review.
-
-## Features
-
-- **Listing Description Generator**: Create compelling property descriptions
-- **Marketing Kit Generator**: Generate social media posts, emails, and flyers
-- **Lead Reply Generator**: Automated responses to potential buyers/sellers
-- **Compliance Safety Layer**: Ensures all content meets fair housing laws
-- **Saved History**: Track all generated content
-- **Templates & Brand Voice**: Customizable templates and voice presets
-- **Billing Plans**: Subscription-based access with feature gates
-
-## Tech Stack
-
-### Frontend
-- Next.js 14+ with App Router
+Frontend:
+- Next.js 14 App Router
+- React 18
 - TypeScript
-- Tailwind CSS
-- shadcn/ui components
+- Custom CSS modules and shared UI primitives
 
-### Backend
-- FastAPI (Python)
-- PostgreSQL
-- Redis
-- Stripe for billing
+Backend:
+- FastAPI
+- SQLAlchemy
+- Pydantic v2
+- SQLite by default for local development
 
-### Infrastructure
-- Docker & Docker Compose
-- Environment-based configuration
+Notes:
+- The current working baseline is SQLite-first.
+- Older docs in the repo may mention Tailwind, shadcn, Postgres, Redis, and Stripe. Those are not the active runtime requirements for the current app.
 
-## Quick Start
+## Core Features
+
+- Dashboard with active listings, new leads, pending deals, pipeline value, and tasks due today
+- Listing inventory with search/filtering and property detail views
+- Lead CRM with stages, interaction history, reminders, and AI follow-up drafting
+- Deal pipeline with stage progression and deal value tracking
+- Task/reminder layer tied to leads, listings, and pipeline work
+- AI listing studio for MLS/Zillow/Redfin draft/export copy from uploaded photos
+- OpenStreetMap-based location preview without requiring map billing/API keys
+
+## Local Development
 
 ### Prerequisites
-- Docker & Docker Compose
-- Node.js 18+ (for local development without Docker)
-- Python 3.11+ (for local backend development)
 
-### Development Setup
+- Node.js 18+
+- Python 3.10+
 
-1. **Set up environment variables**
-```bash
-cp .env.example .env
-# Edit .env with your configuration
-```
+### Backend
 
-2. **Run the backend locally**
-```bash
+```powershell
 cd backend
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+$env:PYTHONPATH="C:\path\to\realestateagent-ai\backend"
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-3. **Run the frontend locally**
-```bash
+### Frontend
+
+If `npm` is available in your shell:
+
+```powershell
 cd frontend
 npm install
-npm run dev -- --hostname 0.0.0.0
+npm run dev
 ```
 
-4. **Access the application**
-- Frontend workspace: http://localhost:3000/workspace
-- Backend API: http://localhost:8000
-- API docs: http://localhost:8000/docs
+If `npm` is not on `PATH`, use the Node executable directly:
 
-5. **Optional Docker stack**
-```bash
-docker-compose up -d
-```
-
-## Generation History
-
-The application now includes lightweight persistence for generation history covering:
-- MLS listings
-- Lead replies  
-- Investment analyses
-
-All generated content is saved to the `history/` directory in JSON format, with each entry containing both input parameters and output results. This enables users to review past generations and maintain compliance records.
-
-**Note:** The `history/` directory is not tracked by git as it contains runtime-generated files. It will be created automatically when the application runs and generates content.
-
-API endpoints for accessing history:
-- `GET /api/history/recent` - Get recent generation history
-- `GET /api/history/listings` - Get listing generation history
-- `GET /api/history/leads` - Get lead reply history
-- `GET /api/history/investments` - Get investment analysis history
-
-### What works now
-
-The current MVP supports:
-- MLS listing generation with required California-oriented input fields
-- lead reply generation
-- investment analysis with cap rate, cash flow, cash-on-cash return, and ROI
-
-### Lightweight validation
-
-Backend checks:
-```bash
-cd backend
-python3 -m venv .venv
-. .venv/bin/activate
-pip install -r requirements.txt
-PYTHONPATH=. python test_imports.py
-PYTHONPATH=. python test_investment.py
-```
-
-Frontend check:
-```bash
+```powershell
 cd frontend
-npm install
-npm run build
+& "C:\Program Files\nodejs\node.exe" node_modules\next\dist\bin\next dev
 ```
 
-### Production Deployment
+### App URLs
 
-See `DEPLOYMENT.md` for detailed deployment instructions.
+- Frontend: `http://localhost:3000`
+- Backend API: `http://localhost:8000`
+- Swagger docs: `http://localhost:8000/docs`
+
+## Validation
+
+Backend tests:
+
+```powershell
+$env:PYTHONPATH="C:\path\to\realestateagent-ai\backend"
+python -m pytest backend\tests -q
+```
+
+Frontend build:
+
+```powershell
+cd frontend
+& "C:\Program Files\nodejs\node.exe" node_modules\next\dist\bin\next build
+```
+
+If Next dev shows stale chunk/module errors:
+
+```powershell
+Stop-Process -Id <frontend_pid> -Force
+cmd /c rmdir /s /q frontend\.next
+cd frontend
+& "C:\Program Files\nodejs\node.exe" node_modules\next\dist\bin\next dev
+```
+
+## AI Assistant
+
+The app now includes a persistent AI assistant shell available across the application. The assistant can:
+- answer workflow questions in chat
+- create and update tasks
+- create reminders
+- schedule local calendar events
+- draft emails and follow-up replies
+- summarize lead context
+- search contacts and properties
+- navigate to supported app modules
+
+The assistant is backend-orchestrated and provider-agnostic. The frontend never talks directly to model vendors.
+
+### Supported Providers
+
+- `openai`
+- `moonshot` / Kimi via OpenAI-compatible endpoint
+- `ollama`
+- deterministic backend fallback
+
+### Assistant Endpoints
+
+- `POST /api/assistant/sessions`
+- `GET /api/assistant/sessions/{id}`
+- `GET /api/assistant/sessions/{id}/messages`
+- `POST /api/assistant/sessions/{id}/messages`
+- `POST /api/assistant/sessions/{id}/actions/{action_id}/confirm`
+- `GET /api/assistant/providers/status`
+- `GET /api/assistant/preferences`
+- `PUT /api/assistant/preferences`
+
+The older `POST /api/assistant/chat` route remains as a compatibility shim.
+
+### Provider Setup
+
+Set provider env vars in `.env`:
+
+```powershell
+AI_PROVIDER=openai
+AI_FALLBACK_PROVIDER=fallback
+
+OPENAI_API_KEY=...
+OPENAI_MODEL=gpt-4.1-mini
+
+MOONSHOT_API_KEY=...
+MOONSHOT_MODEL=kimi-k2-0711-preview
+MOONSHOT_BASE_URL=https://api.moonshot.ai/v1
+
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen3.5:9b
+```
+
+### Ollama
+
+Ollama runs through the backend only. The frontend never connects to Ollama directly.
+
+Example local setup:
+
+```powershell
+ollama serve
+ollama pull qwen3.5:9b
+```
+
+Then set:
+
+```powershell
+AI_PROVIDER=ollama
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen3.5:9b
+```
+
+If Ollama is unavailable, provider status will show it as unhealthy and the assistant can fall back to the configured backup or deterministic mode.
+
+## AI + Portal Scope
+
+The app supports AI-assisted listing draft generation, AI follow-up drafting, and a general operations assistant.
+
+Portal support is currently draft/export oriented:
+- MLS-style copy
+- Zillow/Redfin-style marketing copy
+- email drafts and follow-up drafts
+
+Direct third-party publication is still out of scope until official partner APIs and account-level auth are introduced.
+
+## Persistence Notes
+
+- The default database is SQLite in the backend directory.
+- Uploaded listing images are stored under `backend/app/static/uploads`.
+- Generation history is stored in the local `history/` directory as JSON.
 
 ## Project Structure
 
+```text
+backend/
+  app/
+    api/routes/
+    core/
+    db/
+    models/
+    schemas/
+    services/
+frontend/
+  app/
+  components/
+  lib/
+  types/
 ```
-realestateagent-ai/
-├── backend/                 # FastAPI backend
-│   ├── app/
-│   │   ├── api/            # API routes
-│   │   ├── core/           # Core configuration
-│   │   ├── db/             # Database models & session
-│   │   ├── services/       # Business logic
-│   │   ├── schemas/        # Pydantic schemas
-│   │   └── utils/          # Utilities
-│   ├── tests/              # Backend tests
-│   └── requirements.txt
-├── frontend/               # Next.js frontend
-│   ├── app/               # App Router pages
-│   ├── components/        # React components
-│   ├── lib/               # Utilities & hooks
-│   └── types/             # TypeScript types
-├── docker/                 # Docker configurations
-├── scripts/               # Utility scripts
-└── docs/                  # Documentation
-```
-
-## API Documentation
-
-Once running, access Swagger UI at: http://localhost:8000/docs
-
-## License
-
-MIT

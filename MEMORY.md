@@ -5,6 +5,8 @@
 - Timezone: America/Los_Angeles
 - Building a RealEstateAgent AI product in this workspace.
 - Preference: for coding agents, use `ollama/qwen3-coder:30b-a3b-q4_K_M` (`local-code` alias).
+- For coding sub-agents on this project, prefer a managed workflow where Claude plans the system and writes the task list, Qwen (`qwen3-coder:30b-a3b-q4_K_M`) writes the code, the executor runs it, Claude reviews the result, and Ziza manages the sub-agent as the engineering orchestrator.
+- For the next sub-agent on this project, prefer launching Claude through Ollama with `ollama launch claude --model qwen3-coder:30b-a3b-q4_K_M` so the coding portion runs on the local LLM.
 - Do not use `ollama/qwen3.5:27b-q4_K_M` (`local-think`) for coding tasks unless explicitly requested.
 
 ## Ziza
@@ -23,6 +25,7 @@
 - The product is a real estate agent assistant for listings, investment analysis, client communication, lead conversion, marketing, open houses, and negotiation support.
 - The product should prioritize concise, professional, persuasive, copy-paste-ready outputs.
 - Riz wants autonomous execution on this project: keep working without waiting for repeated prompts, and only interrupt when genuinely blocked or when a meaningful update is useful.
+- Riz wants the engineer loop kept busy continuously on this project; keep moving forward without stalling between passes, and provide updates when asked or when there is a meaningful change.
 - Riz wants important project progress continuously written to memory so crashes or hangs do not lose context.
 
 ## Current MVP Capabilities

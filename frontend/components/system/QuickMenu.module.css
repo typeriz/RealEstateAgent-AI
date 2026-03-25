@@ -1,0 +1,139 @@
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 78;
+  background: rgba(10, 10, 12, 0.34);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: grid;
+  place-items: start end;
+  padding: 96px 28px 28px;
+}
+
+.panel {
+  width: min(520px, 100%);
+  border-radius: 24px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-1) 96%, transparent);
+  box-shadow: var(--shadow-panel);
+  padding: 16px;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.headerText {
+  min-width: 0;
+}
+
+.kicker {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--accent-solid);
+}
+
+.header h2 {
+  margin: 4px 0 0;
+  font-size: 1.15rem;
+  color: var(--text-1);
+}
+
+.closeButton {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 1.35rem;
+  line-height: 1;
+  transition: border-color 120ms ease, background 120ms ease, transform 120ms ease;
+}
+
+.closeButton:hover {
+  border-color: color-mix(in srgb, var(--accent-solid) 35%, var(--border-1));
+  background: var(--surface-3);
+  transform: translateY(-1px);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.card {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  text-align: left;
+}
+
+.card strong {
+  font-size: 0.95rem;
+}
+
+.card span {
+  color: var(--text-2);
+  line-height: 1.4;
+  font-size: 0.82rem;
+}
+
+.metaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.card em {
+  font-style: normal;
+  color: var(--accent-solid);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0;
+}
+
+.empty {
+  display: grid;
+  gap: 4px;
+  padding: 14px 12px;
+  border-radius: 16px;
+  border: 1px dashed var(--border-1);
+  background: var(--surface-2);
+}
+
+.empty strong {
+  font-size: 0.92rem;
+  color: var(--text-1);
+}
+
+.empty span {
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+@media (max-width: 720px) {
+  .backdrop {
+    padding: 18px;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

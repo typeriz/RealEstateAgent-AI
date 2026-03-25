@@ -1,0 +1,178 @@
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class MailProviderResponse(BaseModel):
+    provider: str
+    label: str
+    connected: bool = False
+    configured: bool
+    authorize_path: str
+    scopes: list[str]
+    account_email: str | None = None
+    connected_at: str | None = None
+
+
+class MailIntegrationSummaryResponse(BaseModel):
+    providers: list[MailProviderResponse]
+    callback_ready: bool
+    message: str
+
+
+class MailAuthorizeResponse(BaseModel):
+    provider: str
+    authorize_url: str
+
+
+class ExternalMailMessageResponse(BaseModel):
+    id: str | None = None
+    thread_id: str | None = None
+    from_: str | None = None
+    subject: str | None = None
+    preview: str | None = None
+    received_at: str | None = None
+    web_link: str | None = None
+
+
+class MailMessagesResponse(BaseModel):
+    provider: str | None = None
+    account_email: str | None = None
+    messages: list[ExternalMailMessageResponse]
+
+
+class MailDraftRequest(BaseModel):
+    draft_id: str | None = None
+    to_email: str | None = None
+    subject: str = Field(min_length=2, max_length=255)
+    body: str = Field(min_length=2, max_length=20000)
+    tone: str | None = None
+    related_entity_type: str | None = None
+    related_entity_id: int | None = None
+
+
+class MailDraftResponse(BaseModel):
+    id: str
+    to_email: str | None = None
+    subject: str
+    body: str
+    tone: str | None = None
+    status: str
+    related_entity_type: str | None = None
+    related_entity_id: int | None = None
+    proposal_sheets: list[dict[str, str | None]] = Field(default_factory=list)
+    created_at: str | None = None
+    updated_at: str | None = None
+
+
+class MailDraftListResponse(BaseModel):
+    drafts: list[MailDraftResponse]
+
+
+class MailSendResponse(BaseModel):
+    draft: MailDraftResponse
+    provider: str
+    account_email: str | None = None
+    external_id: str | None = None
+    web_link: str | None = None
+
+
+class ProposalCreateRequest(BaseModel):
+    client_name: str | None = None
+    to_email: str | None = None
+    title: str = Field(default="Client financing proposal", min_length=2, max_length=255)
+    variant: str = Field(default="buyer")
+    home_price: float = Field(gt=0)
+    down_payment: float = Field(ge=0)
+    annual_rate_percent: float = Field(ge=0)
+    term_years: int = Field(default=30, ge=1, le=40)
+    annual_taxes: float = Field(default=0, ge=0)
+    annual_insurance: float = Field(default=0, ge=0)
+    monthly_pmi: float = Field(default=0, ge=0)
+    monthly_hoa: float = Field(default=0, ge=0)
+    fixed30_rate: float | None = Field(default=None, ge=0)
+    arm5_rate: float | None = Field(default=None, ge=0)
+    arm7_rate: float | None = Field(default=None, ge=0)
+    arm10_rate: float | None = Field(default=None, ge=0)
+    current_loan_balance: float | None = Field(default=None, ge=0)
+    current_rate_percent: float | None = Field(default=None, ge=0)
+    current_term_years: int | None = Field(default=None, ge=1, le=40)
+    current_monthly_payment: float | None = Field(default=None, ge=0)
+
+
+class ProposalCreateResponse(BaseModel):
+    proposal_id: str
+    file_name: str
+    variant: str
+    summary: str
+    draft_id: str | None = None
+    download_url: str
+    pdf_download_url: str
+
+
+class CalendarEventResponse(BaseModel):
+    id: str | None = None
+    title: str | None = None
+    starts_at: str | None = None
+    ends_at: str | None = None
+    location: str | None = None
+    web_link: str | None = None
+
+
+class CalendarEventsResponse(BaseModel):
+    provider: str | None = None
+    account_email: str | None = None
+    events: list[CalendarEventResponse]
+
+
+class CalendarEventCreateRequest(BaseModel):
+    title: str = Field(min_length=2, max_length=255)
+    starts_at: str
+    ends_at: str | None = None
+    description: str | None = None
+    location: str | None = None
+
+
+class CalendarEventCreateResponse(BaseModel):
+    provider: str
+    account_email: str | None = None
+    event: CalendarEventResponse
+
+
+class SmsProviderResponse(BaseModel):
+    id: str
+    label: str
+    configured: bool
+    can_send: bool
+
+
+class SmsIntegrationSummaryResponse(BaseModel):
+    selected_provider: str
+    providers: list[SmsProviderResponse]
+    message: str
+
+
+class SmsSendRequest(BaseModel):
+    to_phone: str = Field(min_length=7, max_length=32)
+    body: str = Field(min_length=2, max_length=1600)
+    provider: str | None = None
+    lead_id: int | None = None
+
+
+class SmsSendResponse(BaseModel):
+    provider: str
+    status: str
+    external_id: str
+    to_phone: str
+    body: str
+    created_at: str
+    lead_id: int | None = None
+
+
+class SmsInboundSyncRequest(BaseModel):
+    from_phone: str = Field(min_length=7, max_length=32)
+    body: str = Field(min_length=1, max_length=1600)
+    to_phone: str | None = None
+    provider: str | None = None
+    external_id: str | None = None
+    lead_id: int | None = None

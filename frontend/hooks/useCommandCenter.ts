@@ -1,0 +1,436 @@
+'use client';
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+
+import { fetchJson, sendFormData, sendJson, streamJsonEvents } from '@/lib/api';
+import { consumePendingAssistantContext, persistPendingAssistantContext } from '@/lib/assistantContext';
+import { createDraftAttachment, type DraftAttachment } from '@/lib/commandCenter';
+import type {
+  AssistantActionCard,
+  AssistantAttachment,
+  AssistantPreferencePayload,
+  AssistantProviderStatus,
+  AssistantSession,
+  AssistantSessionSummary,
+  AssistantTranscriptMessage,
+  LeadDetail,
+  Recommendation,
+} from '@/types/dashboard';
+
+const STORAGE_KEY = 'assistant-session-id';
+
+export function useCommandCenter() {
+  const [session, setSession] = useState<AssistantSession | null>(null);
+  const [sessions, setSessions] = useState<AssistantSessionSummary[]>([]);
+  const [messages, setMessages] = useState<AssistantTranscriptMessage[]>([]);
+  const [providerStatus, setProviderStatus] = useState<AssistantProviderStatus | null>(null);
+  const [preferences, setPreferences] = useState<AssistantPreferencePayload | null>(null);
+  const [composerValue, setComposerValue] = useState('');
+  const [attachments, setAttachments] = useState<DraftAttachment[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [leadMemory, setLeadMemory] = useState<LeadDetail | null>(null);
+  const [proactiveRecommendations, setProactiveRecommendations] = useState<Recommendation[]>([]);
+  const messagesRef = useRef<HTMLDivElement | null>(null);
+  const promptTemplates = useMemo(() => [
+    {
+      id: 'transaction-review',
+      label: 'Transaction Review',
+      prompt: 'Review this transaction document, extract key dates, identify obligations, and create the next action checklist.',
+    },
+    {
+      id: 'listing-packet',
+      label: 'Listing Packet Review',
+      prompt: 'Summarize this listing packet, call out the most important marketing details, and flag anything missing or risky.',
+    },
+    {
+      id: 'buyer-follow-up',
+      label: 'Buyer Follow-Up',
+      prompt: 'Draft a buyer follow-up based on the latest showing context, recommend next steps, and prepare any tasks I should create.',
+    },
+  ], []);
+
+  async function loadSession(sessionId?: string) {
+    const existingId = sessionId || (typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null);
+    if (!existingId) return null;
+    const existing = await fetchJson<AssistantSession>(`/assistant/sessions/${existingId}`);
+    setSession(existing);
+    setMessages(existing.messages);
+    return existing;
+  }
+
+  async function createSession(entityContext?: Record<string, unknown>, title?: string) {
+    const created = await sendJson<AssistantSession>('/assistant/sessions', {
+      title: title || 'New command center conversation',
+      route: '/command-center',
+      entity_context: entityContext || { route: '/command-center' },
+    });
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(STORAGE_KEY, created.id);
+    }
+    setSession(created);
+    setMessages(created.messages);
+    return created;
+  }
+
+  async function loadBootstrap() {
+    try {
+      const [status, sessionList] = await Promise.all([
+        fetchJson<AssistantProviderStatus>('/assistant/providers/status'),
+        fetchJson<AssistantSessionSummary[]>('/assistant/sessions'),
+      ]);
+      setProviderStatus(status);
+      setSessions(sessionList);
+      setPreferences(await fetchJson<AssistantPreferencePayload>('/assistant/preferences'));
+      const pending = consumePendingAssistantContext();
+      const loaded = pending?.context?.entity_type === 'lead' && pending.context.entity_id
+        ? await createSession(
+          { route: pending.context.route || '/command-center', entity_type: 'lead', entity_id: pending.context.entity_id },
+          `Lead ${pending.context.entity_id}`,
+        )
+        : await loadSession();
+      if (pending?.prompt) {
+        setComposerValue(pending.prompt);
+      }
+      if (pending?.context?.entity_type === 'lead' && pending.context.entity_id) {
+        const detail = await fetchJson<LeadDetail>(`/leads/${pending.context.entity_id}`);
+        setLeadMemory(detail);
+      } else if ((loaded?.entity_context || {}).entity_type === 'lead' && typeof (loaded?.entity_context || {}).entity_id === 'number') {
+        const detail = await fetchJson<LeadDetail>(`/leads/${(loaded?.entity_context || {}).entity_id}`);
+        setLeadMemory(detail);
+      }
+      if (!loaded) {
+        await createSession();
+      }
+      await refreshSessions();
+      await refreshProactiveRecommendations(
+        pending?.context?.entity_type === 'lead'
+          ? 'lead'
+          : (loaded?.entity_context || {}).entity_type === 'lead'
+            ? 'lead'
+            : undefined,
+        pending?.context?.entity_id ?? ((loaded?.entity_context || {}).entity_id as number | undefined),
+      );
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : 'Unable to load command center.');
+    }
+  }
+
+  useEffect(() => {
+    loadBootstrap();
+  }, []);
+
+  useEffect(() => {
+    if (messagesRef.current) {
+      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+    }
+  }, [messages]);
+
+  useEffect(() => {
+    function onExternalContext(event: Event) {
+      const customEvent = event as CustomEvent<{
+        open?: boolean;
+        prompt?: string;
+        context?: { route: string; entity_type?: string; entity_id?: number };
+      }>;
+      if (!customEvent.detail) return;
+      persistPendingAssistantContext({
+        prompt: customEvent.detail.prompt,
+        context: customEvent.detail.context,
+      });
+    }
+    window.addEventListener('assistant:set-context', onExternalContext as EventListener);
+    return () => window.removeEventListener('assistant:set-context', onExternalContext as EventListener);
+  }, []);
+
+  useEffect(() => () => {
+    attachments.forEach((attachment) => {
+      if (attachment.previewUrl) {
+        URL.revokeObjectURL(attachment.previewUrl);
+      }
+    });
+  }, [attachments]);
+
+  async function refreshSessions() {
+    const sessionList = await fetchJson<AssistantSessionSummary[]>('/assistant/sessions');
+    setSessions(sessionList);
+  }
+
+  async function refreshAssistantMeta() {
+    const [status, prefs] = await Promise.all([
+      fetchJson<AssistantProviderStatus>('/assistant/providers/status'),
+      fetchJson<AssistantPreferencePayload>('/assistant/preferences'),
+    ]);
+    setProviderStatus(status);
+    setPreferences(prefs);
+  }
+
+  async function refreshProactiveRecommendations(entityType?: string, entityId?: number) {
+    const query = new URLSearchParams({ surface: 'command_center', limit: '5' });
+    if (entityType) {
+      query.set('entity_type', entityType);
+    }
+    if (typeof entityId === 'number') {
+      query.set('entity_id', String(entityId));
+    }
+    const items = await fetchJson<Recommendation[]>(`/proactive/recommendations?${query.toString()}`);
+    setProactiveRecommendations(items);
+  }
+
+  async function startNewChat() {
+    setError(null);
+    setLeadMemory(null);
+    setComposerValue('');
+    setAttachments((current) => {
+      current.forEach((attachment) => attachment.previewUrl && URL.revokeObjectURL(attachment.previewUrl));
+      return [];
+    });
+    await createSession();
+    await refreshSessions();
+    await refreshProactiveRecommendations();
+  }
+
+  async function openSession(sessionId: string) {
+    setError(null);
+    const loaded = await loadSession(sessionId);
+    if (loaded && typeof window !== 'undefined') {
+      window.localStorage.setItem(STORAGE_KEY, loaded.id);
+    }
+    if ((loaded?.entity_context || {}).entity_type === 'lead' && typeof (loaded?.entity_context || {}).entity_id === 'number') {
+      const detail = await fetchJson<LeadDetail>(`/leads/${(loaded?.entity_context || {}).entity_id}`);
+      setLeadMemory(detail);
+      await refreshProactiveRecommendations('lead', (loaded?.entity_context || {}).entity_id as number);
+    } else {
+      setLeadMemory(null);
+      await refreshProactiveRecommendations();
+    }
+  }
+
+  async function renameSession(sessionId: string, title: string) {
+    const updated = await fetchJson<AssistantSession>(`/assistant/sessions/${sessionId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ title }),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (session?.id === sessionId) {
+      setSession(updated);
+    }
+    await refreshSessions();
+  }
+
+  async function removeSession(sessionId: string) {
+    await fetchJson<{ ok: boolean }>(`/assistant/sessions/${sessionId}`, { method: 'DELETE' });
+    if (session?.id === sessionId) {
+      if (typeof window !== 'undefined') {
+        window.localStorage.removeItem(STORAGE_KEY);
+      }
+      setSession(null);
+      setMessages([]);
+      await createSession();
+    }
+    await refreshSessions();
+  }
+
+  async function savePreferences(next: AssistantPreferencePayload) {
+    await fetchJson<AssistantPreferencePayload>('/assistant/preferences', {
+      method: 'PUT',
+      body: JSON.stringify(next),
+      headers: { 'Content-Type': 'application/json' },
+    });
+    await refreshAssistantMeta();
+  }
+
+  function addDraftAttachments(nextFiles: File[], source: 'upload' | 'camera' = 'upload') {
+    setAttachments((current) => [
+      ...current,
+      ...nextFiles.map((file) => createDraftAttachment(file, source)),
+    ]);
+  }
+
+  function removeDraftAttachment(id: string) {
+    setAttachments((current) => {
+      const match = current.find((attachment) => attachment.id === id);
+      if (match?.previewUrl) URL.revokeObjectURL(match.previewUrl);
+      return current.filter((attachment) => attachment.id !== id);
+    });
+  }
+
+  async function uploadAttachments(activeSessionId: string) {
+    if (!attachments.length) return [];
+    setUploading(true);
+    const uploaded: AssistantAttachment[] = [];
+
+    for (const attachment of attachments) {
+      setAttachments((current) => current.map((item) => (item.id === attachment.id ? { ...item, status: 'uploading', error: undefined } : item)));
+      const formData = new FormData();
+      formData.append('file', attachment.file);
+      try {
+        const response = await sendFormData<{ attachment: AssistantAttachment }>(
+          `/assistant/sessions/${activeSessionId}/attachments?source=${attachment.source}`,
+          formData,
+        );
+        uploaded.push(response.attachment);
+        setAttachments((current) => current.map((item) => (item.id === attachment.id ? { ...item, status: 'uploaded', remote: response.attachment } : item)));
+      } catch (uploadError) {
+        const message = uploadError instanceof Error ? uploadError.message : 'Attachment upload failed.';
+        setAttachments((current) => current.map((item) => (item.id === attachment.id ? { ...item, status: 'error', error: message } : item)));
+        throw uploadError;
+      }
+    }
+
+    setUploading(false);
+    return uploaded;
+  }
+
+  async function sendMessage(override?: string) {
+    const trimmed = (override ?? composerValue).trim();
+    if (!trimmed && !attachments.length) return;
+    setLoading(true);
+    setError(null);
+    let placeholderId: string | null = null;
+
+    try {
+      const activeSession = session ?? await createSession();
+      const uploaded = await uploadAttachments(activeSession.id);
+      const attachmentIds = uploaded.map((item) => item.id);
+      const createdAt = new Date().toISOString();
+
+      const optimisticMessages: AssistantTranscriptMessage[] = [];
+      if (uploaded.length) {
+        optimisticMessages.push({
+          id: `system-${Date.now()}`,
+          role: 'system',
+          content: `${uploaded.length} attachment${uploaded.length === 1 ? '' : 's'} ready for analysis.`,
+          suggested_prompts: [],
+          actions: [],
+          attachments: uploaded,
+          created_at: createdAt,
+        });
+      }
+
+      if (trimmed) {
+        optimisticMessages.push({
+          id: `user-${Date.now()}`,
+          role: 'user',
+          content: trimmed,
+          suggested_prompts: [],
+          actions: [],
+          attachments: uploaded,
+          created_at: createdAt,
+        });
+      }
+
+      placeholderId = `assistant-${Date.now()}`;
+      optimisticMessages.push({
+        id: placeholderId,
+        role: 'assistant',
+        content: '',
+        suggested_prompts: [],
+        actions: [],
+        attachments: [],
+        created_at: createdAt,
+      });
+
+      setMessages((current) => [...current, ...optimisticMessages]);
+      setStreamingMessageId(placeholderId);
+
+      await streamJsonEvents(`/assistant/sessions/${activeSession.id}/messages/stream`, {
+        content: trimmed || 'Review the uploaded attachments and tell me what stands out.',
+        context: { route: '/command-center' },
+        attachment_ids: attachmentIds,
+      }, {
+        onDelta: (payload) => {
+          setMessages((current) => current.map((message) => (
+            message.id === placeholderId ? { ...message, content: `${message.content}${payload.content || ''}` } : message
+          )));
+        },
+        onComplete: (payload) => {
+          const finalMessage = payload as AssistantTranscriptMessage;
+          setMessages((current) => current.map((message) => (
+            message.id === placeholderId ? finalMessage : message
+          )));
+        },
+      });
+
+      setComposerValue('');
+      setAttachments((current) => {
+        current.forEach((attachment) => attachment.previewUrl && URL.revokeObjectURL(attachment.previewUrl));
+        return [];
+      });
+      await Promise.all([refreshSessions(), loadSession(activeSession.id)]);
+    } catch (sendError) {
+      setError(sendError instanceof Error ? sendError.message : 'Unable to send the message.');
+      if (placeholderId) {
+        setMessages((current) => current.filter((message) => message.id !== placeholderId));
+      }
+    } finally {
+      setLoading(false);
+      setUploading(false);
+      setStreamingMessageId(null);
+      await refreshProactiveRecommendations(
+        leadMemory ? 'lead' : undefined,
+        leadMemory?.id,
+      ).catch(() => null);
+    }
+  }
+
+  async function runAttachmentAction(prompt: string) {
+    await sendMessage(prompt);
+  }
+
+  async function confirmAction(action: AssistantActionCard) {
+    if (!session) return;
+    const updated = await sendJson<AssistantActionCard>(`/assistant/sessions/${session.id}/actions/${action.id}/confirm`, {});
+    setMessages((current) =>
+      current.map((message) =>
+        message.actions.some((item) => item.id === action.id)
+          ? { ...message, actions: message.actions.map((item) => (item.id === action.id ? updated : item)) }
+          : message,
+      ),
+    );
+    await Promise.all([refreshSessions(), loadSession(session.id)]);
+  }
+
+  const suggestedPrompts = useMemo(() => {
+    const latestAssistant = [...messages].reverse().find((message) => message.role === 'assistant' && message.suggested_prompts.length);
+    return latestAssistant?.suggested_prompts ?? [
+      'Draft a follow-up email to this lead',
+      'Summarize this listing packet',
+      'Create tasks from this transaction document',
+      'Review this property photo and suggest marketing copy',
+    ];
+  }, [messages]);
+
+  return {
+    session,
+    sessions,
+    messages,
+    providerStatus,
+    preferences,
+    composerValue,
+    setComposerValue,
+    attachments,
+    addDraftAttachments,
+    removeDraftAttachment,
+    loading,
+    uploading,
+    streamingMessageId,
+    error,
+    messagesRef,
+    suggestedPrompts,
+    startNewChat,
+    openSession,
+    renameSession,
+    removeSession,
+    savePreferences,
+    confirmAction,
+    sendMessage,
+    runAttachmentAction,
+    promptTemplates,
+    leadMemory,
+    proactiveRecommendations,
+    refreshProactiveRecommendations,
+  };
+}

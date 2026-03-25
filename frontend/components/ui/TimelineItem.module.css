@@ -1,0 +1,23 @@
+.item {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.title {
+  font-weight: 700;
+}
+
+.description {
+  color: var(--text-2);
+  line-height: 1.45;
+  font-size: 0.86rem;
+}
+
+.meta {
+  color: var(--text-3);
+  font-size: 0.8rem;
+}

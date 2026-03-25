@@ -1,0 +1,26 @@
+{
+  "primary-agent": {
+    "agent_key": "primary-agent",
+    "quiet_hours_enabled": true,
+    "quiet_hours_start": "21:00",
+    "quiet_hours_end": "07:00",
+    "escalation_delay_hours": 24,
+    "sla_enabled": true,
+    "recurring_task_generation_enabled": true,
+    "allow_weekend_automation": true,
+    "automation_aggressiveness": "balanced",
+    "automation_mode": "review_before_send",
+    "safe_auto_send_enabled": false,
+    "max_unanswered_outbound": 2,
+    "human_review_on_financing": true,
+    "human_review_on_negative_sentiment": true,
+    "stage_sla_hours": {
+      "new": 4,
+      "contacted": 24,
+      "touring": 12,
+      "offer": 8,
+      "pending": 24
+    },
+    "updated_at": "2026-03-25T07:48:58.502031+00:00"
+  }
+}

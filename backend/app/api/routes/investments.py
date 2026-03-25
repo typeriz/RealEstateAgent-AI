@@ -5,8 +5,8 @@ from typing import Optional
 from app.schemas.investments import InvestmentAnalysisRequest, InvestmentAnalysisResponse, InvestmentAnalysisResults
 from app.services.investment_calculator import calculate_investment_metrics
 from app.core.database import get_db
-from app.db import create_investment, get_all_investments, update_investment
-from app.core.security import get_current_user
+from app.db import create_investment, get_all_investments, save_generation_history, update_investment
+from app.core.auth import get_current_user
 
 
 router = APIRouter(prefix="/investments", tags=["investments"])
@@ -32,15 +32,16 @@ def analyze_investment(request: InvestmentAnalysisRequest, db: Session = Depends
         "monthly_mortgage_payment": result_data.monthly_mortgage_payment,
         "net_operating_income": result_data.net_operating_income,
         "investment_summary": result_data.investment_summary,
-        "recommendations": result_data.recommendations if hasattr(result_data, 'recommendations') else [],
+        "recommendations": result_data.recommendations,
     }
     db_investment = create_investment(db, investment_data)
 
-    # Return response with id added
-    return {
-        **result_data.dict(),
+    response = {
+        **result_data.model_dump(),
         "id": db_investment.id,
     }
+    save_generation_history("investment", request.model_dump(), response)
+    return response
 
 
 @router.get("/")

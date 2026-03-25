@@ -1,0 +1,305 @@
+.page {
+  display: grid;
+  gap: 20px;
+}
+
+.state {
+  min-height: 60vh;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+}
+
+.hero,
+.section,
+.panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  background: var(--surface);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-soft);
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.75fr);
+  gap: 20px;
+  padding: 24px;
+}
+
+.eyebrow {
+  color: var(--accent-dot);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.76rem;
+  margin-bottom: 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(2.2rem, 4vw, 3.5rem);
+  line-height: 0.96;
+  letter-spacing: -0.07em;
+}
+
+.subtitle {
+  margin: 14px 0 0;
+  color: var(--text-secondary);
+  line-height: 1.6;
+  max-width: 760px;
+}
+
+.actionRow,
+.tagRow,
+.linkHeader {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.commandDeck {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.commandCard {
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 8px;
+}
+
+.commandLabel {
+  color: var(--accent-dot);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.7rem;
+}
+
+.commandTitle {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.commandBody {
+  color: var(--text-secondary);
+  line-height: 1.55;
+  font-size: 0.92rem;
+}
+
+.primaryAction,
+.secondaryAction {
+  min-height: 44px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.primaryAction {
+  border: none;
+  background: var(--accent);
+  color: #fff;
+}
+
+.secondaryAction {
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.heroMeta,
+.sideStack,
+.cardList {
+  display: grid;
+  gap: 16px;
+}
+
+.statGrid,
+.infoGrid,
+.insightGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.statCard,
+.infoCard,
+.tag,
+.emptyState,
+.linkCard {
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-1);
+}
+
+.statLabel,
+.infoCard span,
+.linkMeta {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.historyLink {
+  color: var(--accent-solid);
+  text-decoration: none;
+  font-weight: 700;
+}
+
+.historyLink:hover {
+  text-decoration: underline;
+}
+
+.statValue {
+  margin-top: 8px;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.tag {
+  padding: 8px 12px;
+  border-radius: 999px;
+  width: fit-content;
+  color: var(--text-primary);
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(320px, 0.82fr);
+  gap: 20px;
+}
+
+.cardList {
+  display: grid;
+  gap: 12px;
+}
+
+.linkHeader {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.section,
+.panel {
+  padding: 22px;
+}
+
+.sectionHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.sectionHeader h2 {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.sectionHeader span {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.media {
+  display: grid;
+  gap: 12px;
+}
+
+.primaryImage {
+  min-height: 320px;
+  border-radius: 24px;
+  background-position: center;
+  background-size: cover;
+  border: 1px solid var(--border);
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.galleryTile {
+  min-height: 120px;
+  border-radius: 18px;
+  background-position: center;
+  background-size: cover;
+  border: 1px solid var(--border);
+}
+
+.copyBlock {
+  display: grid;
+  gap: 12px;
+}
+
+.copyText {
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.65;
+}
+
+.taskInput,
+.taskTextarea,
+.taskSelect {
+  width: 100%;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-1);
+  padding: 14px;
+}
+
+.taskTextarea {
+  min-height: 110px;
+  resize: vertical;
+}
+
+.infoCard strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 0.98rem;
+}
+
+.emptyState {
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.linkCard {
+  display: grid;
+  gap: 8px;
+  text-decoration: none;
+  color: inherit;
+}
+
+@media (max-width: 1120px) {
+  .hero,
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .commandDeck {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .statGrid,
+  .infoGrid,
+  .insightGrid,
+  .gallery {
+    grid-template-columns: 1fr;
+  }
+}

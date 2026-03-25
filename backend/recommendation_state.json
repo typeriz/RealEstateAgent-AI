@@ -1,0 +1,183 @@
+{
+  "notification-task-overdue-1": {
+    "status": "snoozed",
+    "snoozed_until": "2026-03-24T12:43:42.357442+00:00",
+    "acknowledged_at": "2026-03-24T08:43:42.357442+00:00",
+    "last_action": "snoozed",
+    "suppressed_until": "2026-03-24T12:43:42.357442+00:00",
+    "updated_at": "2026-03-24T08:43:42.357442+00:00"
+  },
+  "task-1": {
+    "updated_at": "2026-03-24T07:40:25.435778+00:00",
+    "suppressed_until": "2026-03-25T01:40:25.435778+00:00",
+    "last_action": "done",
+    "acknowledged_at": "2026-03-24T07:40:25.435778+00:00",
+    "status": "done"
+  },
+  "deal-9": {
+    "updated_at": "2026-03-24T07:40:26.347604+00:00",
+    "suppressed_until": "2026-03-25T01:40:26.347604+00:00",
+    "last_action": "done",
+    "acknowledged_at": "2026-03-24T07:40:26.347604+00:00",
+    "status": "done"
+  },
+  "deal-7": {
+    "updated_at": "2026-03-24T07:40:30.404022+00:00",
+    "suppressed_until": "2026-03-25T01:40:30.404022+00:00",
+    "last_action": "done",
+    "acknowledged_at": "2026-03-24T07:40:30.404022+00:00",
+    "status": "done"
+  },
+  "deal-17": {
+    "acknowledged_at": "2026-03-24T08:43:43.864437+00:00",
+    "last_action": "done",
+    "suppressed_until": "2026-03-25T02:43:43.864437+00:00",
+    "status": "done",
+    "updated_at": "2026-03-24T08:43:43.864437+00:00"
+  },
+  "notification-task-overdue-44": {
+    "title": "Task overdue",
+    "last_action": "snoozed",
+    "suppressed_until": "2026-03-25T01:39:30.905144+00:00",
+    "acknowledged_at": "2026-03-24T21:39:30.905144+00:00",
+    "action_path": "/leads/18",
+    "updated_at": "2026-03-24T21:39:30.905144+00:00",
+    "related_entity_type": "lead",
+    "related_entity_id": "18",
+    "reason": "Make first contact with Quiet Hours Lead is overdue and needs attention.",
+    "snoozed_until": "2026-03-25T01:39:30.905144+00:00",
+    "status": "snoozed"
+  },
+  "proactive-lead-reply-needed-43": {
+    "last_action": "snoozed",
+    "suppressed_until": "2026-03-25T11:04:44.594110+00:00",
+    "recommendation_type": "lead_follow_up",
+    "title": "Follow up with Proactive Buyer",
+    "related_entity_type": "lead",
+    "status": "snoozed",
+    "suggested_prompt": "Draft a concise follow-up for Proactive Buyer based on the latest inbound message.",
+    "snoozed_until": "2026-03-25T11:04:44.594110+00:00",
+    "action_path": "/leads/43",
+    "related_entity_id": "43",
+    "source_signals": [
+      "1 unread",
+      "heat cold",
+      "email"
+    ],
+    "reason": "No reply has gone out for 0 hours. Keep speed-to-lead momentum.",
+    "acknowledged_at": "2026-03-25T07:04:44.594110+00:00",
+    "updated_at": "2026-03-25T07:04:44.594110+00:00",
+    "entity_label": "Proactive Buyer"
+  },
+  "proactive-lead-reply-needed-49": {
+    "title": "Follow up with Proactive Buyer",
+    "updated_at": "2026-03-25T07:19:18.925943+00:00",
+    "action_path": "/leads/49",
+    "status": "snoozed",
+    "acknowledged_at": "2026-03-25T07:19:18.925943+00:00",
+    "suggested_prompt": "Draft a concise follow-up for Proactive Buyer based on the latest inbound message.",
+    "recommendation_type": "lead_follow_up",
+    "related_entity_id": "49",
+    "snoozed_until": "2026-03-25T11:19:18.925943+00:00",
+    "source_signals": [
+      "1 unread",
+      "heat cold",
+      "email"
+    ],
+    "reason": "No reply has gone out for 0 hours. Keep speed-to-lead momentum.",
+    "suppressed_until": "2026-03-25T11:19:18.925943+00:00",
+    "entity_label": "Proactive Buyer",
+    "last_action": "snoozed",
+    "related_entity_type": "lead"
+  },
+  "proactive-task-overdue-98": {
+    "title": "Make first contact with Avery Buyer is overdue",
+    "related_entity_type": "lead",
+    "status": "not_relevant",
+    "reason": "This high priority task is overdue by 8 hours. Clear it or move it forward now.",
+    "suppressed_until": "2026-04-01T15:38:56.854148+00:00",
+    "acknowledged_at": "2026-03-25T15:38:56.854148+00:00",
+    "related_entity_id": "19",
+    "updated_at": "2026-03-25T15:38:56.854148+00:00",
+    "action_path": "/leads/19",
+    "source_signals": [
+      "overdue task",
+      "high"
+    ],
+    "recommendation_type": "task_overdue",
+    "last_action": "not_relevant",
+    "entity_label": "Make first contact with Avery Buyer"
+  },
+  "proactive-task-overdue-97": {
+    "title": "Make first contact with Avery Buyer is overdue",
+    "related_entity_type": "lead",
+    "status": "not_relevant",
+    "reason": "This high priority task is overdue by 8 hours. Clear it or move it forward now.",
+    "suppressed_until": "2026-04-01T15:38:57.888178+00:00",
+    "acknowledged_at": "2026-03-25T15:38:57.888178+00:00",
+    "related_entity_id": "20",
+    "updated_at": "2026-03-25T15:38:57.888178+00:00",
+    "action_path": "/leads/20",
+    "source_signals": [
+      "overdue task",
+      "high"
+    ],
+    "recommendation_type": "task_overdue",
+    "last_action": "not_relevant",
+    "entity_label": "Make first contact with Avery Buyer"
+  },
+  "proactive-task-overdue-94": {
+    "title": "Make first contact with Avery Buyer is overdue",
+    "related_entity_type": "lead",
+    "status": "not_relevant",
+    "reason": "This high priority task is overdue by 8 hours. Clear it or move it forward now.",
+    "suppressed_until": "2026-04-01T15:39:00.425332+00:00",
+    "acknowledged_at": "2026-03-25T15:39:00.425332+00:00",
+    "related_entity_id": "21",
+    "updated_at": "2026-03-25T15:39:00.425332+00:00",
+    "action_path": "/leads/21",
+    "source_signals": [
+      "overdue task",
+      "high"
+    ],
+    "recommendation_type": "task_overdue",
+    "last_action": "not_relevant",
+    "entity_label": "Make first contact with Avery Buyer"
+  },
+  "proactive-task-overdue-91": {
+    "title": "Make first contact with Avery Buyer is overdue",
+    "related_entity_type": "lead",
+    "status": "not_relevant",
+    "reason": "This high priority task is overdue by 8 hours. Clear it or move it forward now.",
+    "suppressed_until": "2026-04-01T15:39:03.017518+00:00",
+    "acknowledged_at": "2026-03-25T15:39:03.017518+00:00",
+    "related_entity_id": "24",
+    "updated_at": "2026-03-25T15:39:03.017518+00:00",
+    "action_path": "/leads/24",
+    "source_signals": [
+      "overdue task",
+      "high"
+    ],
+    "recommendation_type": "task_overdue",
+    "last_action": "not_relevant",
+    "entity_label": "Make first contact with Avery Buyer"
+  },
+  "proactive-task-overdue-87": {
+    "title": "Make first contact with Avery Buyer is overdue",
+    "related_entity_type": "lead",
+    "status": "not_relevant",
+    "reason": "This high priority task is overdue by 8 hours. Clear it or move it forward now.",
+    "suppressed_until": "2026-04-01T15:39:07.920389+00:00",
+    "acknowledged_at": "2026-03-25T15:39:07.920389+00:00",
+    "related_entity_id": "27",
+    "updated_at": "2026-03-25T15:39:07.920389+00:00",
+    "action_path": "/leads/27",
+    "source_signals": [
+      "overdue task",
+      "high"
+    ],
+    "recommendation_type": "task_overdue",
+    "last_action": "not_relevant",
+    "entity_label": "Make first contact with Avery Buyer"
+  }
+}

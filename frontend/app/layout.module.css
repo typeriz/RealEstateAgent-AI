@@ -1,0 +1,31 @@
+.body {
+  --nav-left: 28px;
+  --nav-width: 88px;
+  --nav-gap: 20px;
+  --frame-padding: 28px;
+  min-height: 100vh;
+  overflow-x: hidden;
+  background:
+    radial-gradient(circle at top left, rgba(245, 158, 11, 0.12), transparent 30%),
+    radial-gradient(circle at 85% 10%, rgba(59, 130, 246, 0.08), transparent 28%),
+    var(--bg-base);
+  color: var(--text-1);
+}
+
+.frame {
+  min-height: 100vh;
+  padding: var(--frame-padding);
+  padding-top: calc(var(--frame-padding) + 84px);
+  padding-left: calc(var(--nav-left) + var(--nav-width) + var(--nav-gap));
+}
+
+@media (max-width: 900px) {
+  .body {
+    --frame-padding: 18px;
+  }
+
+  .frame {
+    padding-left: var(--frame-padding);
+    padding-top: 146px;
+  }
+}

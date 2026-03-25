@@ -1,0 +1,62 @@
+'use client';
+
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+
+import ThemeToggle from './ThemeToggle';
+import styles from './Navigation.module.css';
+
+const navItems = [
+  { href: '/command-center', label: 'Command Center', description: 'Assistant home', icon: <path d="M4.5 10.5 12 4l7.5 6.5V19H14v-5H10v5H4.5z" /> },
+  { href: '/dashboard', label: 'Dashboard', description: 'Daily priorities', icon: <path d="M5 5h5v6H5zm9 0h5v10h-5zM5 15h5v4H5zm9-2h5v6h-5z" /> },
+  { href: '/workspace', label: 'Listings', description: 'Inventory workspace', icon: <path d="M6 5.5h12v13H6zM9 9h6M9 12.5h6M9 16h4" /> },
+  { href: '/calendar', label: 'Calendar', description: 'System schedule', icon: <path d="M7 4.5v3M17 4.5v3M5.5 8h13M6 6.5h12a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 18 19.5H6A1.5 1.5 0 0 1 4.5 18V8A1.5 1.5 0 0 1 6 6.5Zm2.5 4h3v3h-3z" /> },
+  { href: '/mail', label: 'Mail', description: 'Inbox console', icon: <path d="M4.5 7.5h15v9h-15zM5.5 8.5 12 13l6.5-4.5" /> },
+  { href: '/finance', label: 'Finance', description: 'Mortgage workspace', icon: <path d="M5 18h14M7.5 15V9m4.5 6V6m4.5 9v-4M6 6h12M12 4.5v13" /> },
+  { href: '/leads', label: 'Leads', description: 'CRM follow-up', icon: <path d="M12 12a3.5 3.5 0 1 0-3.5-3.5A3.5 3.5 0 0 0 12 12Zm-5.5 7v-1.5A4.5 4.5 0 0 1 11 13h2a4.5 4.5 0 0 1 4.5 4.5V19" /> },
+  { href: '/pipeline', label: 'Pipeline', description: 'Deals in motion', icon: <path d="M5 16V8h4v8zm5 0V5h4v11zm5 0v-6h4v6z" /> },
+  { href: '/tasks', label: 'Tasks', description: 'Due and overdue', icon: <path d="M8 7h10M8 12h10M8 17h6M4.5 7h.01M4.5 12h.01M4.5 17h.01" /> },
+  { href: '/notifications', label: 'Alerts', description: 'Watch signals', icon: <path d="M12 20a2.2 2.2 0 0 0 2-1.3h-4A2.2 2.2 0 0 0 12 20Zm5.5-3H6.5l1.3-1.8v-3.6a4.2 4.2 0 1 1 8.4 0v3.6z" /> },
+  { href: '/automation', label: 'Rules', description: 'Automation center', icon: <path d="M12 3.5 14.2 6l3-.2.8 2.8 2.6 1.1-1.1 2.5 1.1 2.6-2.6 1.1-.8 2.8-3-.2-2.2 2.5-2.2-2.5-3 .2-.8-2.8-2.6-1.1 1.1-2.6-1.1-2.5L6 8.6l.8-2.8 3 .2L12 3.5Zm0 5.2a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6Z" /> },
+  { href: '/mls', label: 'MLS', description: 'External inventory', icon: <path d="M4.5 18V8l7.5-3 7.5 3v10M8 12h8M8 16h4M10 8.5h4" /> },
+];
+
+export default function Navigation() {
+  const pathname = usePathname();
+
+  return (
+    <aside className={styles.shell}>
+      <div className={styles.rail}>
+        <div className={styles.brand} aria-hidden="true">
+          <svg viewBox="0 0 24 24">
+            <path d="m12 3 1.7 2.3 2.9-.3.8 2.8 2.7 1-1 2.7 1 2.7-2.7 1-.8 2.8-2.9-.3L12 21l-1.7-2.3-2.9.3-.8-2.8-2.7-1 1-2.7-1-2.7 2.7-1 .8-2.8 2.9.3L12 3Zm0 5.5A3.5 3.5 0 1 0 12 15.5 3.5 3.5 0 1 0 12 8.5Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+          </svg>
+        </div>
+
+        {navItems.map((item) => (
+          <div key={item.href} className={styles.itemWrap}>
+            <Link
+              href={item.href}
+              aria-label={item.label}
+              title={item.label}
+              className={`${styles.button} ${pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href)) ? styles.buttonActive : ''}`}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                {item.icon}
+              </svg>
+            </Link>
+            <div className={styles.flyout} aria-hidden="true">
+              <div className={styles.flyoutTitle}>{item.label}</div>
+              <div className={styles.flyoutText}>{item.description}</div>
+            </div>
+          </div>
+        ))}
+
+        <div className={styles.spacer} />
+        <div className={styles.themeSlot}>
+          <ThemeToggle />
+        </div>
+      </div>
+    </aside>
+  );
+}

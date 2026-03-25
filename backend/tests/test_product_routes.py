@@ -1,0 +1,441 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+client = TestClient(app)
+
+
+def test_listing_detail_route():
+    listings = client.get("/api/listings")
+    assert listings.status_code == 200
+    listing_id = listings.json()[0]["id"]
+
+    response = client.get(f"/api/listings/{listing_id}")
+    assert response.status_code == 200
+    payload = response.json()
+    assert "gallery_images" in payload
+    assert "notes" in payload
+
+
+def test_leads_tasks_and_pipeline_routes():
+    leads = client.get("/api/leads")
+    assert leads.status_code == 200
+    assert "stage" in leads.json()[0]
+
+    created = client.post(
+        "/api/leads",
+        json={
+            "name": "Morgan Lee",
+            "phone": "555-0102",
+            "email": "morgan@example.com",
+            "source": "manual",
+            "notes": "Buyer interested in westside condos.",
+        },
+    )
+    assert created.status_code == 200
+    assert created.json()["name"] == "Morgan Lee"
+    assert created.json()["phone"] == "555-0102"
+
+    tasks = client.get("/api/tasks")
+    assert tasks.status_code == 200
+
+    created_task = client.post(
+        "/api/tasks",
+        json={
+            "title": "Call seller about pricing update",
+            "due_date": "2026-03-25T18:00:00Z",
+            "priority": "high",
+            "status": "open",
+            "related_entity_type": "lead",
+            "related_entity_id": 1,
+            "notes": "Confirm appetite for a price improvement before weekend traffic.",
+        },
+    )
+    assert created_task.status_code == 200
+    task_payload = created_task.json()
+    assert task_payload["title"] == "Call seller about pricing update"
+
+    updated_task = client.put(
+        f"/api/tasks/{task_payload['id']}",
+        json={"status": "completed"},
+    )
+    assert updated_task.status_code == 200
+    assert updated_task.json()["status"] == "completed"
+
+    deleted_task = client.delete(f"/api/tasks/{task_payload['id']}")
+    assert deleted_task.status_code == 200
+
+    pipeline = client.get("/api/pipeline")
+    assert pipeline.status_code == 200
+
+
+def test_mls_tracking_and_lead_attachment_routes():
+    leads = client.get("/api/leads")
+    assert leads.status_code == 200
+    lead_id = leads.json()[0]["id"]
+
+    tracked = client.post(
+        "/api/mls/opportunities/track",
+        json={
+            "mls_id": "sandbox-1001",
+            "address": "1001 Demo Avenue",
+            "city": "Houston",
+            "state": "Texas",
+            "status": "Active",
+            "property_type": "Residential",
+            "list_price": 725000,
+            "bedrooms": 3,
+            "bathrooms": 2,
+            "sqft": 1840,
+            "photo": "https://example.com/photo.jpg",
+            "source_payload": {"photos": ["https://example.com/photo.jpg"], "status": "Active"},
+            "lead_ids": [lead_id],
+        },
+    )
+    assert tracked.status_code == 200
+    payload = tracked.json()
+    assert payload["score"] >= 0
+    assert lead_id in payload["attached_lead_ids"]
+
+    attached = client.get(f"/api/mls/opportunities?lead_id={lead_id}")
+    assert attached.status_code == 200
+    assert any(item["mls_id"] == "sandbox-1001" for item in attached.json())
+
+    promote = client.post(
+        f"/api/mls/opportunities/{payload['id']}/promote",
+        json={"lead_id": lead_id, "stage": "lead", "next_action": "Review and reach out"},
+    )
+    assert promote.status_code == 200
+    promoted_payload = promote.json()
+    assert promoted_payload["ok"] is True
+    assert promoted_payload["pipeline_item_id"] > 0
+
+
+def test_mls_watch_evaluation_and_outreach_draft():
+    lead_id = client.get("/api/leads").json()[0]["id"]
+    saved = client.post(
+        "/api/workspace/views",
+        json={
+            "name": "Houston active watch",
+            "route": "mls",
+            "filters": {"city": "Houston", "status": "Active"},
+        },
+    )
+    assert saved.status_code == 200
+    watch_id = saved.json()["id"]
+
+    watch_eval = client.get("/api/mls/watches/evaluate")
+    assert watch_eval.status_code == 200
+    refresh = client.post(f"/api/mls/watches/{watch_id}/refresh")
+    assert refresh.status_code == 200
+
+    matches = client.get(f"/api/mls/lead-matches/{lead_id}")
+    assert matches.status_code == 200
+
+    history = client.get("/api/mls/watches/history")
+    assert history.status_code == 200
+
+    if matches.json():
+        first_match = matches.json()[0]
+        outreach = client.post(
+            "/api/mls/outreach-draft",
+            json={
+                "lead_id": lead_id,
+                "mls_id": first_match["mls_id"],
+                "address": first_match["address"],
+                "city": first_match.get("city"),
+                "state": first_match.get("state"),
+                "list_price": first_match.get("list_price"),
+                "bedrooms": first_match.get("bedrooms"),
+                "bathrooms": first_match.get("bathrooms"),
+                "sqft": first_match.get("sqft"),
+                "tone": "warm",
+            },
+        )
+        assert outreach.status_code == 200
+        assert "MLS match" in outreach.json()["subject"]
+
+    lead_activity = client.get(f"/api/mls/lead-activity/{lead_id}")
+    assert lead_activity.status_code == 200
+
+
+def test_recommendation_state_route():
+    recommendations = client.get("/api/dashboard/recommendations")
+    assert recommendations.status_code == 200
+    recommendation_id = recommendations.json()[0]["id"]
+    recommendation = recommendations.json()[0]
+
+    updated = client.put(
+        f"/api/recommendations/{recommendation_id}/state",
+        json={
+            "status": "snoozed",
+            "snooze_hours": 2,
+            "title": recommendation["title"],
+            "reason": recommendation["reason"],
+            "related_entity_type": recommendation.get("related_entity_type"),
+            "related_entity_id": recommendation.get("related_entity_id"),
+            "action_path": recommendation.get("action_path"),
+        },
+    )
+    assert updated.status_code == 200
+    payload = updated.json()
+    assert payload["status"] == "snoozed"
+
+    refreshed = client.get("/api/dashboard/recommendations")
+    assert refreshed.status_code == 200
+    assert all(item["id"] != recommendation_id for item in refreshed.json())
+
+    reopened = client.put(
+        f"/api/recommendations/{recommendation_id}/state",
+        json={"status": "open"},
+    )
+    assert reopened.status_code == 200
+
+    history = client.get("/api/recommendations/history")
+    assert history.status_code == 200
+    assert any(item["id"] == recommendation_id for item in history.json())
+
+
+def test_task_completion_resolves_linked_recommendation():
+    recommendations = client.get("/api/dashboard/recommendations")
+    assert recommendations.status_code == 200
+    recommendation = recommendations.json()[0]
+
+    created_task = client.post(
+        "/api/tasks",
+        json={
+            "title": f"Handle {recommendation['title']}",
+            "due_date": "2026-03-25T18:00:00Z",
+            "priority": "high",
+            "status": "open",
+            "review_state": "new",
+            "related_entity_type": "lead",
+            "related_entity_id": recommendation.get("related_entity_id") or 1,
+            "origin_type": "recommendation",
+            "origin_id": recommendation["id"],
+            "origin_title": recommendation["title"],
+            "origin_action_path": recommendation.get("action_path"),
+            "notes": recommendation["reason"],
+        },
+    )
+    assert created_task.status_code == 200
+    task_payload = created_task.json()
+    assert task_payload["origin_type"] == "recommendation"
+
+    completed = client.put(
+        f"/api/tasks/{task_payload['id']}",
+        json={"status": "completed"},
+    )
+    assert completed.status_code == 200
+    assert completed.json()["status"] == "completed"
+
+    history = client.get("/api/recommendations/history")
+    assert history.status_code == 200
+    linked = next(item for item in history.json() if item["id"] == recommendation["id"])
+    assert linked["resolved_task_id"] == task_payload["id"]
+    assert linked["resolved_task_title"] == task_payload["title"]
+
+    reopened = client.put(
+        f"/api/tasks/{task_payload['id']}",
+        json={"status": "open"},
+    )
+    assert reopened.status_code == 200
+    assert reopened.json()["status"] == "open"
+
+    history_after_reopen = client.get("/api/recommendations/history")
+    assert history_after_reopen.status_code == 200
+    reopened_entry = next(item for item in history_after_reopen.json() if item["id"] == recommendation["id"])
+    assert reopened_entry["status"] == "open"
+    assert reopened_entry["resolved_task_id"] is None
+
+
+def test_batch_task_update_route():
+    first = client.post(
+        "/api/tasks",
+        json={
+            "title": "Batch task one",
+            "due_date": "2026-03-25T18:00:00Z",
+            "priority": "medium",
+            "status": "open",
+            "review_state": "new",
+            "related_entity_type": "lead",
+            "related_entity_id": 1,
+        },
+    )
+    second = client.post(
+        "/api/tasks",
+        json={
+            "title": "Batch task two",
+            "due_date": "2026-03-25T18:00:00Z",
+            "priority": "medium",
+            "status": "open",
+            "review_state": "new",
+            "related_entity_type": "lead",
+            "related_entity_id": 1,
+        },
+    )
+    assert first.status_code == 200
+    assert second.status_code == 200
+
+    batch = client.post(
+        "/api/tasks/batch-update",
+        json={
+            "task_ids": [first.json()["id"], second.json()["id"]],
+            "review_state": "reviewed",
+            "snooze_hours": 24,
+        },
+    )
+    assert batch.status_code == 200
+    payload = batch.json()
+    assert len(payload) == 2
+    assert all(item["review_state"] == "reviewed" for item in payload)
+
+
+def test_recurring_task_completion_spawns_successor():
+    created = client.post(
+        "/api/tasks",
+        json={
+            "title": "Daily nurture follow-up",
+            "due_date": "2026-03-25T18:00:00Z",
+            "priority": "medium",
+            "status": "open",
+            "review_state": "new",
+            "recurring_rule": "daily",
+            "related_entity_type": "lead",
+            "related_entity_id": 1,
+        },
+    )
+    assert created.status_code == 200
+    task_id = created.json()["id"]
+
+    completed = client.put(f"/api/tasks/{task_id}", json={"status": "completed"})
+    assert completed.status_code == 200
+
+    tasks = client.get("/api/tasks")
+    assert tasks.status_code == 200
+    assert any(item["title"] == "Daily nurture follow-up" and item["status"] == "open" and item["id"] != task_id for item in tasks.json())
+
+
+def test_dashboard_creates_sla_follow_up_tasks():
+    dashboard = client.get("/api/dashboard/stats")
+    assert dashboard.status_code == 200
+
+    tasks = client.get("/api/tasks")
+    assert tasks.status_code == 200
+    assert any(item["recurring_rule"] == "sla_followup" for item in tasks.json())
+
+
+def test_automation_preferences_route():
+    response = client.get("/api/automation/preferences")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["automation_aggressiveness"] in {"conservative", "balanced", "aggressive"}
+
+    updated = client.put(
+        "/api/automation/preferences",
+        json={
+            "quiet_hours_enabled": True,
+            "quiet_hours_start": "00:00",
+            "quiet_hours_end": "23:59",
+            "escalation_delay_hours": 36,
+            "automation_aggressiveness": "conservative",
+            "allow_weekend_automation": False,
+        },
+    )
+    assert updated.status_code == 200
+    assert updated.json()["escalation_delay_hours"] == 36
+    assert updated.json()["automation_aggressiveness"] == "conservative"
+
+    restored = client.put(
+        "/api/automation/preferences",
+        json={
+            "quiet_hours_enabled": True,
+            "quiet_hours_start": "21:00",
+            "quiet_hours_end": "07:00",
+            "escalation_delay_hours": 24,
+            "automation_aggressiveness": "balanced",
+            "allow_weekend_automation": True,
+            "sla_enabled": True,
+            "recurring_task_generation_enabled": True,
+            "stage_sla_hours": {
+                "new": 4,
+                "contacted": 24,
+                "touring": 12,
+                "offer": 8,
+                "pending": 24,
+            },
+        },
+    )
+    assert restored.status_code == 200
+
+
+def test_quiet_hours_suppress_sla_task_generation():
+    override = client.put(
+        "/api/automation/preferences",
+        json={
+            "quiet_hours_enabled": True,
+            "quiet_hours_start": "00:00",
+            "quiet_hours_end": "23:59",
+            "sla_enabled": True,
+            "allow_weekend_automation": True,
+        },
+    )
+    assert override.status_code == 200
+
+    created = client.post(
+        "/api/leads",
+        json={
+            "name": "Quiet Hours Lead",
+            "phone": "555-0110",
+            "email": "quiet@example.com",
+            "source": "manual",
+            "notes": "Used to verify quiet-hour suppression.",
+        },
+    )
+    assert created.status_code == 200
+    lead_id = created.json()["id"]
+
+    tasks = client.get(f"/api/tasks?related_entity_type=lead&related_entity_id={lead_id}")
+    assert tasks.status_code == 200
+    assert tasks.json() == []
+
+    restored = client.put(
+        "/api/automation/preferences",
+        json={
+            "quiet_hours_enabled": True,
+            "quiet_hours_start": "21:00",
+            "quiet_hours_end": "07:00",
+            "sla_enabled": True,
+            "allow_weekend_automation": True,
+            "automation_aggressiveness": "balanced",
+            "escalation_delay_hours": 24,
+            "recurring_task_generation_enabled": True,
+            "stage_sla_hours": {
+                "new": 4,
+                "contacted": 24,
+                "touring": 12,
+                "offer": 8,
+                "pending": 24,
+            },
+        },
+    )
+    assert restored.status_code == 200
+
+
+def test_automation_logs_and_worker_routes():
+    run = client.post("/api/automation/run")
+    assert run.status_code == 200
+    assert run.json()["ok"] is True
+
+    worker = client.get("/api/automation/worker-status")
+    assert worker.status_code == 200
+    assert worker.json()["interval_seconds"] > 0
+
+    analytics = client.get("/api/automation/analytics")
+    assert analytics.status_code == 200
+    assert "worker_runs" in analytics.json()
+
+    logs = client.get("/api/automation/logs")
+    assert logs.status_code == 200
+    assert isinstance(logs.json(), list)

@@ -1,0 +1,59 @@
+from fastapi.testclient import TestClient
+
+from app.main import app
+
+
+client = TestClient(app)
+
+
+def test_automation_provider_status_and_worker_shape():
+    provider_response = client.get("/api/automation/provider-status")
+    assert provider_response.status_code == 200
+    provider_payload = provider_response.json()
+    assert "shared_webhook_secret_configured" in provider_payload
+    assert "endpoints" in provider_payload
+    assert provider_payload["endpoints"]["twilio_sms"].endswith("/api/integrations/sms/twilio/webhook")
+
+    worker_response = client.get("/api/automation/worker-status")
+    assert worker_response.status_code == 200
+    worker_payload = worker_response.json()
+    assert "interval_seconds" in worker_payload
+    assert "last_sequence_summary" in worker_payload
+
+
+def test_automation_worker_updates_and_performance_route():
+    update_response = client.put("/api/automation/worker-status", json={"enabled": True, "interval_seconds": 900})
+    assert update_response.status_code == 200
+    payload = update_response.json()
+    assert payload["enabled"] is True
+    assert payload["interval_seconds"] == 900
+
+    performance_response = client.get("/api/automation/performance")
+    assert performance_response.status_code == 200
+    performance_rows = performance_response.json()
+    assert isinstance(performance_rows, list)
+    if performance_rows:
+        row = performance_rows[0]
+        assert "sequence_template_id" in row
+        assert "sequence_template_name" in row
+        assert "automation_mode_override" in row
+
+
+def test_automation_preferences_and_review_queue_shape():
+    preferences_response = client.put(
+        "/api/automation/preferences",
+        json={
+            "automation_mode": "review_before_send",
+            "safe_auto_send_enabled": True,
+            "max_unanswered_outbound": 2,
+            "human_review_on_financing": True,
+        },
+    )
+    assert preferences_response.status_code == 200
+    payload = preferences_response.json()
+    assert payload["automation_mode"] == "review_before_send"
+    assert payload["safe_auto_send_enabled"] is True
+
+    queue_response = client.get("/api/automation/review-queue")
+    assert queue_response.status_code == 200
+    assert isinstance(queue_response.json(), list)

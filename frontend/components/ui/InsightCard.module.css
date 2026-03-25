@@ -1,0 +1,19 @@
+.card {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: var(--card-soft-bg);
+  border: 1px solid var(--card-soft-border);
+}
+
+.title {
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.summary {
+  color: var(--text-2);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}

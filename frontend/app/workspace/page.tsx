@@ -1,684 +1,1276 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import GeneratedMessageCard from '@/components/ui/GeneratedMessageCard';
+import NotificationItem from '@/components/ui/NotificationItem';
+import RecommendationCard from '@/components/ui/RecommendationCard';
+import ScoreBadge from '@/components/ui/ScoreBadge';
+import ToastStack from '@/components/ui/ToastStack';
+import { useToastStack } from '@/hooks/useToastStack';
+import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
+import type {
+  DashboardStats,
+  GeneratedMessage,
+  HistoryEntry,
+  LeadSummary,
+  ListingCard,
+  ListingDetail,
+  ListingStatus,
+  ListingStudioDraft,
+  ListingStudioImagePayload,
+  Notification,
+  Opportunity,
+  RecommendationHistoryItem,
+  SavedView,
+  TaskItem,
+} from '@/types/dashboard';
+import PropertyCard from '@/components/ui/PropertyCard';
+import styles from './page.module.css';
 
-const requiredFields = [
-  'Address',
-  'Price',
-  'Beds',
-  'Baths',
-  'Square footage',
-  'Neighborhood highlights',
-  'Upgrades',
-  'HOA information',
-];
+const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
-// Glass theme styles
-const glassBackgroundStyle: React.CSSProperties = {
-  background: 'linear-gradient(135deg, #f5f7fb, #eef2ff, #f8fafc)',
-  fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif',
-  padding: 32,
-  maxWidth: 1100,
-  margin: '0 auto',
-  minHeight: '100vh',
-};
+type FilterKey = 'all' | ListingStatus;
+type HistoryFilterKey = 'all' | 'listing' | 'lead' | 'investment';
 
-const glassCardStyle: React.CSSProperties = {
-  marginTop: 32,
-  padding: 24,
-  backgroundColor: 'rgba(255, 255, 255, 0.75)',
-  borderRadius: 18,
-  border: '1px solid rgba(255, 255, 255, 0.3)',
-  backdropFilter: 'blur(12px) saturate(180%)',
-  boxShadow: '0 10px 30px rgba(15, 23, 42, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.5)',
-  WebkitBackdropFilter: 'blur(12px) saturate(180%)',
-};
+async function fileToPayload(file: File): Promise<ListingStudioImagePayload> {
+  const data_url = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error(`Failed to read ${file.name}`));
+    reader.readAsDataURL(file);
+  });
 
-const sectionStyle: React.CSSProperties = {
-  ...glassCardStyle,
-  marginTop: 32,
-  padding: 24,
-};
-
-const glassInputStyle: React.CSSProperties = {
-  display: 'block',
-  width: '100%',
-  marginTop: 6,
-  padding: '10px 12px',
-  borderRadius: 12,
-  border: '1px solid rgba(255, 255, 255, 0.3)',
-  fontSize: 14,
-  fontFamily: '-apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", Roboto, sans-serif',
-  boxSizing: 'border-box',
-  backgroundColor: 'rgba(255, 255, 255, 0.8)',
-  backdropFilter: 'blur(4px) saturate(120%)',
-  WebkitBackdropFilter: 'blur(4px) saturate(120%)',
-  color: '#1e293b',
-};
-
-const primaryButtonStyle: React.CSSProperties = {
-  marginTop: 20,
-  padding: '12px 24px',
-  background: 'linear-gradient(135deg, #3b82f6, #1d4ed8)',
-  color: 'white',
-  border: 'none',
-  borderRadius: 12,
-  cursor: 'pointer',
-  fontWeight: 600,
-  boxShadow: '0 4px 6px rgba(0, 0, 0, 0.1), 0 1px 3px rgba(0, 0, 0, 0.08)',
-  transition: 'all 0.2s ease',
-};
-
-const secondaryButtonStyle: React.CSSProperties = {
-  padding: '8px 12px',
-  backgroundColor: 'rgba(255, 255, 255, 0.7)',
-  color: '#1d4ed8',
-  border: '1px solid rgba(255, 255, 255, 0.3)',
-  borderRadius: 12,
-  cursor: 'pointer',
-  fontWeight: 600,
-  marginRight: 8,
-  marginTop: 8,
-  backdropFilter: 'blur(4px) saturate(120%)',
-  WebkitBackdropFilter: 'blur(4px) saturate(120%)',
-  transition: 'all 0.2s ease',
-};
-
-const headingStyle: React.CSSProperties = {
-  fontWeight: 600,
-  letterSpacing: -0.5,
-  lineHeight: 1.2,
-};
-
-const sectionHeadingStyle: React.CSSProperties = {
-  ...headingStyle,
-  fontSize: 24,
-  marginBottom: 8,
-};
-
-const subheadingStyle: React.CSSProperties = {
-  ...headingStyle,
-  fontSize: 18,
-  marginBottom: 12,
-};
-
-type HealthResponse = { status: string };
-
-type ListingOutput = {
-  headline: string;
-  mls_description: string;
-  social_version: string;
-  luxury_version?: string | null;
-  compliance_notes: string[];
-  verification_checklist: string[];
-};
-
-type LeadOutput = { reply: string };
-
-type InvestmentOutput = {
-  property_analysis: {
-    property_price: number;
-    rent_estimate: number;
-    expenses: number;
-    financing_terms: {
-      down_payment: number;
-      loan_term: number;
-      interest_rate: number;
-    };
+  return {
+    filename: file.name,
+    content_type: file.type || 'image/jpeg',
+    data_url,
   };
-  analysis_results: {
-    cap_rate: number;
-    cash_flow: number;
-    cash_on_cash_return: number;
-    roi: number,
-    monthly_mortgage_payment?: number,
-    net_operating_income?: number,
-  };
-  investment_summary: string;
-  recommendations: string[];
-};
-
-type HistoryEntry = {
-  kind: 'listing' | 'lead' | 'investment' | string;
-  input: Record<string, unknown>;
-  output: Record<string, unknown>;
-  created_at: string;
-};
-
-function getApiBaseUrl(): string {
-  const configured = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api';
-  return configured.endsWith('/api') ? configured : `${configured}/api`;
-}
-
-async function getHealth(): Promise<HealthResponse> {
-  const apiBaseUrl = getApiBaseUrl();
-  const rootUrl = apiBaseUrl.replace(/\/api$/, '');
-  const response = await fetch(`${rootUrl}/api/health`, { cache: 'no-store' });
-
-  if (!response.ok) {
-    throw new Error('Health check failed');
-  }
-
-  return response.json();
-}
-
-function splitLines(value: FormDataEntryValue | null): string[] {
-  return String(value || '')
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean);
-}
-
-function formatCurrency(value: number): string {
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
-}
-
-function formatTimestamp(value: string): string {
-  return new Date(value).toLocaleString();
-}
-
-function getHistoryPreview(entry: HistoryEntry): string {
-  if (entry.kind === 'listing') {
-    return String(entry.output.mls_description || entry.output.headline || 'Listing generated');
-  }
-  if (entry.kind === 'lead') {
-    return String(entry.output.reply || 'Lead reply generated');
-  }
-  if (entry.kind === 'investment') {
-    return String(entry.output.investment_summary || 'Investment analysis generated');
-  }
-  return 'Generation saved';
-}
-
-function getHistoryTypeColor(kind: string): string {
-  switch (kind) {
-    case 'listing': return '#3b82f6'; // blue
-    case 'lead': return '#10b981'; // green
-    case 'investment': return '#8b5cf6'; // purple
-    default: return '#64748b'; // gray
-  }
 }
 
 export default function WorkspacePage() {
-  const apiBaseUrl = useMemo(() => getApiBaseUrl(), []);
-  const [health, setHealth] = useState<HealthResponse>({ status: 'loading' });
-  const [listingOutput, setListingOutput] = useState<ListingOutput | null>(null);
-  const [leadOutput, setLeadOutput] = useState<LeadOutput | null>(null);
-  const [investmentOutput, setInvestmentOutput] = useState<InvestmentOutput | null>(null);
-  const [recentHistory, setRecentHistory] = useState<HistoryEntry[]>([]);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [copyMessage, setCopyMessage] = useState<string | null>(null);
-  const [listingLoading, setListingLoading] = useState(false);
-  const [leadLoading, setLeadLoading] = useState(false);
-  const [investmentLoading, setInvestmentLoading] = useState(false);
-  const [listingError, setListingError] = useState<string | null>(null);
-  const [leadError, setLeadError] = useState<string | null>(null);
-  const [investmentError, setInvestmentError] = useState<string | null>(null);
-  const [historyFilter, setHistoryFilter] = useState<'all' | 'listing' | 'lead' | 'investment'>('all');
+  const router = useRouter();
+  const [listings, setListings] = useState<ListingCard[]>([]);
+  const [leads, setLeads] = useState<LeadSummary[]>([]);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [search, setSearch] = useState('');
+  const [historySearch, setHistorySearch] = useState('');
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilterKey>('all');
+  const [filter, setFilter] = useState<FilterKey>('all');
+  const [cityFilter, setCityFilter] = useState('');
+  const [minBeds, setMinBeds] = useState('');
+  const [minBaths, setMinBaths] = useState('');
+  const [minPrice, setMinPrice] = useState('');
+  const [fatalError, setFatalError] = useState<string | null>(null);
+  const [studioLoading, setStudioLoading] = useState(false);
+  const [studioSaving, setStudioSaving] = useState(false);
+  const [studioDraft, setStudioDraft] = useState<ListingStudioDraft | null>(null);
+  const [studioForm, setStudioForm] = useState({
+    address: '',
+    city: 'Los Angeles',
+    neighborhood: '',
+    price: '1250000',
+    property_type: 'Single-family home',
+    hoa_information: 'No HOA',
+    tone: 'modern, confident, warm',
+    broker_notes: '',
+    bedrooms: '',
+    bathrooms: '',
+    square_feet: '',
+    lot_size_sqft: '',
+  });
+  const [studioFiles, setStudioFiles] = useState<File[]>([]);
+  const [assistantListingId, setAssistantListingId] = useState<number | null>(null);
+  const [selectedListingDetail, setSelectedListingDetail] = useState<ListingDetail | null>(null);
+  const [notificationBusyId, setNotificationBusyId] = useState<string | null>(null);
+  const [opportunityBusyId, setOpportunityBusyId] = useState<string | null>(null);
+  const [recommendationBusyId, setRecommendationBusyId] = useState<string | null>(null);
+  const [watchBusyId, setWatchBusyId] = useState<string | null>(null);
+  const [savedViews, setSavedViews] = useState<SavedView[]>([]);
+  const [savedViewName, setSavedViewName] = useState('');
+  const [recommendationHistory, setRecommendationHistory] = useState<RecommendationHistoryItem[]>([]);
+  const [taskDrafts, setTaskDrafts] = useState<Record<number, { due_date: string; priority: TaskItem['priority'] }>>({});
+  const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
 
-  const loadRecentHistory = async (filter: 'all' | 'listing' | 'lead' | 'investment' = 'all') => {
-    setHistoryLoading(true);
-    setHistoryError(null);
-    try {
-      let url = `${apiBaseUrl}/history/recent?limit=20`;
-      if (filter !== 'all') {
-        const historyPathByFilter = {
-          listing: 'listings',
-          lead: 'leads',
-          investment: 'investments',
-        } as const;
-        url = `${apiBaseUrl}/history/${historyPathByFilter[filter]}?limit=20`;
-      }
-      const response = await fetch(url, { cache: 'no-store' });
-      if (!response.ok) {
-        throw new Error(await response.text());
-      }
-      const result: HistoryEntry[] = await response.json();
-      setRecentHistory(result);
-    } catch (error) {
-      setHistoryError(error instanceof Error ? error.message : 'Failed to load recent history');
-    } finally {
-      setHistoryLoading(false);
+  function applyStudioWorkflow(workflow: ReturnType<typeof consumeAssistantWorkflow>) {
+    if (!workflow || workflow.type !== 'workspace.studio') {
+      return;
     }
-  };
+    if (workflow.listing_id) {
+      setAssistantListingId(workflow.listing_id);
+    }
+    setStudioForm((current) => ({
+      ...current,
+      address: workflow.address ?? current.address,
+      city: workflow.city ?? current.city,
+      neighborhood: workflow.neighborhood ?? current.neighborhood,
+      price: workflow.price != null ? String(workflow.price) : current.price,
+      property_type: workflow.property_type ?? current.property_type,
+      hoa_information: workflow.hoa_information ?? current.hoa_information,
+      tone: workflow.tone ?? current.tone,
+      broker_notes: workflow.broker_notes ?? current.broker_notes,
+      bedrooms: workflow.bedrooms != null ? String(workflow.bedrooms) : current.bedrooms,
+      bathrooms: workflow.bathrooms != null ? String(workflow.bathrooms) : current.bathrooms,
+      square_feet: workflow.square_feet != null ? String(workflow.square_feet) : current.square_feet,
+      lot_size_sqft: workflow.lot_size_sqft != null ? String(workflow.lot_size_sqft) : current.lot_size_sqft,
+    }));
+    if (workflow.draft) {
+      setStudioDraft({
+        headline: workflow.draft.headline ?? 'Workspace draft',
+        mls_description: workflow.draft.mls_description ?? '',
+        zillow_description: workflow.draft.zillow_description ?? workflow.draft.mls_description ?? '',
+        redfin_description: workflow.draft.redfin_description ?? workflow.draft.mls_description ?? '',
+        social_version: workflow.draft.social_version ?? workflow.draft.zillow_description ?? '',
+        luxury_version: workflow.draft.luxury_version ?? workflow.draft.redfin_description ?? '',
+        compliance_notes: [],
+        verification_checklist: workflow.draft.verification_checklist ?? [],
+        image_urls: workflow.draft.image_urls ?? [],
+        facts: {
+          bedrooms: workflow.bedrooms ?? null,
+          bathrooms: workflow.bathrooms ?? null,
+          square_feet: workflow.square_feet ?? null,
+          lot_size_sqft: workflow.lot_size_sqft ?? null,
+          property_type: workflow.property_type ?? studioForm.property_type,
+          features: workflow.draft.features ?? [],
+          upgrades: workflow.draft.upgrades ?? [],
+          neighborhood_highlights: workflow.draft.neighborhood_highlights ?? [],
+          confidence_summary: workflow.draft.confidence_summary ?? 'Assistant-prepared draft loaded into the workspace.',
+        },
+      });
+    }
+  }
+
+  function historyEndpoint(kindValue = historyFilter, searchValue = historySearch) {
+    const params = new URLSearchParams({ limit: '12' });
+    if (kindValue !== 'all') {
+      params.set('kind', kindValue);
+    }
+    if (searchValue.trim()) {
+      params.set('search', searchValue.trim());
+    }
+    return `/history/recent?${params.toString()}`;
+  }
+
+  function loadHistoryEntries(kindValue = historyFilter, searchValue = historySearch) {
+    return fetchJson<HistoryEntry[]>(historyEndpoint(kindValue, searchValue))
+      .then(setHistory)
+      .catch((err: Error) => notifyError(err.message));
+  }
+
+  function loadWorkspace(options?: { fatal?: boolean }) {
+    return Promise.all([
+      fetchJson<ListingCard[]>('/listings'),
+      fetchJson<LeadSummary[]>('/leads'),
+      fetchJson<HistoryEntry[]>(historyEndpoint()),
+      fetchJson<DashboardStats>('/dashboard/stats'),
+      fetchJson<Opportunity[]>('/listings/feed/opportunities'),
+      fetchJson<Notification[]>('/notifications'),
+      fetchJson<SavedView[]>('/workspace/views'),
+      fetchJson<RecommendationHistoryItem[]>('/recommendations/history'),
+    ])
+      .then(([listingData, leadData, historyData, dashboardData, opportunityData, notificationData, savedViewData, recommendationHistoryData]) => {
+        setFatalError(null);
+        setListings(listingData);
+        setLeads(leadData);
+        setHistory(historyData);
+        setStats(dashboardData);
+        setOpportunities(opportunityData);
+        setNotifications(notificationData);
+        setSavedViews(savedViewData);
+        setRecommendationHistory(recommendationHistoryData.slice(0, 6));
+        setTaskDrafts(
+          Object.fromEntries(
+            dashboardData.due_today_tasks.map((task) => [
+              task.id,
+              { due_date: toDateTimeLocal(task.due_date), priority: task.priority },
+            ]),
+          ),
+        );
+        setAssistantListingId((current) => current ?? listingData[0]?.id ?? null);
+      })
+      .catch((err: Error) => {
+        if (options?.fatal) {
+          setFatalError(err.message);
+          return;
+        }
+        notifyError(err.message);
+      });
+  }
 
   useEffect(() => {
-    getHealth()
-      .then(setHealth)
-      .catch(() => setHealth({ status: 'offline' }));
-
-    loadRecentHistory();
+    loadWorkspace({ fatal: true });
   }, []);
 
   useEffect(() => {
-    if (!copyMessage) return;
-    const timer = setTimeout(() => setCopyMessage(null), 2200);
-    return () => clearTimeout(timer);
-  }, [copyMessage]);
-
-  const copyText = async (label: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopyMessage(`${label} copied.`);
-    } catch {
-      setCopyMessage(`Could not copy ${label.toLowerCase()}.`);
+    const workflow = consumeAssistantWorkflow();
+    if (!workflow) {
+      return;
     }
-  };
+    applyStudioWorkflow(workflow);
+  }, []);
 
-  const handleGenerateListing = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setListingLoading(true);
-    setListingError(null);
+  useEffect(() => {
+    loadHistoryEntries();
+  }, [historyFilter, historySearch]);
 
-    const formData = new FormData(e.currentTarget);
-    const requestData = {
-      address: String(formData.get('address') || ''),
-      price: Number(formData.get('price')),
-      property_type: String(formData.get('propertyType') || 'Single-family home'),
-      bedrooms: Number(formData.get('beds')),
-      bathrooms: Number(formData.get('baths')),
-      square_feet: Number(formData.get('sqft')),
-      city: String(formData.get('city') || ''),
-      neighborhood: String(formData.get('neighborhood') || ''),
-      neighborhood_highlights: splitLines(formData.get('neighborhoodHighlights')),
-      upgrades: splitLines(formData.get('upgrades')),
-      hoa_information: String(formData.get('hoaInfo') || ''),
-      features: splitLines(formData.get('features')),
-      tone: String(formData.get('tone') || 'modern, confident, warm'),
-    };
-
-    try {
-      const response = await fetch(`${apiBaseUrl}/listings/generate`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestData),
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status} - ${await response.text()}`);
-      }
-
-      const result: ListingOutput = await response.json();
-      setListingOutput(result);
-      loadRecentHistory(historyFilter);
-    } catch (error) {
-      setListingError(error instanceof Error ? error.message : 'Failed to generate listing. Please check your inputs and try again.');
-    } finally {
-      setListingLoading(false);
+  useEffect(() => {
+    if (!assistantListingId) {
+      setSelectedListingDetail(null);
+      return;
     }
-  };
+    fetchJson<ListingDetail>(`/listings/${assistantListingId}`)
+      .then(setSelectedListingDetail)
+      .catch(() => setSelectedListingDetail(null));
+  }, [assistantListingId]);
 
-  const handleGenerateLeadReply = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setLeadLoading(true);
-    setLeadError(null);
+  const filteredListings = useMemo(() => {
+    return listings.filter((listing) => {
+      const matchesFilter = filter === 'all' || listing.status === filter;
+      const needle = search.trim().toLowerCase();
+      const matchesSearch = !needle || [
+        listing.address,
+        listing.city,
+        listing.neighborhood,
+        listing.property_type,
+      ].join(' ').toLowerCase().includes(needle);
+      const matchesCity = !cityFilter.trim() || listing.city.toLowerCase().includes(cityFilter.trim().toLowerCase());
+      const matchesBeds = !minBeds || listing.beds >= Number(minBeds);
+      const matchesBaths = !minBaths || listing.baths >= Number(minBaths);
+      const matchesPrice = !minPrice || listing.price >= Number(minPrice);
+      return matchesFilter && matchesSearch && matchesCity && matchesBeds && matchesBaths && matchesPrice;
+    });
+  }, [cityFilter, filter, listings, minBaths, minBeds, minPrice, search]);
 
-    const formData = new FormData(e.currentTarget);
-    const requestData = {
-      lead_name: String(formData.get('leadName') || ''),
-      lead_message: String(formData.get('leadMessage') || ''),
-      property_address: String(formData.get('propertyAddress') || ''),
-      agent_name: String(formData.get('agentName') || ''),
-    };
+  const summary = stats
+    ? [
+        { label: 'Inventory', value: `${stats.total_listings}`, detail: `${stats.active_listings} active` },
+        { label: 'Lead Flow', value: `${stats.metrics.new_leads}`, detail: `${stats.total_leads} total leads` },
+        { label: 'Pipeline Value', value: currency.format(stats.metrics.pipeline_value), detail: `${stats.metrics.pending_deals} pending deals` },
+      ]
+    : [];
 
-    try {
-      const response = await fetch(`${apiBaseUrl}/leads/reply`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestData),
-      });
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status} - ${await response.text()}`);
-      }
-
-      const result: LeadOutput = await response.json();
-      setLeadOutput(result);
-      loadRecentHistory(historyFilter);
-    } catch (error) {
-      setLeadError(error instanceof Error ? error.message : 'Failed to generate lead reply. Please check your inputs and try again.');
-    } finally {
-      setLeadLoading(false);
-    }
-  };
-
-  const handleGenerateInvestmentAnalysis = async (e: React.FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    setInvestmentLoading(true);
-    setInvestmentError(null);
-
-    const formData = new FormData(e.currentTarget);
-    const requestData = {
-      property_price: Number(formData.get('investmentPrice')),
-      rent_estimate: Number(formData.get('rentEstimate')),
-      expenses: Number(formData.get('expenses')),
-      financing_terms: {
-        down_payment: Number(formData.get('downPayment')),
-        loan_term: Number(formData.get('loanTerm')),
-        interest_rate: Number(formData.get('interestRate')),
+  function launchAssistant(prompt: string) {
+    window.dispatchEvent(new CustomEvent('assistant:set-context', {
+      detail: {
+        open: true,
+        prompt,
+        context: assistantListingId
+          ? { route: '/workspace', entity_type: 'listing', entity_id: assistantListingId }
+          : { route: '/workspace' },
       },
-    };
+    }));
+  }
+
+  if (fatalError) {
+    return <main className={styles.state}>Workspace unavailable: {fatalError}</main>;
+  }
+
+  if (!stats) {
+    return <main className={styles.state}>Loading workspace...</main>;
+  }
+
+  async function createTaskFromOpportunity(opportunity: Opportunity) {
+    setOpportunityBusyId(opportunity.id);
+    try {
+      await sendJson('/tasks', {
+        title: opportunity.title,
+        due_date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        priority: opportunity.priority === 'high' ? 'high' : 'medium',
+        status: 'open',
+        related_entity_type: 'listing',
+        related_entity_id: opportunity.listing_id,
+        notes: opportunity.summary,
+      });
+      notifySuccess(`Task created from opportunity: ${opportunity.title}`);
+      await loadWorkspace();
+    } catch (taskError) {
+      notifyError(taskError instanceof Error ? taskError.message : 'Unable to create opportunity task.');
+    } finally {
+      setOpportunityBusyId(null);
+    }
+  }
+
+  async function saveTask(task: TaskItem) {
+    const draft = taskDrafts[task.id];
+    if (!draft) {
+      return;
+    }
+    setOpportunityBusyId(`task-save-${task.id}`);
+    try {
+      await updateJson(`/tasks/${task.id}`, {
+        due_date: new Date(draft.due_date).toISOString(),
+        priority: draft.priority,
+      });
+      notifySuccess(`Updated ${task.title}.`);
+      await loadWorkspace();
+    } catch (taskError) {
+      notifyError(taskError instanceof Error ? taskError.message : 'Unable to update task.');
+    } finally {
+      setOpportunityBusyId(null);
+    }
+  }
+
+  async function completeTask(task: TaskItem) {
+    setOpportunityBusyId(`task-done-${task.id}`);
+    try {
+      await updateJson(`/tasks/${task.id}`, { status: 'completed' });
+      notifySuccess(`Completed ${task.title}.`);
+      await loadWorkspace();
+    } catch (taskError) {
+      notifyError(taskError instanceof Error ? taskError.message : 'Unable to complete task.');
+    } finally {
+      setOpportunityBusyId(null);
+    }
+  }
+
+  async function createRecoveryTaskFromDeal(deal: DashboardStats['at_risk_deals'][number]) {
+    setOpportunityBusyId(`deal-${deal.id}`);
+    try {
+      await sendJson<{ id: number; title: string }>('/tasks', {
+        title: `Recover ${deal.client_name || deal.title}`,
+        due_date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+        priority: deal.at_risk ? 'high' : 'medium',
+        status: 'open',
+        review_state: 'new',
+        related_entity_type: deal.lead_id ? 'lead' : deal.listing_id ? 'listing' : 'pipeline',
+        related_entity_id: deal.lead_id ?? deal.listing_id ?? deal.id,
+        origin_type: deal.recommendations?.[0] ? 'recommendation' : 'pipeline',
+        origin_id: deal.recommendations?.[0]?.id ?? null,
+        origin_title: deal.recommendations?.[0]?.title ?? `Recover ${deal.client_name || deal.title}`,
+        origin_action_path: dealPath(deal),
+        notes: deal.next_action || `Review ${deal.title} and move the deal forward.`,
+      });
+      notifySuccess(`Recovery task created for ${deal.client_name || deal.title}.`);
+      await loadWorkspace();
+    } catch (dealError) {
+      notifyError(dealError instanceof Error ? dealError.message : 'Unable to create recovery task.');
+    } finally {
+      setOpportunityBusyId(null);
+    }
+  }
+
+  async function updateRecommendationState(recommendation: DashboardStats['recommendations'][number], status: 'done' | 'snoozed' | 'not_relevant') {
+    setRecommendationBusyId(recommendation.id);
+    try {
+      await updateJson(`/recommendations/${recommendation.id}/state`, {
+        status,
+        snooze_hours: status === 'snoozed' ? 4 : undefined,
+        title: recommendation.title,
+        reason: recommendation.reason,
+        related_entity_type: recommendation.related_entity_type,
+        related_entity_id: recommendation.related_entity_id,
+        action_path: recommendation.action_path,
+      });
+      notifySuccess(
+        status === 'done'
+          ? 'Recommendation cleared from today queue.'
+          : status === 'snoozed'
+            ? 'Recommendation snoozed for four hours.'
+            : 'Recommendation hidden for now.',
+      );
+      await loadWorkspace();
+    } catch (recommendationError) {
+      notifyError(recommendationError instanceof Error ? recommendationError.message : 'Unable to update recommendation.');
+    } finally {
+      setRecommendationBusyId(null);
+    }
+  }
+
+  async function refreshWatch(watchId: string) {
+    setWatchBusyId(watchId);
+    try {
+      await sendJson(`/mls/watches/${watchId}/refresh`, {});
+      notifySuccess('MLS watch refreshed.');
+      await loadWorkspace();
+    } catch (watchError) {
+      notifyError(watchError instanceof Error ? watchError.message : 'Unable to refresh MLS watch.');
+    } finally {
+      setWatchBusyId(null);
+    }
+  }
+
+  async function updateWatchStatus(watchId: string, status: 'active' | 'paused') {
+    setWatchBusyId(watchId);
+    try {
+      await sendJson(`/mls/watches/${watchId}/status?status=${status}`, {});
+      notifySuccess(status === 'paused' ? 'MLS watch paused.' : 'MLS watch resumed.');
+      await loadWorkspace();
+    } catch (watchError) {
+      notifyError(watchError instanceof Error ? watchError.message : 'Unable to update watch status.');
+    } finally {
+      setWatchBusyId(null);
+    }
+  }
+
+  async function openNotification(notification: Notification) {
+    setNotificationBusyId(notification.id);
+    try {
+      if (!notification.read) {
+        await sendJson(`/notifications/${notification.id}/read`, {});
+      }
+      if (notification.action_path) {
+        router.push(notification.action_path);
+        return;
+      }
+      await loadWorkspace();
+    } catch (notificationError) {
+      notifyError(notificationError instanceof Error ? notificationError.message : 'Unable to open notification.');
+    } finally {
+      setNotificationBusyId(null);
+    }
+  }
+
+  async function dismissNotification(notification: Notification) {
+    setNotificationBusyId(notification.id);
+    try {
+      await sendJson(`/notifications/${notification.id}/dismiss`, {});
+      notifySuccess(`Dismissed notification: ${notification.title}`);
+      await loadWorkspace();
+    } catch (notificationError) {
+      notifyError(notificationError instanceof Error ? notificationError.message : 'Unable to dismiss notification.');
+    } finally {
+      setNotificationBusyId(null);
+    }
+  }
+
+  async function copyGeneratedMessage(message: GeneratedMessage) {
+    if (!navigator?.clipboard) {
+      notifyError('Clipboard access is unavailable.');
+      return;
+    }
+    await navigator.clipboard.writeText(message.body);
+    notifySuccess(`Copied: ${message.subject ?? 'Generated message'}`);
+  }
+
+  async function saveCurrentView() {
+    if (!savedViewName.trim()) {
+      notifyError('Name the saved view before saving it.');
+      return;
+    }
+    try {
+      await sendJson('/workspace/views', {
+        name: savedViewName.trim(),
+        route: 'workspace',
+        filters: {
+          search,
+          filter,
+          cityFilter,
+          minBeds,
+          minBaths,
+          minPrice,
+        },
+      });
+      setSavedViewName('');
+      notifySuccess('Workspace view saved.');
+      await loadWorkspace();
+    } catch (viewError) {
+      notifyError(viewError instanceof Error ? viewError.message : 'Unable to save workspace view.');
+    }
+  }
+
+  async function deleteSavedView(viewId: string) {
+    try {
+      await fetchJson(`/workspace/views/${viewId}`, { method: 'DELETE' });
+      notifySuccess('Saved view removed.');
+      await loadWorkspace();
+    } catch (viewError) {
+      notifyError(viewError instanceof Error ? viewError.message : 'Unable to remove saved view.');
+    }
+  }
+
+  function applySavedView(view: SavedView) {
+    setSearch(view.filters.search || '');
+    setFilter((view.filters.filter as FilterKey) || 'all');
+    setCityFilter(view.filters.cityFilter || '');
+    setMinBeds(view.filters.minBeds || '');
+    setMinBaths(view.filters.minBaths || '');
+    setMinPrice(view.filters.minPrice || '');
+    notifySuccess(`Applied saved view: ${view.name}`);
+  }
+
+  async function handleDraftGenerate() {
+    if (studioFiles.length === 0) {
+      notifyError('Add at least one property photo to generate a listing draft.');
+      return;
+    }
+
+    setStudioLoading(true);
 
     try {
-      const response = await fetch(`${apiBaseUrl}/investments/analyze`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestData),
+      const images = await Promise.all(studioFiles.map(fileToPayload));
+      const draft = await sendJson<ListingStudioDraft>('/listings/drafts/from-images', {
+        ...studioForm,
+        price: Number(studioForm.price),
+        bedrooms: studioForm.bedrooms ? Number(studioForm.bedrooms) : null,
+        bathrooms: studioForm.bathrooms ? Number(studioForm.bathrooms) : null,
+        square_feet: studioForm.square_feet ? Number(studioForm.square_feet) : null,
+        lot_size_sqft: studioForm.lot_size_sqft ? Number(studioForm.lot_size_sqft) : null,
+        images,
       });
-
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status} - ${await response.text()}`);
-      }
-
-      const result: InvestmentOutput = await response.json();
-      setInvestmentOutput(result);
-      loadRecentHistory(historyFilter);
-    } catch (error) {
-      setInvestmentError(error instanceof Error ? error.message : 'Failed to analyze investment. Please check your inputs and try again.');
+      setStudioDraft(draft);
+      notifySuccess('Draft generated. Review extracted facts before committing inventory changes.');
+    } catch (draftError) {
+      notifyError(draftError instanceof Error ? draftError.message : 'Listing draft generation failed.');
     } finally {
-      setInvestmentLoading(false);
+      setStudioLoading(false);
     }
-  };
+  }
 
-  const handleFilterChange = (filter: 'all' | 'listing' | 'lead' | 'investment') => {
-    setHistoryFilter(filter);
-    loadRecentHistory(filter);
-  };
+  async function handleDraftCommit() {
+    if (!studioDraft) {
+      return;
+    }
+
+    if (
+      studioDraft.facts.bedrooms == null ||
+      studioDraft.facts.bathrooms == null ||
+      studioDraft.facts.square_feet == null
+    ) {
+      notifyError('Add verified bedrooms, bathrooms, and square footage before saving the listing.');
+      return;
+    }
+
+    setStudioSaving(true);
+
+    try {
+      await sendJson('/listings/drafts/commit', {
+        address: studioForm.address,
+        city: studioForm.city,
+        neighborhood: studioForm.neighborhood || 'Market area',
+        price: Number(studioForm.price),
+        property_type: studioDraft.facts.property_type,
+        bedrooms: studioDraft.facts.bedrooms,
+        bathrooms: studioDraft.facts.bathrooms,
+        square_feet: studioDraft.facts.square_feet,
+        lot_size_sqft: studioDraft.facts.lot_size_sqft,
+        hoa_information: studioForm.hoa_information,
+        tone: studioForm.tone,
+        image_urls: studioDraft.image_urls,
+        features: studioDraft.facts.features,
+        upgrades: studioDraft.facts.upgrades,
+        neighborhood_highlights: studioDraft.facts.neighborhood_highlights,
+        mls_description: studioDraft.mls_description,
+        social_version: studioDraft.social_version,
+        luxury_version: studioDraft.luxury_version,
+        status: 'available',
+      });
+      await loadWorkspace();
+      notifySuccess('Listing saved to inventory. Portal-ready copy is ready below.');
+    } catch (commitError) {
+      notifyError(commitError instanceof Error ? commitError.message : 'Saving the listing failed.');
+    } finally {
+      setStudioSaving(false);
+    }
+  }
+
+  function preloadSelectedListing() {
+    if (!selectedListingDetail) {
+      notifyError('Select a listing with saved details first.');
+      return;
+    }
+    applyStudioWorkflow(workspaceStudioWorkflowFromListing(selectedListingDetail));
+    notifySuccess(`Loaded ${selectedListingDetail.address} into the Zillow Creator.`);
+  }
 
   return (
-    <main style={glassBackgroundStyle}>
-      <style>{`
-        @keyframes spin {
-          0% { transform: rotate(0deg); }
-          100% { transform: rotate(360deg); }
-        }
-        input:focus, textarea:focus {
-          outline: 2px solid #3b82f6;
-          outline-offset: 2px;
-        }
-      `}</style>
-      <h1 style={{ marginBottom: 8, ...headingStyle }}>Agent workspace</h1>
-      <p style={{ color: '#475569' }}>
-        Current backend status: <strong style={health.status === 'healthy' ? { color: '#10b981' } : { color: '#ef4444' }}>{health.status}</strong>
-      </p>
-      {copyMessage ? <p style={{ color: '#166534', fontWeight: 600 }}>{copyMessage}</p> : null}
+    <main className={styles.page}>
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+      <section className={styles.header}>
+        <div>
+          <div className={styles.eyebrow}>Agent workspace</div>
+          <h1 className={styles.title}>Search, filter, and review listings with pipeline context built in.</h1>
+          <p className={styles.subtitle}>
+            Manage active inventory, track lead readiness, and keep recent AI-generated work visible inside one premium real estate workspace.
+          </p>
+        </div>
+        <div className={styles.headerActions}>
+          <Link href="/dashboard" className={styles.secondaryAction}>Open Dashboard</Link>
+        </div>
+      </section>
 
-      <section style={sectionStyle}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, alignItems: 'center' }}>
-          <div>
-            <h2 style={{ marginBottom: 8 }}>Recent History</h2>
-            <p style={{ marginTop: 0, color: '#475569' }}>Latest saved generations across listings, leads, and investments.</p>
-          </div>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={() => {
-              loadRecentHistory(historyFilter);
-              setCopyMessage('History refreshed successfully!');
-              setTimeout(() => setCopyMessage(null), 2200);
-            }} style={{ ...secondaryButtonStyle, marginTop: 0 }}>Refresh history</button>
-            <div style={{ display: 'flex', gap: 4, marginLeft: 8 }}>
-              <button
-                onClick={() => handleFilterChange('all')}
-                style={{
-                  ...secondaryButtonStyle,
-                  marginTop: 0,
-                  backgroundColor: historyFilter === 'all' ? '#2563eb' : '#eff6ff',
-                  color: historyFilter === 'all' ? 'white' : '#1d4ed8'
-                }}
-              >
-                All
+      <section className={styles.summaryGrid}>
+        {summary.map((item) => (
+          <article key={item.label} className={styles.summaryCard}>
+            <span className={styles.summaryLabel}>{item.label}</span>
+            <strong className={styles.summaryValue}>{item.value}</strong>
+            <span className={styles.summaryDetail}>{item.detail}</span>
+          </article>
+        ))}
+      </section>
+
+      <section className={styles.commandGrid}>
+        <div className={styles.studioSection}>
+          <article className={styles.studioFormCard}>
+            <div className={styles.panelHeader}>
+              <h2>AI Zillow Creator</h2>
+              <span>{studioFiles.length} photos loaded</span>
+            </div>
+            <div className={styles.studioFields}>
+              <input className={styles.search} value={studioForm.address} onChange={(event) => setStudioForm((current) => ({ ...current, address: event.target.value }))} placeholder="Property address" />
+              <input className={styles.search} value={studioForm.city} onChange={(event) => setStudioForm((current) => ({ ...current, city: event.target.value }))} placeholder="City" />
+              <input className={styles.search} value={studioForm.neighborhood} onChange={(event) => setStudioForm((current) => ({ ...current, neighborhood: event.target.value }))} placeholder="Neighborhood" />
+              <input className={styles.search} value={studioForm.price} onChange={(event) => setStudioForm((current) => ({ ...current, price: event.target.value }))} placeholder="List price" />
+              <input className={styles.search} value={studioForm.property_type} onChange={(event) => setStudioForm((current) => ({ ...current, property_type: event.target.value }))} placeholder="Property type" />
+              <input className={styles.search} value={studioForm.hoa_information} onChange={(event) => setStudioForm((current) => ({ ...current, hoa_information: event.target.value }))} placeholder="HOA information" />
+              <input className={styles.search} value={studioForm.bedrooms} onChange={(event) => setStudioForm((current) => ({ ...current, bedrooms: event.target.value }))} placeholder="Verified bedrooms (optional)" />
+              <input className={styles.search} value={studioForm.bathrooms} onChange={(event) => setStudioForm((current) => ({ ...current, bathrooms: event.target.value }))} placeholder="Verified bathrooms (optional)" />
+              <input className={styles.search} value={studioForm.square_feet} onChange={(event) => setStudioForm((current) => ({ ...current, square_feet: event.target.value }))} placeholder="Verified square feet (optional)" />
+              <input className={styles.search} value={studioForm.lot_size_sqft} onChange={(event) => setStudioForm((current) => ({ ...current, lot_size_sqft: event.target.value }))} placeholder="Lot size sqft (optional)" />
+            </div>
+            <textarea
+              className={styles.studioTextarea}
+              value={studioForm.broker_notes}
+              onChange={(event) => setStudioForm((current) => ({ ...current, broker_notes: event.target.value }))}
+              placeholder="Broker notes: upgrades, lot details, views, parking, outdoor spaces, staging cues, school or location notes that need verification."
+            />
+            <input
+              type="file"
+              multiple
+              accept="image/*"
+              className={styles.fileInput}
+              onChange={(event) => setStudioFiles(Array.from(event.target.files ?? []))}
+            />
+            <div className={styles.filePreviewRow}>
+              {studioFiles.map((file) => (
+                <span key={`${file.name}-${file.size}`} className={styles.fileChip}>{file.name}</span>
+              ))}
+            </div>
+            <div className={styles.studioActions}>
+              <button type="button" className={styles.primaryActionButton} onClick={handleDraftGenerate} disabled={studioLoading}>
+                {studioLoading ? 'Generating Draft...' : 'Generate Listing Draft'}
               </button>
-              <button
-                onClick={() => handleFilterChange('listing')}
-                style={{
-                  ...secondaryButtonStyle,
-                  marginTop: 0,
-                  backgroundColor: historyFilter === 'listing' ? '#3b82f6' : '#eff6ff',
-                  color: historyFilter === 'listing' ? 'white' : '#1d4ed8'
-                }}
-              >
-                Listings
-              </button>
-              <button
-                onClick={() => handleFilterChange('lead')}
-                style={{
-                  ...secondaryButtonStyle,
-                  marginTop: 0,
-                  backgroundColor: historyFilter === 'lead' ? '#10b981' : '#eff6ff',
-                  color: historyFilter === 'lead' ? 'white' : '#1d4ed8'
-                }}
-              >
-                Leads
-              </button>
-              <button
-                onClick={() => handleFilterChange('investment')}
-                style={{
-                  ...secondaryButtonStyle,
-                  marginTop: 0,
-                  backgroundColor: historyFilter === 'investment' ? '#8b5cf6' : '#eff6ff',
-                  color: historyFilter === 'investment' ? 'white' : '#1d4ed8'
-                }}
-              >
-                Investments
+              <button type="button" className={styles.secondaryActionButton} onClick={handleDraftCommit} disabled={!studioDraft || studioSaving}>
+                {studioSaving ? 'Saving...' : 'Save to Inventory'}
               </button>
             </div>
-          </div>
-        </div>
-        {historyError ? (
-          <div style={{
-            padding: 16,
-            backgroundColor: '#fee2e2',
-            color: '#b91c1c',
-            borderRadius: 8,
-            marginTop: 16,
-            border: '1px solid #fecaca'
-          }}>
-            <strong>Error loading history:</strong> {historyError}
-          </div>
-        ) : null}
-        {historyLoading ? (
-          <div style={{ padding: 16, textAlign: 'center', color: '#475569' }}>
-            Loading recent history...
-          </div>
-        ) : null}
-        {!historyLoading && recentHistory.length === 0 ? (
-          <div style={{ padding: 16, textAlign: 'center', color: '#475569', fontStyle: 'italic' }}>
-            No saved generations yet. Try generating a listing, lead reply, or investment analysis to see results here.
-          </div>
-        ) : null}
-        <div style={{ display: 'grid', gap: 12, marginTop: 16 }}>
-          {recentHistory.map((entry) => (
-            <div
-              key={`${entry.kind}-${entry.created_at}`}
-              style={{
-                border: `1px solid #e2e8f0`,
-                borderRadius: 12,
-                padding: 16,
-                position: 'relative'
-              }}
-            >
-              <div style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                gap: 12,
-                alignItems: 'center',
-                marginBottom: 8
-              }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span
-                    style={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: '50%',
-                      backgroundColor: getHistoryTypeColor(entry.kind),
-                      display: 'inline-block'
-                    }}
-                  ></span>
-                  <strong style={{ textTransform: 'capitalize' }}>{entry.kind}</strong>
+          </article>
+
+          <article className={styles.studioOutputCard}>
+            <div className={styles.panelHeader}>
+              <h2>Portal-Ready Draft</h2>
+              <span>{studioDraft ? 'Ready for review' : 'Awaiting upload'}</span>
+            </div>
+            {studioDraft ? (
+              <div className={styles.studioOutput}>
+                <div className={styles.studioHeadline}>{studioDraft.headline}</div>
+                <div className={styles.studioFactGrid}>
+                  <div><span>Beds</span><strong>{studioDraft.facts.bedrooms ?? 'Verify'}</strong></div>
+                  <div><span>Baths</span><strong>{studioDraft.facts.bathrooms ?? 'Verify'}</strong></div>
+                  <div><span>Sqft</span><strong>{studioDraft.facts.square_feet?.toLocaleString() ?? 'Verify'}</strong></div>
+                  <div><span>Lot</span><strong>{studioDraft.facts.lot_size_sqft?.toLocaleString() ?? 'Verify'}</strong></div>
                 </div>
-                <span style={{ color: '#64748b', fontSize: 13 }}>{formatTimestamp(entry.created_at)}</span>
+                <div className={styles.previewGallery}>
+                  {studioDraft.image_urls.map((url) => (
+                    <div key={url} className={styles.previewTile} style={{ backgroundImage: `linear-gradient(180deg, rgba(255,255,255,0.06), transparent 30%), url(${url})` }} />
+                  ))}
+                </div>
+                <div className={styles.studioNote}>{studioDraft.facts.confidence_summary}</div>
+                <div className={styles.copyBlock}>
+                  <span>MLS Description</span>
+                  <p>{studioDraft.mls_description}</p>
+                </div>
+                <div className={styles.copyBlock}>
+                  <span>Zillow Description</span>
+                  <p>{studioDraft.zillow_description}</p>
+                </div>
+                <div className={styles.copyBlock}>
+                  <span>Redfin Description</span>
+                  <p>{studioDraft.redfin_description}</p>
+                </div>
+                <div className={styles.copyBlock}>
+                  <span>Feature Cues</span>
+                  <p>{studioDraft.facts.features.join(', ') || 'No features extracted yet.'}</p>
+                </div>
+                <div className={styles.checklist}>
+                  {studioDraft.verification_checklist.map((item) => (
+                    <div key={item} className={styles.checkItem}>{item}</div>
+                  ))}
+                </div>
               </div>
-              <p style={{ margin: 0, color: '#334155' }}>{getHistoryPreview(entry)}</p>
+            ) : (
+              <div className={styles.emptyStudio}>
+                Upload listing photos and broker notes to generate a reviewable MLS/Zillow/Redfin draft. Exact facts still need agent verification before publication.
+              </div>
+            )}
+          </article>
+        </div>
+
+        <div className={styles.commandRail}>
+          <section className={styles.panel}>
+            <div className={styles.panelHeader}>
+              <h2>Creator Control</h2>
+              <span>{assistantListingId ? 'listing aware' : 'workspace context'}</span>
             </div>
-          ))}
+            <div className={styles.commandPicker}>
+              <select
+                className={styles.search}
+                value={assistantListingId ?? ''}
+                onChange={(event) => setAssistantListingId(event.target.value ? Number(event.target.value) : null)}
+              >
+                {(filteredListings.length > 0 ? filteredListings : listings).map((listing) => (
+                  <option key={listing.id} value={listing.id}>
+                    {listing.address} | {listing.city}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className={styles.commandContextCard}>
+              <div className={styles.signalTitle}>{selectedListingDetail?.address || 'Select a listing to prefill the creator'}</div>
+              <div className={styles.signalBody}>
+                {selectedListingDetail
+                  ? `${selectedListingDetail.city} | ${selectedListingDetail.neighborhood} | ${currency.format(selectedListingDetail.price)}`
+                  : 'Use the selector above or let the assistant send a listing directly into this draft surface.'}
+              </div>
+              <div className={styles.signalActions}>
+                <button type="button" className={styles.inlineActionButton} onClick={preloadSelectedListing}>
+                  Load Selected Listing
+                </button>
+                <button type="button" className={styles.inlineGhostButton} onClick={() => launchAssistant('Draft listing copy for this property.')}>
+                  Ask Assistant
+                </button>
+              </div>
+            </div>
+            <div className={styles.signalCard}>
+              <div className={styles.signalTitle}>Route-aware operations copilot</div>
+              <div className={styles.leadMeta}>
+                The assistant can now open Workspace with listing facts and prefilled portal copy staged directly in the Zillow Creator.
+              </div>
+              <div className={styles.signalActions}>
+                <button type="button" className={styles.inlineGhostButton} onClick={() => launchAssistant('Open the Zillow Creator for this listing and prefill the draft.')}>
+                  Open in Workspace
+                </button>
+                <button type="button" className={styles.inlineGhostButton} onClick={() => launchAssistant('Send this listing to the Zillow Creator draft.')}>
+                  Send to Listing Draft
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section className={styles.panel}>
+            <div className={styles.panelHeader}>
+              <h2>Persistent Listing Kit</h2>
+              <span>{selectedListingDetail?.generated_assets.length ?? 0} saved</span>
+            </div>
+            {selectedListingDetail?.generated_assets.length ? (
+              <div className={styles.signalList}>
+                {selectedListingDetail.generated_assets.map((message) => (
+                  <GeneratedMessageCard key={message.id} message={message} onAction={() => copyGeneratedMessage(message)} />
+                ))}
+              </div>
+            ) : (
+              <div className={styles.emptyStudio}>
+                Select a listing and generate its listing kit from the property workspace to keep reusable content stored with the listing.
+              </div>
+            )}
+          </section>
         </div>
       </section>
 
-      <section style={sectionStyle}>
-        <h2>MLS Listing Generator</h2>
-        <p>Required inputs for California-safe MLS drafting:</p>
-        <ul>
-          {requiredFields.map((field) => <li key={field}>{field}</li>)}
-        </ul>
-
-        <form onSubmit={handleGenerateListing} style={{ marginTop: 20 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 16 }}>
-            <label>Address<input name="address" style={glassInputStyle} placeholder="123 Main St, Los Angeles, CA" required /></label>
-            <label>Price<input name="price" type="number" style={glassInputStyle} placeholder="1250000" required /></label>
-            <label>Property Type<input name="propertyType" style={glassInputStyle} defaultValue="Single-family home" /></label>
-            <label>City<input name="city" style={glassInputStyle} placeholder="Los Angeles" required /></label>
-            <label>Beds<input name="beds" type="number" style={glassInputStyle} placeholder="3" required /></label>
-            <label>Baths<input name="baths" type="number" step="0.5" style={glassInputStyle} placeholder="2.5" required /></label>
-            <label>Square footage<input name="sqft" type="number" style={glassInputStyle} placeholder="1850" required /></label>
-            <label>Neighborhood<input name="neighborhood" style={glassInputStyle} placeholder="Westwood" required /></label>
-            <label>Tone<select name="tone" style={glassInputStyle}>
-              <option value="modern, confident, warm">Modern & Warm</option>
-              <option value="luxury, sophisticated, elegant">Luxury & Sophisticated</option>
-              <option value="casual, friendly, approachable">Casual & Friendly</option>
-            </select></label>
+      <section className={styles.signalGrid}>
+        <article className={styles.signalPanel}>
+          <div className={styles.panelHeader}>
+            <h2>Today Queue</h2>
+            <span>{stats.recommendations.length} ranked</span>
           </div>
-
-          <div style={{ marginTop: 16, display: 'grid', gap: 16 }}>
-            <label>Neighborhood highlights<textarea name="neighborhoodHighlights" style={{ ...glassInputStyle, minHeight: 96 }} placeholder="Walkability&#10;Dining&#10;Parks" required /></label>
-            <label>Upgrades<textarea name="upgrades" style={{ ...glassInputStyle, minHeight: 96 }} placeholder="New kitchen&#10;Updated roof&#10;EV charger" required /></label>
-            <label>HOA information<textarea name="hoaInfo" style={{ ...glassInputStyle, minHeight: 96 }} placeholder="HOA dues, amenities, rules, transfer fees" required /></label>
-            <label>Features<textarea name="features" style={{ ...glassInputStyle, minHeight: 96 }} placeholder="Pool&#10;Garage&#10;Fireplace" /></label>
+          <div className={styles.signalList}>
+            {stats.recommendations.slice(0, 4).map((recommendation) => (
+              <RecommendationCard
+                key={recommendation.id}
+                recommendation={recommendation}
+                actionLabel={recommendation.cta_label ?? 'Open'}
+                actionHref={recommendation.action_path ?? undefined}
+                secondaryActionLabel="Snooze"
+                onSecondaryAction={() => updateRecommendationState(recommendation, 'snoozed')}
+                tertiaryActionLabel="Done"
+                onTertiaryAction={() => updateRecommendationState(recommendation, 'done')}
+                disabled={recommendationBusyId === recommendation.id}
+              />
+            ))}
           </div>
+        </article>
 
-          <button type="submit" disabled={listingLoading} style={{ ...primaryButtonStyle, opacity: listingLoading ? 0.7 : 1 }}>
-            {listingLoading ? (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="loading-spinner" style={{ width: '16px', height: '16px', border: '2px solid #ffffff', borderTop: '2px solid transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></span>
-                Generating...
-              </span>
-            ) : 'Generate MLS Listing'}
-          </button>
-          {listingError ? <p style={{ color: '#b91c1c', marginTop: 12 }}>{listingError}</p> : null}
-        </form>
-
-        {listingOutput && (
-          <div style={{ marginTop: 32, display: 'grid', gap: 16 }}>
-            <div style={{
-              ...sectionStyle,
-              border: '2px solid #10b981',
-              backgroundColor: '#f0fdf4'
-            }}>
-              <h3 style={{ marginTop: 0, color: '#10b981' }}>✅ MLS Listing Generated Successfully!</h3>
-              <h4>MLS Description</h4>
-              <p>{listingOutput.mls_description}</p>
-              <button onClick={() => copyText('MLS description', listingOutput.mls_description)} style={secondaryButtonStyle}>Copy MLS description</button>
-              <h4>Social Media Version</h4>
-              <p>{listingOutput.social_version}</p>
-              <button onClick={() => copyText('Social version', listingOutput.social_version)} style={secondaryButtonStyle}>Copy social version</button>
-              {listingOutput.luxury_version ? (
-                <>
-                  <h4>Luxury Version</h4>
-                  <p>{listingOutput.luxury_version}</p>
-                  <button onClick={() => copyText('Luxury version', listingOutput.luxury_version || '')} style={secondaryButtonStyle}>Copy luxury version</button>
-                </>
-              ) : null}
-            </div>
-            <div style={sectionStyle}>
-              <h4>Compliance Notes</h4>
-              <ul>{listingOutput.compliance_notes.map((note) => <li key={note}>{note}</li>)}</ul>
-              <h4>Verification Checklist</h4>
-              <ul>{listingOutput.verification_checklist.map((item) => <li key={item}>{item}</li>)}</ul>
-            </div>
+        <article className={styles.signalPanel}>
+          <div className={styles.panelHeader}>
+            <h2>Opportunity Finder</h2>
+            <span>{opportunities.length} surfaced</span>
           </div>
-        )}
+          <div className={styles.signalList}>
+            {opportunities.map((opportunity) => (
+              <article key={opportunity.id} className={styles.signalCard}>
+                <div className={styles.signalHeader}>
+                  <div>
+                    <div className={styles.signalTitle}>{opportunity.title}</div>
+                    <div className={styles.signalBody}>{opportunity.summary}</div>
+                  </div>
+                  <ScoreBadge value={opportunity.priority} variant={opportunity.priority} />
+                </div>
+                <div className={styles.signalActions}>
+                  <Link href={`/listings/${opportunity.listing_id}`} className={styles.inlineAction}>Open listing</Link>
+                  <button
+                    type="button"
+                    className={styles.inlineActionButton}
+                    onClick={() => createTaskFromOpportunity(opportunity)}
+                    disabled={opportunityBusyId !== null}
+                  >
+                    Create task
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.inlineGhostButton}
+                    onClick={() => setAssistantListingId(opportunity.listing_id)}
+                  >
+                    Draft copy
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </article>
+
+        <article className={styles.signalPanel}>
+          <div className={styles.panelHeader}>
+            <h2>Notification Center</h2>
+            <span>{notifications.length} active</span>
+          </div>
+          <div className={styles.signalList}>
+            {notifications.map((notification) => (
+              <div key={notification.id} className={styles.notificationWrap}>
+                <NotificationItem
+                  notification={notification}
+                  actionLabel={notification.action_path ? 'Open' : notification.read ? 'Dismiss' : 'Mark Read'}
+                  secondaryActionLabel={notification.action_path ? (notification.read ? 'Dismiss' : 'Dismiss') : undefined}
+                  disabled={notificationBusyId !== null}
+                  onAction={() => (notification.action_path || !notification.read ? openNotification(notification) : dismissNotification(notification))}
+                  onSecondaryAction={notification.action_path ? () => dismissNotification(notification) : undefined}
+                />
+              </div>
+            ))}
+          </div>
+        </article>
+
+        <article className={styles.signalPanel}>
+          <div className={styles.panelHeader}>
+            <h2>Task Radar</h2>
+            <span>{stats.due_today_tasks.length} due today</span>
+          </div>
+          <div className={styles.signalList}>
+            {stats.due_today_tasks.length ? (
+              stats.due_today_tasks.map((task) => (
+                <article key={task.id} className={styles.signalCard}>
+                  <div className={styles.signalTitle}>{task.title}</div>
+                  <div className={styles.signalBody}>{task.notes || `${task.priority} priority ${task.related_entity_type} task`}</div>
+                  <div className={styles.taskEditGrid}>
+                    <input
+                      type="datetime-local"
+                      className={styles.search}
+                      value={taskDrafts[task.id]?.due_date ?? ''}
+                      onChange={(event) =>
+                        setTaskDrafts((current) => ({
+                          ...current,
+                          [task.id]: { due_date: event.target.value, priority: current[task.id]?.priority ?? task.priority },
+                        }))
+                      }
+                    />
+                    <select
+                      className={styles.search}
+                      value={taskDrafts[task.id]?.priority ?? task.priority}
+                      onChange={(event) =>
+                        setTaskDrafts((current) => ({
+                          ...current,
+                          [task.id]: { due_date: current[task.id]?.due_date ?? toDateTimeLocal(task.due_date), priority: event.target.value as TaskItem['priority'] },
+                        }))
+                      }
+                    >
+                      <option value="low">low</option>
+                      <option value="medium">medium</option>
+                      <option value="high">high</option>
+                    </select>
+                  </div>
+                  <div className={styles.signalActions}>
+                    <Link href={taskPath(task)} className={styles.inlineAction}>Open</Link>
+                    <button type="button" className={styles.inlineGhostButton} onClick={() => saveTask(task)} disabled={opportunityBusyId === `task-save-${task.id}`}>
+                      Save
+                    </button>
+                    <button type="button" className={styles.inlineActionButton} onClick={() => completeTask(task)} disabled={opportunityBusyId === `task-done-${task.id}`}>
+                      Done
+                    </button>
+                  </div>
+                </article>
+              ))
+            ) : (
+              <div className={styles.signalCard}>No due-today tasks are active right now.</div>
+            )}
+          </div>
+        </article>
+
+        <article className={styles.signalPanel}>
+          <div className={styles.panelHeader}>
+            <h2>MLS Watchboard</h2>
+            <span>{stats.mls_watch_summaries.length} watches</span>
+          </div>
+          <div className={styles.signalList}>
+            {stats.mls_watch_summaries.length ? (
+              stats.mls_watch_summaries.map((watch) => (
+                <article key={watch.id} className={styles.signalCard}>
+                  <div className={styles.signalHeader}>
+                    <div>
+                      <div className={styles.signalTitle}>{watch.name}</div>
+                      <div className={styles.signalBody}>
+                        {watch.result_count} listings scanned · {watch.high_fit_count} high-fit matches
+                      </div>
+                      <div className={styles.watchMeta}>
+                        Cache {watch.cache_status ?? 'empty'} · {watch.event_count ?? 0} events · {watch.last_refreshed_at ? `updated ${new Date(watch.last_refreshed_at).toLocaleString()}` : 'never refreshed'}
+                      </div>
+                    </div>
+                    <ScoreBadge value={watch.high_fit_count} variant={watch.high_fit_count > 0 ? 'high' : 'low'} />
+                  </div>
+                  <div className={styles.signalActions}>
+                    <Link href="/mls" className={styles.inlineAction}>Open MLS</Link>
+                    <button
+                      type="button"
+                      className={styles.inlineActionButton}
+                      onClick={() => refreshWatch(watch.id)}
+                      disabled={watchBusyId === watch.id}
+                    >
+                      Refresh
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.inlineGhostButton}
+                      onClick={() => updateWatchStatus(watch.id, watch.watch_status === 'paused' ? 'active' : 'paused')}
+                      disabled={watchBusyId === watch.id}
+                    >
+                      {watch.watch_status === 'paused' ? 'Resume' : 'Pause'}
+                    </button>
+                  </div>
+                </article>
+              ))
+            ) : (
+              <div className={styles.signalCard}>Save MLS searches to activate external inventory watches.</div>
+            )}
+          </div>
+        </article>
+
+        <article className={styles.signalPanel}>
+          <div className={styles.panelHeader}>
+            <h2>Recently Resolved</h2>
+            <span>{recommendationHistory.length} recorded</span>
+          </div>
+          <div className={styles.signalList}>
+            {recommendationHistory.length ? (
+              recommendationHistory.map((item) => (
+                <article key={`${item.id}-${item.updated_at ?? item.acknowledged_at ?? 'na'}`} className={styles.signalCard}>
+                  <div className={styles.signalTitle}>{item.title || item.id}</div>
+                  <div className={styles.signalBody}>{item.reason || 'No reason stored.'}</div>
+                  <div className={styles.watchMeta}>
+                    {item.resolved_task_title ? `Resolved with ${item.resolved_task_title}` : item.last_action || item.status || 'handled'}
+                  </div>
+                  <div className={styles.signalActions}>
+                    {item.resolution_path ? <Link href={item.resolution_path} className={styles.inlineAction}>Open task</Link> : null}
+                    {!item.resolution_path && item.action_path ? <Link href={item.action_path} className={styles.inlineGhostButton}>Open record</Link> : null}
+                  </div>
+                </article>
+              ))
+            ) : (
+              <div className={styles.signalCard}>Resolved recommendations and task-linked actions will show up here.</div>
+            )}
+          </div>
+        </article>
       </section>
 
-      <section style={sectionStyle}>
-        <h2>Lead Reply Writer</h2>
-        <p>Generate a professional, copy-paste-ready reply to an inbound lead.</p>
-        <form onSubmit={handleGenerateLeadReply} style={{ marginTop: 20 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 16 }}>
-            <label>Lead Name<input name="leadName" style={glassInputStyle} placeholder="Jordan Lee" required /></label>
-            <label>Property Address<input name="propertyAddress" style={glassInputStyle} placeholder="123 Main St, Los Angeles, CA" required /></label>
-            <label style={{ gridColumn: '1 / -1' }}>Agent Name<input name="agentName" style={glassInputStyle} placeholder="Riz" defaultValue="Riz" required /></label>
+      <section className={styles.controlGrid}>
+        <section className={styles.toolbar}>
+          <label className={styles.searchWrap}>
+            <span className={styles.searchLabel}>Search listings</span>
+            <input
+              aria-label="Search history"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search by address, city, neighborhood, or type"
+              className={styles.search}
+            />
+          </label>
+          <label className={styles.searchWrap}>
+            <span className={styles.searchLabel}>City</span>
+            <input value={cityFilter} onChange={(event) => setCityFilter(event.target.value)} placeholder="Los Angeles" className={styles.search} />
+          </label>
+          <label className={styles.searchWrap}>
+            <span className={styles.searchLabel}>Min Price</span>
+            <input value={minPrice} onChange={(event) => setMinPrice(event.target.value)} placeholder="900000" className={styles.search} />
+          </label>
+          <label className={styles.searchWrap}>
+            <span className={styles.searchLabel}>Min Beds</span>
+            <input value={minBeds} onChange={(event) => setMinBeds(event.target.value)} placeholder="3" className={styles.search} />
+          </label>
+          <label className={styles.searchWrap}>
+            <span className={styles.searchLabel}>Min Baths</span>
+            <input value={minBaths} onChange={(event) => setMinBaths(event.target.value)} placeholder="2" className={styles.search} />
+          </label>
+          <div className={styles.filters}>
+            {(['all', 'available', 'pending', 'sold'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={filter === value ? styles.filterActive : styles.filterButton}
+                onClick={() => setFilter(value)}
+              >
+                {value === 'all' ? 'All' : value.charAt(0).toUpperCase() + value.slice(1)}
+              </button>
+            ))}
           </div>
-          <div style={{ marginTop: 16 }}>
-            <label>Lead Message<textarea name="leadMessage" style={{ ...glassInputStyle, minHeight: 120 }} placeholder="I'm interested in this property and would like to schedule a showing." required /></label>
+        </section>
+
+        <section className={styles.savedViewsPanel}>
+          <div className={styles.panelHeader}>
+            <h2>Saved Views</h2>
+            <span>{savedViews.length} saved</span>
           </div>
-          <button type="submit" disabled={leadLoading} style={{ ...primaryButtonStyle, opacity: leadLoading ? 0.7 : 1 }}>
-            {leadLoading ? (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="loading-spinner" style={{ width: '16px', height: '16px', border: '2px solid #ffffff', borderTop: '2px solid transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></span>
-                Generating...
-              </span>
-            ) : 'Generate Lead Reply'}
-          </button>
-          {leadError ? <p style={{ color: '#b91c1c', marginTop: 12 }}>{leadError}</p> : null}
-        </form>
-        {leadOutput && (
-          <div style={{ marginTop: 24, ...sectionStyle, border: '2px solid #3b82f6', backgroundColor: '#eff6ff' }}>
-            <h3 style={{ marginTop: 0, color: '#3b82f6' }}>✅ Lead Reply Generated Successfully!</h3>
-            <p>{leadOutput.reply}</p>
-            <button onClick={() => copyText('Lead reply', leadOutput.reply)} style={secondaryButtonStyle}>Copy lead reply</button>
+          <div className={styles.savedViewsComposer}>
+            <input
+              className={styles.search}
+              value={savedViewName}
+              onChange={(event) => setSavedViewName(event.target.value)}
+              placeholder="High-demand listings"
+            />
+            <button type="button" className={styles.inlineActionButton} onClick={saveCurrentView}>Save Current View</button>
           </div>
-        )}
+          <div className={styles.savedViewsList}>
+            {savedViews.map((view) => (
+              <article key={view.id} className={styles.savedViewItem}>
+                <div>
+                  <div className={styles.signalTitle}>{view.name}</div>
+                  <div className={styles.leadMeta}>{new Date(view.created_at).toLocaleString()}</div>
+                </div>
+                <div className={styles.signalActions}>
+                  <button type="button" className={styles.inlineActionButton} onClick={() => applySavedView(view)}>Apply</button>
+                  <button type="button" className={styles.inlineGhostButton} onClick={() => deleteSavedView(view.id)}>Delete</button>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
       </section>
 
-      <section style={sectionStyle}>
-        <h2>Investment Analyzer</h2>
-        <p>Calculate cap rate, cash flow, cash-on-cash return, and ROI from a deal scenario.</p>
-        <form onSubmit={handleGenerateInvestmentAnalysis} style={{ marginTop: 20 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 16 }}>
-            <label>Property Price<input name="investmentPrice" type="number" style={glassInputStyle} placeholder="500000" required /></label>
-            <label>Rent Estimate (monthly)<input name="rentEstimate" type="number" style={glassInputStyle} placeholder="3000" required /></label>
-            <label>Expenses (monthly)<input name="expenses" type="number" style={glassInputStyle} placeholder="1200" required /></label>
-            <label>Down Payment<input name="downPayment" type="number" style={glassInputStyle} placeholder="100000" required /></label>
-            <label>Loan Term (years)<input name="loanTerm" type="number" style={glassInputStyle} defaultValue="30" required /></label>
-            <label>Interest Rate (%)<input name="interestRate" type="number" step="0.1" style={glassInputStyle} defaultValue="6.5" required /></label>
+      <section className={styles.contentGrid}>
+        <div className={styles.inventoryPanel}>
+          <div className={styles.panelHeader}>
+            <h2>Listing Inventory</h2>
+            <span>{filteredListings.length} visible</span>
           </div>
-          <button type="submit" disabled={investmentLoading} style={{ ...primaryButtonStyle, opacity: investmentLoading ? 0.7 : 1 }}>
-            {investmentLoading ? (
-              <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span className="loading-spinner" style={{ width: '16px', height: '16px', border: '2px solid #ffffff', borderTop: '2px solid transparent', borderRadius: '50%', animation: 'spin 1s linear infinite' }}></span>
-                Analyzing...
-              </span>
-            ) : 'Analyze Investment'}
-          </button>
-          {investmentError ? <p style={{ color: '#b91c1c', marginTop: 12 }}>{investmentError}</p> : null}
-        </form>
-        {investmentOutput && (
-          <div style={{ marginTop: 24, display: 'grid', gap: 16 }}>
-            <div style={{
-              ...sectionStyle,
-              border: '2px solid #8b5cf6',
-              backgroundColor: '#f5f3ff'
-            }}>
-              <h3 style={{ marginTop: 0, color: '#8b5cf6' }}>✅ Investment Analysis Complete!</h3>
-              <p>{investmentOutput.investment_summary}</p>
-              <button onClick={() => copyText('Investment summary', investmentOutput.investment_summary)} style={secondaryButtonStyle}>Copy investment summary</button>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
-                <p><strong>Property Price:</strong> {formatCurrency(investmentOutput.property_analysis.property_price)}</p>
-                <p><strong>Rent Estimate:</strong> {formatCurrency(investmentOutput.property_analysis.rent_estimate)}/mo</p>
-                <p><strong>Expenses:</strong> {formatCurrency(investmentOutput.property_analysis.expenses)}/mo</p>
-                <p><strong>Monthly Mortgage:</strong> {formatCurrency(investmentOutput.analysis_results.monthly_mortgage_payment || 0)}/mo</p>
-                <p><strong>Cap Rate:</strong> {investmentOutput.analysis_results.cap_rate}%</p>
-                <p><strong>Cash Flow:</strong> {formatCurrency(investmentOutput.analysis_results.cash_flow)}/mo</p>
-                <p><strong>Cash-on-Cash Return:</strong> {investmentOutput.analysis_results.cash_on_cash_return}%</p>
-                <p><strong>ROI:</strong> {investmentOutput.analysis_results.roi}%</p>
+          <div className={styles.inventoryGrid}>
+            {filteredListings.map((listing) => (
+              <Link key={listing.id} href={`/listings/${listing.id}`} className={styles.inventoryLink}>
+                <PropertyCard {...listing} />
+              </Link>
+            ))}
+          </div>
+        </div>
+
+        <div className={styles.sideStack}>
+          <section className={styles.panel}>
+            <div className={styles.panelHeader}>
+              <h2>Lead Visibility</h2>
+              <span>{leads.length} tracked</span>
+            </div>
+            <div className={styles.leadList}>
+              {leads.map((lead) => (
+                <article key={lead.id} className={styles.leadItem}>
+                  <div>
+                    <div className={styles.leadName}>{lead.name}</div>
+                    <div className={styles.leadMeta}>{lead.property_address}</div>
+                  </div>
+                  <div className={styles.leadStatus}>{lead.stage.replace('_', ' ')}</div>
+                </article>
+              ))}
+              </div>
+            </section>
+
+          <section className={styles.panel}>
+            <div className={styles.panelHeader}>
+              <h2>At-Risk Deals</h2>
+              <span>{stats.at_risk_deals.length} flagged</span>
+            </div>
+            <div className={styles.signalList}>
+              {stats.at_risk_deals.length ? (
+                stats.at_risk_deals.map((deal) => (
+                  <article key={deal.id} className={styles.signalCard}>
+                    <div className={styles.signalHeader}>
+                      <div>
+                        <div className={styles.signalTitle}>{deal.client_name || deal.title}</div>
+                        <div className={styles.signalBody}>{deal.next_action || 'No next action logged yet.'}</div>
+                      </div>
+                      <ScoreBadge value={deal.confidence_label || 'watch'} variant={deal.at_risk ? 'low' : 'medium'} />
+                    </div>
+                    <div className={styles.signalActions}>
+                      <Link href={dealPath(deal)} className={styles.inlineAction}>Open deal</Link>
+                      <button type="button" className={styles.inlineActionButton} onClick={() => createRecoveryTaskFromDeal(deal)} disabled={opportunityBusyId === `deal-${deal.id}`}>
+                        Recovery task
+                      </button>
+                    </div>
+                  </article>
+                ))
+              ) : (
+                <div className={styles.signalCard}>No at-risk deals are flagged right now.</div>
+              )}
+            </div>
+          </section>
+
+          <section className={styles.panel}>
+            <div className={styles.panelHeader}>
+              <h2>Recent History</h2>
+              <span>{history.length} visible</span>
+            </div>
+            <div className={styles.historyToolbar}>
+              <label className={styles.searchWrap}>
+                <span className={styles.searchLabel}>Search history</span>
+                <input
+                  aria-label="Search history"
+                  value={historySearch}
+                  onChange={(event) => setHistorySearch(event.target.value)}
+                  placeholder="Ocean, Jamie, ADU, condo"
+                  className={styles.search}
+                />
+              </label>
+              <div className={styles.filters}>
+                {(['all', 'listing', 'lead', 'investment'] as const).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={historyFilter === value ? styles.filterActive : styles.filterButton}
+                    onClick={() => setHistoryFilter(value)}
+                  >
+                    {value === 'all' ? 'All' : value.charAt(0).toUpperCase() + value.slice(1)}
+                  </button>
+                ))}
               </div>
             </div>
-            <div style={sectionStyle}>
-              <h4>Recommendations</h4>
-              <ul>{investmentOutput.recommendations.map((rec) => <li key={rec}>{rec}</li>)}</ul>
+            <div className={styles.historyList}>
+              {history.length ? (
+                history.map((entry, index) => (
+                  <article key={`${entry.kind}-${entry.created_at}-${index}`} className={styles.historyItem}>
+                    <div className={styles.historyKind}>{entry.kind}</div>
+                    <div className={styles.historyText}>{historyPrimaryText(entry)}</div>
+                    <div className={styles.historyDetail}>{historySecondaryText(entry)}</div>
+                    <div className={styles.historyMeta}>{new Date(entry.created_at).toLocaleString()}</div>
+                  </article>
+                ))
+              ) : (
+                <div className={styles.emptyStudio}>No saved history matches the current filters.</div>
+              )}
             </div>
-          </div>
-        )}
+          </section>
+        </div>
       </section>
     </main>
   );
+}
+
+function toDateTimeLocal(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return '';
+  }
+  const offset = date.getTimezoneOffset();
+  const local = new Date(date.getTime() - offset * 60 * 1000);
+  return local.toISOString().slice(0, 16);
+}
+
+function taskPath(task: TaskItem) {
+  if (task.related_entity_type === 'lead' && task.related_entity_id) {
+    return `/leads/${task.related_entity_id}`;
+  }
+  if (task.related_entity_type === 'listing' && task.related_entity_id) {
+    return `/listings/${task.related_entity_id}`;
+  }
+  return '/pipeline';
+}
+
+function dealPath(deal: DashboardStats['at_risk_deals'][number]) {
+  if (deal.lead_id) {
+    return `/leads/${deal.lead_id}`;
+  }
+  if (deal.listing_id) {
+    return `/listings/${deal.listing_id}`;
+  }
+  return '/pipeline';
+}
+
+function historyPrimaryText(entry: HistoryEntry) {
+  if (entry.kind === 'listing') {
+    return stringValue(entry.input.address) || stringValue(entry.input.city) || 'Listing draft generated';
+  }
+  if (entry.kind === 'lead') {
+    return stringValue(entry.input.lead_name) || stringValue(entry.input.email) || 'Lead reply generated';
+  }
+  if (entry.kind === 'investment') {
+    const propertyPrice = numericValue(entry.input.property_price);
+    if (propertyPrice != null) {
+      return currency.format(propertyPrice);
+    }
+    return stringValue(entry.input.address) || 'Investment analysis generated';
+  }
+  return 'Saved history entry';
+}
+
+function historySecondaryText(entry: HistoryEntry) {
+  if (entry.kind === 'listing') {
+    return [stringValue(entry.input.neighborhood), stringValue(entry.input.property_type)].filter(Boolean).join(' | ') || 'Listing copy and channel outputs saved.';
+  }
+  if (entry.kind === 'lead') {
+    return stringValue(entry.input.question) || stringValue(entry.output?.reply) || 'Lead follow-up draft stored.';
+  }
+  if (entry.kind === 'investment') {
+    return stringValue(entry.output?.summary) || stringValue(entry.output?.analysis) || 'Investment underwriting snapshot stored.';
+  }
+  return 'History entry saved.';
+}
+
+function stringValue(value: unknown) {
+  return typeof value === 'string' && value.trim() ? value.trim() : '';
+}
+
+function numericValue(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function workspaceStudioWorkflowFromListing(listing: ListingDetail) {
+  return {
+    type: 'workspace.studio' as const,
+    listing_id: listing.id,
+    address: listing.address,
+    city: listing.city,
+    neighborhood: listing.neighborhood,
+    price: listing.price,
+    property_type: listing.property_type,
+    hoa_information: listing.hoa_information,
+    tone: listing.tone,
+    broker_notes: listing.notes || '',
+    bedrooms: listing.beds,
+    bathrooms: listing.baths,
+    square_feet: listing.sqft,
+    lot_size_sqft: listing.lot_size_sqft ?? undefined,
+    draft: {
+      headline: `${listing.address} | ${listing.city}`,
+      mls_description: listing.mls_description || listing.description || '',
+      zillow_description: listing.social_version || listing.mls_description || listing.description || '',
+      redfin_description: listing.luxury_version || listing.mls_description || listing.description || '',
+      social_version: listing.social_version || '',
+      luxury_version: listing.luxury_version || '',
+      features: listing.features,
+      upgrades: listing.upgrades,
+      neighborhood_highlights: listing.neighborhood_highlights,
+      confidence_summary: 'Loaded from the current listing record. Review portal copy and property facts before publishing.',
+      image_urls: listing.gallery_images,
+      verification_checklist: [
+        'Confirm price, status, and HOA information.',
+        'Verify bedrooms, bathrooms, square footage, and lot size facts.',
+        'Review Zillow, Redfin, and MLS language before publication.',
+      ],
+    },
+  };
 }

@@ -1,0 +1,261 @@
+.page {
+  display: grid;
+  gap: 20px;
+}
+
+.hero,
+.board {
+  border: 1px solid var(--border-1);
+  border-radius: 28px;
+  background: var(--surface-1);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-card);
+  padding: 20px;
+}
+
+.board {
+  overflow: hidden;
+}
+
+.eyebrow {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.76rem;
+  margin-bottom: 12px;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3.2rem);
+  letter-spacing: -0.06em;
+  line-height: 0.96;
+}
+
+.subtitle {
+  margin-top: 14px;
+  color: var(--text-2);
+  max-width: 760px;
+  line-height: 1.6;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+  min-width: 0;
+}
+
+.column {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.columnHeader,
+.columnBody {
+  border-radius: 22px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+}
+
+.columnHeader {
+  padding: 12px 14px;
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+
+.columnBody {
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+}
+
+.columnTitle {
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-3);
+}
+
+.columnCount {
+  min-width: 26px;
+  height: 26px;
+  padding: 0 8px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-3);
+  border: 1px solid var(--border-1);
+  color: var(--text-2);
+  font-size: 0.74rem;
+  font-weight: 700;
+}
+
+.card {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  min-width: 0;
+}
+
+.cardHeader,
+.valueRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.cardHeader {
+  flex-wrap: wrap;
+}
+
+.valueRow {
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.cardTitle {
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  font-size: 0.98rem;
+}
+
+.cardValue {
+  color: var(--text-1);
+  font-size: 1rem;
+}
+
+.meta {
+  color: var(--text-3);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.badgeRow {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.textarea {
+  min-height: 84px;
+  width: 100%;
+  resize: none;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-3);
+  color: var(--text-1);
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 0.94rem;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.cardActions,
+.templateActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.templateActions {
+  padding-top: 2px;
+}
+
+.primaryButton,
+.secondaryButton,
+.linkButton {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 0.84rem;
+}
+
+.primaryButton {
+  border: none;
+  background: var(--accent-gradient);
+  color: #fff;
+  cursor: pointer;
+}
+
+.secondaryButton,
+.linkButton {
+  border: 1px solid var(--border-1);
+  background: var(--surface-3);
+  color: var(--text-1);
+  cursor: pointer;
+}
+
+.linkButton {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+}
+
+.select {
+  min-height: 36px;
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-3);
+  color: var(--text-1);
+  padding: 0 10px;
+  width: 100%;
+  font-size: 0.84rem;
+}
+
+.recommendationWrap {
+  min-width: 0;
+}
+
+.emptyColumn {
+  padding: 16px 14px;
+  border-radius: 18px;
+  border: 1px dashed var(--border-1);
+  color: var(--text-3);
+  background: color-mix(in srgb, var(--surface-3) 78%, transparent);
+  font-size: 0.86rem;
+  line-height: 1.5;
+}
+
+@media (max-width: 1400px) {
+  .columns {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1200px) {
+  .columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .hero,
+  .board {
+    padding: 16px;
+  }
+
+  .columns {
+    grid-template-columns: 1fr;
+  }
+
+  .cardHeader,
+  .valueRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

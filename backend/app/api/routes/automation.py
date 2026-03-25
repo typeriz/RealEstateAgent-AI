@@ -1,0 +1,132 @@
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+
+from app.core.config import settings
+from app.db.automation_preferences import DEFAULT_AGENT_KEY, get_automation_preferences, update_automation_preferences
+from app.schemas.automation import (
+    AutomationMode,
+    AutomationPreferencesResponse,
+    AutomationPreferencesUpdateRequest,
+    AutomationProviderSetupResponse,
+    AutomationReviewQueueItemResponse,
+    AutomationWorkerUpdateRequest,
+    LeadAutomationPerformanceResponse,
+)
+from app.db.automation_log import build_automation_analytics, list_automation_events
+from app.schemas.automation_events import AutomationAnalyticsResponse, AutomationEventResponse, AutomationWorkerStatusResponse
+from app.services.automation_reporting import build_lead_automation_performance
+from app.services.lead_autosend import build_review_queue
+from app.services.automation_worker import get_worker_status, run_automation_cycle, update_worker_status
+from app.core.database import get_db
+from sqlalchemy.orm import Session
+
+
+router = APIRouter(prefix="/automation", tags=["automation"])
+
+
+@router.get("/preferences", response_model=AutomationPreferencesResponse)
+def get_automation_preferences_route(agent_key: str = Query(default=DEFAULT_AGENT_KEY)):
+    return AutomationPreferencesResponse(**get_automation_preferences(agent_key))
+
+
+@router.put("/preferences", response_model=AutomationPreferencesResponse)
+def update_automation_preferences_route(
+    request: AutomationPreferencesUpdateRequest,
+    agent_key: str = Query(default=DEFAULT_AGENT_KEY),
+):
+    return AutomationPreferencesResponse(**update_automation_preferences(agent_key, request.model_dump(exclude_none=True)))
+
+
+@router.get("/analytics", response_model=AutomationAnalyticsResponse)
+def get_automation_analytics_route():
+    return AutomationAnalyticsResponse(**build_automation_analytics())
+
+
+@router.get("/logs", response_model=list[AutomationEventResponse])
+def list_automation_logs_route(limit: int = Query(default=40, ge=1, le=200), event_type: str | None = Query(default=None)):
+    return [AutomationEventResponse(**item) for item in list_automation_events(limit=limit, event_type=event_type)]
+
+
+@router.get("/worker-status", response_model=AutomationWorkerStatusResponse)
+def get_automation_worker_status_route():
+    return AutomationWorkerStatusResponse(**get_worker_status())
+
+
+@router.put("/worker-status", response_model=AutomationWorkerStatusResponse)
+def update_automation_worker_status_route(request: AutomationWorkerUpdateRequest):
+    try:
+        return AutomationWorkerStatusResponse(**update_worker_status(enabled=request.enabled, interval_seconds=request.interval_seconds))
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/run")
+def run_automation_cycle_route():
+    run_automation_cycle()
+    return {"ok": True, "worker": get_worker_status()}
+
+
+@router.get("/provider-status", response_model=AutomationProviderSetupResponse)
+def get_provider_status_route():
+    preferences = get_automation_preferences(DEFAULT_AGENT_KEY)
+    return AutomationProviderSetupResponse(
+        shared_webhook_secret_configured=bool(settings.lead_webhook_secret),
+        facebook_signature_ready=bool(settings.facebook_app_secret),
+        twilio_signature_ready=bool(settings.twilio_auth_token),
+        twilio_send_ready=bool(settings.twilio_account_sid and settings.twilio_auth_token and settings.twilio_phone_number),
+        auto_send_enabled=preferences.get("automation_mode") == "safe_auto_send" and bool(preferences.get("safe_auto_send_enabled")),
+        docs_path="/docs/lead-webhook-examples.md",
+        endpoints={
+            "website": f"{settings.backend_base_url}/api/leads/webhooks/website",
+            "zillow": f"{settings.backend_base_url}/api/leads/webhooks/zillow",
+            "facebook": f"{settings.backend_base_url}/api/leads/webhooks/facebook",
+            "twilio_sms": f"{settings.backend_base_url}/api/integrations/sms/twilio/webhook",
+        },
+        cards=[
+            {
+                "id": "shared",
+                "label": "Shared webhook",
+                "status": "configured" if settings.lead_webhook_secret else "missing",
+                "checklist": [
+                    {"label": "LEAD_WEBHOOK_SECRET", "configured": bool(settings.lead_webhook_secret)},
+                    {"label": "BACKEND_BASE_URL", "configured": bool(settings.backend_base_url)},
+                ],
+            },
+            {
+                "id": "facebook",
+                "label": "Facebook",
+                "status": "configured" if settings.facebook_app_secret else "missing",
+                "checklist": [
+                    {"label": "FACEBOOK_APP_SECRET", "configured": bool(settings.facebook_app_secret)},
+                    {"label": "BACKEND_BASE_URL", "configured": bool(settings.backend_base_url)},
+                ],
+            },
+            {
+                "id": "twilio",
+                "label": "Twilio",
+                "status": "configured" if settings.twilio_account_sid and settings.twilio_auth_token and settings.twilio_phone_number else "partial",
+                "checklist": [
+                    {"label": "TWILIO_ACCOUNT_SID", "configured": bool(settings.twilio_account_sid)},
+                    {"label": "TWILIO_AUTH_TOKEN", "configured": bool(settings.twilio_auth_token)},
+                    {"label": "TWILIO_PHONE_NUMBER", "configured": bool(settings.twilio_phone_number)},
+                    {"label": "BACKEND_BASE_URL", "configured": bool(settings.backend_base_url)},
+                ],
+            },
+        ],
+    )
+
+
+@router.get("/performance", response_model=list[LeadAutomationPerformanceResponse])
+def get_automation_performance_route(
+    search: str | None = Query(default=None),
+    status: str | None = Query(default=None),
+    limit: int = Query(default=100, ge=1, le=500),
+    db: Session = Depends(get_db),
+):
+    return [LeadAutomationPerformanceResponse(**item) for item in build_lead_automation_performance(db, search=search, status=status, limit=limit)]
+
+
+@router.get("/review-queue", response_model=list[AutomationReviewQueueItemResponse])
+def get_review_queue_route(db: Session = Depends(get_db)):
+    return [AutomationReviewQueueItemResponse(**item) for item in build_review_queue(db)]

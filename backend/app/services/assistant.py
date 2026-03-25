@@ -1,0 +1,894 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+import re
+from typing import Any
+from uuid import uuid4
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.models.assistant_action import AssistantAction
+from app.models.assistant_attachment import AssistantAttachment
+from app.models.assistant_calendar_event import AssistantCalendarEvent
+from app.models.assistant_email_draft import AssistantEmailDraft
+from app.models.assistant_message import AssistantMessage
+from app.models.assistant_preference import AssistantPreference
+from app.models.assistant_session import AssistantSession
+from app.models.lead import Lead
+from app.models.listing import Listing
+from app.models.task import Task
+from app.schemas.assistant import (
+    AssistantActionCardResponse,
+    AssistantAttachmentResponse,
+    AssistantChatRequest,
+    AssistantChatResponse,
+    AssistantContext,
+    AssistantMessageCreateRequest,
+    AssistantMessageResponse,
+    AssistantPreferenceResponse,
+    AssistantPreferenceUpdateRequest,
+    AssistantProviderStatusResponse,
+    AssistantSessionSummaryResponse,
+    AssistantSessionCreateRequest,
+    AssistantSessionUpdateRequest,
+    AssistantSessionResponse,
+)
+from app.services.assistant_llm import (
+    configured_provider_name,
+    fallback_provider_name,
+    generate_json_response,
+    model_for_provider,
+    parse_json_payload,
+    provider_is_configured,
+    provider_status_snapshot,
+)
+from app.services.assistant_attachments import (
+    list_message_attachments,
+    list_session_attachments,
+    link_attachments_to_message,
+)
+from app.services.assistant_tools import execute_tool, tool_manifest
+
+
+def _iso(value) -> str:
+    if value is None:
+        return datetime.now(timezone.utc).isoformat()
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
+def _get_or_create_preferences(db: Session) -> AssistantPreference:
+    preference = db.query(AssistantPreference).order_by(AssistantPreference.id.asc()).first()
+    if preference is None:
+        preference = AssistantPreference(
+            assistant_name=settings.assistant_default_name,
+            tone_style=settings.assistant_default_tone,
+            confirm_high_risk_actions=True,
+        )
+        db.add(preference)
+        db.commit()
+        db.refresh(preference)
+    return preference
+
+
+def _serialize_action(action: AssistantAction) -> AssistantActionCardResponse:
+    return AssistantActionCardResponse(
+        id=action.id,
+        tool_name=action.tool_name,
+        title=action.title,
+        description=action.description or "",
+        status=action.status,  # type: ignore[arg-type]
+        requires_confirmation=bool(action.requires_confirmation),
+        route=action.route,
+        entity_type=action.entity_type,
+        entity_id=action.entity_id,
+        result_payload=action.result_payload or {},
+        error_message=action.error_message,
+        created_at=_iso(action.created_at),
+    )
+
+
+def _serialize_attachment(item) -> AssistantAttachmentResponse:
+    return AssistantAttachmentResponse(
+        id=item.id,
+        kind=item.file_kind,  # type: ignore[arg-type]
+        source="upload",
+        file_name=item.original_filename,
+        session_id=item.session_id,
+        message_id=item.message_id,
+        original_filename=item.original_filename,
+        stored_filename=item.stored_filename,
+        content_type=item.content_type,
+        size_bytes=item.size_bytes,
+        url=item.url,
+        caption=item.caption,
+        created_at=_iso(item.created_at),
+    )
+
+
+def _serialize_message(db: Session, message: AssistantMessage) -> AssistantMessageResponse:
+    actions = (
+        db.query(AssistantAction)
+        .filter(AssistantAction.message_id == message.id)
+        .order_by(AssistantAction.created_at.asc())
+        .all()
+    )
+    attachments = list_message_attachments(db, message.id)
+    return AssistantMessageResponse(
+        id=message.id,
+        role=message.role,  # type: ignore[arg-type]
+        content=message.content,
+        provider=message.provider,
+        model=message.model,
+        suggested_prompts=list(message.suggested_prompts or []),
+        actions=[_serialize_action(item) for item in actions],
+        attachments=[_serialize_attachment(item) for item in attachments],
+        created_at=_iso(message.created_at),
+    )
+
+
+def _serialize_session(db: Session, session: AssistantSession, include_messages: bool = True) -> AssistantSessionResponse:
+    messages: list[AssistantMessageResponse] = []
+    if include_messages:
+        db_messages = (
+            db.query(AssistantMessage)
+            .filter(AssistantMessage.session_id == session.id)
+            .order_by(AssistantMessage.created_at.asc())
+            .all()
+        )
+        messages = [_serialize_message(db, item) for item in db_messages]
+    attachments = list_session_attachments(db, session.id)
+    return AssistantSessionResponse(
+        id=session.id,
+        title=session.title,
+        route=session.route,
+        entity_context=session.entity_context or {},
+        summary=session.summary,
+        created_at=_iso(session.created_at),
+        updated_at=_iso(session.updated_at),
+        attachments=[_serialize_attachment(item) for item in attachments],
+        messages=messages,
+    )
+
+
+def create_session(db: Session, request: AssistantSessionCreateRequest) -> AssistantSessionResponse:
+    session = AssistantSession(
+        id=uuid4().hex,
+        title=request.title,
+        route=request.route,
+        entity_context=request.entity_context,
+    )
+    db.add(session)
+    db.commit()
+    db.refresh(session)
+    return _serialize_session(db, session)
+
+
+def get_session(db: Session, session_id: str) -> AssistantSession | None:
+    return db.query(AssistantSession).filter(AssistantSession.id == session_id).first()
+
+
+def get_session_response(db: Session, session_id: str) -> AssistantSessionResponse | None:
+    session = get_session(db, session_id)
+    if session is None:
+        return None
+    return _serialize_session(db, session)
+
+
+def update_session(db: Session, session_id: str, request: AssistantSessionUpdateRequest) -> AssistantSessionResponse | None:
+    session = get_session(db, session_id)
+    if session is None:
+        return None
+    payload = request.model_dump(exclude_none=True)
+    for key, value in payload.items():
+        setattr(session, key, value)
+    db.commit()
+    db.refresh(session)
+    return _serialize_session(db, session)
+
+
+def delete_session(db: Session, session_id: str) -> bool:
+    session = get_session(db, session_id)
+    if session is None:
+        return False
+    db.query(AssistantAction).filter(AssistantAction.session_id == session_id).delete()
+    db.query(AssistantAttachment).filter(AssistantAttachment.session_id == session_id).delete()
+    db.query(AssistantMessage).filter(AssistantMessage.session_id == session_id).delete()
+    db.delete(session)
+    db.commit()
+    return True
+
+
+def list_sessions(db: Session) -> list[AssistantSessionSummaryResponse]:
+    rows = (
+        db.query(AssistantSession)
+        .order_by(AssistantSession.updated_at.desc(), AssistantSession.created_at.desc())
+        .limit(12)
+        .all()
+    )
+    return [
+        AssistantSessionSummaryResponse(
+            id=row.id,
+            title=row.title,
+            route=row.route,
+            summary=row.summary,
+            created_at=_iso(row.created_at),
+            updated_at=_iso(row.updated_at),
+        )
+        for row in rows
+    ]
+
+
+def list_session_messages(db: Session, session_id: str) -> list[AssistantMessageResponse]:
+    session = get_session(db, session_id)
+    if session is None:
+        return []
+    rows = (
+        db.query(AssistantMessage)
+        .filter(AssistantMessage.session_id == session_id)
+        .order_by(AssistantMessage.created_at.asc())
+        .all()
+    )
+    return [_serialize_message(db, row) for row in rows]
+
+
+def get_preferences(db: Session) -> AssistantPreferenceResponse:
+    preference = _get_or_create_preferences(db)
+    return AssistantPreferenceResponse(
+        preferred_provider=preference.preferred_provider,
+        preferred_model=preference.preferred_model,
+        preferred_ollama_model=preference.preferred_ollama_model,
+        assistant_name=preference.assistant_name,
+        tone_style=preference.tone_style,
+        confirm_high_risk_actions=preference.confirm_high_risk_actions,
+    )
+
+
+def update_preferences(db: Session, request: AssistantPreferenceUpdateRequest) -> AssistantPreferenceResponse:
+    preference = _get_or_create_preferences(db)
+    for key, value in request.model_dump(exclude_none=True).items():
+        setattr(preference, key, value)
+    db.commit()
+    db.refresh(preference)
+    return get_preferences(db)
+
+
+def get_provider_status(db: Session) -> AssistantProviderStatusResponse:
+    preference = _get_or_create_preferences(db)
+    snapshot = provider_status_snapshot(
+        selected_provider=preference.preferred_provider or configured_provider_name(),
+        selected_model=preference.preferred_model,
+    )
+    return AssistantProviderStatusResponse(**snapshot)
+
+
+def _create_message(
+    db: Session,
+    *,
+    session_id: str,
+    role: str,
+    content: str,
+    provider: str | None = None,
+    model: str | None = None,
+    suggested_prompts: list[str] | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> AssistantMessage:
+    message = AssistantMessage(
+        id=uuid4().hex,
+        session_id=session_id,
+        role=role,
+        content=content,
+        provider=provider,
+        model=model,
+        suggested_prompts=suggested_prompts or [],
+        message_metadata=metadata or {},
+    )
+    db.add(message)
+    db.flush()
+    return message
+
+
+def _create_action_row(
+    db: Session,
+    *,
+    session_id: str,
+    message_id: str,
+    tool_name: str,
+    title: str,
+    description: str,
+    status: str,
+    requires_confirmation: bool,
+    route: str | None,
+    entity_type: str | None,
+    entity_id: str | None,
+    input_payload: dict[str, Any],
+    result_payload: dict[str, Any],
+    error_message: str | None = None,
+) -> AssistantAction:
+    row = AssistantAction(
+        id=uuid4().hex,
+        session_id=session_id,
+        message_id=message_id,
+        tool_name=tool_name,
+        title=title,
+        description=description,
+        status=status,
+        requires_confirmation=requires_confirmation,
+        route=route,
+        entity_type=entity_type,
+        entity_id=entity_id,
+        input_payload=input_payload,
+        result_payload=result_payload,
+        error_message=error_message,
+    )
+    db.add(row)
+    db.flush()
+    return row
+
+
+def _build_context_summary(db: Session, context: AssistantContext | None) -> tuple[str | None, dict[str, Any]]:
+    if context is None:
+        return None, {"route": None, "entity_type": None, "entity_id": None}
+    summary_parts: list[str] = []
+    entity_context = {"route": context.route, "entity_type": context.entity_type, "entity_id": context.entity_id}
+    if context.route:
+        summary_parts.append(f"Current route: {context.route}")
+    if context.entity_type == "listing" and context.entity_id is not None:
+        listing = db.query(Listing).filter(Listing.id == context.entity_id).first()
+        if listing:
+            summary_parts.append(
+                f"Listing: {listing.address}, {listing.city}, {listing.neighborhood}. Price ${listing.price:,.0f}. Status {listing.status}."
+            )
+    if context.entity_type == "lead" and context.entity_id is not None:
+        lead = db.query(Lead).filter(Lead.id == context.entity_id).first()
+        if lead:
+            summary_parts.append(
+                f"Lead: {lead.lead_name}, stage {lead.status}, property {lead.property_address or 'not set'}, source {lead.source}."
+            )
+    if context.route == "/tasks":
+        open_tasks = db.query(Task).filter(Task.status != "completed").count()
+        summary_parts.append(f"Tasks view: {open_tasks} open tasks in the system.")
+    if context.route == "/mail":
+        draft_count = db.query(AssistantEmailDraft).filter(AssistantEmailDraft.status == "draft").count()
+        summary_parts.append(f"Mail view: {draft_count} saved email drafts are available.")
+    if context.route == "/calendar":
+        calendar_count = db.query(AssistantCalendarEvent).count()
+        summary_parts.append(f"Calendar view: {calendar_count} assistant-managed events are available.")
+    if context.route == "/workspace":
+        listing_count = db.query(Listing).count()
+        lead_count = db.query(Lead).count()
+        summary_parts.append(f"Workspace overview: {listing_count} listings and {lead_count} leads are loaded in the app.")
+    if context.route == "/finance":
+        summary_parts.append("Finance view: mortgage calculators, ARM comparisons, affordability, LTV, closing costs, and proposal sheet workflows are available.")
+    return ("\n".join(summary_parts) if summary_parts else None), entity_context
+
+
+def _attachment_context_summary(db: Session, session_id: str) -> str | None:
+    attachments = list_session_attachments(db, session_id)
+    if not attachments:
+        return None
+    parts: list[str] = []
+    for attachment in attachments[-5:]:
+        label = attachment.original_filename
+        if attachment.file_kind == "pdf":
+            description = attachment.caption or "PDF uploaded and ready for extraction."
+            parts.append(f"PDF {label}: {description}")
+        else:
+            description = attachment.caption or "Image uploaded and ready for review."
+            parts.append(f"Image {label}: {description}")
+    return "Session attachments:\n" + "\n".join(parts)
+
+
+def _parse_relative_date(message: str) -> datetime | None:
+    normalized = message.lower()
+    now = datetime.now(timezone.utc)
+    if "tomorrow" in normalized:
+        base = now + timedelta(days=1)
+    elif "friday" in normalized:
+        delta = (4 - now.weekday()) % 7
+        base = now + timedelta(days=delta or 7)
+    elif "today" in normalized:
+        base = now
+    else:
+        return None
+    hour = 9
+    minute = 0
+    time_match = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)", normalized)
+    if time_match:
+        hour = int(time_match.group(1)) % 12
+        minute = int(time_match.group(2) or 0)
+        if time_match.group(3) == "pm":
+            hour += 12
+    return base.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+def _extract_number(pattern: str, message: str) -> float | None:
+    match = re.search(pattern, message, flags=re.IGNORECASE)
+    if not match:
+        return None
+    raw = (match.group(1) or "").replace(",", "").replace("$", "").strip()
+    if raw.lower().endswith("k"):
+        return float(raw[:-1]) * 1000
+    return float(raw)
+
+
+def _extract_email(message: str) -> str | None:
+    match = re.search(r"([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})", message, flags=re.IGNORECASE)
+    return match.group(1) if match else None
+
+
+def _proposal_variant(message: str) -> str:
+    normalized = message.lower()
+    if "refinance" in normalized or "refi" in normalized:
+        return "refinance"
+    if "agent" in normalized or "listing agent" in normalized or "team comparison" in normalized:
+        return "agent"
+    return "buyer"
+
+
+def _parse_finance_scenario(message: str) -> dict[str, Any]:
+    normalized = message.lower()
+    home_price = _extract_number(r"(?:home price|purchase price|price|for)\s*\$?([\d,.]+k?)", message) or 825000
+    explicit_down = _extract_number(r"(?:down payment|down)\s*\$?([\d,.]+k?)", message)
+    down_percent = _extract_number(r"(\d+(?:\.\d+)?)\s*%\s*down", message)
+    down_payment = explicit_down if explicit_down is not None else (home_price * (down_percent or 10) / 100)
+    rate = _extract_number(r"(?:rate|interest(?: rate)?|at)\s*(\d+(?:\.\d+)?)\s*%", normalized) or 6.625
+    term_years = 15 if "15 year" in normalized or "15-year" in normalized else 20 if "20 year" in normalized or "20-year" in normalized else 30
+    taxes = _extract_number(r"(?:taxes|property taxes)\s*\$?([\d,.]+k?)", message) or 0
+    insurance = _extract_number(r"(?:insurance|homeowners insurance)\s*\$?([\d,.]+k?)", message) or 0
+    monthly_pmi = _extract_number(r"(?:pmi|mip)\s*\$?([\d,.]+k?)", message) or 0
+    monthly_hoa = _extract_number(r"(?:hoa)\s*\$?([\d,.]+k?)", message) or 0
+    current_balance = _extract_number(r"(?:current balance|balance)\s*\$?([\d,.]+k?)", message)
+    current_rate = _extract_number(r"(?:current rate)\s*(\d+(?:\.\d+)?)\s*%", normalized)
+    current_payment = _extract_number(r"(?:current payment)\s*\$?([\d,.]+k?)", message)
+    return {
+        "home_price": home_price,
+        "down_payment": down_payment,
+        "annual_rate_percent": rate,
+        "term_years": term_years,
+        "annual_taxes": taxes,
+        "annual_insurance": insurance,
+        "monthly_pmi": monthly_pmi,
+        "monthly_hoa": monthly_hoa,
+        "current_loan_balance": current_balance,
+        "current_rate_percent": current_rate,
+        "current_term_years": term_years,
+        "current_monthly_payment": current_payment,
+    }
+
+
+def _deterministic_plan(message: str, context: dict[str, Any]) -> dict[str, Any]:
+    normalized = message.lower()
+    actions: list[dict[str, Any]] = []
+    reply = "I can help with tasks, reminders, calendar events, drafts, summaries, and routing across the app."
+    finance_prompts = [
+        "Calculate a mortgage payment for $825,000 with 10% down at 6.625%",
+        "Compare affordability with $14,500 income, $850 debt, and $4,200 housing",
+        "Create a proposal spreadsheet for a client and email it",
+    ]
+    if "show my tasks" in normalized or "tasks for today" in normalized:
+        actions.append({"tool_name": "listTasks", "arguments": {"due_today": "today" in normalized}})
+        reply = "I pulled the task list so you can review what needs attention next."
+    elif "proposal" in normalized and ("open" in normalized or "compose" in normalized or "prepare" in normalized) and "send" not in normalized and "sheet" not in normalized and "spreadsheet" not in normalized and "excel" not in normalized:
+        finance = _parse_finance_scenario(message)
+        variant = _proposal_variant(message)
+        actions.append(
+            {
+                "tool_name": "navigateToRoute",
+                "arguments": {
+                    "route": "/finance",
+                    "label": "Proposal composer ready",
+                    "workflow": {
+                        "type": "proposal.compose",
+                        "variant": variant,
+                        "title": "Client financing proposal",
+                        "client_name": context.get("client_name"),
+                        "to_email": _extract_email(message),
+                        **finance,
+                        "fixed30_rate": finance["annual_rate_percent"],
+                        "arm5_rate": max(finance["annual_rate_percent"] - 0.75, 0),
+                        "arm7_rate": max(finance["annual_rate_percent"] - 0.55, 0),
+                        "arm10_rate": max(finance["annual_rate_percent"] - 0.35, 0),
+                    },
+                },
+            }
+        )
+        reply = "I opened the proposal composer with the current scenario staged for review."
+    elif "proposal" in normalized and ("email" in normalized or "send" in normalized):
+        finance = _parse_finance_scenario(message)
+        variant = _proposal_variant(message)
+        actions.append(
+            {
+                "tool_name": "sendProposalEmail",
+                "arguments": {
+                    **finance,
+                    "client_name": context.get("client_name"),
+                    "to_email": _extract_email(message) or "client@example.com",
+                    "title": "Client financing proposal",
+                    "variant": variant,
+                },
+            }
+        )
+        reply = "I prepared a proposal email and left it waiting for confirmation before sending."
+    elif "proposal" in normalized and ("spreadsheet" in normalized or "excel" in normalized or "sheet" in normalized):
+        finance = _parse_finance_scenario(message)
+        variant = _proposal_variant(message)
+        actions.append(
+            {
+                "tool_name": "createProposalSpreadsheet",
+                "arguments": {
+                    **finance,
+                    "client_name": context.get("client_name"),
+                    "to_email": _extract_email(message),
+                    "title": "Client financing proposal",
+                    "variant": variant,
+                },
+            }
+        )
+        reply = "I created the proposal sheet, staged it in a draft email, and attached the comparison file for review."
+    elif "mortgage payment" in normalized or "monthly payment" in normalized:
+        actions.append({"tool_name": "calculateMortgageScenario", "arguments": _parse_finance_scenario(message)})
+        reply = "I ran the mortgage scenario and posted the monthly payment breakdown."
+    elif "affordability" in normalized or "dti" in normalized:
+        income = _extract_number(r"(?:income|gross monthly income)\s*\$?([\d,.]+k?)", message) or 14500
+        debts = _extract_number(r"(?:debt|debts|monthly debt payments)\s*\$?([\d,.]+k?)", message) or 0
+        housing = _extract_number(r"(?:housing|payment)\s*\$?([\d,.]+k?)", message) or 0
+        actions.append({"tool_name": "calculateAffordability", "arguments": {"gross_monthly_income": income, "monthly_debt_payments": debts, "proposed_housing_payment": housing}})
+        reply = "I calculated the front-end and back-end DTI snapshot."
+    elif "ltv" in normalized:
+        property_value = _extract_number(r"(?:value|price|property value)\s*\$?([\d,.]+k?)", message) or 825000
+        loan_amount = _extract_number(r"(?:loan|loan amount)\s*\$?([\d,.]+k?)", message) or 742500
+        actions.append({"tool_name": "calculateLtv", "arguments": {"property_value": property_value, "loan_amount": loan_amount}})
+        reply = "I calculated the leverage profile and LTV band."
+    elif "closing costs" in normalized:
+        loan_amount = _extract_number(r"(?:loan|loan amount|for)\s*\$?([\d,.]+k?)", message) or 742500
+        actions.append({"tool_name": "estimateClosingCosts", "arguments": {"loan_amount": loan_amount, "low_percent": 2, "high_percent": 5}})
+        reply = "I estimated the closing-cost range."
+    elif (
+        ("listing copy" in normalized or "mls description" in normalized or "zillow" in normalized or "redfin" in normalized)
+        and ("draft" in normalized or "write" in normalized or "create" in normalized or "open" in normalized)
+    ):
+        actions.append(
+            {
+                "tool_name": "navigateToRoute",
+                "arguments": {
+                    "route": "/workspace",
+                    "label": "Workspace draft ready",
+                    "workflow": {
+                        "type": "workspace.studio",
+                        "listing_id": context.get("entity_id") if context.get("entity_type") == "listing" else None,
+                    },
+                },
+            }
+        )
+        reply = "I opened the Zillow Creator and staged the current listing data so you can refine the draft in Workspace."
+    elif "take me to" in normalized or "go to" in normalized or "open leads" in normalized:
+        route = "/dashboard"
+        if "lead" in normalized:
+            route = "/leads"
+        elif "task" in normalized:
+            route = "/tasks"
+        elif "calendar" in normalized:
+            route = "/calendar"
+        elif "mail" in normalized or "inbox" in normalized:
+            route = "/mail"
+        elif "pipeline" in normalized:
+            route = "/pipeline"
+        elif "finance" in normalized or "calculator" in normalized:
+            route = "/finance"
+        actions.append({"tool_name": "navigateToRoute", "arguments": {"route": route}})
+        reply = f"I'll take you to {route}."
+    elif "create a task" in normalized or "reminder" in normalized:
+        title = re.sub(r"^.*?(create a task to|reminder to|remind me to)\s*", "", message, flags=re.IGNORECASE).strip() or "Follow up task"
+        due_date = _parse_relative_date(message)
+        tool_name = "createReminder" if "reminder" in normalized or "remind" in normalized else "createTask"
+        actions.append(
+            {
+                "tool_name": tool_name,
+                "arguments": {
+                    "title": title.rstrip("."),
+                    "due_date": due_date.isoformat() if due_date else None,
+                    "notes": f"Requested from assistant: {message}",
+                },
+            }
+        )
+        reply = "I prepared that item and left it ready for confirmation."
+    elif "draft an email" in normalized or "draft email" in normalized:
+        actions.append(
+            {
+                "tool_name": "draftEmail",
+                "arguments": {
+                    "subject": "Follow-up from RealEstateAgent AI",
+                    "body": "Hi,\n\nI wanted to follow up and share the latest details. Let me know the best time to connect.\n",
+                },
+            }
+        )
+        reply = "I prepared an email draft you can refine or use as-is."
+    elif ("add note" in normalized or "attach note" in normalized or "log note" in normalized) and ("lead" in normalized or context.get("entity_type") == "lead"):
+        note = re.sub(r"^.*?(add note|attach note|log note)\s*", "", message, flags=re.IGNORECASE).strip() or "Lead note"
+        actions.append(
+            {
+                "tool_name": "navigateToRoute",
+                "arguments": {
+                    "route": "/leads",
+                    "label": "Lead note flow ready",
+                    "workflow": {
+                        "type": "lead.note",
+                        "lead_id": context.get("entity_id") if context.get("entity_type") == "lead" else None,
+                        "note": note.rstrip("."),
+                        "interaction_type": "note",
+                    },
+                },
+            }
+        )
+        reply = "I opened the lead note flow so you can capture it cleanly."
+    elif ("showing" in normalized and ("open" in normalized or "schedule" in normalized or "prep" in normalized)) and ("calendar" in normalized or "showing" in normalized):
+        starts_at = _parse_relative_date(message) or (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+        actions.append(
+            {
+                "tool_name": "navigateToRoute",
+                "arguments": {
+                    "route": "/calendar",
+                    "label": "Showing scheduler ready",
+                    "workflow": {
+                        "type": "calendar.compose",
+                        "title": "Showing",
+                        "starts_at": starts_at.isoformat(),
+                        "ends_at": (starts_at + timedelta(hours=1)).isoformat(),
+                        "description": message,
+                    },
+                },
+            }
+        )
+        reply = "I opened the showing scheduler with the event details prefilled."
+    elif "schedule" in normalized and ("showing" in normalized or "appointment" in normalized):
+        starts_at = _parse_relative_date(message) or (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+        actions.append(
+            {
+                "tool_name": "createCalendarEvent",
+                "arguments": {
+                    "title": "Showing reminder",
+                    "starts_at": starts_at.isoformat(),
+                    "ends_at": (starts_at + timedelta(hours=1)).isoformat(),
+                    "description": message,
+                },
+            }
+        )
+        reply = "I prepared the calendar event for confirmation."
+    elif "summarize" in normalized and ("contact" in normalized or "lead" in normalized):
+        actions.append({"tool_name": "summarizeLead", "arguments": {"lead_id": context.get("entity_id") if context.get("entity_type") == "lead" else None}})
+        reply = "I summarized the current contact context."
+    elif "search" in normalized and ("contact" in normalized or "lead" in normalized):
+        query = message.split("search", 1)[-1].strip() or "lead"
+        actions.append({"tool_name": "searchContacts", "arguments": {"query": query}})
+        reply = "I searched the contact records."
+    elif "search" in normalized and ("property" in normalized or "listing" in normalized):
+        query = message.split("search", 1)[-1].strip() or "listing"
+        actions.append({"tool_name": "searchProperties", "arguments": {"query": query}})
+        reply = "I searched the property inventory."
+    elif "follow-up" in normalized or "follow up" in normalized:
+        actions.append({"tool_name": "createLeadFollowup", "arguments": {"lead_id": context.get("entity_id") if context.get("entity_type") == "lead" else None}})
+        reply = "I created a follow-up draft based on the current lead context."
+    return {
+        "reply": reply,
+        "suggested_prompts": finance_prompts if context.get("route") == "/finance" else ["Show my tasks for today", "Draft an email to the listing agent", "Take me to my leads dashboard"],
+        "actions": actions,
+    }
+
+
+def _llm_prompt(preference: AssistantPreference, context_summary: str | None, history: list[AssistantMessageResponse], message: str) -> tuple[str, str]:
+    system_prompt = (
+        f"You are {preference.assistant_name}, a premium real-estate operations copilot. "
+        f"Tone: {preference.tone_style}. "
+        "You must respond as strict JSON with keys reply, suggested_prompts, and actions. "
+        "Each action item must contain tool_name and arguments. "
+        "Available tools:\n"
+        f"{tool_manifest()}\n"
+        "Do not invent unsupported tools. Prefer deterministic operational help. Keep suggested prompts short."
+    )
+    if context_summary:
+        system_prompt += f"\nContext:\n{context_summary}"
+    history_excerpt = "\n".join(f"{item.role}: {item.content}" for item in history[-8:])
+    user_prompt = f"Conversation:\n{history_excerpt}\n\nUser request:\n{message}\n\nReturn JSON only."
+    return system_prompt, user_prompt
+
+
+def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | None, context_payload: dict[str, Any], preference: AssistantPreference, history: list[AssistantMessageResponse], selected_provider: str | None, selected_model: str | None) -> tuple[str, str, dict[str, Any]]:
+    provider = (selected_provider or preference.preferred_provider or configured_provider_name()).lower()
+    model = selected_model or preference.preferred_model or model_for_provider(provider)
+    system_prompt, user_prompt = _llm_prompt(preference, context_summary, history, message)
+    plan = None
+    used_provider = provider
+    used_model = model
+    if provider_is_configured(provider) and provider != "fallback":
+        llm_result = generate_json_response(provider=provider, model=model, system_prompt=system_prompt, user_prompt=user_prompt)
+        if llm_result:
+            parsed = parse_json_payload(llm_result.content)
+            if parsed:
+                plan = parsed
+                used_provider = llm_result.provider
+                used_model = llm_result.model
+    if plan is None and fallback_provider_name() != provider and provider_is_configured(fallback_provider_name()) and fallback_provider_name() != "fallback":
+        fallback_provider = fallback_provider_name()
+        fallback_model = model_for_provider(fallback_provider)
+        llm_result = generate_json_response(provider=fallback_provider, model=fallback_model, system_prompt=system_prompt, user_prompt=user_prompt)
+        if llm_result:
+            parsed = parse_json_payload(llm_result.content)
+            if parsed:
+                plan = parsed
+                used_provider = llm_result.provider
+                used_model = llm_result.model
+    if plan is None:
+        plan = _deterministic_plan(message, context_payload)
+        used_provider = "fallback"
+        used_model = "deterministic-fallback"
+    return used_provider, used_model, plan
+
+
+def post_session_message(db: Session, session_id: str, request: AssistantMessageCreateRequest) -> AssistantMessageResponse | None:
+    session = get_session(db, session_id)
+    if session is None:
+        return None
+    preference = _get_or_create_preferences(db)
+    context_summary, context_payload = _build_context_summary(db, request.context)
+    context_payload["session_id"] = session.id
+    session_attachment_summary = _attachment_context_summary(db, session.id)
+    if session_attachment_summary:
+        context_summary = f"{context_summary}\n{session_attachment_summary}" if context_summary else session_attachment_summary
+    if request.attachment_ids:
+        attachment_records = (
+            db.query(AssistantAttachment)
+            .filter(
+                AssistantAttachment.session_id == session.id,
+                AssistantAttachment.id.in_(request.attachment_ids),
+            )
+            .all()
+        )
+        if len(attachment_records) != len(set(request.attachment_ids)):
+            raise HTTPException(status_code=400, detail="One or more attachments are missing from this session.")
+        for attachment in attachment_records:
+            if attachment.message_id is not None:
+                raise HTTPException(status_code=400, detail="One or more attachments are already linked to another message.")
+        attachment_meta = [
+            {
+                "id": attachment.id,
+                "file_name": attachment.original_filename,
+                "content_type": attachment.content_type,
+                "url": attachment.url,
+            }
+            for attachment in attachment_records
+        ]
+        context_payload["attachments"] = attachment_meta
+        attachment_lines = ", ".join(item["file_name"] for item in attachment_meta)
+        attachment_summary = f"Attachments provided: {attachment_lines}."
+        context_summary = f"{context_summary}\n{attachment_summary}" if context_summary else attachment_summary
+
+    user_message = _create_message(
+        db,
+        session_id=session.id,
+        role="user",
+        content=request.content,
+        metadata={
+            "route": request.context.route if request.context else session.route,
+            "attachment_ids": request.attachment_ids,
+        },
+    )
+    if request.attachment_ids:
+        link_attachments_to_message(
+            db,
+            session_id=session.id,
+            message_id=user_message.id,
+            attachment_ids=request.attachment_ids,
+        )
+
+    history = list_session_messages(db, session.id)
+    provider, model, plan = _plan_assistant_turn(
+        db,
+        message=request.content,
+        context_summary=context_summary,
+        context_payload=context_payload,
+        preference=preference,
+        history=history,
+        selected_provider=request.selected_provider,
+        selected_model=request.selected_model,
+    )
+
+    assistant_message = _create_message(
+        db,
+        session_id=session.id,
+        role="assistant",
+        content=str(plan.get("reply") or "I'm ready to help."),
+        provider=provider,
+        model=model,
+        suggested_prompts=[str(item) for item in plan.get("suggested_prompts", [])[:4]],
+        metadata={"context_summary": context_summary},
+    )
+    session.route = request.context.route if request.context and request.context.route else session.route
+    session.entity_context = context_payload
+    if not session.title:
+        session.title = request.content[:72]
+    session.summary = context_summary
+
+    for item in plan.get("actions", [])[:4]:
+        tool_name = str(item.get("tool_name") or "")
+        raw_input = item.get("arguments") if isinstance(item.get("arguments"), dict) else {}
+        result = execute_tool(db, tool_name, raw_input, context_payload, confirmed=False)
+        _create_action_row(
+            db,
+            session_id=session.id,
+            message_id=assistant_message.id,
+            tool_name=result.tool_name,
+            title=result.title,
+            description=result.description,
+            status=result.status,
+            requires_confirmation=result.requires_confirmation,
+            route=result.route,
+            entity_type=result.entity_type,
+            entity_id=result.entity_id,
+            input_payload=raw_input,
+            result_payload=result.result_payload,
+        )
+
+    db.commit()
+    db.refresh(assistant_message)
+    db.refresh(session)
+    return _serialize_message(db, assistant_message)
+
+
+def confirm_action(db: Session, session_id: str, action_id: str) -> AssistantActionCardResponse | None:
+    action = (
+        db.query(AssistantAction)
+        .filter(AssistantAction.id == action_id, AssistantAction.session_id == session_id)
+        .first()
+    )
+    session = get_session(db, session_id)
+    if action is None or session is None:
+        return None
+    context_payload = dict(session.entity_context or {})
+    context_payload["session_id"] = session.id
+    result = execute_tool(db, action.tool_name, action.input_payload or {}, context_payload, confirmed=True)
+    action.title = result.title
+    action.description = result.description
+    action.status = result.status
+    action.requires_confirmation = False
+    action.route = result.route
+    action.entity_type = result.entity_type
+    action.entity_id = result.entity_id
+    action.result_payload = result.result_payload
+    action.error_message = None
+    action.confirmed_at = datetime.now(timezone.utc)
+    db.commit()
+    db.refresh(action)
+    return _serialize_action(action)
+
+
+def generate_assistant_reply(*, db: Session, request: AssistantChatRequest) -> AssistantChatResponse:
+    session = get_session(db, request.session_id) if request.session_id else None
+    if session is None:
+        session_response = create_session(db, AssistantSessionCreateRequest(route=request.context.route if request.context else None))
+        session = get_session(db, session_response.id)
+    if session is None:
+        return AssistantChatResponse(session_id=request.session_id or uuid4().hex, reply="Unable to initialize assistant session.", provider="fallback", model="deterministic-fallback")
+    assistant_message = post_session_message(
+        db,
+        session.id,
+        AssistantMessageCreateRequest(
+            content=request.message,
+            context=request.context,
+            attachment_ids=request.attachment_ids,
+        ),
+    )
+    if assistant_message is None:
+        return AssistantChatResponse(session_id=session.id, reply="Assistant session is unavailable.", provider="fallback", model="deterministic-fallback")
+    session = get_session(db, session.id)
+    return AssistantChatResponse(
+        session_id=session.id,
+        reply=assistant_message.content,
+        provider=assistant_message.provider or "fallback",
+        model=assistant_message.model or "deterministic-fallback",
+        context_summary=session.summary if session is not None else None,
+        actions=assistant_message.actions,
+        suggested_prompts=assistant_message.suggested_prompts,
+        attachments=assistant_message.attachments,
+    )

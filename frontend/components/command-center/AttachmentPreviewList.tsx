@@ -1,0 +1,36 @@
+import { formatAttachmentSize, type DraftAttachment } from '@/lib/commandCenter';
+
+import styles from './CommandCenter.module.css';
+
+type Props = {
+  attachments: DraftAttachment[];
+  onRemove: (id: string) => void;
+};
+
+export default function AttachmentPreviewList({ attachments, onRemove }: Props) {
+  if (!attachments.length) return null;
+
+  return (
+    <div className={styles.attachmentChips}>
+      {attachments.map((attachment) => (
+        <div key={attachment.id} className={styles.attachmentChip}>
+          <div className={styles.attachmentChipText}>
+            <span className={styles.attachmentChipTitle}>{attachment.file.name}</span>
+            <span className={styles.attachmentChipMeta}>
+              {attachment.kind.toUpperCase()} · {formatAttachmentSize(attachment.file.size)} · {attachment.status}
+              {attachment.error ? ` · ${attachment.error}` : ''}
+            </span>
+          </div>
+          <button
+            type="button"
+            className={styles.attachmentChipRemove}
+            onClick={() => onRemove(attachment.id)}
+            aria-label={`Remove ${attachment.file.name}`}
+          >
+            ×
+          </button>
+        </div>
+      ))}
+    </div>
+  );
+}
