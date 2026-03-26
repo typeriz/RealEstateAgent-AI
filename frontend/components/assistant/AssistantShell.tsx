@@ -16,41 +16,16 @@ import type {
   AssistantTranscriptMessage,
 } from '@/types/dashboard';
 
+import { AppointmentCard } from './AppointmentCard';
 import styles from './AssistantShell.module.css';
 
 const STORAGE_KEY = 'assistant-session-id';
-const ALLOWED_PROVIDER_IDS = new Set(['openrouter', 'ollama', 'fallback']);
-const OPENROUTER_DEFAULT_MODEL = 'qwen/qwen3-next-80b-a3b-instruct:free';
-const FALLBACK_DEFAULT_MODEL = 'deterministic-fallback';
-const OPENROUTER_FREE_MODELS = [
-  { value: 'qwen/qwen3-next-80b-a3b-instruct:free', label: 'Qwen 3 Next 80B (free)' },
-  { value: 'openrouter/free', label: 'OpenRouter Free Router' },
-  { value: 'openai/gpt-oss-20b:free', label: 'OpenAI GPT-OSS 20B (free)' },
-  { value: 'openai/gpt-oss-120b:free', label: 'OpenAI GPT-OSS 120B (free)' },
-] as const;
+const ALLOWED_PROVIDER_IDS = new Set(['ollama']);
+const OLLAMA_DEFAULT_MODEL = 'qwen3-coder:30b-a3b-q4_K_M';
 
 function buildVisibleProviders(providerStatus: AssistantProviderStatus | null, preferredProvider?: string | null) {
   if (!providerStatus) return [];
-  const filtered = providerStatus.providers.filter((provider) => ALLOWED_PROVIDER_IDS.has(provider.id));
-  if (!filtered.some((provider) => provider.id === 'openrouter')) {
-    return [
-      {
-        id: 'openrouter',
-        label: 'OpenRouter',
-        configured: true,
-        healthy: true,
-        selected: (preferredProvider ?? providerStatus.selected_provider) === 'openrouter',
-        model: providerStatus.selected_model || OPENROUTER_DEFAULT_MODEL,
-        capabilities: {
-          supports_streaming: true,
-          supports_json_mode: true,
-          supports_native_tool_calling: true,
-        },
-      },
-      ...filtered,
-    ];
-  }
-  return filtered;
+  return providerStatus.providers.filter((provider) => ALLOWED_PROVIDER_IDS.has(provider.id));
 }
 
 function formatCurrency(value: unknown) {
@@ -264,8 +239,8 @@ export default function AssistantShell() {
       await streamJsonEvents(`/assistant/sessions/${activeSession.id}/messages/stream`, {
         content: trimmed,
         context: messageContext,
-        selected_provider: preferences?.preferred_provider ?? providerStatus?.selected_provider ?? undefined,
-        selected_model: preferences?.preferred_model ?? providerStatus?.selected_model ?? undefined,
+        selected_provider: 'ollama',
+        selected_model: preferences?.preferred_model ?? providerStatus?.selected_model ?? OLLAMA_DEFAULT_MODEL,
       }, {
         onDelta: (payload) => {
           setMessages((current) =>
@@ -327,6 +302,27 @@ export default function AssistantShell() {
     }
   }
 
+  async function confirmAppointmentSlot(action: AssistantActionCard, slotIndex: number) {
+    if (!session) return;
+    try {
+      const updated = await sendJson<AssistantActionCard>(`/assistant/sessions/${session.id}/actions/${action.id}/confirm-slot`, {
+        slot_index: slotIndex,
+      });
+      setMessages((current) =>
+        current.map((message) =>
+          message.actions.some((item) => item.id === action.id)
+            ? { ...message, actions: message.actions.map((item) => (item.id === action.id ? updated : item)) }
+            : message,
+        ),
+      );
+      recordRecentAction({ label: updated.title, description: updated.description, route: updated.route || activeContext.route, workflow: updated.result_payload?.workflow as AssistantWorkflow | undefined, meta: 'Assistant' }, 'action');
+      notifySuccess(updated.title);
+      handleAutoNavigation([updated]);
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to confirm appointment slot.');
+    }
+  }
+
   async function confirmAction(action: AssistantActionCard) {
     if (!session) return;
     try {
@@ -373,6 +369,16 @@ export default function AssistantShell() {
   }
 
   function renderActionCard(action: AssistantActionCard) {
+    if (action.tool_name === 'proposeAppointmentSlots' || action.tool_name === 'confirmAppointment') {
+      return (
+        <AppointmentCard 
+          key={action.id} 
+          action={action} 
+          onConfirmProposal={confirmAppointmentSlot} 
+        />
+      );
+    }
+
     if (isFinanceAction(action)) {
       const openLabel = actionOpenLabel(action);
       return (
@@ -495,7 +501,7 @@ export default function AssistantShell() {
       <aside className={`${styles.panel} ${open ? styles.panelOpen : ''}`}>
         <div className={styles.header}>
           <div>
-            <div className={styles.eyebrow}>{preferences?.assistant_name || 'Avery'}</div>
+            <div className={styles.eyebrow}>{preferences?.assistant_name || 'Ziza'}</div>
             <h2 className={styles.title}>Operations Copilot</h2>
             <div className={styles.subtitle}>
               {providerStatus ? `${providerStatus.selected_provider} | ${providerStatus.selected_model}` : 'Loading provider status...'}
@@ -519,22 +525,11 @@ export default function AssistantShell() {
             <label className={styles.field}>
               <span>Provider</span>
               <select
-                value={
-                  ALLOWED_PROVIDER_IDS.has(preferences.preferred_provider ?? '')
-                    ? (preferences.preferred_provider ?? providerStatus.selected_provider)
-                    : (visibleProviders[0]?.id ?? 'openrouter')
-                }
+                value="ollama"
                 onChange={(event) =>
                   setPreferences((current) => {
                     if (!current) return current;
-                    const nextProvider = event.target.value;
-                    const nextModel =
-                      nextProvider === 'openrouter'
-                        ? OPENROUTER_DEFAULT_MODEL
-                        : nextProvider === 'fallback'
-                          ? FALLBACK_DEFAULT_MODEL
-                          : current.preferred_model;
-                    return { ...current, preferred_provider: nextProvider, preferred_model: nextModel };
+                    return { ...current, preferred_provider: 'ollama', preferred_model: current.preferred_model || OLLAMA_DEFAULT_MODEL };
                   })
                 }
               >
@@ -547,20 +542,7 @@ export default function AssistantShell() {
             </label>
             <label className={styles.field}>
               <span>Model</span>
-              {(preferences.preferred_provider ?? providerStatus.selected_provider) === 'openrouter' ? (
-                <select
-                  value={preferences.preferred_model ?? providerStatus.selected_model}
-                  onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)}
-                >
-                  {OPENROUTER_FREE_MODELS.map((model) => (
-                    <option key={model.value} value={model.value}>
-                      {model.label}
-                    </option>
-                  ))}
-                </select>
-              ) : (
-                <input value={preferences.preferred_model ?? providerStatus.selected_model} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)} />
-              )}
+              <input value={(preferences.preferred_model ?? providerStatus.selected_model) || OLLAMA_DEFAULT_MODEL} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)} />
             </label>
             <label className={styles.field}>
               <span>Tone</span>
@@ -582,7 +564,7 @@ export default function AssistantShell() {
           ) : (
             messages.map((message) => (
               <article key={message.id} className={message.role === 'user' ? styles.userBubble : styles.assistantBubble}>
-                <div className={styles.messageRole}>{message.role === 'user' ? 'You' : preferences?.assistant_name || 'Assistant'}</div>
+                <div className={styles.messageRole}>{message.role === 'user' ? 'You' : preferences?.assistant_name || 'Ziza'}</div>
                 <div className={styles.messageText}>{message.content}</div>
                 {message.actions.length ? (
                   <div className={styles.actionList}>

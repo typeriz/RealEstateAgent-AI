@@ -10,7 +10,7 @@ from app.db import create_lead
 from app.db.models import User
 from app.models.lead import Lead
 from app.schemas.assistant import CreateLeadResult, LeadCreateActionPayload, LeadDuplicateCheckResult
-from app.services.post_lead_create_workflow import run_post_lead_create_workflow
+from app.services.orchestration_service import handle_lead_created
 
 
 EMAIL_PATTERN = re.compile(r"([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})", flags=re.IGNORECASE)
@@ -372,12 +372,10 @@ def create_lead_from_assistant_action(db: Session, *, payload: LeadCreateActionP
             "reply": None,
         },
     )
-    workflow = run_post_lead_create_workflow(
+    workflow = handle_lead_created(
         db,
         lead=lead,
         actor_context=context,
-        ensure_sequence=True,
-        ensure_first_response_draft=True,
     )
     return CreateLeadResult(
         status="created",

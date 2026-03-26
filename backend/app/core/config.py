@@ -17,11 +17,11 @@ class Settings(BaseSettings):
     backend_base_url: str = "http://127.0.0.1:8000"
 
     # LLM configuration
-    ai_provider: str = "openrouter"
-    ai_fallback_provider: str = "fallback"
-    llm_provider: str = "openrouter"
-    llm_model: str = "gpt-4-turbo"
-    assistant_model: str | None = None
+    ai_provider: str = "ollama"
+    ai_fallback_provider: str = "ollama"
+    llm_provider: str = "ollama"
+    llm_model: str = "qwen3-coder:30b-a3b-q4_K_M"
+    assistant_model: str | None = "qwen3-coder:30b-a3b-q4_K_M"
     openai_api_key: str | None = None
     openai_model: str | None = None
     openrouter_api_key: str | None = None
@@ -30,10 +30,10 @@ class Settings(BaseSettings):
     moonshot_model: str = "kimi-k2-0711-preview"
     moonshot_base_url: str = "https://api.moonshot.ai/v1"
     ollama_base_url: str = "http://127.0.0.1:11434"
-    ollama_model: str = "qwen3.5:9b"
-    ollama_timeout_seconds: int = 45
-    assistant_request_timeout_seconds: int = 45
-    assistant_default_name: str = "Avery"
+    ollama_model: str = "qwen3-coder:30b-a3b-q4_K_M"
+    ollama_timeout_seconds: int = 120
+    assistant_request_timeout_seconds: int = 120
+    assistant_default_name: str = "Ziza"
     assistant_default_tone: str = "executive, warm, concise"
     anthropic_api_key: str | None = None
     anthropic_model: str = "claude-3-5-sonnet-latest"

@@ -20,5 +20,6 @@ class AssistantAttachment(Base):
     size_bytes = Column(Integer, nullable=False)
     url = Column(Text, nullable=False)
     caption = Column(String(255), nullable=True)
+    extracted_text = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

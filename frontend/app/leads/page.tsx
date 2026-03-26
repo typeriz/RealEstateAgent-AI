@@ -717,13 +717,13 @@ export default function LeadsPage() {
 
               {proactiveRecommendations.length ? (
                 <details className={styles.disclosure}>
-                  <summary className={styles.disclosureSummary}>Assistant suggestions</summary>
+                  <summary className={styles.disclosureSummary}>Ziza suggestions</summary>
                   <div className={styles.proactiveStack}>
                     {proactiveRecommendations.slice(0, 2).map((recommendation) => (
                       <article key={recommendation.id} className={styles.proactiveCard}>
                         <div className={styles.proactiveTop}>
                           <div className={styles.proactiveText}>
-                            <span className={styles.proactiveEyebrow}>Assistant noticed</span>
+                            <span className={styles.proactiveEyebrow}>Ziza noticed</span>
                             <strong>{recommendation.title}</strong>
                             <p>{recommendation.reason}</p>
                           </div>
@@ -847,17 +847,37 @@ export default function LeadsPage() {
                 <summary className={styles.disclosureSummary}>
                   <div className={styles.panelHeader}>
                     <div>
-                      <div className={styles.sectionLabel}>Lead Context</div>
-                      <strong>Snapshot</strong>
+                      <div className={styles.sectionLabel}>Ziza Context</div>
+                      <strong>Intelligence Snapshot</strong>
                     </div>
                     <span className={styles.panelMeta}>{selected.score_details.value}/12 score</span>
                   </div>
                 </summary>
                 <div className={styles.metricList}>
-                  <div className={styles.metric}><span>Budget</span><strong>{selected.qualification_summary.budget ? `$${selected.qualification_summary.budget.toLocaleString()}` : 'Unknown'}</strong></div>
-                  <div className={styles.metric}><span>Timeline</span><strong>{selected.qualification_summary.timeline || 'Unknown'}</strong></div>
-                  <div className={styles.metric}><span>Financing</span><strong>{selected.qualification_summary.financing_status || 'Unknown'}</strong></div>
-                  <div className={styles.metric}><span>Motivation</span><strong>{selected.qualification_summary.motivation || 'Needs discovery'}</strong></div>
+                  <div className={styles.metric}>
+                    <span>Budget</span>
+                    <strong className={!selected.qualification_summary.budget ? styles.metricValueUnknown : ''}>
+                      {selected.qualification_summary.budget ? `$${selected.qualification_summary.budget.toLocaleString()}` : 'Awaiting discovery'}
+                    </strong>
+                  </div>
+                  <div className={styles.metric}>
+                    <span>Timeline</span>
+                    <strong className={!selected.qualification_summary.timeline ? styles.metricValueUnknown : ''}>
+                      {selected.qualification_summary.timeline || 'Awaiting discovery'}
+                    </strong>
+                  </div>
+                  <div className={styles.metric}>
+                    <span>Financing</span>
+                    <strong className={!selected.qualification_summary.financing_status ? styles.metricValueUnknown : ''}>
+                      {selected.qualification_summary.financing_status || 'Awaiting discovery'}
+                    </strong>
+                  </div>
+                  <div className={styles.metric}>
+                    <span>Motivation</span>
+                    <strong className={selected.qualification_summary.motivation === 'Needs discovery' || !selected.qualification_summary.motivation ? styles.metricValueUnknown : ''}>
+                      {selected.qualification_summary.motivation || 'Awaiting discovery'}
+                    </strong>
+                  </div>
                 </div>
                 <div className={styles.tagRow}>
                   {selected.tags.map((tag) => <span key={tag} className={styles.tag}>{tag}</span>)}

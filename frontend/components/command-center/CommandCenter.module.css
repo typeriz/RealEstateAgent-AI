@@ -10,9 +10,10 @@
   border: 1px solid var(--border-1);
   border-radius: 28px;
   background: var(--surface-1);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: var(--shadow-card);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: var(--shadow-premium);
+  transition: all 220ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .hero,
@@ -214,6 +215,21 @@
 .transcriptScroll {
   overflow: auto;
   padding: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-1) transparent;
+}
+
+.transcriptScroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.transcriptScroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.transcriptScroll::-webkit-scrollbar-thumb {
+  background: var(--border-1);
+  border-radius: 10px;
 }
 
 .transcriptLayout {
@@ -263,20 +279,27 @@
 
 .messageBubble {
   width: min(860px, 100%);
-  border-radius: 22px;
+  border-radius: 24px;
   border: 1px solid var(--border-1);
-  background: var(--surface-2);
-  padding: 14px;
+  background: var(--surface-1);
+  padding: 18px;
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-medium);
+  transition: transform 160ms ease;
 }
 
 .assistantBubble {
-  background: color-mix(in srgb, var(--surface-1) 86%, transparent);
+  background: color-mix(in srgb, var(--surface-panel) 75%, transparent);
+  border-top-left-radius: 4px;
 }
 
 .userBubble {
-  background: color-mix(in srgb, var(--accent-solid) 10%, var(--surface-2));
+  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-1));
+  border-top-right-radius: 4px;
+  justify-self: end;
 }
 
 .messageMeta {
@@ -334,16 +357,34 @@
 
 .actionCard {
   display: grid;
-  gap: 10px;
-  padding: 12px;
-  border-radius: 18px;
-  background: var(--surface-1);
+  gap: 12px;
+  padding: 16px;
+  border-radius: 22px;
+  background: var(--surface-elevated);
   border: 1px solid var(--border-1);
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+  position: relative;
 }
 
-.financeCard {
-  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-2));
-  border-color: color-mix(in srgb, var(--accent-solid) 24%, var(--border-1));
+.actionFinance {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-solid) 12%, var(--surface-elevated)), var(--surface-elevated));
+  border-left: 4px solid var(--accent-solid);
+}
+
+.actionCalendar {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-info) 10%, var(--surface-elevated)), var(--surface-elevated));
+  border-left: 4px solid var(--accent-info);
+}
+
+.actionMail {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-warning) 10%, var(--surface-elevated)), var(--surface-elevated));
+  border-left: 4px solid var(--accent-warning);
+}
+
+.actionTask {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-success) 10%, var(--surface-elevated)), var(--surface-elevated));
+  border-left: 4px solid var(--accent-success);
 }
 
 .actionTop {
@@ -982,28 +1023,62 @@
 }
 
 .threadButton {
-  display: grid;
-  gap: 6px;
-  padding: 12px 14px;
-  border-radius: 18px;
+  position: relative;
+  display: list-item;
+  list-style: none;
+  padding: 16px;
+  border-radius: 20px;
   border: 1px solid var(--border-1);
-  background: var(--surface-2);
-  color: var(--text-1);
+  background: var(--surface-1);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: all 180ms cubic-bezier(0.4, 0, 0.2, 1);
+  cursor: pointer;
+  overflow: hidden;
 }
 
-.threadOpen {
-  display: grid;
-  gap: 6px;
-  text-align: left;
+.threadButton:hover {
+  background: var(--surface-2);
+  border-color: var(--border-1);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-card);
 }
 
 .threadButtonActive {
-  border-color: color-mix(in srgb, var(--accent-solid) 24%, var(--border-1));
-  background: color-mix(in srgb, var(--accent-solid) 7%, var(--surface-2));
+  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent-solid) 35%, var(--border-1));
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
+}
+
+.threadContent {
+  display: grid;
+  gap: 8px;
+  text-align: left;
+  min-width: 0;
+}
+
+.threadTopRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  min-width: 0;
 }
 
 .threadTitle {
   font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  flex: 1;
+}
+
+.threadMeta {
+  color: var(--text-2);
+  font-size: 0.76rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .threadPinnedBadge {
@@ -1039,9 +1114,68 @@
 
 .threadSelectionRow {
   display: flex;
-  justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: all 220ms cubic-bezier(0.4, 0, 0.2, 1);
+  margin-top: 8px;
+}
+
+.threadButton:hover .threadSelectionRow,
+.threadButtonActive .threadSelectionRow {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.threadCheckbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid var(--border-1);
+  border-radius: 6px;
+  background: var(--surface-2);
+  cursor: pointer;
+  position: relative;
+  transition: all 120ms ease;
+  flex-shrink: 0;
+}
+
+.threadCheckbox:checked {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+}
+
+.threadCheckbox:checked::after {
+  content: '✓';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  color: white;
+  font-size: 11px;
+  font-weight: bold;
+}
+
+.threadLabelSelect {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 26px;
+  padding: 0 28px 0 12px;
+  border-radius: 20px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='rgba(255,255,255,0.5)' viewBox='0 0 16 16'%3E%3Cpath d='M7.247 11.14 2.451 5.658C1.885 5.013 2.345 4 3.204 4h9.592a1 1 0 0 1 .753 1.659l-4.796 5.48a1 1 0 0 1-1.506 0z'/%3E%3C/svg%3E") no-repeat right 10px center;
+  color: var(--text-2);
+  font-size: 0.74rem;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: all 160ms ease;
+}
+
+.threadLabelSelect:hover {
+  background-color: var(--surface-elevated);
+  border-color: var(--border-strong);
 }
 
 .threadCheck {
@@ -1068,9 +1202,20 @@
 }
 
 .threadActions {
+  margin-top: 12px;
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  opacity: 0;
+  height: 0;
+  overflow: hidden;
+  transition: all 180ms ease;
+}
+
+.threadButton:hover .threadActions,
+.threadButtonActive .threadActions {
+  opacity: 1;
+  height: auto;
+  margin-top: 12px;
 }
 
 .threadAction,

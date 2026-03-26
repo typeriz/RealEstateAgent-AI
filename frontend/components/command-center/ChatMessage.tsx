@@ -46,7 +46,7 @@ function actionFamily(action: AssistantActionCard) {
   if (action.tool_name.toLowerCase().includes('task') || action.route?.startsWith('/tasks')) {
     return { label: 'Tasks', className: styles.actionTask };
   }
-  return { label: 'Assistant', className: styles.actionDefault };
+  return { label: 'Ziza', className: styles.actionDefault };
 }
 
 function actionSummary(action: AssistantActionCard) {
@@ -317,7 +317,7 @@ function ActionCard({ action, onConfirmAction }: { action: AssistantActionCard; 
 
 export default function ChatMessage({ message, onConfirmAction, onAttachmentPrompt }: Props) {
   const roleClass = message.role === 'user' ? styles.messageUser : message.role === 'system' ? styles.messageSystem : styles.messageAssistant;
-  const roleLabel = message.role === 'user' ? 'You' : message.role === 'system' ? 'System' : 'Assistant';
+  const roleLabel = message.role === 'user' ? 'You' : message.role === 'system' ? 'System' : 'Ziza';
 
   return (
     <article className={`${styles.message} ${roleClass}`}>

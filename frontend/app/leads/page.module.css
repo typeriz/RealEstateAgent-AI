@@ -9,10 +9,17 @@
 .card,
 .intakeCard {
   min-width: 0;
-  border: 1px solid var(--border-1);
   border-radius: 28px;
   background: var(--surface-1);
   box-shadow: var(--shadow-card);
+  border: 1px solid var(--border-1);
+}
+
+.card {
+  background: rgba(255, 255, 255, 0.03) !important;
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.05) !important;
+  box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.2) !important;
 }
 
 .hero {
@@ -104,6 +111,14 @@
 .metric strong {
   display: block;
   margin-top: 8px;
+  font-size: 1.1rem;
+}
+
+.metricValueUnknown {
+  color: var(--text-3);
+  font-style: italic;
+  font-weight: 400;
+  opacity: 0.7;
 }
 
 .intakeCard {

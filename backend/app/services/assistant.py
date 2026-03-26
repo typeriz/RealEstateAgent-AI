@@ -57,6 +57,7 @@ from app.services.assistant_daily_ops import build_daily_ops_plan, is_daily_ops_
 from app.services.assistant_lead_creation import build_lead_creation_plan, is_lead_creation_request
 from app.services.assistant_tools import execute_tool, tool_manifest
 from app.services.billing import METRIC_AI_MESSAGES, require_billing_feature_for_team, track_usage_and_enforce_limit
+from app.services.intelligence_service import sync_lead_intelligence, sync_document_intelligence
 
 
 logger = logging.getLogger(__name__)
@@ -108,11 +109,10 @@ def _get_or_create_preferences(db: Session, team_id: int | None = None) -> Assis
         db.commit()
         db.refresh(preference)
     else:
-        normalized_provider = _normalize_preferred_provider(preference.preferred_provider)
-        normalized_model = _normalize_preferred_model(normalized_provider, preference.preferred_model)
-        if normalized_provider != preference.preferred_provider or normalized_model != preference.preferred_model:
-            preference.preferred_provider = normalized_provider
-            preference.preferred_model = normalized_model
+        # Force migration to ollama for the new configuration
+        if preference.preferred_provider != "ollama" or preference.preferred_model != settings.ollama_model:
+            preference.preferred_provider = "ollama"
+            preference.preferred_model = settings.ollama_model
             db.commit()
             db.refresh(preference)
     return preference
@@ -741,7 +741,7 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             }
         )
         reply = "I prepared that item and left it ready for confirmation."
-    elif "draft an email" in normalized or "draft email" in normalized:
+    elif "draft" in normalized and "email" in normalized:
         actions.append(
             {
                 "tool_name": "draftEmail",
@@ -841,11 +841,27 @@ def _llm_prompt(preference: AssistantPreference, context_summary: str | None, hi
         "Each action item must contain tool_name and arguments. "
         "Available tools:\n"
         f"{tool_manifest()}\n"
+        "GUIDELINES FOR OPERATIONAL ACTIONS:\n"
+        "1. TASKS: Use createTask to add reminders. Use completeTask to mark tasks as finished by ID. Use updateTask for priority/due-date changes.\n"
+        "2. CALENDAR & BOOKING: Use createCalendarEvent only for fixed, already-agreed times. For new scheduling requests, use proposeAppointmentSlots to provide 2-3 specific time options. If a lead confirms a proposed slot, use confirmAppointment with the selected_slot_index. ALWAYS specify ISO timestamps for slots.\n"
+        "3. LISTINGS: Use createListing to add new property records to the workspace when provided with an address and price. If details are missing, ask for them.\n"
+        "4. LEAD CONTEXT: If the user says 'this lead' or refers to the active contact, leave lead_reference empty or use the lead's name from context. The backend will resolve it.\n"
+        "5. DATES: Interpret relative dates (tomorrow, Friday morning) based on TODAY's DATE. Use ISO format for all timestamps.\n"
+        "6. NEGOTIATION: Be proactive. If a lead expresses interest in a showing or consultation, don't wait for them to ask for a time—propose two slots that might work (e.g., Friday afternoon or Saturday morning).\n"
         "Do not invent unsupported tools. Prefer deterministic operational help. Keep suggested prompts short."
     )
     if context_summary:
         system_prompt += f"\nContext:\n{context_summary}"
-    history_excerpt = "\n".join(f"{item.role}: {item.content}" for item in history[-8:])
+    formatted_history = []
+    for item in history[-10:]:
+        formatted_history.append(f"{item.role}: {item.content}")
+        for action in item.actions:
+            if action.status == "completed":
+                formatted_history.append(f"TOOL_RESULT[{action.tool_name}]: {action.result_payload}")
+            elif action.status == "failed":
+                formatted_history.append(f"TOOL_ERROR[{action.tool_name}]: {action.error_message}")
+    
+    history_excerpt = "\n".join(formatted_history)
     user_prompt = f"Today's Date: {today_str}\n\nConversation:\n{history_excerpt}\n\nUser request:\n{message}\n\nReturn JSON only."
     return system_prompt, user_prompt
 
@@ -988,17 +1004,34 @@ def _persist_assistant_plan(
     provider: str,
     model: str,
     plan: dict[str, Any],
-) -> AssistantMessageResponse:
-    assistant_message = _create_message(
-        db,
-        session_id=session.id,
-        role="assistant",
-        content=str(plan.get("reply") or "I'm ready to help."),
-        provider=provider,
-        model=model,
-        suggested_prompts=[str(item) for item in plan.get("suggested_prompts", [])[:4]],
-        metadata={"context_summary": context_summary},
-    )
+    assistant_message: AssistantMessage | None = None,
+) -> AssistantMessage:
+    if assistant_message is None:
+        assistant_message = _create_message(
+            db,
+            session_id=session.id,
+            role="assistant",
+            content=str(plan.get("reply") or ""),
+            provider=provider,
+            model=model,
+            suggested_prompts=[str(item) for item in plan.get("suggested_prompts", [])[:4]],
+            metadata={"context_summary": context_summary},
+        )
+    else:
+        new_reply = str(plan.get("reply") or "")
+        if new_reply:
+            if assistant_message.content and new_reply not in assistant_message.content:
+                assistant_message.content = f"{assistant_message.content}\n\n{new_reply}"
+            elif not assistant_message.content:
+                assistant_message.content = new_reply
+        
+        if plan.get("suggested_prompts"):
+            existing = list(assistant_message.suggested_prompts or [])
+            for p in plan.get("suggested_prompts", [])[:4]:
+                if str(p) not in existing:
+                    existing.append(str(p))
+            assistant_message.suggested_prompts = existing[:6]
+
     session.route = request.context.route if request.context and request.context.route else session.route
     session.entity_context = context_payload
     if not session.title:
@@ -1027,9 +1060,34 @@ def _persist_assistant_plan(
 
     db.commit()
     db.refresh(assistant_message)
-    db.refresh(session)
-    return _serialize_message(db, assistant_message)
+    return assistant_message
 
+
+def _finalize_assistant_turn(db: Session, session: AssistantSession, assistant_message: AssistantMessage, context_payload: dict[str, Any]):
+    """Trigger intelligence syncs and other finalization tasks for a turn."""
+    if context_payload.get("entity_type") == "lead" and context_payload.get("entity_id"):
+        lead = db.query(Lead).filter(Lead.id == context_payload["entity_id"]).first()
+        if lead:
+            history_rows = (
+                db.query(AssistantMessage)
+                .filter(AssistantMessage.session_id == session.id)
+                .order_by(AssistantMessage.created_at.asc())
+                .all()
+            )
+            try:
+                sync_lead_intelligence(db, lead=lead, messages=history_rows)
+                
+                # Also process document attachments for deadlines
+                attachments = (
+                    db.query(AssistantAttachment)
+                    .filter(AssistantAttachment.session_id == session.id)
+                    .all()
+                )
+                if attachments:
+                    sync_document_intelligence(db, lead=lead, attachments=attachments)
+            except Exception as e:
+                logger.error(f"Intelligence sync error: {e}")
+    db.refresh(session)
 
 def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | None, context_payload: dict[str, Any], preference: AssistantPreference, history: list[AssistantMessageResponse], selected_provider: str | None, selected_model: str | None) -> tuple[str, str, dict[str, Any]]:
     if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message):
@@ -1106,27 +1164,53 @@ def post_session_message(
         request=request,
     )
 
-    history = list_session_messages(db, session.id, user_id=user_id, team_id=team_id)
-    provider, model, plan = _plan_assistant_turn(
-        db,
-        message=request.content,
-        context_summary=context_summary,
-        context_payload=context_payload,
-        preference=preference,
-        history=history,
-        selected_provider=request.selected_provider,
-        selected_model=request.selected_model,
-    )
-    return _persist_assistant_plan(
-        db,
-        session=session,
-        request=request,
-        context_summary=context_summary,
-        context_payload=context_payload,
-        provider=provider,
-        model=model,
-        plan=plan,
-    )
+    assistant_message: AssistantMessage | None = None
+    for i in range(5):
+        history = list_session_messages(db, session.id, user_id=user_id, team_id=team_id)
+        # Track which action IDs already exist before this turn
+        old_action_ids = set()
+        if assistant_message:
+            old_actions = db.query(AssistantAction).filter(AssistantAction.message_id == assistant_message.id).all()
+            old_action_ids = {a.id for a in old_actions}
+
+        provider, model, plan = _plan_assistant_turn(
+            db,
+            message=request.content,
+            context_summary=context_summary,
+            context_payload=context_payload,
+            preference=preference,
+            history=history,
+            selected_provider=request.selected_provider,
+            selected_model=request.selected_model,
+        )
+        assistant_message = _persist_assistant_plan(
+            db,
+            session=session,
+            request=request,
+            context_summary=context_summary,
+            context_payload=context_payload,
+            provider=provider,
+            model=model,
+            plan=plan,
+            assistant_message=assistant_message,
+        )
+        
+        # Check if we should continue autonomously (i.e. if we ran "auto" tools that returned data)
+        # We look ONLY at the newly added actions
+        serialized = _serialize_message(db, assistant_message)
+        has_new_automatic_completion = any(
+            action.id not in old_action_ids and action.status == "completed" and not action.requires_confirmation
+            for action in serialized.actions
+        )
+        
+        if not has_new_automatic_completion:
+            break
+
+    if assistant_message is None:
+        return None
+
+    _finalize_assistant_turn(db, session, assistant_message, context_payload)
+    return _serialize_message(db, assistant_message)
 
 
 async def stream_session_message(
@@ -1149,124 +1233,146 @@ async def stream_session_message(
         session=session,
         request=request,
     )
-    history = list_session_messages(db, session.id, user_id=user_id, team_id=team_id)
+    
     selected_provider = _normalize_preferred_provider(request.selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
     selected_model = request.selected_model or preference.preferred_model or model_for_provider(selected_provider)
-    system_prompt, user_prompt = _llm_prompt(preference, context_summary, history, request.content)
-
+    
     yield {"event": "start", "payload": {"session_id": session_id}}
+    
+    assistant_message: AssistantMessage | None = None
+    
+    for iteration in range(5):
+        current_history = list_session_messages(db, session.id, user_id=user_id, team_id=team_id)
+        # Track which action IDs already exist before this turn
+        old_action_ids = set()
+        if assistant_message:
+            old_actions = db.query(AssistantAction).filter(AssistantAction.message_id == assistant_message.id).all()
+            old_action_ids = {a.id for a in old_actions}
 
-    if is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content):
-        plan = _deterministic_plan(db, request.content, context_payload)
-        reply = str(plan.get("reply") or "I'm ready to help.")
-        for index in range(0, len(reply), 24):
-            yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+        system_prompt, user_prompt = _llm_prompt(preference, context_summary, current_history, request.content)
+        
+        plan: dict[str, Any] | None = None
+        used_provider = selected_provider
+        used_model = selected_model
+        
+        # 1. Deterministic check
+        if is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content):
+             plan = _deterministic_plan(db, request.content, context_payload)
+             used_provider = "fallback"
+             used_model = "deterministic-fallback"
+             
+             reply = str(plan.get("reply") or "I'm ready to help.")
+             for index in range(0, len(reply), 24):
+                 yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+        
+        # 2. Main Provider
+        if plan is None and provider_is_configured(used_provider) and used_provider != "fallback":
+            raw_content = ""
+            extractor = _ReplyStreamExtractor()
+            try:
+                async for chunk in stream_json_response(
+                    provider=used_provider,
+                    model=used_model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                ):
+                    raw_content += chunk
+                    reply_delta = extractor.push(chunk)
+                    if reply_delta:
+                        yield {"event": "delta", "payload": {"content": reply_delta}}
+                parsed = parse_json_payload(raw_content)
+                if parsed:
+                    plan = parsed
+            except Exception:
+                logger.exception("assistant provider stream failed for provider=%s model=%s", used_provider, used_model)
+            
+            if plan is None:
+                provider_plan = _generate_plan_via_provider(
+                    provider=used_provider,
+                    model=used_model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                )
+                if provider_plan:
+                    used_provider, used_model, plan = provider_plan
+                    reply = str(plan.get("reply") or "I'm ready to help.")
+                    if not raw_content.strip():
+                        for index in range(0, len(reply), 24):
+                            yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+        # 3. Fallback Provider
+        if plan is None and fallback_provider_name() != used_provider and provider_is_configured(fallback_provider_name()):
+            fallback_provider = fallback_provider_name()
+            fallback_model = model_for_provider(fallback_provider)
+            raw_content = ""
+            extractor = _ReplyStreamExtractor()
+            try:
+                async for chunk in stream_json_response(
+                    provider=fallback_provider,
+                    model=fallback_model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                ):
+                    raw_content += chunk
+                    reply_delta = extractor.push(chunk)
+                    if reply_delta:
+                        yield {"event": "delta", "payload": {"content": reply_delta}}
+                parsed = parse_json_payload(raw_content)
+                if parsed:
+                    used_provider = fallback_provider
+                    used_model = fallback_model
+                    plan = parsed
+            except Exception:
+                logger.exception("assistant fallback stream failed for provider=%s model=%s", fallback_provider, fallback_model)
+            if plan is None:
+                fallback_plan = _generate_plan_via_provider(
+                    provider=fallback_provider,
+                    model=fallback_model,
+                    system_prompt=system_prompt,
+                    user_prompt=user_prompt,
+                )
+                if fallback_plan:
+                    used_provider, used_model, plan = fallback_plan
+                    reply = str(plan.get("reply") or "I'm ready to help.")
+                    if not raw_content.strip():
+                        for index in range(0, len(reply), 24):
+                            yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+        # 4. Final Deterministic Fallback
+        if plan is None:
+            used_provider = "fallback"
+            used_model = "deterministic-fallback"
+            plan = _deterministic_plan(db, request.content, context_payload)
+            reply = str(plan.get("reply") or "I'm ready to help.")
+            for index in range(0, len(reply), 24):
+                yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+        # Persist this turn's results
         assistant_message = _persist_assistant_plan(
             db,
             session=session,
             request=request,
             context_summary=context_summary,
             context_payload=context_payload,
-            provider="fallback",
-            model="deterministic-fallback",
+            provider=used_provider,
+            model=used_model,
             plan=plan,
+            assistant_message=assistant_message,
         )
-        yield {"event": "complete", "payload": assistant_message.model_dump()}
-        return
 
-    provider = selected_provider
-    model = selected_model
-    plan: dict[str, Any] | None = None
+        # Check for autonomous continuation
+        serialized = _serialize_message(db, assistant_message)
+        has_new_automatic_completion = any(
+            action.id not in old_action_ids and action.status == "completed" and not action.requires_confirmation
+            for action in serialized.actions
+        )
+        
+        if not has_new_automatic_completion:
+            break
 
-    if provider_is_configured(provider) and provider != "fallback":
-        raw_content = ""
-        extractor = _ReplyStreamExtractor()
-        try:
-            async for chunk in stream_json_response(
-                provider=provider,
-                model=model,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-            ):
-                raw_content += chunk
-                reply_delta = extractor.push(chunk)
-                if reply_delta:
-                    yield {"event": "delta", "payload": {"content": reply_delta}}
-            parsed = parse_json_payload(raw_content)
-            if parsed:
-                plan = parsed
-        except Exception:
-            logger.exception("assistant provider stream failed for provider=%s model=%s", provider, model)
-        if plan is None:
-            provider_plan = _generate_plan_via_provider(
-                provider=provider,
-                model=model,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-            )
-            if provider_plan:
-                provider, model, plan = provider_plan
-                reply = str(plan.get("reply") or "I'm ready to help.")
-                if not raw_content.strip():
-                    for index in range(0, len(reply), 24):
-                        yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
-
-    if plan is None and fallback_provider_name() != provider and provider_is_configured(fallback_provider_name()) and fallback_provider_name() != "fallback":
-        fallback_provider = fallback_provider_name()
-        fallback_model = model_for_provider(fallback_provider)
-        raw_content = ""
-        extractor = _ReplyStreamExtractor()
-        try:
-            async for chunk in stream_json_response(
-                provider=fallback_provider,
-                model=fallback_model,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-            ):
-                raw_content += chunk
-                reply_delta = extractor.push(chunk)
-                if reply_delta:
-                    yield {"event": "delta", "payload": {"content": reply_delta}}
-            parsed = parse_json_payload(raw_content)
-            if parsed:
-                provider = fallback_provider
-                model = fallback_model
-                plan = parsed
-        except Exception:
-            logger.exception("assistant fallback stream failed for provider=%s model=%s", fallback_provider, fallback_model)
-        if plan is None:
-            fallback_plan = _generate_plan_via_provider(
-                provider=fallback_provider,
-                model=fallback_model,
-                system_prompt=system_prompt,
-                user_prompt=user_prompt,
-            )
-            if fallback_plan:
-                provider, model, plan = fallback_plan
-                reply = str(plan.get("reply") or "I'm ready to help.")
-                if not raw_content.strip():
-                    for index in range(0, len(reply), 24):
-                        yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
-
-    if plan is None:
-        provider = "fallback"
-        model = "deterministic-fallback"
-        plan = _deterministic_plan(db, request.content, context_payload)
-        reply = str(plan.get("reply") or "I'm ready to help.")
-        for index in range(0, len(reply), 24):
-            yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
-
-    assistant_message = _persist_assistant_plan(
-        db,
-        session=session,
-        request=request,
-        context_summary=context_summary,
-        context_payload=context_payload,
-        provider=provider,
-        model=model,
-        plan=plan,
-    )
-    yield {"event": "complete", "payload": assistant_message.model_dump()}
+    if assistant_message:
+        _finalize_assistant_turn(db, session, assistant_message, context_payload)
+        yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
 
 
 def confirm_action(
@@ -1347,3 +1453,58 @@ def generate_assistant_reply(
         suggested_prompts=assistant_message.suggested_prompts,
         attachments=assistant_message.attachments,
     )
+
+
+def confirm_appointment_slot_service(
+    db: Session,
+    session_id: str,
+    action_id: str,
+    slot_index: int,
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> AssistantActionCardResponse | None:
+    from app.services.assistant_tools import execute_tool
+    
+    action = (
+        db.query(AssistantAction)
+        .filter(AssistantAction.id == action_id, AssistantAction.session_id == session_id)
+        .first()
+    )
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
+    if action is None or session is None:
+        return None
+    
+    if action.tool_name != "proposeAppointmentSlots":
+        return None
+        
+    context_payload = dict(session.entity_context or {})
+    context_payload["session_id"] = session.id
+    
+    # Extract original inputs
+    orig_input = action.input_payload or {}
+    lead_id = orig_input.get("lead_id")
+    
+    # Execute confirmation tool
+    confirm_input = {
+        "event_id": action.entity_id,
+        "selected_slot_index": slot_index
+    }
+    
+    result = execute_tool(db, "confirmAppointment", confirm_input, context_payload, confirmed=True)
+    
+    # Update the original action to reflect confirmation
+    action.title = result.title
+    action.description = result.description
+    action.status = result.status
+    action.requires_confirmation = False
+    action.route = result.route
+    action.entity_type = result.entity_type
+    action.entity_id = result.entity_id
+    action.result_payload = result.result_payload
+    action.error_message = None
+    action.confirmed_at = datetime.now(timezone.utc)
+    
+    db.commit()
+    db.refresh(action)
+    return _serialize_action(action)

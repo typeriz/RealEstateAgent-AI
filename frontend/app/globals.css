@@ -3,17 +3,17 @@
     radial-gradient(circle at top left, rgba(78, 178, 205, 0.12), transparent 24%),
     radial-gradient(circle at top right, rgba(11, 115, 185, 0.14), transparent 22%),
     linear-gradient(135deg, #091221 0%, #10192b 46%, #05080f 100%);
-  --surface-1: rgba(255, 255, 255, 0.06);
-  --surface-2: rgba(255, 255, 255, 0.04);
-  --surface-3: rgba(8, 12, 20, 0.32);
-  --surface-panel: var(--surface-1);
-  --surface-card: var(--surface-2);
-  --surface-elevated: rgba(255, 255, 255, 0.09);
-  --border-1: rgba(255, 255, 255, 0.08);
-  --border-soft: var(--border-1);
-  --text-1: #f4f1ec;
-  --text-2: rgba(255, 255, 255, 0.72);
-  --text-3: rgba(255, 255, 255, 0.56);
+  --surface-1: rgba(255, 255, 255, 0.05);
+  --surface-2: rgba(255, 255, 255, 0.03);
+  --surface-3: rgba(10, 15, 25, 0.45);
+  --surface-panel: rgba(16, 25, 43, 0.65);
+  --surface-card: rgba(255, 255, 255, 0.04);
+  --surface-elevated: rgba(255, 255, 255, 0.12);
+  --border-1: rgba(255, 255, 255, 0.10);
+  --border-soft: rgba(255, 255, 255, 0.06);
+  --text-1: #f8f6f2;
+  --text-2: rgba(255, 255, 255, 0.78);
+  --text-3: rgba(255, 255, 255, 0.48);
   --text-primary: var(--text-1);
   --text-secondary: var(--text-2);
   --text-muted: var(--text-3);
@@ -30,9 +30,10 @@
   --radius-panel: 28px;
   --radius-card: 24px;
   --shadow-soft: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --shadow-medium: 0 18px 48px rgba(0, 0, 0, 0.22);
-  --shadow-panel: 0 28px 80px rgba(0, 0, 0, 0.34);
-  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-medium: 0 12px 36px rgba(0, 0, 0, 0.28);
+  --shadow-panel: 0 32px 90px rgba(0, 0, 0, 0.42);
+  --shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 8px 24px rgba(0, 0, 0, 0.18);
+  --shadow-premium: 0 40px 120px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   --surface: rgba(255, 255, 255, 0.06);
   --border: rgba(255, 255, 255, 0.08);
   --accent-dot: #4EB2CD;

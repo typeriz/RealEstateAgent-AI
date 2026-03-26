@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import Column, DateTime, Integer, String, Text
+from sqlalchemy import Column, DateTime, Integer, JSON, String, Text
 from sqlalchemy.sql import func
 
 from .base import Base
@@ -19,6 +19,9 @@ class AssistantCalendarEvent(Base):
     starts_at = Column(DateTime(timezone=True), nullable=False)
     ends_at = Column(DateTime(timezone=True), nullable=False)
     location = Column(String(255), nullable=True)
+    status = Column(String(24), nullable=False, default="confirmed")  # confirmed, proposed, canceled, completed, no_show
+    appointment_type = Column(String(64), nullable=True)  # showing, consultation, call, etc.
+    proposal_metadata = Column(JSON, nullable=True)  # { "slots": [{"start": ISO, "end": ISO}], "original_query": str }
     source = Column(String(64), nullable=False, default="assistant-local")
     route = Column(String(255), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())

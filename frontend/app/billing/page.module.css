@@ -7,7 +7,7 @@
   display: grid;
   min-height: 60vh;
   place-items: center;
-  color: rgba(244, 237, 226, 0.82);
+  color: var(--text-2);
 }
 
 .hero {
@@ -19,7 +19,7 @@
 
 .eyebrow,
 .sectionLabel {
-  color: rgba(255, 197, 91, 0.9);
+  color: var(--accent-dot);
   font-size: 0.78rem;
   letter-spacing: 0.14em;
   text-transform: uppercase;
@@ -28,13 +28,13 @@
 .title {
   margin: 10px 0 8px;
   font-size: clamp(2rem, 4vw, 3rem);
-  color: #f6efe5;
+  color: var(--text-1);
 }
 
 .subtitle,
 .meta,
 .metaBlock {
-  color: rgba(230, 223, 214, 0.74);
+  color: var(--text-2);
 }
 
 .heroCard,
@@ -42,10 +42,11 @@
 .usageCard,
 .planCard,
 .invoiceItem {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(10, 12, 18, 0.66);
+  border: 1px solid var(--border-1);
+  background: var(--surface-card);
   backdrop-filter: blur(18px);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.28);
+  -webkit-backdrop-filter: blur(18px);
+  box-shadow: var(--shadow-medium);
 }
 
 .heroCard,
@@ -71,13 +72,13 @@
 
 .planPill,
 .currentBadge {
-  background: rgba(255, 197, 91, 0.16);
-  color: #ffcf73;
+  background: color-mix(in srgb, var(--accent-dot) 16%, transparent);
+  color: var(--accent-dot);
 }
 
 .featurePill {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(247, 241, 233, 0.9);
+  background: var(--surface-3);
+  color: var(--text-1);
 }
 
 .usageGrid,
@@ -129,7 +130,7 @@
   height: 10px;
   margin: 14px 0 10px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--border-soft);
   overflow: hidden;
 }
 
@@ -142,7 +143,7 @@
 .planPrice {
   margin: 18px 0 6px;
   font-size: 1.7rem;
-  color: #f6efe5;
+  color: var(--text-1);
 }
 
 .planCurrent {
@@ -189,8 +190,9 @@
 
 .secondaryButton,
 .invoiceLink {
-  background: rgba(255, 255, 255, 0.06);
-  color: #f5efe4;
+  background: var(--button-secondary-bg);
+  border: 1px solid var(--button-secondary-border);
+  color: var(--button-secondary-text);
 }
 
 .primaryButton:hover,
@@ -207,7 +209,7 @@
 }
 
 .emptyState {
-  color: rgba(230, 223, 214, 0.68);
+  color: var(--text-3);
 }
 
 @media (max-width: 1120px) {

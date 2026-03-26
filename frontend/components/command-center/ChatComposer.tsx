@@ -92,7 +92,7 @@ export default function ChatComposer({
             className={styles.composerTextarea}
             value={value}
             onChange={(event) => onChange(event.target.value)}
-            placeholder="Ask the assistant to draft, extract, summarize, compare, or create next steps from the material you upload."
+            placeholder="Ask Ziza to draft, extract, summarize, compare, or create next steps from the material you upload."
             onKeyDown={(event) => {
               if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
                 event.preventDefault();

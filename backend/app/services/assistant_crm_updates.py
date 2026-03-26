@@ -107,9 +107,9 @@ def _lead_search_query(db: Session, team_id: int | None):
 
 
 def resolve_lead_reference(db: Session, *, message: str, context: dict[str, Any]) -> LeadResolutionResult:
-    if message == "__context__":
+    if message == "__context__" or not message.strip():
         reference = "__context__"
-    elif not CRM_ACTION_PATTERN.search(message) and len(message.split()) <= 5:
+    elif not CRM_ACTION_PATTERN.search(message) and 1 <= len(message.split()) <= 5:
         reference = _clean_reference(message)
     else:
         reference = _extract_lead_reference(message, context)

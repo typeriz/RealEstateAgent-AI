@@ -10,6 +10,13 @@ AssistantRole = Literal["user", "assistant", "system"]
 AssistantActionStatus = Literal["completed", "pending_confirmation", "failed"]
 AssistantAttachmentKind = Literal["pdf", "image"]
 
+class ConfirmAppointmentSlotRequest(BaseModel):
+    slot_index: int
+
+
+AppointmentStatus = Literal["proposed", "confirmed", "rescheduled", "canceled", "completed", "no_show"]
+AppointmentType = Literal["showing", "buyer_consultation", "seller_consultation", "listing_appointment", "follow_up_call"]
+
 
 class AssistantAttachmentResponse(BaseModel):
     id: str

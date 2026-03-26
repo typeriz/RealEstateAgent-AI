@@ -21,7 +21,7 @@ WEEKDAYS = {
 }
 
 OPS_PATTERN = re.compile(
-    r"\b(task|remind|calendar|schedule|showing|consultation|open house|book a call|send .*text|send .*sms|send .*email|email this lead|text this lead)\b",
+    r"\b(task|remind|book a call|send .*text|send .*sms|send .*email|email this lead|text this lead)\b",
     flags=re.IGNORECASE,
 )
 

@@ -5,40 +5,15 @@ import { useEffect, useState } from 'react';
 import type { AssistantPreferencePayload, AssistantProviderStatus, AssistantSession } from '@/types/dashboard';
 
 import AssistantStatusBadge from './AssistantStatusBadge';
+import ThemeToggle from '../ThemeToggle';
 import styles from './CommandCenter.module.css';
 
-const ALLOWED_PROVIDER_IDS = new Set(['openrouter', 'ollama', 'fallback']);
-const OPENROUTER_DEFAULT_MODEL = 'qwen/qwen3-next-80b-a3b-instruct:free';
-const FALLBACK_DEFAULT_MODEL = 'deterministic-fallback';
-const OPENROUTER_FREE_MODELS = [
-  { value: 'qwen/qwen3-next-80b-a3b-instruct:free', label: 'Qwen 3 Next 80B (free)' },
-  { value: 'openrouter/free', label: 'OpenRouter Free Router' },
-  { value: 'openai/gpt-oss-20b:free', label: 'OpenAI GPT-OSS 20B (free)' },
-  { value: 'openai/gpt-oss-120b:free', label: 'OpenAI GPT-OSS 120B (free)' },
-] as const;
+const ALLOWED_PROVIDER_IDS = new Set(['ollama']);
+const OLLAMA_DEFAULT_MODEL = 'qwen3-coder:30b-a3b-q4_K_M';
 
 function buildVisibleProviders(status: AssistantProviderStatus | null, preferredProvider?: string | null) {
   if (!status) return [];
-  const filtered = status.providers.filter((provider) => ALLOWED_PROVIDER_IDS.has(provider.id));
-  if (!filtered.some((provider) => provider.id === 'openrouter')) {
-    return [
-      {
-        id: 'openrouter',
-        label: 'OpenRouter',
-        configured: true,
-        healthy: true,
-        selected: (preferredProvider ?? status.selected_provider) === 'openrouter',
-        model: status.selected_model || OPENROUTER_DEFAULT_MODEL,
-        capabilities: {
-          supports_streaming: true,
-          supports_json_mode: true,
-          supports_native_tool_calling: true,
-        },
-      },
-      ...filtered,
-    ];
-  }
-  return filtered;
+  return status.providers.filter((provider) => ALLOWED_PROVIDER_IDS.has(provider.id));
 }
 
 type Props = {
@@ -82,9 +57,9 @@ export default function CommandCenterHeader({
     <header className={styles.header}>
       <div>
         <div className={styles.eyebrow}>Agent Command Center</div>
-        <h1 className={styles.title}>Your assistant’s primary workspace.</h1>
+        <h1 className={styles.title}>Your primary workspace with Ziza.</h1>
         <p className={styles.subtitle}>
-          Chat, upload listing packets, capture photos, and turn messy real-estate work into clean next actions from one premium assistant surface.
+          Chat, upload listing packets, capture photos, and turn messy real-estate work into clean next actions from one premium AI surface.
         </p>
       </div>
       <div className={styles.headerActions}>
@@ -101,6 +76,7 @@ export default function CommandCenterHeader({
         <button type="button" className={styles.secondaryButton} onClick={() => setEditing((current) => !current)}>
           {editing ? 'Close Settings' : 'Provider'}
         </button>
+        <ThemeToggle />
         <button type="button" className={styles.primaryButton} onClick={onNewChat}>
           New Chat
         </button>
@@ -118,22 +94,11 @@ export default function CommandCenterHeader({
           <label className={styles.settingsField}>
             <span>Provider</span>
             <select
-              value={
-                ALLOWED_PROVIDER_IDS.has(draft.preferred_provider ?? '')
-                  ? (draft.preferred_provider ?? status.selected_provider)
-                  : (visibleProviders[0]?.id ?? 'openrouter')
-              }
+              value="ollama"
               onChange={(event) =>
                 setDraft((current) => {
                   if (!current) return current;
-                  const nextProvider = event.target.value;
-                  const nextModel =
-                    nextProvider === 'openrouter'
-                      ? OPENROUTER_DEFAULT_MODEL
-                      : nextProvider === 'fallback'
-                        ? FALLBACK_DEFAULT_MODEL
-                        : current.preferred_model;
-                  return { ...current, preferred_provider: nextProvider, preferred_model: nextModel };
+                  return { ...current, preferred_provider: 'ollama', preferred_model: current.preferred_model || OLLAMA_DEFAULT_MODEL };
                 })
               }
             >
@@ -146,23 +111,10 @@ export default function CommandCenterHeader({
           </label>
           <label className={styles.settingsField}>
             <span>Model</span>
-            {(draft.preferred_provider ?? status.selected_provider) === 'openrouter' ? (
-              <select
-                value={draft.preferred_model ?? status.selected_model}
-                onChange={(event) => setDraft((current) => current ? { ...current, preferred_model: event.target.value } : current)}
-              >
-                {OPENROUTER_FREE_MODELS.map((model) => (
-                  <option key={model.value} value={model.value}>
-                    {model.label}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <input
-                value={draft.preferred_model ?? status.selected_model}
+            <input
+                value={(draft.preferred_model ?? status.selected_model) || OLLAMA_DEFAULT_MODEL}
                 onChange={(event) => setDraft((current) => current ? { ...current, preferred_model: event.target.value } : current)}
               />
-            )}
           </label>
           <button type="button" className={styles.primaryButton} onClick={save}>
             Save

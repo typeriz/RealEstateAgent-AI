@@ -304,8 +304,12 @@ def list_listings(
 
 
 @router.get("/{listing_id}", response_model=ListingDetailResponse)
-def get_listing_route(listing_id: int, db: Session = Depends(get_db)):
-    listing = db.query(Listing).filter(Listing.id == listing_id).first()
+def get_listing_route(listing_id: str, db: Session = Depends(get_db)):
+    if not listing_id.isdigit():
+        raise HTTPException(status_code=404, detail="Listing not found (numeric ID required)")
+    
+    numeric_id = int(listing_id)
+    listing = db.query(Listing).filter(Listing.id == numeric_id).first()
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")
     insights, tags = compute_listing_insights(listing, db.query(Listing).all())
@@ -330,8 +334,12 @@ def get_listing_route(listing_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{listing_id}/insights", response_model=list[InsightResponse])
-def get_listing_insights_route(listing_id: int, db: Session = Depends(get_db)):
-    listing = db.query(Listing).filter(Listing.id == listing_id).first()
+def get_listing_insights_route(listing_id: str, db: Session = Depends(get_db)):
+    if not listing_id.isdigit():
+        raise HTTPException(status_code=404, detail="Listing insights unavailable for non-numeric ID")
+        
+    numeric_id = int(listing_id)
+    listing = db.query(Listing).filter(Listing.id == numeric_id).first()
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")
     insights, _tags = compute_listing_insights(listing, db.query(Listing).all())
@@ -339,8 +347,12 @@ def get_listing_insights_route(listing_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/{listing_id}/generate-kit", response_model=list[GeneratedMessageResponse])
-def generate_listing_kit_route(listing_id: int, db: Session = Depends(get_db)):
-    listing = db.query(Listing).filter(Listing.id == listing_id).first()
+def generate_listing_kit_route(listing_id: str, db: Session = Depends(get_db)):
+    if not listing_id.isdigit():
+        raise HTTPException(status_code=400, detail="Cannot generate kit for non-numeric ID")
+        
+    numeric_id = int(listing_id)
+    listing = db.query(Listing).filter(Listing.id == numeric_id).first()
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")
     assets = _build_generated_assets(listing)
@@ -351,8 +363,12 @@ def generate_listing_kit_route(listing_id: int, db: Session = Depends(get_db)):
 
 
 @router.get("/{listing_id}/generated-assets", response_model=list[GeneratedMessageResponse])
-def get_listing_generated_assets_route(listing_id: int, db: Session = Depends(get_db)):
-    listing = db.query(Listing).filter(Listing.id == listing_id).first()
+def get_listing_generated_assets_route(listing_id: str, db: Session = Depends(get_db)):
+    if not listing_id.isdigit():
+        return []
+        
+    numeric_id = int(listing_id)
+    listing = db.query(Listing).filter(Listing.id == numeric_id).first()
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")
     return _build_generated_assets(listing)
@@ -366,8 +382,12 @@ def get_listing_opportunities_route(db: Session = Depends(get_db)):
 
 
 @router.get("/{listing_id}/relationships")
-def get_listing_relationships_route(listing_id: int, db: Session = Depends(get_db)):
-    listing = db.query(Listing).filter(Listing.id == listing_id).first()
+def get_listing_relationships_route(listing_id: str, db: Session = Depends(get_db)):
+    if not listing_id.isdigit():
+        return {"leads": [], "tasks": [], "pipeline_items": []}
+        
+    numeric_id = int(listing_id)
+    listing = db.query(Listing).filter(Listing.id == numeric_id).first()
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")
     leads = db.query(Lead).filter(Lead.property_address == listing.address).order_by(Lead.created_at.desc()).all()
@@ -381,8 +401,12 @@ def get_listing_relationships_route(listing_id: int, db: Session = Depends(get_d
 
 
 @router.put("/{listing_id}", response_model=ListingDetailResponse)
-def update_listing_route(listing_id: int, request: ListingUpdateRequest, db: Session = Depends(get_db)):
-    result = update_listing(db, listing_id, request.model_dump(exclude_none=True))
+def update_listing_route(listing_id: str, request: ListingUpdateRequest, db: Session = Depends(get_db)):
+    if not listing_id.isdigit():
+        raise HTTPException(status_code=400, detail="Cannot update non-numeric ID")
+        
+    numeric_id = int(listing_id)
+    result = update_listing(db, numeric_id, request.model_dump(exclude_none=True))
     if result is None:
         raise HTTPException(status_code=404, detail="Listing not found")
     return get_listing_route(listing_id, db)

@@ -227,11 +227,25 @@ export default function ListingDetailPage() {
 
   useEffect(() => {
     if (!params?.id) return;
+    
+    // Safety check: if ID is not numeric, it shouldn't be handled by this dynamic route
+    // /listings/new is now handled by a static route sibling
+    if (!/^\d+$/.test(params.id)) {
+      if (params.id === 'new') {
+        // This case should be handled by the static route, but as a fallback:
+        router.replace('/listings/new');
+      } else {
+        setError(`Invalid listing ID: ${params.id}`);
+        setLoading(false);
+      }
+      return;
+    }
+
     setLoading(true);
     loadListing(params.id)
       .catch((err: Error) => setError(err.message))
       .finally(() => setLoading(false));
-  }, [params?.id]);
+  }, [params?.id, router]);
 
   const propertyRecommendations = useMemo(() => {
     if (!listing || !relationships) return [];

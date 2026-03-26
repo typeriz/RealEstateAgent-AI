@@ -93,13 +93,18 @@ def verify_state(token: str) -> dict[str, str]:
     return {str(key): str(value) for key, value in payload.items()}
 
 
-def build_authorize_url(provider: ProviderName) -> str:
+def build_authorize_url(provider: ProviderName, user_id: int) -> str:
     config = MAIL_PROVIDER_CONFIG[provider]
     client_id, _, redirect_uri = provider_credentials(provider)
     if not client_id or not redirect_uri:
         raise HTTPException(status_code=409, detail=f"{provider} OAuth is not configured")
 
-    state = sign_state({"provider": provider, "target": f"{settings.frontend_base_url}/mail"})
+    state = sign_state({"provider": provider, "user_id": str(user_id), "target": f"{settings.frontend_base_url}/mail"})
+    
+    # Testing bypass: If fake credentials are used, skip asking the real provider
+    if client_id == "mock":
+        return f"{settings.backend_base_url}/api/integrations/mail/{provider}/callback?code=mock&state={state}"
+
     params = {
         "client_id": client_id,
         "redirect_uri": redirect_uri,
@@ -128,6 +133,9 @@ def exchange_code_for_token(provider: ProviderName, code: str) -> dict[str, Any]
     client_id, client_secret, redirect_uri = provider_credentials(provider)
     if not client_id or not redirect_uri:
         raise HTTPException(status_code=409, detail=f"{provider} OAuth is not configured")
+
+    if code == "mock":
+        return {"access_token": "mock-token", "refresh_token": "mock-refresh", "expires_in": 3600}
 
     payload = {
         "client_id": client_id,
@@ -232,6 +240,12 @@ def _provider_request(
 
 
 def _get_provider_identity(provider: ProviderName, access_token: str) -> dict[str, str | None]:
+    if access_token == "mock-token":
+        return {
+            "provider_account_id": "mock-id-123",
+            "account_email": "riz@northstarrealty.ai" if provider == "gmail" else "agent@outlook.com",
+        }
+
     config = MAIL_PROVIDER_CONFIG[provider]
     response = httpx.get(
         str(config["userinfo_url"]),
@@ -252,22 +266,23 @@ def _get_provider_identity(provider: ProviderName, access_token: str) -> dict[st
     }
 
 
-def upsert_connection(db: Session, provider: ProviderName, token_payload: dict[str, Any]) -> IntegrationConnection:
+def upsert_connection(db: Session, provider: ProviderName, token_payload: dict[str, Any], user_id: int | None = None) -> IntegrationConnection:
     access_token = token_payload.get("access_token")
     if not access_token:
         raise HTTPException(status_code=502, detail=f"{provider} did not return an access token")
     identity = _get_provider_identity(provider, access_token)
     now = datetime.now(timezone.utc)
 
-    existing = (
-        db.query(IntegrationConnection)
-        .filter(IntegrationConnection.provider == provider, IntegrationConnection.is_active.is_(True))
-        .order_by(IntegrationConnection.updated_at.desc(), IntegrationConnection.id.desc())
-        .first()
-    )
+    query = db.query(IntegrationConnection).filter(IntegrationConnection.provider == provider, IntegrationConnection.is_active.is_(True))
+    if user_id is not None:
+        query = query.filter(IntegrationConnection.user_id == user_id)
+        
+    existing = query.order_by(IntegrationConnection.updated_at.desc(), IntegrationConnection.id.desc()).first()
+    
     if existing is None:
         existing = IntegrationConnection(
             provider=provider,
+            user_id=user_id,
             access_token=access_token,
             created_at=now,
             updated_at=now,

@@ -131,8 +131,11 @@ async def create_attachment(
     public_url = f"{public_base_url.rstrip('/')}/uploads/assistant/{stored_filename}"
 
     derived_caption = caption
-    if kind == "pdf" and not derived_caption:
-        derived_caption = summarize_pdf_text(extract_pdf_text(raw))
+    extracted_text = None
+    if kind == "pdf":
+        extracted_text = extract_pdf_text(raw)
+        if not derived_caption:
+            derived_caption = summarize_pdf_text(extracted_text)
 
     attachment = AssistantAttachment(
         id=uuid4().hex,
@@ -146,6 +149,7 @@ async def create_attachment(
         size_bytes=len(raw),
         url=public_url,
         caption=derived_caption,
+        extracted_text=extracted_text,
     )
     db.add(attachment)
     db.commit()

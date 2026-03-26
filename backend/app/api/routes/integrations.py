@@ -67,8 +67,8 @@ def get_mail_integrations(db: Session = Depends(get_db), current_user=Depends(re
 
 
 @router.get("/mail/{provider}/authorize", response_model=MailAuthorizeResponse)
-def authorize_mail_provider(provider: ProviderName) -> MailAuthorizeResponse:
-    authorize_url = build_authorize_url(provider)
+def authorize_mail_provider(provider: ProviderName, current_user=Depends(require_current_user)) -> MailAuthorizeResponse:
+    authorize_url = build_authorize_url(provider, current_user.id)
     return MailAuthorizeResponse(provider=provider, authorize_url=authorize_url)
 
 
@@ -89,8 +89,11 @@ def mail_provider_callback(
     if state_payload.get("provider") != provider:
         return RedirectResponse(url=f"http://127.0.0.1:3000/mail?provider={provider}&status=error&reason=provider_mismatch", status_code=302)
 
+    user_id_str = state_payload.get("user_id")
+    user_id = int(user_id_str) if user_id_str else None
+
     token_payload = exchange_code_for_token(provider, code)
-    upsert_connection(db, provider, token_payload)
+    upsert_connection(db, provider, token_payload, user_id=user_id)
     target = state_payload.get("target") or "http://127.0.0.1:3000/mail"
     separator = "&" if "?" in target else "?"
     return RedirectResponse(url=f"{target}{separator}provider={provider}&status=connected", status_code=302)

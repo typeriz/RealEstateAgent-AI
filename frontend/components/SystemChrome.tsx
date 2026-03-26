@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 
 import CommandPalette from './system/CommandPalette';
 import QuickMenu from './system/QuickMenu';
+import ThemeToggle from './ThemeToggle';
 import {
   createRouteItems,
   systemRoutes,
@@ -233,9 +234,12 @@ export default function SystemChrome() {
         <img src={logo.src} alt="Ziza AI" style={{ height: '46px', width: 'auto', objectFit: 'contain', display: 'block' }} />
       </div>
 
-      <div className={styles.clock}>
-        <div className={styles.time}>{parts.time}</div>
-        <div className={styles.date}>{parts.day} {parts.date}</div>
+      <div className={styles.clockControls}>
+        <ThemeToggle />
+        <div className={styles.clock}>
+          <div className={styles.time}>{parts.time}</div>
+          <div className={styles.date}>{parts.day} {parts.date}</div>
+        </div>
       </div>
 
       <CommandPalette

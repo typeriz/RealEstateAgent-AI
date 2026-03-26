@@ -365,16 +365,21 @@ def _follow_up_sequence(*, lead: Lead, category: LeadScoreCategory, unread_count
 
 def _appointment_intent(*, lead: Lead, qualification: dict[str, Any], score_category: LeadScoreCategory) -> dict[str, Any]:
     timeline = qualification.get("timeline")
+    scheduling_intent = qualification.get("scheduling_intent")
     ready = score_category == "hot" or lead.status in {"touring", "appointment_set", "offer"}
-    if timeline == "ASAP":
+    
+    if timeline == "ASAP" or scheduling_intent in {"showing", "consultation", "call", "listing_appointment"}:
         ready = True
-    confidence = "high" if ready else "medium" if score_category == "warm" else "low"
+        
+    confidence = "high" if (ready and scheduling_intent) else "medium" if ready else "low"
+    recommended_type = scheduling_intent or ("showing" if lead.property_address else "consultation")
+    
     return {
         "ready": ready,
         "confidence": confidence,
-        "recommended_type": "showing" if lead.property_address else "consultation",
+        "recommended_type": recommended_type,
         "suggested_message": (
-            f"Would it be helpful to lock in a quick {'showing' if lead.property_address else 'consultation call'} this week so we can move the next step forward?"
+            f"Would it be helpful to lock in a quick {recommended_type.replace('_', ' ')} this week so we can move the next step forward?"
             if ready
             else "Keep qualifying needs before proposing a booking."
         ),

@@ -12,6 +12,8 @@ from app.db.tasks_dao import get_task_by_id
 from app.models.assistant_calendar_event import AssistantCalendarEvent
 from app.models.lead import Lead
 from app.models.listing import Listing
+from app.schemas.assistant import AppointmentType
+from app.schemas.listings import ListingStatus
 from app.schemas.leads import LeadReplyRequest
 from app.schemas.tasks import TaskPriority, TaskStatus
 from app.services.assistant_crm_updates import (
@@ -85,14 +87,29 @@ class UpdateTaskToolInput(BaseModel):
     notes: str | None = None
 
 
+class CompleteTaskToolInput(BaseModel):
+    task_id: int
+
+
+class ProposeAppointmentSlotsInput(BaseModel):
+    lead_reference: str | None = None
+    appointment_type: AppointmentType = "showing"
+    title: str = Field(min_length=2)
+    slots: list[dict[str, str]] = Field(min_length=1)  # [{"start": ISO, "end": ISO}]
+    description: str | None = None
+
+class ConfirmAppointmentInput(BaseModel):
+    event_id: str
+    selected_slot_index: int = 0
+
 class CalendarEventToolInput(BaseModel):
+    lead_reference: str | None = None
     title: str = Field(min_length=2)
     starts_at: datetime
-    ends_at: datetime | None = None
+    ends_at: datetime
     description: str | None = None
     location: str | None = None
-    lead_reference: str | None = None
-    related_entity_type: Literal["listing", "lead", "pipeline"] | None = None
+    related_entity_type: str | None = None
     related_entity_id: int | None = None
 
 
@@ -143,6 +160,22 @@ class SendEmailToolInput(BaseModel):
     subject: str = Field(min_length=2)
     body: str = Field(min_length=4)
     tone: str | None = None
+
+
+class CreateListingToolInput(BaseModel):
+    address: str = Field(min_length=5)
+    price: int = Field(gt=0)
+    property_type: str = Field(default="Single-family home")
+    bedrooms: int = Field(default=3, ge=0)
+    bathrooms: float = Field(default=2, ge=0)
+    square_feet: int = Field(default=2000, ge=100)
+    city: str = Field(min_length=2)
+    neighborhood: str = Field(default="Market area")
+    description: str | None = None
+    notes: str | None = None
+    lot_size_sqft: int | None = Field(default=None, ge=100)
+    hoa_information: str = Field(default="Not provided")
+    tone: str = Field(default="modern, confident, warm")
     related_entity_type: str | None = None
     related_entity_id: int | None = None
 
@@ -513,6 +546,42 @@ def _handle_create_calendar_event(db: Session, payload: CalendarEventToolInput, 
     )
 
 
+def _handle_complete_task(db: Session, payload: CompleteTaskToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    existing = get_task_by_id(db, payload.task_id, team_id=context.get("team_id"))
+    if existing is None:
+        return ToolExecutionResult(tool_name="completeTask", title="Task completion failed", description="Task not found.", status="failed")
+
+    if str(context.get("user_role") or "") == "agent" and existing.owner_user_id not in {None, context.get("user_id")}:
+        return ToolExecutionResult(tool_name="completeTask", title="Action blocked", description="You do not have permission to complete this task.", status="failed")
+
+    task = update_task(db, payload.task_id, {"status": "completed"})
+    if task is None:
+        return ToolExecutionResult(tool_name="completeTask", title="Task completion failed", description="Task not found.", status="failed")
+
+    if task.related_entity_type == "lead" and task.related_entity_id is not None:
+        create_lead_interaction(
+            db,
+            {
+                "lead_id": task.related_entity_id,
+                "interaction_type": "note",
+                "direction": "internal",
+                "channel": "note",
+                "content": f"Task completed via Assistant: {task.title}",
+                "interaction_metadata": {"task_id": task.id},
+            },
+        )
+    return ToolExecutionResult(
+        tool_name="completeTask",
+        title="Task completed",
+        description=f"Great work! {task.title} is marked as completed.",
+        status="completed",
+        route=_task_route(task.id),
+        entity_type="task",
+        entity_id=str(task.id),
+        result_payload={"task_id": task.id, "status": "completed"},
+    )
+
+
 def _handle_update_calendar_event(db: Session, payload: UpdateCalendarEventToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     event = (
         db.query(AssistantCalendarEvent)
@@ -521,8 +590,10 @@ def _handle_update_calendar_event(db: Session, payload: UpdateCalendarEventToolI
     )
     if event is None:
         return ToolExecutionResult(tool_name="updateCalendarEvent", title="Calendar event update failed", description="Calendar event not found.", status="failed")
+
     if str(context.get("user_role") or "") == "agent" and event.user_id not in {None, context.get("user_id")}:
         return ToolExecutionResult(tool_name="updateCalendarEvent", title="Calendar event update blocked", description="You do not have permission to update that event.", status="failed")
+
     if payload.starts_at is not None:
         event.starts_at = payload.starts_at
     if payload.ends_at is not None:
@@ -1225,12 +1296,101 @@ def _handle_send_proposal_email(db: Session, payload: SendProposalEmailToolInput
     )
 
 
+from app.services.booking_engine import (
+    propose_appointment,
+    confirm_appointment,
+    cancel_appointment,
+    list_upcoming_appointments
+)
+from app.models.lead import Lead
+
+def _handle_propose_appointment_slots(db: Session, payload: ProposeAppointmentSlotsInput, context: dict[str, Any]) -> ToolExecutionResult:
+    lead_id = context.get("entity_id") if context.get("entity_type") == "lead" else None
+    
+    # Resolve name to ID if provided
+    if payload.lead_reference:
+        lead = db.query(Lead).filter((Lead.lead_name.ilike(f"%{payload.lead_reference}%")) | (Lead.id == payload.lead_reference)).first()
+        if lead:
+            lead_id = lead.id
+
+    if not lead_id:
+        return ToolExecutionResult(tool_name="proposeAppointmentSlots", title="Lead not found", description="Could not resolve lead for proposal.", status="failed")
+
+    event = propose_appointment(
+        db,
+        lead_id=lead_id,
+        team_id=context.get("team_id"),
+        user_id=context.get("user_id"),
+        appointment_type=payload.appointment_type,
+        title=payload.title,
+        slots=payload.slots,
+        description=payload.description
+    )
+
+    return ToolExecutionResult(
+        tool_name="proposeAppointmentSlots",
+        title="Appointment Proposed",
+        description=f"Generated {len(payload.slots)} time options for {payload.title}.",
+        status="completed",
+        route=f"/leads/{lead_id}" if lead_id else "/calendar",
+        entity_type="calendar_event",
+        entity_id=event.id,
+        result_payload={
+            "event_id": event.id,
+            "slots": payload.slots,
+            "workflow": {
+                "type": "appointment.propose",
+                "event_id": event.id,
+                "slots": payload.slots,
+                "appointment_type": payload.appointment_type
+            }
+        }
+    )
+
+def _handle_confirm_appointment(db: Session, payload: ConfirmAppointmentInput, context: dict[str, Any]) -> ToolExecutionResult:
+    event = confirm_appointment(db, event_id=payload.event_id, selected_slot_index=payload.selected_slot_index)
+    if not event:
+        return ToolExecutionResult(tool_name="confirmAppointment", title="Confirmation failed", description="Appointment not found or already confirmed.", status="failed")
+
+    return ToolExecutionResult(
+        tool_name="confirmAppointment",
+        title="Appointment Booked",
+        description=f"Confirmed {event.title} for {event.starts_at.strftime('%A, %B %d at %I:%M %p')}.",
+        status="completed",
+        route="/calendar",
+        entity_type="calendar_event",
+        entity_id=event.id,
+        result_payload={
+            "event_id": event.id,
+            "status": "confirmed",
+            "starts_at": event.starts_at.isoformat()
+        }
+    )
+
+
+from app.db import create_listing
+
+def _handle_create_listing(db: Session, payload: CreateListingToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    listing = create_listing(db, payload.model_dump())
+    return ToolExecutionResult(
+        tool_name="createListing",
+        title="Listing Created",
+        description=f"Successfully created a new listing at {listing.address} for ${listing.price:,.0f}.",
+        status="completed",
+        route=f"/listings/{listing.id}",
+        entity_type="listing",
+        entity_id=str(listing.id),
+        result_payload={"listing_id": listing.id, "address": listing.address}
+    )
+
+
 def _handle_create_reminder(db: Session, payload: CreateTaskToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     result = _handle_create_task(db, payload, context)
     return result.model_copy(update={"tool_name": "createReminder", "title": "Reminder created", "description": f"{payload.title} has been scheduled."})
 
 
 TOOLS: dict[str, ToolDefinition] = {
+    "createListing": ToolDefinition("createListing", CreateListingToolInput, _handle_create_listing, False),
     "navigateToRoute": ToolDefinition("navigateToRoute", NavigationToolInput, _handle_navigate, False),
     "listTasks": ToolDefinition("listTasks", ListTasksToolInput, _handle_list_tasks, False),
     "createTask": ToolDefinition("createTask", CreateTaskToolInput, _handle_create_task, False),
@@ -1264,6 +1424,8 @@ TOOLS: dict[str, ToolDefinition] = {
     "estimateClosingCosts": ToolDefinition("estimateClosingCosts", ClosingCostToolInput, _handle_estimate_closing_costs, False),
     "createProposalSpreadsheet": ToolDefinition("createProposalSpreadsheet", ProposalSpreadsheetToolInput, _handle_create_proposal_spreadsheet, False),
     "sendProposalEmail": ToolDefinition("sendProposalEmail", SendProposalEmailToolInput, _handle_send_proposal_email, True),
+    "proposeAppointmentSlots": ToolDefinition("proposeAppointmentSlots", ProposeAppointmentSlotsInput, _handle_propose_appointment_slots, False),
+    "confirmAppointment": ToolDefinition("confirmAppointment", ConfirmAppointmentInput, _handle_confirm_appointment, False),
 }
 
 
@@ -1360,7 +1522,8 @@ def tool_manifest() -> list[dict[str, Any]]:
         "listTasks": "List tasks, optionally filtered to today or status.",
         "createTask": "Create a new task for a lead, listing, or pipeline item.",
         "updateTask": "Update title, due date, priority, notes, or status for a task.",
-        "createCalendarEvent": "Create a calendar event in the app or connected provider.",
+        "completeTask": "Mark a specific task as completed from the database.",
+        "createCalendarEvent": "Schedule a calendar event or appointment.",
         "updateCalendarEvent": "Update a calendar event timing or notes.",
         "listCalendarEvents": "List assistant-managed upcoming calendar events.",
         "draftEmail": "Create an email draft without sending it.",
@@ -1382,6 +1545,7 @@ def tool_manifest() -> list[dict[str, Any]]:
         "createLeadFollowup": "Generate a follow-up draft for a lead.",
         "attachNoteToContact": "Attach a note to a lead record.",
         "searchContacts": "Search CRM contacts/leads.",
+        "createListing": "Create a new property listing with address, price, and basic facts.",
         "searchProperties": "Search listings and properties.",
         "calculateMortgageScenario": "Calculate monthly mortgage payment details for a loan scenario.",
         "calculateAffordability": "Calculate front-end and back-end DTI affordability ratios.",

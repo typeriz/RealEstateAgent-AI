@@ -10,7 +10,7 @@ from app.db.leads_dao import create_lead
 from app.models.lead import Lead
 from app.services.lead_conversion import build_conversion_snapshot, generate_conversion_draft, persist_conversion_snapshot
 from app.services.lead_sequences import build_sequence_state, get_sequence_template
-from app.services.post_lead_create_workflow import run_post_lead_create_workflow
+from app.services.orchestration_service import handle_lead_created
 
 
 SOURCE_LABELS = {
@@ -149,7 +149,7 @@ def ingest_inbound_lead(
     lead.followup_drafts = [draft.model_dump()]
     db.commit()
     db.refresh(lead)
-    run_post_lead_create_workflow(
+    handle_lead_created(
         db,
         lead=lead,
         actor_context={"team_id": lead.team_id},

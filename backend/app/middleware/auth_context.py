@@ -16,6 +16,8 @@ PUBLIC_PREFIXES = (
     "/api/auth/register",
     "/api/auth/invites/",
     "/api/leads/webhooks/",
+    "/api/integrations/mail/gmail/callback",
+    "/api/integrations/mail/outlook/callback",
 )
 
 

@@ -226,6 +226,29 @@ def confirm_assistant_action(
     return action
 
 
+@router.post("/sessions/{session_id}/actions/{action_id}/confirm-slot", response_model=AssistantActionCardResponse)
+def confirm_appointment_slot(
+    session_id: str,
+    action_id: str,
+    request: ConfirmAppointmentSlotRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    from app.services.assistant import confirm_appointment_slot_service
+    action = confirm_appointment_slot_service(
+        db, 
+        session_id, 
+        action_id, 
+        slot_index=request.slot_index,
+        user_id=current_user.id, 
+        team_id=current_user.team_id
+    )
+    if action is None:
+        raise HTTPException(status_code=404, detail="Assistant action not found")
+    return action
+
+
 @router.get("/providers/status", response_model=AssistantProviderStatusResponse)
 def get_assistant_provider_status(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     require_billing_feature(db, current_user, "ai_assistant")

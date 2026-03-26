@@ -86,7 +86,6 @@ export default function CommandCenterPage() {
         activePinned={session ? pinnedIds.includes(session.id) : false}
         onTogglePinCurrent={toggleCurrentPin}
       />
-
       <section className={styles.shell}>
         <ThreadList
           open={threadsOpen}
@@ -115,7 +114,7 @@ export default function CommandCenterPage() {
               <summary className={styles.contextSummary}>
                 <div>
                   <div className={styles.sectionLabel}>Context</div>
-                  <strong>{leadMemory ? leadMemory.name : 'Assistant guidance'}</strong>
+                  <strong>{leadMemory ? leadMemory.name : 'Ziza guidance'}</strong>
                 </div>
                 <span className={styles.inlineMetaChip}>
                   {leadMemory ? `${leadMemory.stage.replace(/_/g, ' ')} · ${leadMemory.heat_score}` : `${proactiveRecommendations.length} suggestions`}
