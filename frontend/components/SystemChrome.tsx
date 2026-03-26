@@ -19,6 +19,7 @@ import {
   togglePinnedRecord,
 } from './system/systemMemory';
 import styles from './SystemChrome.module.css';
+import logo from '../public/logo.png';
 
 function formatDateParts(value: Date) {
   return {
@@ -105,10 +106,6 @@ export default function SystemChrome() {
   const recentItems = useMemo(() => recentActions.length ? recentActions : shellMemoryFallbackRecent(), [recentActions]);
   const pinnedItems = useMemo(() => pinnedRecords.length ? pinnedRecords : [], [pinnedRecords]);
   const currentPinned = useMemo(() => (currentRoute ? pinnedRecords.some((item) => item.route === currentRoute.route) : false), [currentRoute, pinnedRecords]);
-
-  if (pathname === '/' || pathname?.startsWith('/command-center')) {
-    return null;
-  }
 
   function markClosed() {
     closeLockRef.current = Date.now();
@@ -226,11 +223,14 @@ export default function SystemChrome() {
     };
   }, [openPaletteMenu, openCreateMenu, openRecentMenu, openPinnedMenu, openAssistant, toggleCurrentPin]);
 
+  if (pathname === '/' || pathname?.startsWith('/command-center')) {
+    return null;
+  }
+
   return (
     <div className={styles.chrome}>
       <div className={styles.pill}>
-        <div className={styles.label}>Command OS</div>
-        <div className={styles.subtle}>Broker workspace</div>
+        <img src={logo.src} alt="Ziza AI" style={{ height: '46px', width: 'auto', objectFit: 'contain', display: 'block' }} />
       </div>
 
       <div className={styles.clock}>

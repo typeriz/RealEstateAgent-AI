@@ -8,10 +8,20 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from app.db import create_lead_interaction, create_task, get_all_tasks, get_lead_by_id, update_lead, update_task
+from app.db.tasks_dao import get_task_by_id
+from app.models.assistant_calendar_event import AssistantCalendarEvent
 from app.models.lead import Lead
 from app.models.listing import Listing
 from app.schemas.leads import LeadReplyRequest
 from app.schemas.tasks import TaskPriority, TaskStatus
+from app.services.assistant_crm_updates import (
+    append_lead_note_from_chat,
+    assign_lead_owner_from_chat,
+    update_lead_fields_from_chat,
+    update_lead_stage_from_chat,
+    update_lead_tags_from_chat,
+)
+from app.services.assistant_lead_creation import create_lead_from_assistant_action
 from app.services.finance_workspace import (
     calculate_dti,
     calculate_ltv,
@@ -22,7 +32,8 @@ from app.services.finance_workspace import (
 )
 from app.services.generator import generate_lead_reply
 from app.services.lead_scoring import normalize_preferences
-from app.services.mail_integrations import create_calendar_event, save_email_draft, send_email_draft
+from app.services.lead_communications import resolve_lead_for_message, send_lead_message
+from app.services.mail_integrations import create_calendar_event, fetch_calendar_events, save_email_draft, send_email_draft
 
 
 ActionStatus = Literal["completed", "pending_confirmation", "failed"]
@@ -60,6 +71,7 @@ class CreateTaskToolInput(BaseModel):
     due_date: datetime | None = None
     priority: TaskPriority = "medium"
     notes: str | None = None
+    lead_reference: str | None = None
     related_entity_type: Literal["listing", "lead", "pipeline"] | None = None
     related_entity_id: int | None = None
 
@@ -79,6 +91,42 @@ class CalendarEventToolInput(BaseModel):
     ends_at: datetime | None = None
     description: str | None = None
     location: str | None = None
+    lead_reference: str | None = None
+    related_entity_type: Literal["listing", "lead", "pipeline"] | None = None
+    related_entity_id: int | None = None
+
+
+class UpdateCalendarEventToolInput(BaseModel):
+    event_id: str
+    starts_at: datetime | None = None
+    ends_at: datetime | None = None
+    description: str | None = None
+    location: str | None = None
+
+
+class SendSmsToolInput(BaseModel):
+    lead_reference: str | None = None
+    body: str = Field(min_length=2)
+    provider: str | None = None
+
+
+class SendLeadMessageToolInput(BaseModel):
+    lead_reference: str | None = None
+    channel: Literal["sms", "email"]
+    body: str = Field(min_length=2)
+    subject: str | None = None
+    provider: str | None = None
+
+
+class CompleteLeadTaskToolInput(BaseModel):
+    lead_reference: str | None = None
+    task_title: str | None = None
+
+
+class RescheduleLeadEventToolInput(BaseModel):
+    lead_reference: str | None = None
+    title: str = Field(min_length=2)
+    starts_at: datetime
 
 
 class DraftEmailToolInput(BaseModel):
@@ -106,6 +154,51 @@ class SummarizeLeadToolInput(BaseModel):
 class CreateLeadFollowupToolInput(BaseModel):
     lead_id: int | None = None
     tone: str = "warm"
+
+
+class CreateLeadToolInput(BaseModel):
+    full_name: str = Field(min_length=2)
+    first_name: str | None = None
+    last_name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    source: str | None = None
+    lead_type: str | None = None
+    notes: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    preferred_contact_method: str | None = None
+    timeline: str | None = None
+    budget: int | None = Field(default=None, ge=0)
+
+
+class UpdateLeadToolInput(BaseModel):
+    lead_reference: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    source: str | None = None
+    lead_type: str | None = None
+    budget: int | None = Field(default=None, ge=0)
+    timeline: str | None = None
+
+
+class AppendLeadNoteToolInput(BaseModel):
+    lead_reference: str | None = None
+    note: str = Field(min_length=2)
+
+
+class AssignLeadOwnerToolInput(BaseModel):
+    lead_reference: str | None = None
+    owner_name: str = Field(min_length=2)
+
+
+class TagLeadToolInput(BaseModel):
+    lead_reference: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class UpdateLeadStageToolInput(BaseModel):
+    lead_reference: str | None = None
+    stage: str = Field(min_length=2)
 
 
 class AttachNoteToContactToolInput(BaseModel):
@@ -270,8 +363,9 @@ def _handle_navigate(_: Session, payload: NavigationToolInput, __: dict[str, Any
     )
 
 
-def _handle_list_tasks(db: Session, payload: ListTasksToolInput, _: dict[str, Any]) -> ToolExecutionResult:
-    tasks = get_all_tasks(db)
+def _handle_list_tasks(db: Session, payload: ListTasksToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    owner_user_id = context.get("user_id") if str(context.get("user_role") or "") == "agent" else None
+    tasks = get_all_tasks(db, team_id=context.get("team_id"), owner_user_id=owner_user_id)
     now = datetime.now(timezone.utc)
     items = []
     for task in tasks:
@@ -294,15 +388,23 @@ def _handle_list_tasks(db: Session, payload: ListTasksToolInput, _: dict[str, An
 
 def _handle_create_task(db: Session, payload: CreateTaskToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     related_entity_type, related_entity_id = _default_related_entity(context)
+    if payload.lead_reference:
+        lead = resolve_lead_for_message(db, lead_reference=payload.lead_reference, context=context, fallback_message=payload.lead_reference)
+        related_entity_type = "lead"
+        related_entity_id = lead.id
+    resolved_related_type = payload.related_entity_type or related_entity_type
+    resolved_related_id = payload.related_entity_id if payload.related_entity_id is not None else related_entity_id
     task = create_task(
         db,
         {
+            "team_id": context.get("team_id"),
+            "owner_user_id": context.get("user_id"),
             "title": payload.title,
             "due_date": payload.due_date or datetime.now(timezone.utc) + timedelta(hours=24),
             "priority": payload.priority,
             "status": "open",
-            "related_entity_type": payload.related_entity_type or related_entity_type,
-            "related_entity_id": payload.related_entity_id if payload.related_entity_id is not None else related_entity_id,
+            "related_entity_type": resolved_related_type,
+            "related_entity_id": resolved_related_id,
             "notes": payload.notes,
             "origin_type": "assistant",
             "origin_id": context.get("session_id"),
@@ -310,6 +412,18 @@ def _handle_create_task(db: Session, payload: CreateTaskToolInput, context: dict
             "origin_action_path": "/assistant",
         },
     )
+    if resolved_related_type == "lead" and resolved_related_id is not None:
+        create_lead_interaction(
+            db,
+            {
+                "lead_id": resolved_related_id,
+                "interaction_type": "note",
+                "direction": "internal",
+                "channel": "note",
+                "content": f"Task created: {task.title}",
+                "interaction_metadata": {"task_id": task.id, "due_date": task.due_date.isoformat(), "priority": task.priority},
+            },
+        )
     return ToolExecutionResult(
         tool_name="createTask",
         title="Task created",
@@ -327,10 +441,27 @@ def _handle_create_task(db: Session, payload: CreateTaskToolInput, context: dict
     )
 
 
-def _handle_update_task(db: Session, payload: UpdateTaskToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+def _handle_update_task(db: Session, payload: UpdateTaskToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    existing = get_task_by_id(db, payload.task_id, team_id=context.get("team_id"))
+    if existing is None:
+        return ToolExecutionResult(tool_name="updateTask", title="Task update failed", description="Task not found.", status="failed")
+    if str(context.get("user_role") or "") == "agent" and existing.owner_user_id not in {None, context.get("user_id")}:
+        return ToolExecutionResult(tool_name="updateTask", title="Task update blocked", description="You do not have permission to update that task.", status="failed")
     task = update_task(db, payload.task_id, payload.model_dump(exclude_none=True))
     if task is None:
         return ToolExecutionResult(tool_name="updateTask", title="Task update failed", description="Task not found.", status="failed")
+    if task.related_entity_type == "lead" and task.related_entity_id is not None and payload.status == "completed":
+        create_lead_interaction(
+            db,
+            {
+                "lead_id": task.related_entity_id,
+                "interaction_type": "note",
+                "direction": "internal",
+                "channel": "note",
+                "content": f"Task completed: {task.title}",
+                "interaction_metadata": {"task_id": task.id},
+            },
+        )
     return ToolExecutionResult(
         tool_name="updateTask",
         title="Task updated",
@@ -343,7 +474,15 @@ def _handle_update_task(db: Session, payload: UpdateTaskToolInput, _: dict[str, 
     )
 
 
-def _handle_create_calendar_event(db: Session, payload: CalendarEventToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+def _handle_create_calendar_event(db: Session, payload: CalendarEventToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    related_entity_type, related_entity_id = _default_related_entity(context)
+    if payload.lead_reference:
+        try:
+            lead = resolve_lead_for_message(db, lead_reference=payload.lead_reference, context=context, fallback_message=payload.lead_reference)
+            related_entity_type = "lead"
+            related_entity_id = lead.id
+        except Exception:
+            pass
     created = create_calendar_event(
         db,
         title=payload.title,
@@ -351,6 +490,10 @@ def _handle_create_calendar_event(db: Session, payload: CalendarEventToolInput, 
         ends_at=payload.ends_at,
         description=payload.description,
         location=payload.location,
+        user_id=context.get("user_id"),
+        team_id=context.get("team_id"),
+        related_entity_type=payload.related_entity_type or related_entity_type,
+        related_entity_id=payload.related_entity_id if payload.related_entity_id is not None else related_entity_id,
     )
     event = created["event"]
     return ToolExecutionResult(
@@ -370,10 +513,40 @@ def _handle_create_calendar_event(db: Session, payload: CalendarEventToolInput, 
     )
 
 
-def _handle_list_calendar_events(db: Session, _: EmptyToolInput, __: dict[str, Any]) -> ToolExecutionResult:
-    from app.services.mail_integrations import fetch_calendar_events
+def _handle_update_calendar_event(db: Session, payload: UpdateCalendarEventToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    event = (
+        db.query(AssistantCalendarEvent)
+        .filter(AssistantCalendarEvent.id == payload.event_id, AssistantCalendarEvent.team_id == context.get("team_id"))
+        .first()
+    )
+    if event is None:
+        return ToolExecutionResult(tool_name="updateCalendarEvent", title="Calendar event update failed", description="Calendar event not found.", status="failed")
+    if str(context.get("user_role") or "") == "agent" and event.user_id not in {None, context.get("user_id")}:
+        return ToolExecutionResult(tool_name="updateCalendarEvent", title="Calendar event update blocked", description="You do not have permission to update that event.", status="failed")
+    if payload.starts_at is not None:
+        event.starts_at = payload.starts_at
+    if payload.ends_at is not None:
+        event.ends_at = payload.ends_at
+    if payload.description is not None:
+        event.description = payload.description
+    if payload.location is not None:
+        event.location = payload.location
+    db.commit()
+    db.refresh(event)
+    return ToolExecutionResult(
+        tool_name="updateCalendarEvent",
+        title="Calendar event updated",
+        description=f"{event.title} has been updated.",
+        status="completed",
+        route=_calendar_route(event.id),
+        entity_type="calendar_event",
+        entity_id=event.id,
+        result_payload={"event_id": event.id, "starts_at": event.starts_at.isoformat(), "ends_at": event.ends_at.isoformat()},
+    )
 
-    payload = fetch_calendar_events(db, limit=10)
+
+def _handle_list_calendar_events(db: Session, _: EmptyToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    payload = fetch_calendar_events(db, limit=10, user_id=context.get("user_id"), team_id=context.get("team_id"))
     events = payload["events"]
     return ToolExecutionResult(
         tool_name="listCalendarEvents",
@@ -385,10 +558,11 @@ def _handle_list_calendar_events(db: Session, _: EmptyToolInput, __: dict[str, A
     )
 
 
-def _handle_draft_email(db: Session, payload: DraftEmailToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+def _handle_draft_email(db: Session, payload: DraftEmailToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     draft = save_email_draft(
         db,
         draft_id=None,
+        user_id=context.get("user_id"),
         to_email=payload.to_email,
         subject=payload.subject,
         body=payload.body,
@@ -419,10 +593,11 @@ def _handle_reply_to_email(db: Session, payload: DraftEmailToolInput, context: d
     return result.model_copy(update={"tool_name": "replyToEmail", "title": "Reply draft ready"})
 
 
-def _handle_send_email(db: Session, payload: SendEmailToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+def _handle_send_email(db: Session, payload: SendEmailToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     draft = save_email_draft(
         db,
         draft_id=None,
+        user_id=context.get("user_id"),
         to_email=payload.to_email,
         subject=payload.subject,
         body=payload.body,
@@ -430,7 +605,7 @@ def _handle_send_email(db: Session, payload: SendEmailToolInput, _: dict[str, An
         related_entity_type=payload.related_entity_type,
         related_entity_id=payload.related_entity_id,
     )
-    sent = send_email_draft(db, draft["id"])
+    sent = send_email_draft(db, draft["id"], user_id=context.get("user_id"))
     return ToolExecutionResult(
         tool_name="sendEmail",
         title="Email sent",
@@ -445,6 +620,127 @@ def _handle_send_email(db: Session, payload: SendEmailToolInput, _: dict[str, An
             "web_link": sent.get("web_link"),
             "workflow": {"type": "mail.draft", "draft_id": draft["id"]},
         },
+    )
+
+
+def _handle_send_sms(db: Session, payload: SendSmsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    lead = resolve_lead_for_message(db, lead_reference=payload.lead_reference, context=context, fallback_message=payload.lead_reference)
+    sent = send_lead_message(db, lead=lead, channel="sms", body=payload.body, context=context, provider=payload.provider)
+    return ToolExecutionResult(
+        tool_name="sendSms",
+        title="SMS sent",
+        description=f"Sent a text to {lead.lead_name}.",
+        status="completed",
+        route=sent["route"],
+        entity_type="lead",
+        entity_id=str(lead.id),
+        result_payload=sent,
+    )
+
+
+def _handle_send_lead_message(db: Session, payload: SendLeadMessageToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    lead = resolve_lead_for_message(db, lead_reference=payload.lead_reference, context=context, fallback_message=payload.lead_reference)
+    sent = send_lead_message(
+        db,
+        lead=lead,
+        channel=payload.channel,
+        body=payload.body,
+        subject=payload.subject,
+        provider=payload.provider,
+        context=context,
+    )
+    title = "SMS sent" if payload.channel == "sms" else "Email sent"
+    description = f"Sent a {payload.channel} message to {lead.lead_name}."
+    return ToolExecutionResult(
+        tool_name="sendLeadMessage",
+        title=title,
+        description=description,
+        status="completed",
+        route=sent["route"],
+        entity_type="lead",
+        entity_id=str(lead.id),
+        result_payload=sent,
+    )
+
+
+def _handle_complete_lead_task(db: Session, payload: CompleteLeadTaskToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    lead = resolve_lead_for_message(db, lead_reference=payload.lead_reference, context=context, fallback_message=payload.lead_reference)
+    tasks = [
+        task
+        for task in get_all_tasks(db, team_id=context.get("team_id"), owner_user_id=context.get("user_id") if str(context.get("user_role") or "") == "agent" else None)
+        if task.related_entity_type == "lead" and task.related_entity_id == lead.id and task.status != "completed"
+    ]
+    if payload.task_title:
+        needle = payload.task_title.lower()
+        tasks = [task for task in tasks if needle in task.title.lower()]
+    if not tasks:
+        return ToolExecutionResult(tool_name="completeLeadTask", title="Task not found", description=f"I couldn't find an open task for {lead.lead_name}.", status="failed")
+    task = tasks[0]
+    task = update_task(db, task.id, {"status": "completed"})
+    if task is None:
+        return ToolExecutionResult(tool_name="completeLeadTask", title="Task update failed", description="Task not found.", status="failed")
+    create_lead_interaction(
+        db,
+        {
+            "lead_id": lead.id,
+            "interaction_type": "note",
+            "direction": "internal",
+            "channel": "note",
+            "content": f"Task completed: {task.title}",
+            "interaction_metadata": {"task_id": task.id},
+        },
+    )
+    return ToolExecutionResult(
+        tool_name="completeLeadTask",
+        title="Task completed",
+        description=f"Marked {task.title} as complete.",
+        status="completed",
+        route=_task_route(task.id),
+        entity_type="task",
+        entity_id=str(task.id),
+        result_payload={"task_id": task.id, "status": task.status},
+    )
+
+
+def _handle_reschedule_lead_event(db: Session, payload: RescheduleLeadEventToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    lead = resolve_lead_for_message(db, lead_reference=payload.lead_reference, context=context, fallback_message=payload.lead_reference)
+    query = db.query(AssistantCalendarEvent).filter(
+        AssistantCalendarEvent.team_id == context.get("team_id"),
+        AssistantCalendarEvent.related_entity_type == "lead",
+        AssistantCalendarEvent.related_entity_id == lead.id,
+    )
+    if str(context.get("user_role") or "") == "agent":
+        query = query.filter(AssistantCalendarEvent.user_id == context.get("user_id"))
+    events = query.order_by(AssistantCalendarEvent.starts_at.asc()).all()
+    needle = payload.title.lower()
+    matching = [event for event in events if needle in event.title.lower()]
+    if not matching:
+        return ToolExecutionResult(tool_name="rescheduleLeadEvent", title="Calendar event not found", description=f"I couldn't find a matching event for {lead.lead_name}.", status="failed")
+    event = matching[0]
+    event.starts_at = payload.starts_at
+    event.ends_at = payload.starts_at + timedelta(hours=1)
+    db.commit()
+    db.refresh(event)
+    create_lead_interaction(
+        db,
+        {
+            "lead_id": lead.id,
+            "interaction_type": "note",
+            "direction": "internal",
+            "channel": "note",
+            "content": f"Calendar event moved: {event.title}",
+            "interaction_metadata": {"event_id": event.id, "starts_at": event.starts_at.isoformat()},
+        },
+    )
+    return ToolExecutionResult(
+        tool_name="rescheduleLeadEvent",
+        title="Calendar event updated",
+        description=f"Moved {event.title} to {event.starts_at.isoformat()}.",
+        status="completed",
+        route=_calendar_route(event.id),
+        entity_type="calendar_event",
+        entity_id=event.id,
+        result_payload={"event_id": event.id, "starts_at": event.starts_at.isoformat(), "ends_at": event.ends_at.isoformat()},
     )
 
 
@@ -507,6 +803,7 @@ def _handle_create_lead_followup(db: Session, payload: CreateLeadFollowupToolInp
     draft = save_email_draft(
         db,
         draft_id=None,
+        user_id=context.get("user_id"),
         to_email=lead.email,
         subject=f"Follow-up for {lead.lead_name}",
         body=body,
@@ -523,6 +820,133 @@ def _handle_create_lead_followup(db: Session, payload: CreateLeadFollowupToolInp
         entity_type="email_draft",
         entity_id=draft["id"],
         result_payload={"draft_id": draft["id"], "lead_id": lead.id, "body": body, "workflow": {"type": "mail.draft", "draft_id": draft["id"]}},
+    )
+
+
+def _handle_create_lead(db: Session, payload: CreateLeadToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = create_lead_from_assistant_action(db, payload=payload, context=context)
+    if result.status == "created":
+        return ToolExecutionResult(
+            tool_name="createLead",
+            title="Lead created",
+            description=result.message,
+            status="completed",
+            route=result.route,
+            entity_type="lead",
+            entity_id=str(result.lead_id) if result.lead_id is not None else None,
+                result_payload={
+                    "lead": {
+                        "id": result.lead_id,
+                        "name": result.display_name,
+                        "email": result.email,
+                        "phone": result.phone,
+                        "source": result.source,
+                        "lead_type": result.lead_type,
+                    },
+                    "workflow_summary": result.workflow_summary,
+                },
+            )
+    if result.status == "duplicate_found":
+        return ToolExecutionResult(
+            tool_name="createLead",
+            title="Existing lead found",
+            description=result.message,
+            status="completed",
+            route=result.route,
+            entity_type="lead",
+            entity_id=str(result.duplicate.lead_id) if result.duplicate and result.duplicate.lead_id is not None else None,
+            result_payload={"duplicate": result.duplicate.model_dump() if result.duplicate else {}},
+        )
+    return ToolExecutionResult(
+        tool_name="createLead",
+        title="Lead creation blocked",
+        description=result.message,
+        status="failed",
+        result_payload={},
+    )
+
+
+def _handle_update_lead(db: Session, payload: UpdateLeadToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = update_lead_fields_from_chat(db, payload=payload, context=context, raw_message=payload.lead_reference or "")
+    return ToolExecutionResult(
+        tool_name="updateLead",
+        title="Lead updated" if result.status == "completed" else "Lead update blocked",
+        description=result.message,
+        status="completed" if result.status == "completed" else "failed",
+        route=result.route,
+        entity_type="lead" if result.lead_id is not None else None,
+        entity_id=str(result.lead_id) if result.lead_id is not None else None,
+        result_payload={"changed_fields": result.changed_fields},
+    )
+
+
+def _handle_append_lead_note(db: Session, payload: AppendLeadNoteToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = append_lead_note_from_chat(db, payload=payload, context=context, raw_message=f"{payload.lead_reference or ''} {payload.note}".strip())
+    return ToolExecutionResult(
+        tool_name="appendLeadNote",
+        title="Lead note added" if result.status == "completed" else "Lead note blocked",
+        description=result.message,
+        status="completed" if result.status == "completed" else "failed",
+        route=result.route,
+        entity_type="lead" if result.lead_id is not None else None,
+        entity_id=str(result.lead_id) if result.lead_id is not None else None,
+        result_payload={"changed_fields": result.changed_fields},
+    )
+
+
+def _handle_assign_lead_owner(db: Session, payload: AssignLeadOwnerToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = assign_lead_owner_from_chat(db, payload=payload, context=context, raw_message=f"{payload.lead_reference or ''} to {payload.owner_name}".strip())
+    return ToolExecutionResult(
+        tool_name="assignLeadOwner",
+        title="Lead owner updated" if result.status == "completed" else "Lead assignment blocked",
+        description=result.message,
+        status="completed" if result.status == "completed" else "failed",
+        route=result.route,
+        entity_type="lead" if result.lead_id is not None else None,
+        entity_id=str(result.lead_id) if result.lead_id is not None else None,
+        result_payload={"changed_fields": result.changed_fields},
+    )
+
+
+def _handle_add_lead_tags(db: Session, payload: TagLeadToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = update_lead_tags_from_chat(db, payload=payload, context=context, raw_message=f"{payload.lead_reference or ''} {' '.join(payload.tags)}".strip(), remove=False)
+    return ToolExecutionResult(
+        tool_name="addLeadTags",
+        title="Lead tags updated" if result.status == "completed" else "Lead tags blocked",
+        description=result.message,
+        status="completed" if result.status == "completed" else "failed",
+        route=result.route,
+        entity_type="lead" if result.lead_id is not None else None,
+        entity_id=str(result.lead_id) if result.lead_id is not None else None,
+        result_payload={"changed_fields": result.changed_fields},
+    )
+
+
+def _handle_remove_lead_tags(db: Session, payload: TagLeadToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = update_lead_tags_from_chat(db, payload=payload, context=context, raw_message=f"{payload.lead_reference or ''} {' '.join(payload.tags)}".strip(), remove=True)
+    return ToolExecutionResult(
+        tool_name="removeLeadTags",
+        title="Lead tags updated" if result.status == "completed" else "Lead tags blocked",
+        description=result.message,
+        status="completed" if result.status == "completed" else "failed",
+        route=result.route,
+        entity_type="lead" if result.lead_id is not None else None,
+        entity_id=str(result.lead_id) if result.lead_id is not None else None,
+        result_payload={"changed_fields": result.changed_fields},
+    )
+
+
+def _handle_update_lead_stage(db: Session, payload: UpdateLeadStageToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = update_lead_stage_from_chat(db, payload=payload, context=context, raw_message=f"{payload.lead_reference or ''} {payload.stage}".strip())
+    return ToolExecutionResult(
+        tool_name="updateLeadStage",
+        title="Lead stage updated" if result.status == "completed" else "Lead stage blocked",
+        description=result.message,
+        status="completed" if result.status == "completed" else "failed",
+        route=result.route,
+        entity_type="lead" if result.lead_id is not None else None,
+        entity_id=str(result.lead_id) if result.lead_id is not None else None,
+        result_payload={"changed_fields": result.changed_fields},
     )
 
 
@@ -809,15 +1233,27 @@ def _handle_create_reminder(db: Session, payload: CreateTaskToolInput, context: 
 TOOLS: dict[str, ToolDefinition] = {
     "navigateToRoute": ToolDefinition("navigateToRoute", NavigationToolInput, _handle_navigate, False),
     "listTasks": ToolDefinition("listTasks", ListTasksToolInput, _handle_list_tasks, False),
-    "createTask": ToolDefinition("createTask", CreateTaskToolInput, _handle_create_task, True),
-    "updateTask": ToolDefinition("updateTask", UpdateTaskToolInput, _handle_update_task, True),
-    "createCalendarEvent": ToolDefinition("createCalendarEvent", CalendarEventToolInput, _handle_create_calendar_event, True),
+    "createTask": ToolDefinition("createTask", CreateTaskToolInput, _handle_create_task, False),
+    "updateTask": ToolDefinition("updateTask", UpdateTaskToolInput, _handle_update_task, False),
+    "createCalendarEvent": ToolDefinition("createCalendarEvent", CalendarEventToolInput, _handle_create_calendar_event, False),
+    "updateCalendarEvent": ToolDefinition("updateCalendarEvent", UpdateCalendarEventToolInput, _handle_update_calendar_event, False),
     "listCalendarEvents": ToolDefinition("listCalendarEvents", EmptyToolInput, _handle_list_calendar_events, False),
     "draftEmail": ToolDefinition("draftEmail", DraftEmailToolInput, _handle_draft_email, False),
     "replyToEmail": ToolDefinition("replyToEmail", DraftEmailToolInput, _handle_reply_to_email, False),
     "sendEmail": ToolDefinition("sendEmail", SendEmailToolInput, _handle_send_email, True),
-    "createReminder": ToolDefinition("createReminder", CreateTaskToolInput, _handle_create_reminder, True),
+    "sendSms": ToolDefinition("sendSms", SendSmsToolInput, _handle_send_sms, True),
+    "sendLeadMessage": ToolDefinition("sendLeadMessage", SendLeadMessageToolInput, _handle_send_lead_message, True),
+    "completeLeadTask": ToolDefinition("completeLeadTask", CompleteLeadTaskToolInput, _handle_complete_lead_task, False),
+    "rescheduleLeadEvent": ToolDefinition("rescheduleLeadEvent", RescheduleLeadEventToolInput, _handle_reschedule_lead_event, False),
+    "createReminder": ToolDefinition("createReminder", CreateTaskToolInput, _handle_create_reminder, False),
     "summarizeLead": ToolDefinition("summarizeLead", SummarizeLeadToolInput, _handle_summarize_lead, False),
+    "createLead": ToolDefinition("createLead", CreateLeadToolInput, _handle_create_lead, False),
+    "updateLead": ToolDefinition("updateLead", UpdateLeadToolInput, _handle_update_lead, False),
+    "appendLeadNote": ToolDefinition("appendLeadNote", AppendLeadNoteToolInput, _handle_append_lead_note, False),
+    "assignLeadOwner": ToolDefinition("assignLeadOwner", AssignLeadOwnerToolInput, _handle_assign_lead_owner, False),
+    "addLeadTags": ToolDefinition("addLeadTags", TagLeadToolInput, _handle_add_lead_tags, False),
+    "removeLeadTags": ToolDefinition("removeLeadTags", TagLeadToolInput, _handle_remove_lead_tags, False),
+    "updateLeadStage": ToolDefinition("updateLeadStage", UpdateLeadStageToolInput, _handle_update_lead_stage, False),
     "createLeadFollowup": ToolDefinition("createLeadFollowup", CreateLeadFollowupToolInput, _handle_create_lead_followup, False),
     "attachNoteToContact": ToolDefinition("attachNoteToContact", AttachNoteToContactToolInput, _handle_attach_note, True),
     "searchContacts": ToolDefinition("searchContacts", SearchContactsToolInput, _handle_search_contacts, False),
@@ -905,7 +1341,17 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
                 }
             } if tool_name == "sendEmail" else {})},
         )
-    return definition.handler(db, payload, context)
+    try:
+        return definition.handler(db, payload, context)
+    except Exception as e:
+        error_detail = getattr(e, "detail", str(e))
+        return ToolExecutionResult(
+            tool_name=tool_name,
+            title=f"{tool_name} failed",
+            description=str(error_detail),
+            status="failed",
+            result_payload={"error": str(error_detail)},
+        )
 
 
 def tool_manifest() -> list[dict[str, Any]]:
@@ -915,12 +1361,24 @@ def tool_manifest() -> list[dict[str, Any]]:
         "createTask": "Create a new task for a lead, listing, or pipeline item.",
         "updateTask": "Update title, due date, priority, notes, or status for a task.",
         "createCalendarEvent": "Create a calendar event in the app or connected provider.",
+        "updateCalendarEvent": "Update a calendar event timing or notes.",
         "listCalendarEvents": "List assistant-managed upcoming calendar events.",
         "draftEmail": "Create an email draft without sending it.",
         "replyToEmail": "Draft a reply email without sending it.",
         "sendEmail": "Send an email through a connected provider after confirmation.",
+        "sendSms": "Send an SMS message to a resolved CRM lead.",
+        "sendLeadMessage": "Send an SMS or email message to a resolved CRM lead.",
+        "completeLeadTask": "Mark a lead-linked task as complete.",
+        "rescheduleLeadEvent": "Move a lead-linked calendar event to a new time.",
         "createReminder": "Create a reminder task.",
         "summarizeLead": "Summarize a lead using CRM data.",
+        "createLead": "Create a CRM lead from structured contact details.",
+        "updateLead": "Update CRM lead fields such as email, phone, budget, timeline, source, or lead type.",
+        "appendLeadNote": "Append a note to a CRM lead timeline.",
+        "assignLeadOwner": "Assign or reassign a CRM lead owner within the team.",
+        "addLeadTags": "Add CRM tags to a lead.",
+        "removeLeadTags": "Remove CRM tags from a lead.",
+        "updateLeadStage": "Move a CRM lead to a new stage or status.",
         "createLeadFollowup": "Generate a follow-up draft for a lead.",
         "attachNoteToContact": "Attach a note to a lead record.",
         "searchContacts": "Search CRM contacts/leads.",

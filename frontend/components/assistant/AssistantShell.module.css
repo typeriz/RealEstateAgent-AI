@@ -139,6 +139,15 @@
   padding: 12px 14px;
 }
 
+.field select {
+  color-scheme: dark;
+}
+
+.field select option {
+  background: #1a1f29;
+  color: #f3eee7;
+}
+
 .checkboxRow {
   display: flex;
   gap: 8px;

@@ -6,12 +6,13 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import assistant, auth, automation, dashboard, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks
+from app.api.routes import assistant, auth, automation, billing, dashboard, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.schema_migrations import ensure_sqlite_legacy_columns
 from app.db.seed import seed_demo_data
 from app.middleware.csrf import CSRFMiddleware
+from app.middleware.auth_context import AuthContextMiddleware
 from app.middleware.security import RateLimitMiddleware
 from app.models import (
     AssistantAction,
@@ -26,12 +27,22 @@ from app.models import (
     Lead,
     LeadInteraction,
     LeadSequenceTemplate,
+    Team,
+    AgentUser,
+    AutomationPolicy,
+    TeamSequence,
+    ApprovalQueueItem,
+    AuditLogEntry,
+    BillingCustomer,
+    Subscription,
+    UsageRecord,
     Listing,
     MlsOpportunity,
     PipelineItem,
     Task,
 )
 from app.db.models import User
+from app.db.models import AuthSession, InviteToken
 from app.services.listing_media import STATIC_DIR, ensure_upload_dir
 from app.services.automation_worker import start_automation_worker, stop_automation_worker
 
@@ -55,6 +66,9 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(AuthContextMiddleware)
+app.add_middleware(RateLimitMiddleware, max_requests=400, window_seconds=60)
+app.add_middleware(CSRFMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
@@ -62,8 +76,6 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.add_middleware(RateLimitMiddleware, max_requests=400, window_seconds=60)
-app.add_middleware(CSRFMiddleware)
 app.mount("/uploads", StaticFiles(directory=STATIC_DIR / "uploads"), name="uploads")
 
 app.include_router(health.router, prefix="/api")
@@ -75,6 +87,7 @@ app.include_router(investments.router, prefix="/api")
 app.include_router(history.router, prefix="/api")
 app.include_router(integrations.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
+app.include_router(billing.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(notifications.router, prefix="/api")
 app.include_router(tasks.router, prefix="/api")
@@ -83,11 +96,7 @@ app.include_router(proactive.router, prefix="/api")
 app.include_router(recommendations.router, prefix="/api")
 app.include_router(saved_views.router, prefix="/api")
 app.include_router(automation.router, prefix="/api")
-
-Base.metadata.create_all(bind=engine)
-ensure_sqlite_legacy_columns(engine)
-with SessionLocal() as db:
-    seed_demo_data(db)
+app.include_router(team.router, prefix="/api")
 
 
 @app.get("/")

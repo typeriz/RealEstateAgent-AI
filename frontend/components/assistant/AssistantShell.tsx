@@ -19,6 +19,39 @@ import type {
 import styles from './AssistantShell.module.css';
 
 const STORAGE_KEY = 'assistant-session-id';
+const ALLOWED_PROVIDER_IDS = new Set(['openrouter', 'ollama', 'fallback']);
+const OPENROUTER_DEFAULT_MODEL = 'qwen/qwen3-next-80b-a3b-instruct:free';
+const FALLBACK_DEFAULT_MODEL = 'deterministic-fallback';
+const OPENROUTER_FREE_MODELS = [
+  { value: 'qwen/qwen3-next-80b-a3b-instruct:free', label: 'Qwen 3 Next 80B (free)' },
+  { value: 'openrouter/free', label: 'OpenRouter Free Router' },
+  { value: 'openai/gpt-oss-20b:free', label: 'OpenAI GPT-OSS 20B (free)' },
+  { value: 'openai/gpt-oss-120b:free', label: 'OpenAI GPT-OSS 120B (free)' },
+] as const;
+
+function buildVisibleProviders(providerStatus: AssistantProviderStatus | null, preferredProvider?: string | null) {
+  if (!providerStatus) return [];
+  const filtered = providerStatus.providers.filter((provider) => ALLOWED_PROVIDER_IDS.has(provider.id));
+  if (!filtered.some((provider) => provider.id === 'openrouter')) {
+    return [
+      {
+        id: 'openrouter',
+        label: 'OpenRouter',
+        configured: true,
+        healthy: true,
+        selected: (preferredProvider ?? providerStatus.selected_provider) === 'openrouter',
+        model: providerStatus.selected_model || OPENROUTER_DEFAULT_MODEL,
+        capabilities: {
+          supports_streaming: true,
+          supports_json_mode: true,
+          supports_native_tool_calling: true,
+        },
+      },
+      ...filtered,
+    ];
+  }
+  return filtered;
+}
 
 function formatCurrency(value: unknown) {
   const amount = typeof value === 'number' ? value : Number(value);
@@ -96,6 +129,7 @@ function actionOpenLabel(action: AssistantActionCard) {
   if (action.route?.startsWith('/mail')) return 'Open Mail';
   if (action.route?.startsWith('/calendar')) return 'Open Calendar';
   if (action.route?.startsWith('/tasks')) return 'Open Tasks';
+  if (action.route?.startsWith('/leads')) return 'Open Lead';
   if (action.route?.startsWith('/workspace')) return 'Open in Workspace';
   return 'Open';
 }
@@ -136,6 +170,7 @@ export default function AssistantShell() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const messagesRef = useRef<HTMLDivElement | null>(null);
+  const visibleProviders = buildVisibleProviders(providerStatus, preferences?.preferred_provider);
 
   async function ensureSession() {
     const existingId = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null;
@@ -483,8 +518,27 @@ export default function AssistantShell() {
             </label>
             <label className={styles.field}>
               <span>Provider</span>
-              <select value={preferences.preferred_provider ?? providerStatus.selected_provider} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_provider: event.target.value } : current)}>
-                {providerStatus.providers.map((provider) => (
+              <select
+                value={
+                  ALLOWED_PROVIDER_IDS.has(preferences.preferred_provider ?? '')
+                    ? (preferences.preferred_provider ?? providerStatus.selected_provider)
+                    : (visibleProviders[0]?.id ?? 'openrouter')
+                }
+                onChange={(event) =>
+                  setPreferences((current) => {
+                    if (!current) return current;
+                    const nextProvider = event.target.value;
+                    const nextModel =
+                      nextProvider === 'openrouter'
+                        ? OPENROUTER_DEFAULT_MODEL
+                        : nextProvider === 'fallback'
+                          ? FALLBACK_DEFAULT_MODEL
+                          : current.preferred_model;
+                    return { ...current, preferred_provider: nextProvider, preferred_model: nextModel };
+                  })
+                }
+              >
+                {visibleProviders.map((provider) => (
                   <option key={provider.id} value={provider.id}>
                     {provider.label}{provider.configured ? '' : ' (unconfigured)'}
                   </option>
@@ -493,7 +547,20 @@ export default function AssistantShell() {
             </label>
             <label className={styles.field}>
               <span>Model</span>
-              <input value={preferences.preferred_model ?? providerStatus.selected_model} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)} />
+              {(preferences.preferred_provider ?? providerStatus.selected_provider) === 'openrouter' ? (
+                <select
+                  value={preferences.preferred_model ?? providerStatus.selected_model}
+                  onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)}
+                >
+                  {OPENROUTER_FREE_MODELS.map((model) => (
+                    <option key={model.value} value={model.value}>
+                      {model.label}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input value={preferences.preferred_model ?? providerStatus.selected_model} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)} />
+              )}
             </label>
             <label className={styles.field}>
               <span>Tone</span>

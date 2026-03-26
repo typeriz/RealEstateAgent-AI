@@ -11,6 +11,7 @@ class AssistantSession(Base):
 
     id = Column(String(64), primary_key=True, index=True)
     user_id = Column(Integer, nullable=True, index=True)
+    team_id = Column(Integer, nullable=True, index=True)
     title = Column(String(255), nullable=True)
     route = Column(String(255), nullable=True)
     entity_context = Column(JSON, default=dict)

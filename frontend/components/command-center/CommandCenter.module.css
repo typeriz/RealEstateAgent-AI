@@ -132,6 +132,19 @@
   color: var(--text-1);
 }
 
+.settingsField select,
+.threadLabelSelect,
+.select {
+  color-scheme: dark;
+}
+
+.settingsField select option,
+.threadLabelSelect option,
+.select option {
+  background: #1a1f29;
+  color: #f3eee7;
+}
+
 .primaryAction,
 .secondaryAction,
 .ghostButton,
@@ -817,13 +830,38 @@
   overflow: hidden;
 }
 
+.contextDetails {
+  border: 1px solid var(--border-1);
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+}
+
+.contextSummary {
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  padding: 14px 16px;
+  cursor: pointer;
+}
+
+.contextSummary::-webkit-details-marker {
+  display: none;
+}
+
+.contextDetailsBody {
+  display: grid;
+  gap: 12px;
+  padding: 0 16px 16px;
+ }
+
 .contextMemoryCard {
   display: grid;
   gap: 12px;
-  padding: 16px;
-  border-radius: 22px;
-  border: 1px solid var(--border-1);
-  background: var(--surface-2);
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .contextMemoryHeader {
@@ -835,7 +873,7 @@
 
 .contextMemoryGrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -862,10 +900,9 @@
 }
 
 .proactiveFeed {
-  padding: 16px;
-  border-radius: 22px;
-  border: 1px solid color-mix(in srgb, var(--accent-solid) 22%, var(--border-1));
-  background: color-mix(in srgb, var(--accent-solid) 6%, var(--surface-2));
+  padding: 0;
+  border: 0;
+  background: transparent;
 }
 
 .proactiveFeedTop,

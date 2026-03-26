@@ -11,9 +11,11 @@ from app.db.lead_interactions_dao import create_lead_interaction, get_interactio
 from app.db.leads_dao import get_all_leads, get_lead_by_id
 from app.models.lead import Lead
 from app.schemas.generated_messages import GeneratedMessageResponse
+from app.services.billing import METRIC_AUTO_MESSAGES, track_usage_and_enforce_limit
 from app.services.lead_conversion import LeadConversionSnapshot, persist_conversion_snapshot
 from app.services.lead_sequences import build_sequence_state, get_sequence_template
 from app.services.sms_integrations import sms_provider_status, sync_sms_timeline
+from app.services.team_control import append_audit_log, get_team, resolve_automation_preferences_for_lead, resolve_approval_queue_item, upsert_approval_queue_item
 
 
 SAFE_AUTOMATION_KINDS = {"first_response", "follow_up", "nurture", "appointment_booking", "check_in", "reactivation"}
@@ -104,6 +106,15 @@ def evaluate_auto_send_guardrails(
     if draft.channel == "text" and mode == "safe_auto_send" and not provider_ready:
         reasons.append("provider_not_ready")
     if draft.template and draft.template not in SAFE_AUTOMATION_KINDS:
+        reasons.append("unsupported_strategy")
+    for keyword in prefs.get("restricted_keywords", []):
+        if keyword and keyword.lower() in (draft.body or "").lower():
+            reasons.append("restricted_keyword")
+            break
+    if bool(prefs.get("require_approval_for_all_auto_send", False)):
+        reasons.append("team_policy_review")
+    allowed_types = {str(item) for item in prefs.get("allowed_auto_send_message_types", [])}
+    if draft.template and allowed_types and draft.template not in allowed_types:
         reasons.append("unsupported_strategy")
 
     if "opt_out_detected" in reasons:
@@ -213,6 +224,16 @@ def update_lead_automation_state(
         sequence["mode"] = None
     lead.follow_up_sequence = sequence
     persist_after_automation_update(db, lead)
+    team = get_team(db)
+    append_audit_log(
+        db,
+        team_id=team.id,
+        lead_id=lead.id,
+        assigned_agent_id=lead.assigned_agent_id,
+        event_type="automation_state_updated",
+        summary=f"Automation state updated for {lead.lead_name}.",
+        payload={"enabled": enabled, "force_manual": force_manual, "require_review": require_review, "automation_mode": automation_mode},
+    )
     return lead
 
 
@@ -259,6 +280,8 @@ def resolve_review_queue_item(
     elif action == "approve_send":
         channel = str(target.get("channel") or "email")
         body = str(target.get("body") or "")
+        if lead.team_id:
+            track_usage_and_enforce_limit(db, lead.team_id, METRIC_AUTO_MESSAGES)
         if channel == "text" and lead.phone:
             sync_sms_timeline(db, lead_id=lead.id, direction="outbound", to_phone=lead.phone, body=body, provider=provider, metadata={"automation": True, "approved_by_agent": True, "draft_id": draft_id})
         else:
@@ -300,6 +323,8 @@ def resolve_review_queue_item(
     target["metadata"] = metadata
     lead.followup_drafts = drafts
     lead.follow_up_sequence = sequence
+    team = get_team(db)
+    resolve_approval_queue_item(db, lead_id, draft_id, action="approve" if action == "approve_send" else "reject" if action == "discard" else "pause", resolver_name="Broker")
     append_automation_event(
         event_type="review-queue-action",
         title="Automation review item updated",
@@ -308,6 +333,16 @@ def resolve_review_queue_item(
         related_entity_id=lead.id,
         action_path=f"/leads/{lead.id}",
         metadata={"draft_id": draft_id, "action": action},
+    )
+    append_audit_log(
+        db,
+        team_id=team.id,
+        lead_id=lead.id,
+        assigned_agent_id=lead.assigned_agent_id,
+        event_type="approval_decision",
+        decision=action,
+        summary=f"Review queue action {action} for {lead.lead_name}.",
+        payload={"draft_id": draft_id},
     )
     snapshot = persist_after_automation_update(db, lead)
     return {"lead": lead, "snapshot": snapshot, "draft": target}

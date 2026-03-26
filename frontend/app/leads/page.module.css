@@ -65,7 +65,7 @@
 
 .heroStats {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -118,7 +118,7 @@
 
 .shell {
   display: grid;
-  grid-template-columns: minmax(280px, 0.88fr) minmax(0, 1.35fr) minmax(280px, 0.82fr);
+  grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.5fr) minmax(260px, 0.74fr);
   gap: 18px;
   align-items: start;
 }
@@ -137,6 +137,7 @@
 .intelligenceRail {
   display: grid;
   gap: 14px;
+  align-content: start;
 }
 
 .panelHeader,
@@ -270,6 +271,22 @@
 
 .summaryGrid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.disclosure {
+  display: grid;
+  gap: 12px;
+}
+
+.disclosureSummary {
+  list-style: none;
+  cursor: pointer;
+  color: var(--text-2);
+  font-weight: 700;
+}
+
+.disclosureSummary::-webkit-details-marker {
+  display: none;
 }
 
 .summaryTile,
@@ -526,7 +543,8 @@
 }
 
 .summaryCardPrimary,
-.nextActionBar {
+.nextActionBar,
+.focusCard {
   border-radius: 18px;
   background: var(--surface-2);
   border: 1px solid var(--border-1);
@@ -536,6 +554,31 @@
 .summaryCardPrimary {
   display: grid;
   gap: 8px;
+}
+
+.focusCard {
+  display: grid;
+  gap: 10px;
+}
+
+.focusHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.focusEyebrow {
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.68rem;
+}
+
+.focusTitle {
+  font-size: 1.04rem;
+  line-height: 1.45;
 }
 
 .summaryText {
@@ -687,7 +730,7 @@
 
 @media (max-width: 1500px) {
   .shell {
-    grid-template-columns: minmax(260px, 0.9fr) minmax(0, 1.3fr);
+    grid-template-columns: minmax(250px, 0.82fr) minmax(0, 1.35fr);
   }
 
   .intelligenceRail {
@@ -711,7 +754,6 @@
   }
 
   .heroStats,
-  .threadSummary,
   .intelligenceRail,
   .formGrid,
   .summaryGrid,

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_current_user
 from app.core.database import get_db
 from app.db import create_task, delete_task, get_all_tasks, get_task_by_id, update_task
 from app.db.notification_state import dismiss_notification, mark_notification_read
@@ -100,11 +101,13 @@ def list_tasks(
     related_entity_type: str | None = Query(default=None),
     related_entity_id: int | None = Query(default=None),
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
-    leads = db.query(Lead).order_by(Lead.created_at.desc()).all()
-    tasks = get_all_tasks(db)
+    leads = db.query(Lead).filter(Lead.team_id == current_user.team_id).order_by(Lead.created_at.desc()).all()
+    task_owner_filter = current_user.id if current_user.role == "agent" else None
+    tasks = get_all_tasks(db, team_id=current_user.team_id, owner_user_id=task_owner_filter)
     ensure_lead_sla_tasks(db=db, leads=leads, tasks=tasks)
-    tasks = get_all_tasks(db)
+    tasks = get_all_tasks(db, team_id=current_user.team_id, owner_user_id=task_owner_filter)
     now = datetime.now()
     filtered = []
     for task in tasks:
@@ -123,26 +126,33 @@ def list_tasks(
 
 
 @router.post("/", response_model=TaskResponse)
-def create_task_route(request: TaskCreateRequest, db: Session = Depends(get_db)):
-    task = create_task(db, request.model_dump())
+def create_task_route(request: TaskCreateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    payload = request.model_dump()
+    payload["team_id"] = current_user.team_id
+    payload["owner_user_id"] = payload.get("owner_user_id") or current_user.id
+    task = create_task(db, payload)
     return _serialize_task(task)
 
 
 @router.get("/{task_id}", response_model=TaskResponse)
-def get_task_route(task_id: int, db: Session = Depends(get_db)):
-    task = get_task_by_id(db, task_id)
+def get_task_route(task_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    task = get_task_by_id(db, task_id, team_id=current_user.team_id)
     if task is None:
         raise HTTPException(status_code=404, detail="Task not found")
+    if current_user.role == "agent" and task.owner_user_id not in {None, current_user.id}:
+        raise HTTPException(status_code=403, detail="Task not found")
     if task.status != "completed":
         _sync_task_origin_state(task, reopen=False)
     return _serialize_task(task)
 
 
 @router.put("/{task_id}", response_model=TaskResponse)
-def update_task_route(task_id: int, request: TaskUpdateRequest, db: Session = Depends(get_db)):
-    existing_task = get_task_by_id(db, task_id)
+def update_task_route(task_id: int, request: TaskUpdateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    existing_task = get_task_by_id(db, task_id, team_id=current_user.team_id)
     if existing_task is None:
         raise HTTPException(status_code=404, detail="Task not found")
+    if current_user.role == "agent" and existing_task.owner_user_id not in {None, current_user.id}:
+        raise HTTPException(status_code=403, detail="Task not found")
     previous_status = existing_task.status
 
     task = update_task(db, task_id, request.model_dump(exclude_none=True))
@@ -156,11 +166,13 @@ def update_task_route(task_id: int, request: TaskUpdateRequest, db: Session = De
 
 
 @router.post("/batch-update", response_model=list[TaskResponse])
-def batch_update_tasks_route(request: TaskBatchUpdateRequest, db: Session = Depends(get_db)):
+def batch_update_tasks_route(request: TaskBatchUpdateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     updated = []
     for task_id in request.task_ids:
-        existing = get_task_by_id(db, task_id)
+        existing = get_task_by_id(db, task_id, team_id=current_user.team_id)
         if existing is None:
+            continue
+        if current_user.role == "agent" and existing.owner_user_id not in {None, current_user.id}:
             continue
         previous_status = existing.status
         update_data: dict[str, object] = {}
@@ -184,7 +196,12 @@ def batch_update_tasks_route(request: TaskBatchUpdateRequest, db: Session = Depe
 
 
 @router.delete("/{task_id}")
-def delete_task_route(task_id: int, db: Session = Depends(get_db)):
+def delete_task_route(task_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    task = get_task_by_id(db, task_id, team_id=current_user.team_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="Task not found")
+    if current_user.role == "agent" and task.owner_user_id not in {None, current_user.id}:
+        raise HTTPException(status_code=403, detail="Task not found")
     if not delete_task(db, task_id):
         raise HTTPException(status_code=404, detail="Task not found")
     return {"ok": True}

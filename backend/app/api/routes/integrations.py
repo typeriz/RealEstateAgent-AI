@@ -7,6 +7,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_current_user
 from app.core.database import get_db
 from app.schemas.integrations import (
     CalendarEventCreateRequest,
@@ -55,8 +56,8 @@ ProviderName = Literal["gmail", "outlook"]
 
 
 @router.get("/mail", response_model=MailIntegrationSummaryResponse)
-def get_mail_integrations(db: Session = Depends(get_db)) -> MailIntegrationSummaryResponse:
-    providers = [MailProviderResponse(**item) for item in list_provider_statuses(db)]
+def get_mail_integrations(db: Session = Depends(get_db), current_user=Depends(require_current_user)) -> MailIntegrationSummaryResponse:
+    providers = [MailProviderResponse(**item) for item in list_provider_statuses(db, user_id=current_user.id)]
     callback_ready = any(item.configured for item in providers)
     return MailIntegrationSummaryResponse(
         providers=providers,
@@ -100,8 +101,9 @@ def get_mail_messages(
     provider: ProviderName | None = Query(default=None),
     limit: int = Query(default=12, ge=1, le=25),
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
-    payload = fetch_messages(db, provider=provider, limit=limit)
+    payload = fetch_messages(db, provider=provider, limit=limit, user_id=current_user.id)
     messages = [
         {
             "id": item.get("id"),
@@ -121,23 +123,25 @@ def get_mail_messages(
 def get_mail_drafts(
     limit: int = Query(default=20, ge=1, le=50),
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
-    return MailDraftListResponse(drafts=[MailDraftResponse(**item) for item in list_email_drafts(db, limit=limit)])
+    return MailDraftListResponse(drafts=[MailDraftResponse(**item) for item in list_email_drafts(db, limit=limit, user_id=current_user.id)])
 
 
 @router.get("/mail/drafts/{draft_id}", response_model=MailDraftResponse)
-def get_mail_draft(draft_id: str, db: Session = Depends(get_db)):
-    draft = get_email_draft(db, draft_id)
+def get_mail_draft(draft_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    draft = get_email_draft(db, draft_id, user_id=current_user.id)
     if draft is None:
         raise HTTPException(status_code=404, detail="Draft not found")
     return MailDraftResponse(**serialize_email_draft(draft))
 
 
 @router.post("/mail/drafts", response_model=MailDraftResponse)
-def upsert_mail_draft(request: MailDraftRequest, db: Session = Depends(get_db)):
+def upsert_mail_draft(request: MailDraftRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     payload = save_email_draft(
         db,
         draft_id=request.draft_id,
+        user_id=current_user.id,
         to_email=request.to_email,
         subject=request.subject,
         body=request.body,
@@ -149,8 +153,8 @@ def upsert_mail_draft(request: MailDraftRequest, db: Session = Depends(get_db)):
 
 
 @router.post("/mail/drafts/{draft_id}/send", response_model=MailSendResponse)
-def send_mail_draft(draft_id: str, provider: ProviderName | None = Query(default=None), db: Session = Depends(get_db)):
-    payload = send_email_draft(db, draft_id, provider=provider)
+def send_mail_draft(draft_id: str, provider: ProviderName | None = Query(default=None), db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    payload = send_email_draft(db, draft_id, provider=provider, user_id=current_user.id)
     return MailSendResponse(draft=MailDraftResponse(**payload["draft"]), provider=payload["provider"], account_email=payload.get("account_email"), external_id=payload.get("external_id"), web_link=payload.get("web_link"))
 
 
@@ -238,13 +242,14 @@ def get_calendar_events(
     provider: ProviderName | None = Query(default=None),
     limit: int = Query(default=10, ge=1, le=25),
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
-    payload = fetch_calendar_events(db, provider=provider, limit=limit)
+    payload = fetch_calendar_events(db, provider=provider, limit=limit, user_id=current_user.id, team_id=current_user.team_id)
     return CalendarEventsResponse(provider=payload.get("provider"), account_email=payload.get("account_email"), events=payload["events"])
 
 
 @router.post("/calendar/events", response_model=CalendarEventCreateResponse)
-def create_integration_calendar_event(request: CalendarEventCreateRequest, provider: ProviderName | None = Query(default=None), db: Session = Depends(get_db)):
+def create_integration_calendar_event(request: CalendarEventCreateRequest, provider: ProviderName | None = Query(default=None), db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     starts_at = datetime.fromisoformat(request.starts_at.replace("Z", "+00:00"))
     ends_at = datetime.fromisoformat(request.ends_at.replace("Z", "+00:00")) if request.ends_at else None
     payload = create_calendar_event(
@@ -255,12 +260,14 @@ def create_integration_calendar_event(request: CalendarEventCreateRequest, provi
         description=request.description,
         location=request.location,
         provider=provider,
+        user_id=current_user.id,
+        team_id=current_user.team_id,
     )
     return CalendarEventCreateResponse(provider=payload["provider"], account_email=payload.get("account_email"), event=payload["event"])
 
 
 @router.get("/sms", response_model=SmsIntegrationSummaryResponse)
-def get_sms_integrations():
+def get_sms_integrations(current_user=Depends(require_current_user)):
     payload = sms_provider_status()
     return SmsIntegrationSummaryResponse(
         selected_provider=payload["selected_provider"],
@@ -270,7 +277,7 @@ def get_sms_integrations():
 
 
 @router.post("/sms/send", response_model=SmsSendResponse)
-def send_sms(request: SmsSendRequest, db: Session = Depends(get_db)):
+def send_sms(request: SmsSendRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     if request.lead_id is not None:
         payload = sync_sms_timeline(
             db,

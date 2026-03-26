@@ -28,6 +28,7 @@ function openLabel(action: AssistantActionCard) {
   if (action.route?.startsWith('/mail')) return 'Open Mail';
   if (action.route?.startsWith('/calendar')) return 'Open Calendar';
   if (action.route?.startsWith('/tasks')) return 'Open Tasks';
+  if (action.route?.startsWith('/leads')) return 'Open Lead';
   if (action.route?.startsWith('/workspace')) return 'Open Workspace';
   return 'Open';
 }
@@ -50,6 +51,7 @@ function actionFamily(action: AssistantActionCard) {
 
 function actionSummary(action: AssistantActionCard) {
   const payload = action.result_payload || {};
+  const leadPayload = payload.lead as { name?: string; email?: string; phone?: string } | undefined;
   if (action.tool_name === 'createTask') {
     return payload.title ? `Task ready: ${String(payload.title)}` : 'Task workflow prepared.';
   }
@@ -62,6 +64,39 @@ function actionSummary(action: AssistantActionCard) {
   if (action.tool_name === 'navigateToRoute') {
     return action.route ? `Opening ${action.route}` : 'Navigation prepared.';
   }
+  if (action.tool_name === 'createLead') {
+    return leadPayload?.name ? `CRM lead: ${String(leadPayload.name)}` : 'Lead workflow prepared.';
+  }
+  if (action.tool_name === 'updateLead') {
+    return 'Lead fields updated.';
+  }
+  if (action.tool_name === 'appendLeadNote') {
+    return 'Lead note added.';
+  }
+  if (action.tool_name === 'assignLeadOwner') {
+    return 'Lead owner updated.';
+  }
+  if (action.tool_name === 'addLeadTags' || action.tool_name === 'removeLeadTags') {
+    return 'Lead tags updated.';
+  }
+  if (action.tool_name === 'updateLeadStage') {
+    return 'Lead stage updated.';
+  }
+  if (action.tool_name === 'createReminder' || action.tool_name === 'createTask') {
+    return payload.title ? `Task created: ${String(payload.title)}` : 'Task created.';
+  }
+  if (action.tool_name === 'completeLeadTask') {
+    return 'Lead task completed.';
+  }
+  if (action.tool_name === 'createCalendarEvent') {
+    return payload.starts_at ? `Event scheduled for ${String(payload.starts_at)}` : 'Calendar event created.';
+  }
+  if (action.tool_name === 'updateCalendarEvent' || action.tool_name === 'rescheduleLeadEvent') {
+    return 'Calendar event updated.';
+  }
+  if (action.tool_name === 'sendSms' || action.tool_name === 'sendLeadMessage') {
+    return typeof payload.channel === 'string' ? `${String(payload.channel).toUpperCase()} message sent.` : 'Lead message sent.';
+  }
   if (action.tool_name === 'createProposalSpreadsheet' || action.tool_name === 'sendProposalEmail') {
     return payload.variant ? `Proposal variant: ${String(payload.variant)}` : 'Proposal materials prepared.';
   }
@@ -70,6 +105,7 @@ function actionSummary(action: AssistantActionCard) {
 
 function actionMetadata(action: AssistantActionCard) {
   const payload = action.result_payload || {};
+  const leadPayload = payload.lead as { name?: string; email?: string; phone?: string } | undefined;
   const items: string[] = [];
   if (action.entity_type && action.entity_id) {
     items.push(`${action.entity_type} ${action.entity_id}`);
@@ -82,6 +118,12 @@ function actionMetadata(action: AssistantActionCard) {
   }
   if (typeof payload.recipient_email === 'string') {
     items.push(payload.recipient_email);
+  }
+  if (typeof leadPayload?.email === 'string') {
+    items.push(leadPayload.email);
+  }
+  if (typeof leadPayload?.phone === 'string') {
+    items.push(leadPayload.phone);
   }
   if (typeof payload.variant === 'string' && !items.includes(payload.variant)) {
     items.push(payload.variant);

@@ -1,7 +1,5 @@
-import Navigation from '../components/Navigation';
-import AssistantShell from '../components/assistant/AssistantShell';
-import SystemChrome from '../components/SystemChrome';
-import WorkflowOverlay from '../components/system/WorkflowOverlay';
+import AuthShell from '../components/auth/AuthShell';
+import { AuthProvider } from '../components/auth/AuthProvider';
 import { ThemeProvider } from '../components/ThemeProvider';
 import { Manrope } from 'next/font/google';
 import './globals.css';
@@ -22,13 +20,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" data-theme="dark" suppressHydrationWarning>
       <body className={styles.body} style={{ fontFamily: manrope.style.fontFamily }}>
         <ThemeProvider>
-          <Navigation />
-          <div className={styles.frame}>
-            <SystemChrome />
-            {children}
-          </div>
-          <WorkflowOverlay />
-          <AssistantShell />
+          <AuthProvider>
+            <AuthShell>{children}</AuthShell>
+          </AuthProvider>
         </ThemeProvider>
       </body>
     </html>

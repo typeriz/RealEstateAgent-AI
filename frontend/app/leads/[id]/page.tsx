@@ -39,6 +39,9 @@ export default function LeadDetailPage({ params }: { params: Params }) {
   const [leadTaskTitle, setLeadTaskTitle] = useState('');
   const [leadTaskNotes, setLeadTaskNotes] = useState('');
   const [leadTaskPriority, setLeadTaskPriority] = useState<'low' | 'medium' | 'high'>('medium');
+  const [messageChannel, setMessageChannel] = useState<'sms' | 'email'>('sms');
+  const [messageSubject, setMessageSubject] = useState('');
+  const [messageBody, setMessageBody] = useState('');
   const [tone, setTone] = useState<Tone>('warm');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -131,6 +134,8 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     );
     setLeadTaskTitle(`Follow up with ${leadDetail.name}`);
     setLeadTaskNotes(leadDetail.next_best_action || 'Reach out and confirm the next step.');
+    setMessageSubject(`Follow-up for ${leadDetail.name}`);
+    setMessageBody(`Hi ${leadDetail.name},\n\nI wanted to follow up and share the next step.\n`);
   }
 
   useEffect(() => {
@@ -292,6 +297,25 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       notifySuccess('AI follow-up generated.');
     } catch (draftError) {
       notifyError(draftError instanceof Error ? draftError.message : 'Unable to generate follow-up.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function sendLeadCommunication() {
+    if (!lead || !messageBody.trim()) return;
+    setSaving(true);
+    try {
+      await sendJson(`/leads/${lead.id}/messages/send`, {
+        channel: messageChannel,
+        subject: messageChannel === 'email' ? messageSubject : null,
+        body: messageBody.trim(),
+      });
+      await loadLead();
+      notifySuccess(messageChannel === 'sms' ? 'Text message sent.' : 'Email sent.');
+      setMessageBody(`Hi ${lead.name},\n\n`);
+    } catch (messageError) {
+      notifyError(messageError instanceof Error ? messageError.message : 'Unable to send message.');
     } finally {
       setSaving(false);
     }
@@ -697,6 +721,43 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                 disabled={saving || !leadTaskTitle.trim()}
               >
                 Add Task
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <section className={styles.panel}>
+          <div className={styles.sectionHeader}>
+            <h2>Outbound Message</h2>
+            <span>{messageChannel === 'sms' ? 'SMS' : 'Email'}</span>
+          </div>
+          <div className={styles.timelineComposer}>
+            <div className={styles.actions}>
+              <select className={styles.select} value={messageChannel} onChange={(event) => setMessageChannel(event.target.value as 'sms' | 'email')}>
+                <option value="sms">sms</option>
+                <option value="email">email</option>
+              </select>
+              <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(`Send ${lead.name} a ${messageChannel === 'sms' ? 'text' : 'follow-up email'} about the next step.`)}>
+                Open in Assistant
+              </button>
+            </div>
+            {messageChannel === 'email' ? (
+              <input
+                className={styles.input}
+                value={messageSubject}
+                onChange={(event) => setMessageSubject(event.target.value)}
+                placeholder="Email subject"
+              />
+            ) : null}
+            <textarea
+              className={styles.textarea}
+              value={messageBody}
+              onChange={(event) => setMessageBody(event.target.value)}
+              placeholder={messageChannel === 'sms' ? 'Type a text message to this lead.' : 'Type an email to this lead.'}
+            />
+            <div className={styles.actions}>
+              <button type="button" className={styles.primaryAction} onClick={sendLeadCommunication} disabled={saving || !messageBody.trim()}>
+                Send {messageChannel === 'sms' ? 'SMS' : 'Email'}
               </button>
             </div>
           </div>

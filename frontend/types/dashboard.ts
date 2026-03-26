@@ -713,3 +713,203 @@ export interface AutomationReviewQueueItem {
   safety_decision: string;
   action_path: string;
 }
+
+export type TeamRole = 'admin' | 'team_lead' | 'agent';
+
+export interface TeamAgentAutomationSettings {
+  inherited: boolean;
+  effective_mode: AutomationMode;
+  policy_override: Record<string, unknown>;
+}
+
+export interface TeamAgent {
+  id: number;
+  team_id: number;
+  name: string;
+  email: string;
+  role: TeamRole;
+  is_active: boolean;
+  leads_assigned: number;
+  response_time_hours: number;
+  reply_rate: number;
+  conversion_rate: number;
+  appointments_booked: number;
+  pipeline_value: number;
+  automation_settings: TeamAgentAutomationSettings;
+}
+
+export interface TeamPolicy {
+  team_id: number;
+  name: string;
+  allowed_automation_mode: AutomationMode;
+  max_unanswered_messages: number;
+  allowed_auto_send_message_types: string[];
+  require_approval_for_all_auto_send: boolean;
+  require_approval_for_risky_messages: boolean;
+  allowed_send_window_start: string;
+  allowed_send_window_end: string;
+  frequency_limit_per_day: number;
+  sequence_limit_per_lead: number;
+  enforce_opt_out_handling: boolean;
+  restricted_keywords: string[];
+  allow_agent_override: boolean;
+  safe_auto_send_enabled: boolean;
+  updated_at?: string | null;
+}
+
+export interface TeamSequence {
+  id: string;
+  template_id: string;
+  name: string;
+  description?: string | null;
+  enforced: boolean;
+  assignment_rule?: string | null;
+  default_channel: 'email' | 'text';
+  default_tone: 'professional' | 'friendly' | 'urgent' | 'luxury';
+  pause_on_reply: boolean;
+  stages: Array<{ label?: string; delay_hours?: number }>;
+}
+
+export interface BrokerApprovalQueueItem {
+  id: string;
+  lead_id: number;
+  lead_name: string;
+  assigned_agent_name?: string | null;
+  assigned_agent_id?: number | null;
+  draft_id: string;
+  status: string;
+  priority: string;
+  review_reason: string;
+  message_preview: string;
+  created_at?: string | null;
+  action_path: string;
+}
+
+export interface LeadOwnershipItem {
+  lead_id: number;
+  lead_name: string;
+  stage: string;
+  heat_score: string;
+  assigned_agent_id?: number | null;
+  assigned_agent_name?: string | null;
+  assigned_agent_email?: string | null;
+  broker_visibility: string;
+  action_path: string;
+}
+
+export interface TeamAuditLogEntry {
+  id: string;
+  team_id: number;
+  lead_id?: number | null;
+  assigned_agent_id?: number | null;
+  event_type: string;
+  decision?: string | null;
+  summary: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface TeamPerformanceSummary {
+  total_leads: number;
+  hot_leads: number;
+  pending_review: number;
+  avg_response_time_hours: number;
+  team_reply_rate: number;
+  team_conversion_rate: number;
+  appointments_booked: number;
+  pipeline_value: number;
+  automation_sent: number;
+  automation_reviewed: number;
+}
+
+export interface TeamTrendPoint {
+  label: string;
+  value: number;
+}
+
+export interface TeamControlCenter {
+  team_id: number;
+  team_name: string;
+  acting_as: TeamAgent;
+  can_manage_team: boolean;
+  performance: TeamPerformanceSummary;
+  leaderboard: TeamAgent[];
+  policy: TeamPolicy;
+  approval_queue: BrokerApprovalQueueItem[];
+  lead_ownership: LeadOwnershipItem[];
+  sequences: TeamSequence[];
+  audit_log: TeamAuditLogEntry[];
+  team_trends: TeamTrendPoint[];
+}
+
+export type BillingPlanType = 'free' | 'pro' | 'power_agent' | 'team_broker';
+
+export interface BillingPlan {
+  plan_type: BillingPlanType;
+  label: string;
+  description: string;
+  price_label: string;
+  seat_price_label?: string | null;
+  team_plan: boolean;
+  features: string[];
+  limits: Record<string, number | null>;
+  highlighted: boolean;
+  current: boolean;
+}
+
+export interface BillingUsageMeter {
+  metric_key: string;
+  label: string;
+  used: number;
+  limit?: number | null;
+  remaining?: number | null;
+  percent_used?: number | null;
+  status: 'ok' | 'warning' | 'blocked' | 'unlimited';
+}
+
+export interface BillingInvoice {
+  id: string;
+  amount_paid: number;
+  currency: string;
+  status: string;
+  hosted_invoice_url?: string | null;
+  invoice_pdf?: string | null;
+  created_at?: string | null;
+}
+
+export interface BillingFeatureAccess {
+  ai_assistant: boolean;
+  smart_drafts: boolean;
+  reply_suggestions: boolean;
+  proactive_assistant: boolean;
+  automation_center: boolean;
+  automation_execution: boolean;
+  sequences: boolean;
+  team_control: boolean;
+  approvals: boolean;
+}
+
+export interface BillingSubscription {
+  plan_type: BillingPlanType;
+  plan_label: string;
+  status: string;
+  billing_interval: string;
+  seat_count: number;
+  next_billing_date?: string | null;
+  cancel_at_period_end: boolean;
+  stripe_customer_id?: string | null;
+  stripe_subscription_id?: string | null;
+  stripe_configured: boolean;
+  checkout_enabled: boolean;
+  portal_enabled: boolean;
+}
+
+export interface BillingOverview {
+  team_id: number;
+  team_name: string;
+  subscription: BillingSubscription;
+  feature_access: BillingFeatureAccess;
+  usage: BillingUsageMeter[];
+  plans: BillingPlan[];
+  invoices: BillingInvoice[];
+}

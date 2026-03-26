@@ -14,6 +14,8 @@ RelatedEntityType = Literal["listing", "lead", "pipeline"]
 
 
 class TaskBase(BaseModel):
+    team_id: int | None = None
+    owner_user_id: int | None = None
     title: str = Field(..., min_length=2)
     due_date: datetime
     priority: TaskPriority = "medium"

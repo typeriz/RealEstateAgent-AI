@@ -22,9 +22,12 @@
 }
 
 .pill {
-  min-width: 166px;
-  padding: 10px 12px;
+  min-width: 176px;
+  padding: 6px 16px;
   border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .label {

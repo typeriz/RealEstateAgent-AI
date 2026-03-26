@@ -340,6 +340,8 @@ export function useCommandCenter() {
         content: trimmed || 'Review the uploaded attachments and tell me what stands out.',
         context: { route: '/command-center' },
         attachment_ids: attachmentIds,
+        selected_provider: preferences?.preferred_provider ?? providerStatus?.selected_provider ?? undefined,
+        selected_model: preferences?.preferred_model ?? providerStatus?.selected_model ?? undefined,
       }, {
         onDelta: (payload) => {
           setMessages((current) => current.map((message) => (

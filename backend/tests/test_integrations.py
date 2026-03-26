@@ -13,11 +13,26 @@ from app.services import mail_integrations
 client = TestClient(app)
 
 
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _login(email: str = "riz@northstarrealty.ai", password: str = "Password123!") -> dict:
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()
+
+
 def test_mail_integrations_reports_connected_provider():
+    auth = _login()
+    user_id = auth["user"]["id"]
+    headers = _auth_headers(auth["access_token"])
+
     with SessionLocal() as db:
         db.query(IntegrationConnection).delete()
         db.add(
             IntegrationConnection(
+                user_id=user_id,
                 provider="gmail",
                 account_email="agent@example.com",
                 access_token="token",
@@ -31,7 +46,7 @@ def test_mail_integrations_reports_connected_provider():
         )
         db.commit()
 
-    response = client.get("/api/integrations/mail")
+    response = client.get("/api/integrations/mail", headers=headers)
 
     assert response.status_code == 200
     payload = response.json()
@@ -57,8 +72,12 @@ def test_mail_callback_redirects_after_token_exchange(monkeypatch):
 
 
 def test_mail_draft_save_and_send(monkeypatch):
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
     saved_response = client.post(
         "/api/integrations/mail/drafts",
+        headers=headers,
         json={"to_email": "client@example.com", "subject": "Test send", "body": "Hello from the app"},
     )
     assert saved_response.status_code == 200
@@ -67,7 +86,7 @@ def test_mail_draft_save_and_send(monkeypatch):
     monkeypatch.setattr(
         integrations_route,
         "send_email_draft",
-        lambda db, draft_id, provider=None: {
+        lambda db, draft_id, provider=None, user_id=None: {
             "draft": {
                 "id": draft_id,
                 "to_email": "client@example.com",
@@ -87,7 +106,7 @@ def test_mail_draft_save_and_send(monkeypatch):
         },
     )
 
-    send_response = client.post(f"/api/integrations/mail/drafts/{draft_id}/send")
+    send_response = client.post(f"/api/integrations/mail/drafts/{draft_id}/send", headers=headers)
     assert send_response.status_code == 200
     payload = send_response.json()
     assert payload["provider"] == "gmail"
@@ -95,10 +114,13 @@ def test_mail_draft_save_and_send(monkeypatch):
 
 
 def test_calendar_event_create(monkeypatch):
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
     monkeypatch.setattr(
         integrations_route,
         "create_calendar_event",
-        lambda db, title, starts_at, ends_at=None, description=None, location=None, provider=None: {
+        lambda db, title, starts_at, ends_at=None, description=None, location=None, provider=None, user_id=None, team_id=None: {
             "provider": "gmail",
             "account_email": "agent@example.com",
             "event": {
@@ -114,6 +136,7 @@ def test_calendar_event_create(monkeypatch):
 
     response = client.post(
         "/api/integrations/calendar/events",
+        headers=headers,
         json={
             "title": "Showing",
             "starts_at": "2026-03-25T10:00:00+00:00",
@@ -130,12 +153,16 @@ def test_calendar_event_create(monkeypatch):
 
 
 def test_mail_proposal_download():
-    session_response = client.post("/api/assistant/sessions", json={"route": "/finance"})
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
+    session_response = client.post("/api/assistant/sessions", headers=headers, json={"route": "/finance"})
     assert session_response.status_code == 200
     session_id = session_response.json()["id"]
 
     message_response = client.post(
         f"/api/assistant/sessions/{session_id}/messages",
+        headers=headers,
         json={
             "content": "Create a proposal spreadsheet for borrower@example.com for $700000 with 20% down at 6.1%",
             "context": {"route": "/finance"},
@@ -146,7 +173,7 @@ def test_mail_proposal_download():
     download_path = action["result_payload"]["download_url"]
 
     draft_id = action["result_payload"]["draft_id"]
-    draft_response = client.get(f"/api/integrations/mail/drafts/{draft_id}")
+    draft_response = client.get(f"/api/integrations/mail/drafts/{draft_id}", headers=headers)
     assert draft_response.status_code == 200
     draft_payload = draft_response.json()
     assert draft_payload["proposal_sheets"]
@@ -159,8 +186,12 @@ def test_mail_proposal_download():
 
 
 def test_create_mail_proposal_route_returns_downloads_and_optional_draft():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
     response = client.post(
         "/api/integrations/mail/proposals",
+        headers=headers,
         json={
             "client_name": "Jamie Client",
             "to_email": "jamie@example.com",
@@ -195,7 +226,10 @@ def test_create_mail_proposal_route_returns_downloads_and_optional_draft():
 
 
 def test_sms_integration_status_and_local_send():
-    status_response = client.get("/api/integrations/sms")
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
+    status_response = client.get("/api/integrations/sms", headers=headers)
     assert status_response.status_code == 200
     status_payload = status_response.json()
     assert status_payload["selected_provider"]
@@ -203,6 +237,7 @@ def test_sms_integration_status_and_local_send():
 
     send_response = client.post(
         "/api/integrations/sms/send",
+        headers=headers,
         json={"to_phone": "5551112222", "body": "Quick follow-up from the agent."},
     )
     assert send_response.status_code == 200
@@ -212,8 +247,12 @@ def test_sms_integration_status_and_local_send():
 
 
 def test_sms_inbound_sync_attaches_to_lead_timeline():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
     intake_response = client.post(
         "/api/leads/intake",
+        headers=headers,
         json={
             "source": "website",
             "sequence_template_id": "new-lead-speed-to-lead",
@@ -239,17 +278,21 @@ def test_sms_inbound_sync_attaches_to_lead_timeline():
     payload = inbound_response.json()
     assert payload["lead_id"] == lead_id
 
-    detail_response = client.get(f"/api/leads/{lead_id}")
+    detail_response = client.get(f"/api/leads/{lead_id}", headers=headers)
     assert detail_response.status_code == 200
     detail = detail_response.json()
     assert any(message["channel"] == "text" and "tomorrow after 5" in message["content"] for message in detail["conversation_messages"])
 
 
 def test_twilio_webhook_status_sync_uses_shared_secret():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
     monkeypatch_secret = "shared-secret"
     settings.lead_webhook_secret = monkeypatch_secret
     intake_response = client.post(
         "/api/leads/intake",
+        headers=headers,
         json={
             "source": "website",
             "sequence_template_id": "new-lead-speed-to-lead",

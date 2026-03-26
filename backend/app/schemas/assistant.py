@@ -46,6 +46,91 @@ class AssistantContext(BaseModel):
     entity_id: int | None = None
 
 
+class LeadDuplicateCheckResult(BaseModel):
+    status: Literal["clear", "duplicate_email", "duplicate_phone"] = "clear"
+    lead_id: int | None = None
+    display_name: str | None = None
+    route: str | None = None
+    reason: str | None = None
+
+
+class LeadCreateActionPayload(BaseModel):
+    full_name: str = Field(min_length=2)
+    first_name: str | None = None
+    last_name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    source: str | None = None
+    lead_type: str | None = None
+    notes: str | None = None
+    tags: list[str] = Field(default_factory=list)
+    preferred_contact_method: str | None = None
+    timeline: str | None = None
+    budget: int | None = Field(default=None, ge=0)
+
+
+class CreateLeadResult(BaseModel):
+    status: Literal["created", "duplicate_found", "needs_more_info", "invalid"] = "created"
+    lead_id: int | None = None
+    display_name: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    source: str | None = None
+    lead_type: str | None = None
+    route: str | None = None
+    duplicate: LeadDuplicateCheckResult | None = None
+    message: str
+    workflow_summary: list[str] = Field(default_factory=list)
+
+
+class LeadResolutionResult(BaseModel):
+    status: Literal["resolved", "not_found", "ambiguous", "context_missing"] = "resolved"
+    lead_id: int | None = None
+    display_name: str | None = None
+    route: str | None = None
+    message: str
+    matches: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class UpdateLeadRequest(BaseModel):
+    lead_reference: str | None = None
+    email: str | None = None
+    phone: str | None = None
+    source: str | None = None
+    lead_type: str | None = None
+    budget: int | None = Field(default=None, ge=0)
+    timeline: str | None = None
+
+
+class AppendLeadNoteRequest(BaseModel):
+    lead_reference: str | None = None
+    note: str = Field(min_length=2)
+
+
+class AssignLeadOwnerRequest(BaseModel):
+    lead_reference: str | None = None
+    owner_name: str = Field(min_length=2)
+
+
+class TagLeadRequest(BaseModel):
+    lead_reference: str | None = None
+    tags: list[str] = Field(default_factory=list)
+
+
+class UpdateLeadStageRequest(BaseModel):
+    lead_reference: str | None = None
+    stage: str = Field(min_length=2)
+
+
+class AssistantCRMActionResult(BaseModel):
+    status: Literal["completed", "blocked", "ambiguous", "not_found", "invalid"] = "completed"
+    lead_id: int | None = None
+    display_name: str | None = None
+    route: str | None = None
+    message: str
+    changed_fields: list[str] = Field(default_factory=list)
+
+
 class AssistantActionCardResponse(BaseModel):
     id: str
     tool_name: str
@@ -138,6 +223,8 @@ class AssistantChatRequest(BaseModel):
     session_id: str | None = None
     history: list[AssistantCompatibilityMessage] = Field(default_factory=list)
     context: AssistantContext | None = None
+    selected_provider: str | None = None
+    selected_model: str | None = None
     attachment_ids: list[str] = Field(default_factory=list)
 
 

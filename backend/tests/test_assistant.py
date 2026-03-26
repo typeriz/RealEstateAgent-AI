@@ -1,7 +1,8 @@
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.services import assistant_tools
+from app.services import assistant as assistant_service
+from app.services import assistant_llm, assistant_tools
 
 
 client = TestClient(app)
@@ -117,6 +118,69 @@ def test_assistant_preferences_and_provider_status():
     assert status_payload["selected_provider"] == "fallback"
     assert status_payload["selected_model"]
     assert isinstance(status_payload["providers"], list)
+
+
+def test_assistant_provider_status_includes_openrouter(monkeypatch):
+    monkeypatch.setattr(assistant_llm.settings, "openrouter_api_key", "test-openrouter-key")
+
+    update_response = client.put(
+        "/api/assistant/preferences",
+        json={
+            "preferred_provider": "openrouter",
+            "assistant_name": "Harbor",
+            "tone_style": "Concise and executive",
+            "confirm_high_risk_actions": True,
+        },
+    )
+    assert update_response.status_code == 200
+
+    status_response = client.get("/api/assistant/providers/status")
+    assert status_response.status_code == 200
+    status_payload = status_response.json()
+    provider_ids = {item["id"] for item in status_payload["providers"]}
+    assert "openrouter" in provider_ids
+    openrouter = next(item for item in status_payload["providers"] if item["id"] == "openrouter")
+    assert openrouter["configured"] is True
+    assert openrouter["capabilities"]["supports_streaming"] is True
+    provider_ids = {item["id"] for item in status_payload["providers"]}
+    assert "openai" not in provider_ids
+    assert "moonshot" not in provider_ids
+
+
+def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
+    original_provider_is_configured = assistant_service.provider_is_configured
+
+    async def fake_stream_json_response(*, provider: str, model: str, system_prompt: str, user_prompt: str):
+        assert provider == "openrouter"
+        assert model == "qwen/qwen3-next-80b-a3b-instruct:free"
+        yield '{"reply":"Hello '
+        yield 'from OpenRouter","suggested_prompts":["Next"],"actions":[]}'
+
+    monkeypatch.setattr(assistant_service, "stream_json_response", fake_stream_json_response)
+    monkeypatch.setattr(
+        assistant_service,
+        "provider_is_configured",
+        lambda provider: True if provider == "openrouter" else original_provider_is_configured(provider),
+    )
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/workspace"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages/stream",
+        json={
+            "content": "Show my tasks for today",
+            "context": {"route": "/workspace"},
+            "selected_provider": "openrouter",
+            "selected_model": "qwen/qwen3-next-80b-a3b-instruct:free",
+        },
+    )
+
+    assert response.status_code == 200
+    assert "event: delta" in response.text
+    assert "Hello from OpenRouter" in response.text
+    assert '"provider": "openrouter"' in response.text
 
 
 def test_assistant_finance_calculator_action():

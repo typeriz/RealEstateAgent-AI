@@ -1,8 +1,8 @@
 {
   "enabled": true,
   "interval_seconds": 600,
-  "last_started_at": "2026-03-25T15:48:25.559156+00:00",
-  "last_completed_at": "2026-03-25T15:48:25.695818+00:00",
+  "last_started_at": "2026-03-26T02:56:01.012506+00:00",
+  "last_completed_at": "2026-03-26T02:56:02.341869+00:00",
   "last_error": null,
   "last_sequence_summary": {
     "processed_leads": 0,
@@ -12,6 +12,6 @@
     "blocked_sequences": 0,
     "paused_sequences": 31,
     "completed_sequences": 0,
-    "auto_send_enabled": false
+    "auto_send_enabled": true
   }
 }

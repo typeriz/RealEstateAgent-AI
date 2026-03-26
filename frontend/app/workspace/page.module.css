@@ -88,6 +88,11 @@
   gap: 14px;
 }
 
+.primaryQueue {
+  display: grid;
+  gap: 14px;
+}
+
 .commandGrid {
   display: grid;
   grid-template-columns: minmax(0, 1.6fr) minmax(300px, 0.72fr);
@@ -97,7 +102,7 @@
 
 .signalGrid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: 1fr;
   gap: 14px;
 }
 
@@ -109,6 +114,13 @@
   -webkit-backdrop-filter: blur(18px);
   box-shadow: var(--shadow-card);
   padding: 18px;
+}
+
+.detailPanel {
+  padding: 16px;
+  border-radius: 22px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
 }
 
 .signalList {
@@ -282,6 +294,17 @@
 .savedViewsList {
   display: grid;
   gap: 10px;
+}
+
+.disclosureSummary {
+  list-style: none;
+  cursor: pointer;
+  font-weight: 700;
+  color: var(--text-1);
+}
+
+.disclosureSummary::-webkit-details-marker {
+  display: none;
 }
 
 .savedViewsComposer {
@@ -525,7 +548,7 @@
 
 .contentGrid {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(320px, 0.85fr);
+  grid-template-columns: 1fr;
   gap: 14px;
 }
 
@@ -558,6 +581,10 @@
 .historyList {
   display: grid;
   gap: 12px;
+}
+
+.sideStack {
+  margin-top: 14px;
 }
 
 .historyToolbar {

@@ -526,26 +526,25 @@ export default function LeadsPage() {
 
   const shouldShowReplySuggestions = !!selected && (selected.reply_needed || !!selected.conversation_messages.length || !!selected.next_best_action);
   const reviewDrafts = selected?.followup_drafts.filter((draft) => String(draft.metadata?.approval_state || '') === 'review_required') ?? [];
+  const latestDrafts = selected?.followup_drafts.slice().reverse().slice(0, 3) ?? [];
 
   return (
     <main className={styles.page}>
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
       <section className={styles.hero}>
         <div className={styles.heroContent}>
-          <div className={styles.eyebrow}>AI Lead Conversion Engine</div>
-          <h1 className={styles.title}>Convert inbound leads faster with a live inbox, AI memory, and ready-to-send follow-up.</h1>
-          <p className={styles.subtitle}>The CRM now behaves like a conversion desk: track every conversation, score urgency, qualify intent, and generate polished email or text drafts without leaving the lead workflow.</p>
+          <div className={styles.eyebrow}>Lead Workspace</div>
+          <h1 className={styles.title}>Keep the conversation moving without the extra dashboard noise.</h1>
+          <p className={styles.subtitle}>Review the thread, see the clearest next move, and draft or log a response without leaving the lead flow. Intake and automation tools stay close, but out of the way.</p>
           <div className={styles.heroStats}>
-            <div className={styles.heroStat}><span>Total Leads</span><strong>{stats.total}</strong></div>
             <div className={styles.heroStat}><span>Reply Needed</span><strong>{stats.replyNeeded}</strong></div>
             <div className={styles.heroStat}><span>Hot Leads</span><strong>{stats.hotLeads}</strong></div>
-            <div className={styles.heroStat}><span>Appointment Ready</span><strong>{stats.appointmentsReady}</strong></div>
           </div>
           <div className={styles.inlineRow}>
             <button type="button" className={styles.buttonPrimary} onClick={runAutomation} disabled={working}>
               {working ? 'Running Automation...' : 'Run Sequence Automation'}
             </button>
-            <span className={styles.panelMeta}>Webhook-ready lead intake and SMS sync are now active on the backend.</span>
+            <span className={styles.panelMeta}>Run only when you want to force a pass now.</span>
           </div>
         </div>
         <section className={styles.intakeCard}>
@@ -596,14 +595,6 @@ export default function LeadsPage() {
                 {stages.map((stage) => <option key={stage} value={stage}>{humanizeStage(stage)}</option>)}
               </select>
             </div>
-            <div className={styles.summaryGrid}>
-              {quickStats.map((item) => (
-                <article key={item.label} className={`${styles.summaryTile} ${item.tone === 'accent' ? styles.summaryTileAccent : ''}`}>
-                  <span>{item.label}</span>
-                  <strong>{item.value}</strong>
-                </article>
-              ))}
-            </div>
             <div className={styles.filterRow}>
               {(['all', 'hot', 'warm', 'cold'] as HeatFilter[]).map((value) => (
                 <button key={value} type="button" className={heatFilter === value ? styles.filterActive : styles.filter} onClick={() => setHeatFilter(value)}>
@@ -611,15 +602,15 @@ export default function LeadsPage() {
                 </button>
               ))}
             </div>
-            <section className={styles.directoryCard}>
-              <div className={styles.panelHeader}>
-                <div>
-                  <div className={styles.sectionLabel}>Directory</div>
-                  <strong>Browse Leads A-Z</strong>
-                </div>
-                <button type="button" className={styles.buttonSecondary} onClick={() => setDirectoryLetter('all')}>
-                  Show All
-                </button>
+            <details className={styles.disclosure}>
+              <summary className={styles.disclosureSummary}>Directory and quick counts</summary>
+              <div className={styles.summaryGrid}>
+                {quickStats.map((item) => (
+                  <article key={item.label} className={`${styles.summaryTile} ${item.tone === 'accent' ? styles.summaryTileAccent : ''}`}>
+                    <span>{item.label}</span>
+                    <strong>{item.value}</strong>
+                  </article>
+                ))}
               </div>
               <div className={styles.directoryGrid}>
                 {['all', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split(''), '#'].map((letter) => {
@@ -637,7 +628,7 @@ export default function LeadsPage() {
                   );
                 })}
               </div>
-            </section>
+            </details>
           </div>
 
           {selectedLeadIds.length ? (
@@ -714,56 +705,59 @@ export default function LeadsPage() {
               </header>
 
               <div className={styles.threadSummaryCompact}>
-                <div className={styles.summaryCardPrimary}>
-                  <span>AI Summary</span>
+                <div className={styles.focusCard}>
+                  <div className={styles.focusHeader}>
+                    <span className={styles.focusEyebrow}>Focus</span>
+                    {selected.reply_needed ? <span className={styles.replyBadge}>Reply needed</span> : null}
+                  </div>
+                  <strong className={styles.focusTitle}>{selected.next_best_action || 'Stay close to the thread and keep qualifying this lead.'}</strong>
                   <p className={styles.summaryText}>{selected.ai_summary}</p>
-                </div>
-                <div className={styles.nextActionBar}>
-                  <span>Next best action</span>
-                  <strong>{selected.next_best_action || 'No next action yet.'}</strong>
                 </div>
               </div>
 
               {proactiveRecommendations.length ? (
-                <div className={styles.proactiveStack}>
-                  {proactiveRecommendations.slice(0, 2).map((recommendation) => (
-                    <article key={recommendation.id} className={styles.proactiveCard}>
-                      <div className={styles.proactiveTop}>
-                        <div className={styles.proactiveText}>
-                          <span className={styles.proactiveEyebrow}>Assistant noticed</span>
-                          <strong>{recommendation.title}</strong>
-                          <p>{recommendation.reason}</p>
+                <details className={styles.disclosure}>
+                  <summary className={styles.disclosureSummary}>Assistant suggestions</summary>
+                  <div className={styles.proactiveStack}>
+                    {proactiveRecommendations.slice(0, 2).map((recommendation) => (
+                      <article key={recommendation.id} className={styles.proactiveCard}>
+                        <div className={styles.proactiveTop}>
+                          <div className={styles.proactiveText}>
+                            <span className={styles.proactiveEyebrow}>Assistant noticed</span>
+                            <strong>{recommendation.title}</strong>
+                            <p>{recommendation.reason}</p>
+                          </div>
+                          <ScoreBadge value={recommendation.priority} variant={recommendation.priority} />
                         </div>
-                        <ScoreBadge value={recommendation.priority} variant={recommendation.priority} />
-                      </div>
-                      {recommendation.source_signals?.length ? (
-                        <div className={styles.proactiveMetaRow}>
-                          {recommendation.source_signals.slice(0, 3).map((signal) => (
-                            <span key={signal} className={styles.touchpoint}>{signal}</span>
-                          ))}
+                        {recommendation.source_signals?.length ? (
+                          <div className={styles.proactiveMetaRow}>
+                            {recommendation.source_signals.slice(0, 3).map((signal) => (
+                              <span key={signal} className={styles.touchpoint}>{signal}</span>
+                            ))}
+                          </div>
+                        ) : null}
+                        <div className={styles.proactiveActions}>
+                          {recommendation.action_path ? (
+                            <button type="button" className={styles.buttonPrimary} onClick={() => router.push(recommendation.action_path || '/leads')}>
+                              {recommendation.cta_label || 'Open'}
+                            </button>
+                          ) : null}
+                          {recommendation.suggested_prompt ? (
+                            <button type="button" className={styles.buttonSecondary} onClick={() => openLeadAssistant(selected, recommendation.suggested_prompt || undefined)}>
+                              Ask AI
+                            </button>
+                          ) : null}
+                          <button type="button" className={styles.buttonSecondary} onClick={() => updateRecommendationState(recommendation, 'snoozed')}>
+                            Snooze
+                          </button>
+                          <button type="button" className={styles.buttonSecondary} onClick={() => updateRecommendationState(recommendation, 'not_relevant')}>
+                            Dismiss
+                          </button>
                         </div>
-                      ) : null}
-                      <div className={styles.proactiveActions}>
-                        {recommendation.action_path ? (
-                          <button type="button" className={styles.buttonPrimary} onClick={() => router.push(recommendation.action_path || '/leads')}>
-                            {recommendation.cta_label || 'Open'}
-                          </button>
-                        ) : null}
-                        {recommendation.suggested_prompt ? (
-                          <button type="button" className={styles.buttonSecondary} onClick={() => openLeadAssistant(selected, recommendation.suggested_prompt || undefined)}>
-                            Ask AI
-                          </button>
-                        ) : null}
-                        <button type="button" className={styles.buttonSecondary} onClick={() => updateRecommendationState(recommendation, 'snoozed')}>
-                          Snooze
-                        </button>
-                        <button type="button" className={styles.buttonSecondary} onClick={() => updateRecommendationState(recommendation, 'not_relevant')}>
-                          Dismiss
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
+                      </article>
+                    ))}
+                  </div>
+                </details>
               ) : null}
 
               <div className={styles.messageThread}>
@@ -849,34 +843,24 @@ export default function LeadsPage() {
         <aside className={styles.intelligenceRail}>
           {selected ? (
             <>
-              <section className={styles.card}>
-                <div className={styles.panelHeader}>
-                  <div>
-                    <div className={styles.sectionLabel}>Qualification</div>
-                    <strong>Readiness Snapshot</strong>
+              <details className={styles.card} open>
+                <summary className={styles.disclosureSummary}>
+                  <div className={styles.panelHeader}>
+                    <div>
+                      <div className={styles.sectionLabel}>Lead Context</div>
+                      <strong>Snapshot</strong>
+                    </div>
+                    <span className={styles.panelMeta}>{selected.score_details.value}/12 score</span>
                   </div>
-                  <span className={styles.panelMeta}>{selected.score_details.value}/12</span>
-                </div>
+                </summary>
                 <div className={styles.metricList}>
                   <div className={styles.metric}><span>Budget</span><strong>{selected.qualification_summary.budget ? `$${selected.qualification_summary.budget.toLocaleString()}` : 'Unknown'}</strong></div>
                   <div className={styles.metric}><span>Timeline</span><strong>{selected.qualification_summary.timeline || 'Unknown'}</strong></div>
                   <div className={styles.metric}><span>Financing</span><strong>{selected.qualification_summary.financing_status || 'Unknown'}</strong></div>
                   <div className={styles.metric}><span>Motivation</span><strong>{selected.qualification_summary.motivation || 'Needs discovery'}</strong></div>
-                  <div className={styles.metric}><span>Location</span><strong>{selected.qualification_summary.location_preference.join(', ') || 'Not set'}</strong></div>
-                  <div className={styles.metric}><span>Property Type</span><strong>{selected.qualification_summary.property_type_interest || 'Not set'}</strong></div>
                 </div>
                 <div className={styles.tagRow}>
                   {selected.tags.map((tag) => <span key={tag} className={styles.tag}>{tag}</span>)}
-                </div>
-              </section>
-
-              <section className={styles.card}>
-                <div className={styles.panelHeader}>
-                  <div>
-                    <div className={styles.sectionLabel}>Sequence</div>
-                    <strong>Smart Follow-Up</strong>
-                  </div>
-                  <span className={styles.panelMeta}>{selected.follow_up_sequence.status}</span>
                 </div>
                 <div className={styles.metricList}>
                   <div className={styles.metric}><span>Current Step</span><strong>{selected.follow_up_sequence.current_step}</strong></div>
@@ -918,7 +902,20 @@ export default function LeadsPage() {
                     Manual Takeover
                   </button>
                 </div>
-                {reviewDrafts.length ? (
+                {selected.appointment_intent.suggested_message ? <div className={styles.callout}>{selected.appointment_intent.suggested_message}</div> : null}
+              </details>
+
+              {reviewDrafts.length ? (
+                <details className={styles.card}>
+                  <summary className={styles.disclosureSummary}>
+                    <div className={styles.panelHeader}>
+                      <div>
+                        <div className={styles.sectionLabel}>Needs Review</div>
+                        <strong>Approval queue</strong>
+                      </div>
+                      <span className={styles.panelMeta}>{reviewDrafts.length} waiting</span>
+                    </div>
+                  </summary>
                   <div className={styles.draftList}>
                     {reviewDrafts.slice(0, 2).map((draft) => (
                       <article key={draft.id} className={styles.draftCard}>
@@ -934,18 +931,19 @@ export default function LeadsPage() {
                       </article>
                     ))}
                   </div>
-                ) : null}
-                {selected.appointment_intent.suggested_message ? <div className={styles.callout}>{selected.appointment_intent.suggested_message}</div> : null}
-              </section>
+                </details>
+              ) : null}
 
-              <section className={styles.card}>
-                <div className={styles.panelHeader}>
-                  <div>
-                    <div className={styles.sectionLabel}>AI Draft Generator</div>
-                    <strong>Email + Text</strong>
+              <details className={styles.card}>
+                <summary className={styles.disclosureSummary}>
+                  <div className={styles.panelHeader}>
+                    <div>
+                      <div className={styles.sectionLabel}>Drafting</div>
+                      <strong>Email + text drafts</strong>
+                    </div>
+                    <span className={styles.panelMeta}>{latestDrafts.length ? `${latestDrafts.length} recent` : smsStatus?.selected_provider || 'local'}</span>
                   </div>
-                  <span className={styles.panelMeta}>{smsStatus?.selected_provider || 'local'} SMS hook</span>
-                </div>
+                </summary>
                 <div className={styles.inlineRow}>
                   <select className={styles.select} value={draftChannel} onChange={(event) => setDraftChannel(event.target.value as DraftChannel)}>
                     <option value="email">Email</option>
@@ -966,8 +964,8 @@ export default function LeadsPage() {
                 </button>
 
                 <div className={styles.draftList}>
-                  {selected.followup_drafts.length ? (
-                    selected.followup_drafts.slice().reverse().map((draft) => (
+                  {latestDrafts.length ? (
+                    latestDrafts.map((draft) => (
                       <article key={draft.id} className={styles.draftCard}>
                         <div className={styles.messageMeta}>
                           <span>{draft.channel || 'email'} | {draft.template || 'follow_up'}</span>
@@ -988,15 +986,17 @@ export default function LeadsPage() {
                     <div className={styles.emptyState}>Generate a first response, nurture text, appointment message, or listing intro draft from the lead context.</div>
                   )}
                 </div>
-              </section>
+              </details>
 
-              <section className={styles.card}>
-                <div className={styles.panelHeader}>
-                  <div>
-                    <div className={styles.sectionLabel}>Next Best Actions</div>
-                    <strong>What the agent should do next</strong>
+              <details className={styles.card}>
+                <summary className={styles.disclosureSummary}>
+                  <div className={styles.panelHeader}>
+                    <div>
+                      <div className={styles.sectionLabel}>Next Best Actions</div>
+                      <strong>What the agent should do next</strong>
+                    </div>
                   </div>
-                </div>
+                </summary>
                 <div className={styles.actionList}>
                   {selected.next_best_actions.map((action) => (
                     <article key={`${action.kind}-${action.title}`} className={styles.actionCard}>
@@ -1022,15 +1022,17 @@ export default function LeadsPage() {
                     </article>
                   ))}
                 </div>
-              </section>
+              </details>
 
-              <section className={styles.card}>
-                <div className={styles.panelHeader}>
-                  <div>
-                    <div className={styles.sectionLabel}>Sequence Templates</div>
-                    <strong>Editable automation cadence</strong>
+              <details className={styles.card}>
+                <summary className={styles.disclosureSummary}>
+                  <div className={styles.panelHeader}>
+                    <div>
+                      <div className={styles.sectionLabel}>Advanced</div>
+                      <strong>Sequence templates</strong>
+                    </div>
                   </div>
-                </div>
+                </summary>
                 <div className={styles.draftList}>
                   {sequenceTemplates.map((template) => {
                     const draft = templateDrafts[template.id] || template;
@@ -1099,7 +1101,7 @@ export default function LeadsPage() {
                     );
                   })}
                 </div>
-              </section>
+              </details>
             </>
           ) : null}
         </aside>

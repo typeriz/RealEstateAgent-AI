@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-import asyncio
 import json
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_current_user
 from app.core.database import get_db
 from app.models.assistant_message import AssistantMessage
 from app.schemas.assistant import (
@@ -36,60 +36,69 @@ from app.services.assistant import (
     list_sessions,
     list_session_messages,
     post_session_message,
+    stream_session_message,
     update_session,
     update_preferences,
 )
 from app.services.assistant_attachments import create_attachment, list_session_attachments
+from app.services.billing import require_billing_feature
 
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
 
 
 @router.post("/chat", response_model=AssistantChatResponse)
-def assistant_chat(request: AssistantChatRequest, db: Session = Depends(get_db)):
-    return generate_assistant_reply(db=db, request=request)
+def assistant_chat(request: AssistantChatRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return generate_assistant_reply(db=db, request=request, user_id=current_user.id, team_id=current_user.team_id)
 
 
 @router.post("/sessions", response_model=AssistantSessionResponse)
-def create_assistant_session(request: AssistantSessionCreateRequest, db: Session = Depends(get_db)):
-    return create_session(db, request)
+def create_assistant_session(request: AssistantSessionCreateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return create_session(db, request, user_id=current_user.id, team_id=current_user.team_id)
 
 
 @router.get("/sessions", response_model=list[AssistantSessionSummaryResponse])
-def get_assistant_sessions(db: Session = Depends(get_db)):
-    return list_sessions(db)
+def get_assistant_sessions(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return list_sessions(db, user_id=current_user.id, team_id=current_user.team_id)
 
 
 @router.get("/sessions/{session_id}", response_model=AssistantSessionResponse)
-def get_assistant_session(session_id: str, db: Session = Depends(get_db)):
-    session = get_session_response(db, session_id)
+def get_assistant_session(session_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    session = get_session_response(db, session_id, user_id=current_user.id, team_id=current_user.team_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Assistant session not found")
     return session
 
 
 @router.put("/sessions/{session_id}", response_model=AssistantSessionResponse)
-def update_assistant_session(session_id: str, request: AssistantSessionUpdateRequest, db: Session = Depends(get_db)):
-    session = update_session(db, session_id, request)
+def update_assistant_session(session_id: str, request: AssistantSessionUpdateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    session = update_session(db, session_id, request, user_id=current_user.id, team_id=current_user.team_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Assistant session not found")
     return session
 
 
 @router.delete("/sessions/{session_id}")
-def delete_assistant_session(session_id: str, db: Session = Depends(get_db)):
-    deleted = delete_session(db, session_id)
+def delete_assistant_session(session_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    deleted = delete_session(db, session_id, user_id=current_user.id, team_id=current_user.team_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Assistant session not found")
     return {"ok": True}
 
 
 @router.get("/sessions/{session_id}/messages", response_model=list[AssistantMessageResponse])
-def get_assistant_session_messages(session_id: str, db: Session = Depends(get_db)):
-    session = get_session_response(db, session_id)
+def get_assistant_session_messages(session_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    session = get_session_response(db, session_id, user_id=current_user.id, team_id=current_user.team_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Assistant session not found")
-    return list_session_messages(db, session_id)
+    return list_session_messages(db, session_id, user_id=current_user.id, team_id=current_user.team_id)
 
 
 @router.post("/sessions/{session_id}/attachments", response_model=AssistantAttachmentUploadResponse)
@@ -100,8 +109,10 @@ async def upload_assistant_attachment(
     message_id: str | None = Form(default=None),
     caption: str | None = Form(default=None),
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
-    session = get_session_response(db, session_id)
+    require_billing_feature(db, current_user, "ai_assistant")
+    session = get_session_response(db, session_id, user_id=current_user.id, team_id=current_user.team_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Assistant session not found")
     if message_id is not None:
@@ -140,8 +151,9 @@ async def upload_assistant_attachment(
 
 
 @router.get("/sessions/{session_id}/attachments", response_model=list[AssistantAttachmentResponse])
-def get_assistant_session_attachments(session_id: str, db: Session = Depends(get_db)):
-    session = get_session_response(db, session_id)
+def get_assistant_session_attachments(session_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    session = get_session_response(db, session_id, user_id=current_user.id, team_id=current_user.team_id)
     if session is None:
         raise HTTPException(status_code=404, detail="Assistant session not found")
     return [
@@ -165,49 +177,72 @@ def get_assistant_session_attachments(session_id: str, db: Session = Depends(get
 
 
 @router.post("/sessions/{session_id}/messages", response_model=AssistantMessageResponse)
-def post_assistant_session_message(session_id: str, request: AssistantMessageCreateRequest, db: Session = Depends(get_db)):
-    message = post_session_message(db, session_id, request)
+def post_assistant_session_message(
+    session_id: str,
+    request: AssistantMessageCreateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    message = post_session_message(db, session_id, request, user_id=current_user.id, team_id=current_user.team_id)
     if message is None:
         raise HTTPException(status_code=404, detail="Assistant session not found")
     return message
 
 
 @router.post("/sessions/{session_id}/messages/stream")
-async def stream_assistant_session_message(session_id: str, request: AssistantMessageCreateRequest, db: Session = Depends(get_db)):
-    message = post_session_message(db, session_id, request)
-    if message is None:
-        raise HTTPException(status_code=404, detail="Assistant session not found")
+async def stream_assistant_session_message(
+    session_id: str,
+    request: AssistantMessageCreateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
 
     async def event_stream():
-        yield f"event: start\ndata: {json.dumps({'session_id': session_id})}\n\n"
-        content = message.content or ""
-        chunk_size = 24
-        for index in range(0, len(content), chunk_size):
-            yield f"event: delta\ndata: {json.dumps({'content': content[index:index + chunk_size]})}\n\n"
-            await asyncio.sleep(0.02)
-        yield f"event: complete\ndata: {json.dumps(message.model_dump())}\n\n"
+        async for event in stream_session_message(
+            db,
+            session_id,
+            request,
+            user_id=current_user.id,
+            team_id=current_user.team_id,
+        ):
+            yield f"event: {event['event']}\ndata: {json.dumps(event['payload'])}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
 @router.post("/sessions/{session_id}/actions/{action_id}/confirm", response_model=AssistantActionCardResponse)
-def confirm_assistant_action(session_id: str, action_id: str, db: Session = Depends(get_db)):
-    action = confirm_action(db, session_id, action_id)
+def confirm_assistant_action(
+    session_id: str,
+    action_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    action = confirm_action(db, session_id, action_id, user_id=current_user.id, team_id=current_user.team_id)
     if action is None:
         raise HTTPException(status_code=404, detail="Assistant action not found")
     return action
 
 
 @router.get("/providers/status", response_model=AssistantProviderStatusResponse)
-def get_assistant_provider_status(db: Session = Depends(get_db)):
-    return get_provider_status(db)
+def get_assistant_provider_status(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return get_provider_status(db, current_user.team_id)
 
 
 @router.get("/preferences", response_model=AssistantPreferenceResponse)
-def get_assistant_preferences(db: Session = Depends(get_db)):
-    return get_preferences(db)
+def get_assistant_preferences(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return get_preferences(db, current_user.team_id)
 
 
 @router.put("/preferences", response_model=AssistantPreferenceResponse)
-def update_assistant_preferences(request: AssistantPreferenceUpdateRequest, db: Session = Depends(get_db)):
-    return update_preferences(db, request)
+def update_assistant_preferences(
+    request: AssistantPreferenceUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return update_preferences(db, request, current_user.team_id)

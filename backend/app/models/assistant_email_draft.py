@@ -10,6 +10,7 @@ class AssistantEmailDraft(Base):
     __tablename__ = "assistant_email_drafts"
 
     id = Column(String(64), primary_key=True, index=True)
+    team_id = Column(Integer, nullable=True, index=True)
     user_id = Column(Integer, nullable=True, index=True)
     to_email = Column(String(255), nullable=True)
     subject = Column(String(255), nullable=False)

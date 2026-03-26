@@ -28,6 +28,16 @@
   gap: 18px;
 }
 
+.disclosureSummary {
+  list-style: none;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.disclosureSummary::-webkit-details-marker {
+  display: none;
+}
+
 .eyebrow {
   color: var(--accent-solid);
   text-transform: uppercase;
@@ -86,7 +96,7 @@
 
 .metricGrid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
 

@@ -18,6 +18,9 @@ def ensure_sqlite_legacy_columns(engine) -> None:
             "generated_assets": "ALTER TABLE listings ADD COLUMN generated_assets JSON",
         },
         "leads": {
+            "team_id": "ALTER TABLE leads ADD COLUMN team_id INTEGER",
+            "assigned_agent_id": "ALTER TABLE leads ADD COLUMN assigned_agent_id INTEGER",
+            "assigned_agent_email": "ALTER TABLE leads ADD COLUMN assigned_agent_email VARCHAR(255)",
             "phone": "ALTER TABLE leads ADD COLUMN phone VARCHAR(50)",
             "preferences": "ALTER TABLE leads ADD COLUMN preferences TEXT",
             "notes": "ALTER TABLE leads ADD COLUMN notes TEXT",
@@ -49,12 +52,19 @@ def ensure_sqlite_legacy_columns(engine) -> None:
             "attached_lead_ids": "ALTER TABLE mls_opportunities ADD COLUMN attached_lead_ids JSON",
         },
         "tasks": {
+            "team_id": "ALTER TABLE tasks ADD COLUMN team_id INTEGER",
+            "owner_user_id": "ALTER TABLE tasks ADD COLUMN owner_user_id INTEGER",
             "review_state": "ALTER TABLE tasks ADD COLUMN review_state VARCHAR(24) DEFAULT 'new'",
             "recurring_rule": "ALTER TABLE tasks ADD COLUMN recurring_rule VARCHAR(24) DEFAULT 'none'",
             "origin_type": "ALTER TABLE tasks ADD COLUMN origin_type VARCHAR(32)",
             "origin_id": "ALTER TABLE tasks ADD COLUMN origin_id VARCHAR(64)",
             "origin_title": "ALTER TABLE tasks ADD COLUMN origin_title VARCHAR(255)",
             "origin_action_path": "ALTER TABLE tasks ADD COLUMN origin_action_path VARCHAR(255)",
+        },
+        "assistant_calendar_events": {
+            "team_id": "ALTER TABLE assistant_calendar_events ADD COLUMN team_id INTEGER",
+            "related_entity_type": "ALTER TABLE assistant_calendar_events ADD COLUMN related_entity_type VARCHAR(64)",
+            "related_entity_id": "ALTER TABLE assistant_calendar_events ADD COLUMN related_entity_id INTEGER",
         },
         "integration_connections": {
             "provider_account_id": "ALTER TABLE integration_connections ADD COLUMN provider_account_id VARCHAR(255)",
@@ -66,6 +76,23 @@ def ensure_sqlite_legacy_columns(engine) -> None:
             "is_active": "ALTER TABLE integration_connections ADD COLUMN is_active BOOLEAN DEFAULT 1",
             "created_at": "ALTER TABLE integration_connections ADD COLUMN created_at DATETIME",
             "updated_at": "ALTER TABLE integration_connections ADD COLUMN updated_at DATETIME",
+        },
+        "users": {
+            "full_name": "ALTER TABLE users ADD COLUMN full_name VARCHAR",
+            "team_id": "ALTER TABLE users ADD COLUMN team_id INTEGER",
+            "role": "ALTER TABLE users ADD COLUMN role VARCHAR DEFAULT 'agent'",
+            "invited_by_user_id": "ALTER TABLE users ADD COLUMN invited_by_user_id INTEGER",
+            "created_at": "ALTER TABLE users ADD COLUMN created_at DATETIME",
+            "updated_at": "ALTER TABLE users ADD COLUMN updated_at DATETIME",
+        },
+        "assistant_sessions": {
+            "team_id": "ALTER TABLE assistant_sessions ADD COLUMN team_id INTEGER",
+        },
+        "assistant_preferences": {
+            "team_id": "ALTER TABLE assistant_preferences ADD COLUMN team_id INTEGER",
+        },
+        "assistant_email_drafts": {
+            "team_id": "ALTER TABLE assistant_email_drafts ADD COLUMN team_id INTEGER",
         },
     }
 

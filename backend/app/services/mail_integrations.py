@@ -15,10 +15,13 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session, object_session
 
 from app.core.config import settings
+from app.db.lead_interactions_dao import create_lead_interaction, get_interactions_for_lead
 from app.models.assistant_calendar_event import AssistantCalendarEvent
 from app.models.assistant_email_draft import AssistantEmailDraft
+from app.models.lead import Lead
 from app.models.integration_connection import IntegrationConnection
 from app.services.finance_workspace import get_proposal_sheet, list_proposal_sheets_for_draft, serialize_proposal_sheet
+from app.services.lead_conversion import build_conversion_snapshot, persist_conversion_snapshot
 
 ProviderName = Literal["gmail", "outlook"]
 
@@ -286,17 +289,19 @@ def upsert_connection(db: Session, provider: ProviderName, token_payload: dict[s
     return existing
 
 
-def get_active_connection(db: Session, provider: ProviderName | None = None) -> IntegrationConnection | None:
+def get_active_connection(db: Session, provider: ProviderName | None = None, *, user_id: int | None = None) -> IntegrationConnection | None:
     query = db.query(IntegrationConnection).filter(IntegrationConnection.is_active.is_(True))
     if provider:
         query = query.filter(IntegrationConnection.provider == provider)
+    if user_id is not None:
+        query = query.filter(IntegrationConnection.user_id == user_id)
     return query.order_by(IntegrationConnection.updated_at.desc(), IntegrationConnection.id.desc()).first()
 
 
-def list_provider_statuses(db: Session) -> list[dict[str, Any]]:
+def list_provider_statuses(db: Session, *, user_id: int | None = None) -> list[dict[str, Any]]:
     results: list[dict[str, Any]] = []
     for provider, config in MAIL_PROVIDER_CONFIG.items():
-        connection = get_active_connection(db, provider)
+        connection = get_active_connection(db, provider, user_id=user_id)
         results.append(
             {
                 "provider": provider,
@@ -343,19 +348,31 @@ def serialize_email_draft(draft: AssistantEmailDraft) -> dict[str, Any]:
     return _serialize_draft(draft)
 
 
-def list_email_drafts(db: Session, limit: int = 20) -> list[dict[str, Any]]:
-    drafts = db.query(AssistantEmailDraft).order_by(AssistantEmailDraft.updated_at.desc(), AssistantEmailDraft.created_at.desc()).limit(limit).all()
+def list_email_drafts(db: Session, limit: int = 20, *, user_id: int | None = None, team_id: int | None = None) -> list[dict[str, Any]]:
+    query = db.query(AssistantEmailDraft)
+    if team_id is not None:
+        query = query.filter(AssistantEmailDraft.team_id == team_id)
+    elif user_id is not None:
+        query = query.filter(AssistantEmailDraft.user_id == user_id)
+    drafts = query.order_by(AssistantEmailDraft.updated_at.desc(), AssistantEmailDraft.created_at.desc()).limit(limit).all()
     return [_serialize_draft(draft) for draft in drafts]
 
 
-def get_email_draft(db: Session, draft_id: str) -> AssistantEmailDraft | None:
-    return db.query(AssistantEmailDraft).filter(AssistantEmailDraft.id == draft_id).first()
+def get_email_draft(db: Session, draft_id: str, *, user_id: int | None = None, team_id: int | None = None) -> AssistantEmailDraft | None:
+    query = db.query(AssistantEmailDraft).filter(AssistantEmailDraft.id == draft_id)
+    if team_id is not None:
+        query = query.filter(AssistantEmailDraft.team_id == team_id)
+    elif user_id is not None:
+        query = query.filter(AssistantEmailDraft.user_id == user_id)
+    return query.first()
 
 
 def save_email_draft(
     db: Session,
     *,
     draft_id: str | None,
+    user_id: int | None = None,
+    team_id: int | None = None,
     to_email: str | None,
     subject: str,
     body: str,
@@ -364,10 +381,12 @@ def save_email_draft(
     related_entity_id: int | None = None,
 ) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
-    draft = get_email_draft(db, draft_id) if draft_id else None
+    draft = get_email_draft(db, draft_id, user_id=user_id) if draft_id else None
     if draft is None:
         draft = AssistantEmailDraft(
             id=uuid4().hex,
+            user_id=user_id,
+            team_id=team_id,
             to_email=to_email,
             subject=subject,
             body=body,
@@ -421,14 +440,14 @@ def _encode_gmail_message(to_email: str, subject: str, body: str, attachments: l
     return base64.urlsafe_b64encode(message.as_bytes()).decode("utf-8")
 
 
-def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None = None) -> dict[str, Any]:
-    draft = get_email_draft(db, draft_id)
+def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None = None, *, user_id: int | None = None) -> dict[str, Any]:
+    draft = get_email_draft(db, draft_id, user_id=user_id)
     if draft is None:
         raise HTTPException(status_code=404, detail="Draft not found")
     if not draft.to_email:
         raise HTTPException(status_code=400, detail="Draft recipient is missing")
 
-    connection = get_active_connection(db, provider)
+    connection = get_active_connection(db, provider, user_id=user_id)
     if not connection:
         raise HTTPException(status_code=409, detail="No connected mail provider is available. Connect Gmail or Outlook first.")
     attachments = _build_mail_attachments(db, draft.id)
@@ -477,6 +496,29 @@ def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None =
 
     draft.status = "sent"
     draft.updated_at = datetime.now(timezone.utc)
+    if draft.related_entity_type == "lead" and draft.related_entity_id is not None:
+        lead = db.query(Lead).filter(Lead.id == draft.related_entity_id).first()
+        if lead is not None:
+            create_lead_interaction(
+                db,
+                {
+                    "lead_id": lead.id,
+                    "interaction_type": "email",
+                    "direction": "outbound",
+                    "channel": "email",
+                    "content": draft.body,
+                    "interaction_metadata": {
+                        "provider": connection.provider,
+                        "subject": draft.subject,
+                        "to_email": draft.to_email,
+                        "external_id": external_id,
+                        "web_link": web_link,
+                    },
+                },
+            )
+            lead.last_contacted_at = datetime.now(timezone.utc)
+            snapshot = build_conversion_snapshot(lead, get_interactions_for_lead(db, lead.id))
+            persist_conversion_snapshot(lead, snapshot)
     db.commit()
     db.refresh(draft)
     return {
@@ -508,8 +550,12 @@ def create_calendar_event(
     description: str | None = None,
     location: str | None = None,
     provider: ProviderName | None = None,
+    user_id: int | None = None,
+    team_id: int | None = None,
+    related_entity_type: str | None = None,
+    related_entity_id: int | None = None,
 ) -> dict[str, Any]:
-    connection = get_active_connection(db, provider)
+    connection = get_active_connection(db, provider, user_id=user_id)
     event_id = uuid4().hex
     start_value = starts_at if starts_at.tzinfo else starts_at.replace(tzinfo=timezone.utc)
     end_value = ends_at if ends_at and ends_at.tzinfo else (ends_at.replace(tzinfo=timezone.utc) if ends_at else start_value + timedelta(hours=1))
@@ -560,6 +606,10 @@ def create_calendar_event(
 
     event = AssistantCalendarEvent(
         id=event_id,
+        team_id=team_id,
+        user_id=user_id,
+        related_entity_type=related_entity_type,
+        related_entity_id=related_entity_id,
         title=title,
         description=description,
         starts_at=start_value,
@@ -569,6 +619,28 @@ def create_calendar_event(
         source=source,
     )
     db.add(event)
+    if related_entity_type == "lead" and related_entity_id is not None:
+        lead = db.query(Lead).filter(Lead.id == related_entity_id).first()
+        if lead is not None:
+            create_lead_interaction(
+                db,
+                {
+                    "lead_id": lead.id,
+                    "interaction_type": "note",
+                    "direction": "internal",
+                    "channel": "note",
+                    "content": f"Calendar event scheduled: {title}",
+                    "interaction_metadata": {
+                        "event_id": event_id,
+                        "starts_at": start_value.isoformat(),
+                        "ends_at": end_value.isoformat(),
+                        "location": location,
+                        "provider": connection.provider if connection else "assistant-local",
+                    },
+                },
+            )
+            snapshot = build_conversion_snapshot(lead, get_interactions_for_lead(db, lead.id))
+            persist_conversion_snapshot(lead, snapshot)
     db.commit()
     db.refresh(event)
     return {
@@ -578,8 +650,8 @@ def create_calendar_event(
     }
 
 
-def fetch_messages(db: Session, provider: ProviderName | None = None, limit: int = 12) -> dict[str, Any]:
-    connection = get_active_connection(db, provider)
+def fetch_messages(db: Session, provider: ProviderName | None = None, limit: int = 12, *, user_id: int | None = None) -> dict[str, Any]:
+    connection = get_active_connection(db, provider, user_id=user_id)
     if not connection:
         return {"provider": provider, "messages": [], "warning": "Connect Gmail or Outlook to load a live inbox."}
 
@@ -646,9 +718,14 @@ def fetch_messages(db: Session, provider: ProviderName | None = None, limit: int
     return {"provider": connection.provider, "account_email": connection.account_email, "messages": items}
 
 
-def fetch_calendar_events(db: Session, provider: ProviderName | None = None, limit: int = 10) -> dict[str, Any]:
-    local_events = db.query(AssistantCalendarEvent).order_by(AssistantCalendarEvent.starts_at.asc()).limit(limit).all()
-    connection = get_active_connection(db, provider)
+def fetch_calendar_events(db: Session, provider: ProviderName | None = None, limit: int = 10, *, user_id: int | None = None, team_id: int | None = None) -> dict[str, Any]:
+    query = db.query(AssistantCalendarEvent)
+    if team_id is not None:
+        query = query.filter(AssistantCalendarEvent.team_id == team_id)
+    if user_id is not None:
+        query = query.filter(AssistantCalendarEvent.user_id == user_id)
+    local_events = query.order_by(AssistantCalendarEvent.starts_at.asc()).limit(limit).all()
+    connection = get_active_connection(db, provider, user_id=user_id)
     if not connection:
         return {
             "provider": "assistant-local",

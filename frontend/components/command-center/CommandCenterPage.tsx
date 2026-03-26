@@ -10,7 +10,6 @@ import ChatMessageList from './ChatMessageList';
 import CommandCenterHeader from './CommandCenterHeader';
 import ThreadList from './ThreadList';
 import styles from './CommandCenter.module.css';
-import ScoreBadge from '@/components/ui/ScoreBadge';
 import { updateJson } from '@/lib/api';
 import type { Recommendation } from '@/types/dashboard';
 
@@ -111,71 +110,59 @@ export default function CommandCenterPage() {
         />
 
         <section className={`${styles.panel} ${styles.mainPanel}`}>
-          {leadMemory ? (
-            <section className={styles.contextMemoryCard}>
-              <div className={styles.contextMemoryHeader}>
+          {(leadMemory || proactiveRecommendations.length) ? (
+            <details className={styles.contextDetails}>
+              <summary className={styles.contextSummary}>
                 <div>
-                  <div className={styles.eyebrow}>Lead Memory</div>
-                  <strong>{leadMemory.name}</strong>
+                  <div className={styles.sectionLabel}>Context</div>
+                  <strong>{leadMemory ? leadMemory.name : 'Assistant guidance'}</strong>
                 </div>
-                <span className={styles.inlineMetaChip}>{leadMemory.heat_score}</span>
-              </div>
-              <div className={styles.contextMemoryGrid}>
-                <div><span>Stage</span><strong>{leadMemory.stage.replace(/_/g, ' ')}</strong></div>
-                <div><span>Timeline</span><strong>{leadMemory.qualification_summary.timeline || 'Unknown'}</strong></div>
-                <div><span>Financing</span><strong>{leadMemory.qualification_summary.financing_status || 'Unknown'}</strong></div>
-                <div><span>Next Move</span><strong>{leadMemory.next_best_action || 'Review context'}</strong></div>
-              </div>
-              <div className={styles.contextMemorySummary}>{leadMemory.ai_summary}</div>
-            </section>
-          ) : null}
-          {proactiveRecommendations.length ? (
-            <section className={styles.proactiveFeed}>
-              <div className={styles.proactiveFeedHeader}>
-                <div>
-                  <div className={styles.eyebrow}>Recommended now</div>
-                  <strong>Quiet next moves from the assistant</strong>
-                </div>
-              </div>
-              <div className={styles.proactiveFeedList}>
-                {proactiveRecommendations.slice(0, 3).map((recommendation) => (
-                  <article key={recommendation.id} className={styles.proactiveFeedCard}>
-                    <div className={styles.proactiveFeedTop}>
-                      <div className={styles.proactiveFeedText}>
-                        <strong>{recommendation.title}</strong>
-                        <p>{recommendation.reason}</p>
-                      </div>
-                      <ScoreBadge value={recommendation.priority} variant={recommendation.priority} />
+                <span className={styles.inlineMetaChip}>
+                  {leadMemory ? `${leadMemory.stage.replace(/_/g, ' ')} · ${leadMemory.heat_score}` : `${proactiveRecommendations.length} suggestions`}
+                </span>
+              </summary>
+              <div className={styles.contextDetailsBody}>
+                {leadMemory ? (
+                  <section className={styles.contextMemoryCard}>
+                    <div className={styles.contextMemoryGrid}>
+                      <div><span>Timeline</span><strong>{leadMemory.qualification_summary.timeline || 'Unknown'}</strong></div>
+                      <div><span>Financing</span><strong>{leadMemory.qualification_summary.financing_status || 'Unknown'}</strong></div>
+                      <div><span>Next Move</span><strong>{leadMemory.next_best_action || 'Review context'}</strong></div>
                     </div>
-                    {recommendation.source_signals?.length ? (
-                      <div className={styles.attachmentChipRow}>
-                        {recommendation.source_signals.slice(0, 3).map((signal) => (
-                          <span key={signal} className={styles.inlineMetaChip}>{signal}</span>
-                        ))}
-                      </div>
-                    ) : null}
-                    <div className={styles.actionButtons}>
-                      {recommendation.suggested_prompt ? (
-                        <button type="button" className={styles.secondaryButton} onClick={() => setComposerValue(recommendation.suggested_prompt || '')}>
-                          Use Prompt
-                        </button>
-                      ) : null}
-                      {recommendation.action_path ? (
-                        <a className={styles.primaryButton} href={recommendation.action_path}>
-                          {recommendation.cta_label || 'Open'}
-                        </a>
-                      ) : null}
-                      <button type="button" className={styles.secondaryButton} onClick={() => updateRecommendationState(recommendation, 'snoozed')}>
-                        Snooze
-                      </button>
-                      <button type="button" className={styles.secondaryButton} onClick={() => updateRecommendationState(recommendation, 'not_relevant')}>
-                        Dismiss
-                      </button>
+                    <div className={styles.contextMemorySummary}>{leadMemory.ai_summary}</div>
+                  </section>
+                ) : null}
+                {proactiveRecommendations.length ? (
+                  <section className={styles.proactiveFeed}>
+                    <div className={styles.proactiveFeedList}>
+                      {proactiveRecommendations.slice(0, 2).map((recommendation) => (
+                        <article key={recommendation.id} className={styles.proactiveFeedCard}>
+                          <div className={styles.proactiveFeedText}>
+                            <strong>{recommendation.title}</strong>
+                            <p>{recommendation.reason}</p>
+                          </div>
+                          <div className={styles.actionButtons}>
+                            {recommendation.suggested_prompt ? (
+                              <button type="button" className={styles.secondaryButton} onClick={() => setComposerValue(recommendation.suggested_prompt || '')}>
+                                Use Prompt
+                              </button>
+                            ) : null}
+                            {recommendation.action_path ? (
+                              <a className={styles.primaryButton} href={recommendation.action_path}>
+                                {recommendation.cta_label || 'Open'}
+                              </a>
+                            ) : null}
+                            <button type="button" className={styles.secondaryButton} onClick={() => updateRecommendationState(recommendation, 'snoozed')}>
+                              Snooze
+                            </button>
+                          </div>
+                        </article>
+                      ))}
                     </div>
-                  </article>
-                ))}
+                  </section>
+                ) : null}
               </div>
-            </section>
+            </details>
           ) : null}
           <ChatMessageList
             messages={messages}

@@ -82,6 +82,64 @@
   flex: 1;
 }
 
+.profileWrap {
+  position: relative;
+  width: 100%;
+  display: grid;
+  place-items: center;
+  padding: 4px 0 2px;
+}
+
+.profileButton {
+  width: 52px;
+  height: 52px;
+  border-radius: 18px;
+  border: 1px solid var(--nav-border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+  color: var(--nav-text-strong);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.profileButton:hover {
+  transform: translateX(1px);
+  border-color: var(--nav-button-active-border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0.05));
+}
+
+.profileButtonActive {
+  border-color: var(--nav-button-active-border);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.06));
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.24);
+}
+
+.profileAvatar,
+.profileAvatarLarge {
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: linear-gradient(135deg, rgba(255, 193, 7, 0.24), rgba(255, 255, 255, 0.08));
+  color: #ffe7a1;
+}
+
+.profileAvatar {
+  width: 32px;
+  height: 32px;
+  font-size: 0.76rem;
+}
+
+.profileAvatarLarge {
+  width: 42px;
+  height: 42px;
+  font-size: 0.92rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
 .flyout {
   position: absolute;
   left: calc(100% + 12px);
@@ -99,7 +157,9 @@
 }
 
 .itemWrap:hover .flyout,
-.button:focus-visible + .flyout {
+.button:focus-visible + .flyout,
+.profileWrap:hover .flyout,
+.profileButton:focus-visible + .flyout {
   opacity: 1;
   transform: translateY(-50%) translateX(0);
 }
@@ -115,6 +175,62 @@
   font-size: 0.74rem;
   line-height: 1.45;
   color: var(--nav-flyout-text);
+}
+
+.profileFlyout {
+  top: auto;
+  bottom: 0;
+  transform: translateY(0) translateX(-6px);
+  min-width: 220px;
+  padding: 14px;
+}
+
+.profileWrap:hover .profileFlyout,
+.profileButton:focus-visible + .profileFlyout {
+  transform: translateY(0) translateX(0);
+}
+
+.flyoutVisible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.flyoutVisible.profileFlyout {
+  transform: translateY(0) translateX(0);
+}
+
+.profileHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.profileMeta {
+  display: grid;
+  gap: 4px;
+  margin-top: 12px;
+  font-size: 0.72rem;
+  color: var(--nav-flyout-text);
+}
+
+.logoutButton {
+  width: 100%;
+  margin-top: 14px;
+  min-height: 38px;
+  border-radius: 12px;
+  border: 1px solid var(--nav-button-active-border);
+  background: var(--nav-button-active-bg);
+  color: var(--nav-text-strong);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.logoutButton:hover {
+  transform: translateY(-1px);
+  background: var(--nav-button-hover-bg);
+  border-color: var(--nav-button-hover-border);
 }
 
 .themeSlot {
@@ -160,6 +276,17 @@
   .spacer,
   .flyout {
     display: none;
+  }
+
+  .profileWrap {
+    width: auto;
+    padding: 0;
+  }
+
+  .profileButton {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
   }
 
   .themeSlot {

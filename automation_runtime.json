@@ -1,8 +1,17 @@
 {
   "enabled": true,
   "interval_seconds": 900,
-  "last_started_at": "2026-03-25T15:32:27.790022+00:00",
-  "last_completed_at": null,
+  "last_started_at": "2026-03-25T16:49:17.023041+00:00",
+  "last_completed_at": "2026-03-25T16:49:21.263666+00:00",
   "last_error": null,
-  "last_sequence_summary": null
+  "last_sequence_summary": {
+    "processed_leads": 2,
+    "drafts_prepared": 2,
+    "messages_sent": 0,
+    "review_queued": 1,
+    "blocked_sequences": 0,
+    "paused_sequences": 31,
+    "completed_sequences": 0,
+    "auto_send_enabled": true
+  }
 }

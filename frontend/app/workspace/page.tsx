@@ -583,9 +583,9 @@ export default function WorkspacePage() {
       <section className={styles.header}>
         <div>
           <div className={styles.eyebrow}>Agent workspace</div>
-          <h1 className={styles.title}>Search, filter, and review listings with pipeline context built in.</h1>
+          <h1 className={styles.title}>Work the listing flow without carrying every ops panel at once.</h1>
           <p className={styles.subtitle}>
-            Manage active inventory, track lead readiness, and keep recent AI-generated work visible inside one premium real estate workspace.
+            Keep inventory and listing creation front and center. Supporting signals, saved views, and history stay available when you need them, without taking over the page.
           </p>
         </div>
         <div className={styles.headerActions}>
@@ -794,7 +794,8 @@ export default function WorkspacePage() {
           </div>
         </article>
 
-        <article className={styles.signalPanel}>
+        <details className={styles.signalPanel}>
+          <summary className={styles.disclosureSummary}>Opportunity finder</summary>
           <div className={styles.panelHeader}>
             <h2>Opportunity Finder</h2>
             <span>{opportunities.length} surfaced</span>
@@ -830,9 +831,10 @@ export default function WorkspacePage() {
               </article>
             ))}
           </div>
-        </article>
+        </details>
 
-        <article className={styles.signalPanel}>
+        <details className={styles.signalPanel}>
+          <summary className={styles.disclosureSummary}>Notifications</summary>
           <div className={styles.panelHeader}>
             <h2>Notification Center</h2>
             <span>{notifications.length} active</span>
@@ -851,9 +853,10 @@ export default function WorkspacePage() {
               </div>
             ))}
           </div>
-        </article>
+        </details>
 
-        <article className={styles.signalPanel}>
+        <details className={styles.signalPanel}>
+          <summary className={styles.disclosureSummary}>Task radar</summary>
           <div className={styles.panelHeader}>
             <h2>Task Radar</h2>
             <span>{stats.due_today_tasks.length} due today</span>
@@ -906,9 +909,10 @@ export default function WorkspacePage() {
               <div className={styles.signalCard}>No due-today tasks are active right now.</div>
             )}
           </div>
-        </article>
+        </details>
 
-        <article className={styles.signalPanel}>
+        <details className={styles.signalPanel}>
+          <summary className={styles.disclosureSummary}>MLS watchboard</summary>
           <div className={styles.panelHeader}>
             <h2>MLS Watchboard</h2>
             <span>{stats.mls_watch_summaries.length} watches</span>
@@ -954,9 +958,10 @@ export default function WorkspacePage() {
               <div className={styles.signalCard}>Save MLS searches to activate external inventory watches.</div>
             )}
           </div>
-        </article>
+        </details>
 
-        <article className={styles.signalPanel}>
+        <details className={styles.signalPanel}>
+          <summary className={styles.disclosureSummary}>Recently resolved</summary>
           <div className={styles.panelHeader}>
             <h2>Recently Resolved</h2>
             <span>{recommendationHistory.length} recorded</span>
@@ -980,7 +985,7 @@ export default function WorkspacePage() {
               <div className={styles.signalCard}>Resolved recommendations and task-linked actions will show up here.</div>
             )}
           </div>
-        </article>
+        </details>
       </section>
 
       <section className={styles.controlGrid}>
@@ -1025,11 +1030,8 @@ export default function WorkspacePage() {
           </div>
         </section>
 
-        <section className={styles.savedViewsPanel}>
-          <div className={styles.panelHeader}>
-            <h2>Saved Views</h2>
-            <span>{savedViews.length} saved</span>
-          </div>
+        <details className={styles.savedViewsPanel}>
+          <summary className={styles.disclosureSummary}>Saved views</summary>
           <div className={styles.savedViewsComposer}>
             <input
               className={styles.search}
@@ -1053,7 +1055,7 @@ export default function WorkspacePage() {
               </article>
             ))}
           </div>
-        </section>
+        </details>
       </section>
 
       <section className={styles.contentGrid}>
@@ -1071,14 +1073,16 @@ export default function WorkspacePage() {
           </div>
         </div>
 
-        <div className={styles.sideStack}>
-          <section className={styles.panel}>
+        <details className={styles.panel}>
+          <summary className={styles.disclosureSummary}>Related activity</summary>
+          <div className={styles.sideStack}>
+          <section className={styles.detailPanel}>
             <div className={styles.panelHeader}>
               <h2>Lead Visibility</h2>
               <span>{leads.length} tracked</span>
             </div>
             <div className={styles.leadList}>
-              {leads.map((lead) => (
+              {leads.slice(0, 8).map((lead) => (
                 <article key={lead.id} className={styles.leadItem}>
                   <div>
                     <div className={styles.leadName}>{lead.name}</div>
@@ -1090,7 +1094,7 @@ export default function WorkspacePage() {
               </div>
             </section>
 
-          <section className={styles.panel}>
+          <section className={styles.detailPanel}>
             <div className={styles.panelHeader}>
               <h2>At-Risk Deals</h2>
               <span>{stats.at_risk_deals.length} flagged</span>
@@ -1120,7 +1124,7 @@ export default function WorkspacePage() {
             </div>
           </section>
 
-          <section className={styles.panel}>
+          <section className={styles.detailPanel}>
             <div className={styles.panelHeader}>
               <h2>Recent History</h2>
               <span>{history.length} visible</span>
@@ -1164,7 +1168,8 @@ export default function WorkspacePage() {
               )}
             </div>
           </section>
-        </div>
+          </div>
+        </details>
       </section>
     </main>
   );

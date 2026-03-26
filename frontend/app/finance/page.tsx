@@ -145,13 +145,31 @@ export default function FinancePage() {
           </section>
 
           <LoanTermComparison loanAmount={mortgageSummary.loanAmount} annualRatePercent={mortgage.annualRatePercent} />
-          <ArmComparisonCalculator loanAmount={mortgageSummary.loanAmount} rates={armRates} onChange={setArmRates} />
-          <MortgageProductCards />
-          <MortgageGlossary />
+          <details className={styles.referencePanel}>
+            <summary className={styles.panelHeader}>
+              <div>
+                <h2>More finance tools</h2>
+                <span>ARM comparisons, product positioning, and glossary references.</span>
+              </div>
+            </summary>
+            <div className={styles.stack}>
+              <ArmComparisonCalculator loanAmount={mortgageSummary.loanAmount} rates={armRates} onChange={setArmRates} />
+              <MortgageProductCards />
+              <MortgageGlossary />
+            </div>
+          </details>
         </div>
       </section>
 
-      <QuickTips />
+      <details className={styles.referencePanel}>
+        <summary className={styles.panelHeader}>
+          <div>
+            <h2>Quick tips</h2>
+            <span>Conversation coaching and decision support when you need it.</span>
+          </div>
+        </summary>
+        <QuickTips />
+      </details>
     </main>
   );
 }

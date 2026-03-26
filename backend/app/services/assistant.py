@@ -1,14 +1,16 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 import re
-from typing import Any
+from typing import Any, AsyncIterator
 from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db.models import User
 from app.models.assistant_action import AssistantAction
 from app.models.assistant_attachment import AssistantAttachment
 from app.models.assistant_calendar_event import AssistantCalendarEvent
@@ -43,13 +45,21 @@ from app.services.assistant_llm import (
     parse_json_payload,
     provider_is_configured,
     provider_status_snapshot,
+    stream_json_response,
 )
 from app.services.assistant_attachments import (
     list_message_attachments,
     list_session_attachments,
     link_attachments_to_message,
 )
+from app.services.assistant_crm_updates import build_crm_update_plan, is_crm_update_request
+from app.services.assistant_daily_ops import build_daily_ops_plan, is_daily_ops_request
+from app.services.assistant_lead_creation import build_lead_creation_plan, is_lead_creation_request
 from app.services.assistant_tools import execute_tool, tool_manifest
+from app.services.billing import METRIC_AI_MESSAGES, require_billing_feature_for_team, track_usage_and_enforce_limit
+
+
+logger = logging.getLogger(__name__)
 
 
 def _iso(value) -> str:
@@ -58,10 +68,38 @@ def _iso(value) -> str:
     return value.isoformat() if hasattr(value, "isoformat") else str(value)
 
 
-def _get_or_create_preferences(db: Session) -> AssistantPreference:
-    preference = db.query(AssistantPreference).order_by(AssistantPreference.id.asc()).first()
+def _normalize_preferred_provider(provider: str | None) -> str | None:
+    if provider is None:
+        return None
+    normalized = provider.lower()
+    if normalized in {"openai", "moonshot"}:
+        return "openrouter"
+    return normalized
+
+
+def _normalize_preferred_model(provider: str | None, model: str | None) -> str | None:
+    if model is None:
+        return None
+    normalized_provider = _normalize_preferred_provider(provider)
+    normalized_model = model.strip()
+    if not normalized_model:
+        return None
+    if normalized_provider == "openrouter" and normalized_model == "deterministic-fallback":
+        return settings.openrouter_model
+    if normalized_provider == "fallback" and normalized_model == settings.openrouter_model:
+        return "deterministic-fallback"
+    return normalized_model
+
+
+def _get_or_create_preferences(db: Session, team_id: int | None = None) -> AssistantPreference:
+    query = db.query(AssistantPreference)
+    if team_id is not None:
+        query = query.filter(AssistantPreference.team_id == team_id)
+    preference = query.order_by(AssistantPreference.id.asc()).first()
     if preference is None:
         preference = AssistantPreference(
+            team_id=team_id,
+            preferred_provider=configured_provider_name(),
             assistant_name=settings.assistant_default_name,
             tone_style=settings.assistant_default_tone,
             confirm_high_risk_actions=True,
@@ -69,6 +107,14 @@ def _get_or_create_preferences(db: Session) -> AssistantPreference:
         db.add(preference)
         db.commit()
         db.refresh(preference)
+    else:
+        normalized_provider = _normalize_preferred_provider(preference.preferred_provider)
+        normalized_model = _normalize_preferred_model(normalized_provider, preference.preferred_model)
+        if normalized_provider != preference.preferred_provider or normalized_model != preference.preferred_model:
+            preference.preferred_provider = normalized_provider
+            preference.preferred_model = normalized_model
+            db.commit()
+            db.refresh(preference)
     return preference
 
 
@@ -152,9 +198,11 @@ def _serialize_session(db: Session, session: AssistantSession, include_messages:
     )
 
 
-def create_session(db: Session, request: AssistantSessionCreateRequest) -> AssistantSessionResponse:
+def create_session(db: Session, request: AssistantSessionCreateRequest, *, user_id: int | None = None, team_id: int | None = None) -> AssistantSessionResponse:
     session = AssistantSession(
         id=uuid4().hex,
+        user_id=user_id,
+        team_id=team_id,
         title=request.title,
         route=request.route,
         entity_context=request.entity_context,
@@ -165,19 +213,24 @@ def create_session(db: Session, request: AssistantSessionCreateRequest) -> Assis
     return _serialize_session(db, session)
 
 
-def get_session(db: Session, session_id: str) -> AssistantSession | None:
-    return db.query(AssistantSession).filter(AssistantSession.id == session_id).first()
+def get_session(db: Session, session_id: str, *, user_id: int | None = None, team_id: int | None = None) -> AssistantSession | None:
+    query = db.query(AssistantSession).filter(AssistantSession.id == session_id)
+    if team_id is not None:
+        query = query.filter(AssistantSession.team_id == team_id)
+    if user_id is not None:
+        query = query.filter(AssistantSession.user_id == user_id)
+    return query.first()
 
 
-def get_session_response(db: Session, session_id: str) -> AssistantSessionResponse | None:
-    session = get_session(db, session_id)
+def get_session_response(db: Session, session_id: str, *, user_id: int | None = None, team_id: int | None = None) -> AssistantSessionResponse | None:
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
     if session is None:
         return None
     return _serialize_session(db, session)
 
 
-def update_session(db: Session, session_id: str, request: AssistantSessionUpdateRequest) -> AssistantSessionResponse | None:
-    session = get_session(db, session_id)
+def update_session(db: Session, session_id: str, request: AssistantSessionUpdateRequest, *, user_id: int | None = None, team_id: int | None = None) -> AssistantSessionResponse | None:
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
     if session is None:
         return None
     payload = request.model_dump(exclude_none=True)
@@ -188,8 +241,8 @@ def update_session(db: Session, session_id: str, request: AssistantSessionUpdate
     return _serialize_session(db, session)
 
 
-def delete_session(db: Session, session_id: str) -> bool:
-    session = get_session(db, session_id)
+def delete_session(db: Session, session_id: str, *, user_id: int | None = None, team_id: int | None = None) -> bool:
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
     if session is None:
         return False
     db.query(AssistantAction).filter(AssistantAction.session_id == session_id).delete()
@@ -200,13 +253,13 @@ def delete_session(db: Session, session_id: str) -> bool:
     return True
 
 
-def list_sessions(db: Session) -> list[AssistantSessionSummaryResponse]:
-    rows = (
-        db.query(AssistantSession)
-        .order_by(AssistantSession.updated_at.desc(), AssistantSession.created_at.desc())
-        .limit(12)
-        .all()
-    )
+def list_sessions(db: Session, *, user_id: int | None = None, team_id: int | None = None) -> list[AssistantSessionSummaryResponse]:
+    query = db.query(AssistantSession)
+    if team_id is not None:
+        query = query.filter(AssistantSession.team_id == team_id)
+    if user_id is not None:
+        query = query.filter(AssistantSession.user_id == user_id)
+    rows = query.order_by(AssistantSession.updated_at.desc(), AssistantSession.created_at.desc()).limit(12).all()
     return [
         AssistantSessionSummaryResponse(
             id=row.id,
@@ -220,8 +273,8 @@ def list_sessions(db: Session) -> list[AssistantSessionSummaryResponse]:
     ]
 
 
-def list_session_messages(db: Session, session_id: str) -> list[AssistantMessageResponse]:
-    session = get_session(db, session_id)
+def list_session_messages(db: Session, session_id: str, *, user_id: int | None = None, team_id: int | None = None) -> list[AssistantMessageResponse]:
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
     if session is None:
         return []
     rows = (
@@ -233,11 +286,13 @@ def list_session_messages(db: Session, session_id: str) -> list[AssistantMessage
     return [_serialize_message(db, row) for row in rows]
 
 
-def get_preferences(db: Session) -> AssistantPreferenceResponse:
-    preference = _get_or_create_preferences(db)
+def get_preferences(db: Session, team_id: int | None = None) -> AssistantPreferenceResponse:
+    preference = _get_or_create_preferences(db, team_id)
+    preferred_provider = _normalize_preferred_provider(preference.preferred_provider) or configured_provider_name()
+    preferred_model = _normalize_preferred_model(preferred_provider, preference.preferred_model) or model_for_provider(preferred_provider)
     return AssistantPreferenceResponse(
-        preferred_provider=preference.preferred_provider,
-        preferred_model=preference.preferred_model,
+        preferred_provider=preferred_provider,
+        preferred_model=preferred_model,
         preferred_ollama_model=preference.preferred_ollama_model,
         assistant_name=preference.assistant_name,
         tone_style=preference.tone_style,
@@ -245,20 +300,30 @@ def get_preferences(db: Session) -> AssistantPreferenceResponse:
     )
 
 
-def update_preferences(db: Session, request: AssistantPreferenceUpdateRequest) -> AssistantPreferenceResponse:
-    preference = _get_or_create_preferences(db)
+def update_preferences(db: Session, request: AssistantPreferenceUpdateRequest, team_id: int | None = None) -> AssistantPreferenceResponse:
+    preference = _get_or_create_preferences(db, team_id)
+    pending_provider = _normalize_preferred_provider(request.preferred_provider) if request.preferred_provider is not None else _normalize_preferred_provider(preference.preferred_provider)
     for key, value in request.model_dump(exclude_none=True).items():
+        if key == "preferred_provider":
+            value = _normalize_preferred_provider(value)
+            pending_provider = value
+        if key == "preferred_model":
+            value = _normalize_preferred_model(pending_provider, value)
         setattr(preference, key, value)
+    if request.preferred_provider is not None and request.preferred_model is None:
+        preference.preferred_model = model_for_provider(pending_provider or configured_provider_name())
     db.commit()
     db.refresh(preference)
-    return get_preferences(db)
+    return get_preferences(db, team_id)
 
 
-def get_provider_status(db: Session) -> AssistantProviderStatusResponse:
-    preference = _get_or_create_preferences(db)
+def get_provider_status(db: Session, team_id: int | None = None) -> AssistantProviderStatusResponse:
+    preference = _get_or_create_preferences(db, team_id)
+    selected_provider = _normalize_preferred_provider(preference.preferred_provider) or configured_provider_name()
+    selected_model = _normalize_preferred_model(selected_provider, preference.preferred_model) or model_for_provider(selected_provider)
     snapshot = provider_status_snapshot(
-        selected_provider=preference.preferred_provider or configured_provider_name(),
-        selected_model=preference.preferred_model,
+        selected_provider=selected_provider,
+        selected_model=selected_model,
     )
     return AssistantProviderStatusResponse(**snapshot)
 
@@ -458,7 +523,7 @@ def _parse_finance_scenario(message: str) -> dict[str, Any]:
     }
 
 
-def _deterministic_plan(message: str, context: dict[str, Any]) -> dict[str, Any]:
+def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> dict[str, Any]:
     normalized = message.lower()
     actions: list[dict[str, Any]] = []
     reply = "I can help with tasks, reminders, calendar events, drafts, summaries, and routing across the app."
@@ -467,6 +532,14 @@ def _deterministic_plan(message: str, context: dict[str, Any]) -> dict[str, Any]
         "Compare affordability with $14,500 income, $850 debt, and $4,200 housing",
         "Create a proposal spreadsheet for a client and email it",
     ]
+    crm_plan = build_crm_update_plan(db, message=message, context=context) if is_crm_update_request(message) else None
+    if crm_plan:
+        return crm_plan
+    daily_ops_plan = build_daily_ops_plan(message, context) if is_daily_ops_request(message) else None
+    if daily_ops_plan:
+        return daily_ops_plan
+    if is_lead_creation_request(message):
+        return build_lead_creation_plan(db, message=message, context=context)
     if "show my tasks" in normalized or "tasks for today" in normalized:
         actions.append({"tool_name": "listTasks", "arguments": {"due_today": "today" in normalized}})
         reply = "I pulled the task list so you can review what needs attention next."
@@ -545,9 +618,83 @@ def _deterministic_plan(message: str, context: dict[str, Any]) -> dict[str, Any]
         loan_amount = _extract_number(r"(?:loan|loan amount|for)\s*\$?([\d,.]+k?)", message) or 742500
         actions.append({"tool_name": "estimateClosingCosts", "arguments": {"loan_amount": loan_amount, "low_percent": 2, "high_percent": 5}})
         reply = "I estimated the closing-cost range."
+    elif ("send" in normalized or "text" in normalized or "sms" in normalized) and ("lead" in normalized or "contact" in normalized or context.get("entity_type") == "lead") and "email" not in normalized and "draft" not in normalized and "proposal" not in normalized:
+        body = re.sub(r"^.*?(send a? ?(?:text|sms|message) (?:to|for)\s*)", "", message, flags=re.IGNORECASE).strip()
+        lead_reference = re.sub(r"\b(?:saying|that says|with message|body|text)\b.*$", "", body, flags=re.IGNORECASE).strip() or None
+        msg_match = re.search(r"(?:saying|that says|with message|body|text)\s+(.+)$", message, flags=re.IGNORECASE)
+        msg_body = msg_match.group(1).strip() if msg_match else "Hi — just following up. Let me know if you have any questions!"
+        actions.append(
+            {
+                "tool_name": "sendLeadMessage",
+                "arguments": {
+                    "lead_reference": lead_reference,
+                    "channel": "sms",
+                    "body": msg_body,
+                },
+            }
+        )
+        reply = "I prepared the text message and left it waiting for confirmation before sending."
+    elif ("send" in normalized or "email" in normalized) and ("lead" in normalized or "contact" in normalized or context.get("entity_type") == "lead") and "draft" not in normalized and "proposal" not in normalized and "sms" not in normalized and "text" not in normalized:
+        body = re.sub(r"^.*?(send a?n? ?email (?:to|for)\s*|email\s+)", "", message, flags=re.IGNORECASE).strip()
+        lead_reference = re.sub(r"\b(?:about|saying|regarding|with subject|with message)\b.*$", "", body, flags=re.IGNORECASE).strip() or None
+        msg_match = re.search(r"(?:about|saying|regarding|with subject|with message)\s+(.+)$", message, flags=re.IGNORECASE)
+        msg_body = msg_match.group(1).strip() if msg_match else "Hi — I wanted to follow up and share the latest details. Let me know the best time to connect."
+        subject_match = re.search(r"(?:subject|re)\s*[:\s]+(.+?)(?:\.|$)", message, flags=re.IGNORECASE)
+        subject = subject_match.group(1).strip() if subject_match else None
+        actions.append(
+            {
+                "tool_name": "sendLeadMessage",
+                "arguments": {
+                    "lead_reference": lead_reference,
+                    "channel": "email",
+                    "body": msg_body,
+                    "subject": subject,
+                },
+            }
+        )
+        reply = "I prepared the email and left it waiting for confirmation before sending."
+    elif ("complete" in normalized or "finish" in normalized or "done with" in normalized or "mark" in normalized and "complete" in normalized) and ("task" in normalized or "follow-up" in normalized or "follow up" in normalized):
+        lead_reference = None
+        task_title = None
+        if context.get("entity_type") == "lead" and context.get("entity_id"):
+            lead_reference = "__context__"
+        title_match = re.search(r"(?:complete|finish|done with|mark)\s+(?:the\s+)?(?:task\s+)?(?:to\s+|for\s+)?(.+?)(?:\s+task)?$", message, flags=re.IGNORECASE)
+        if title_match:
+            candidate = title_match.group(1).strip().rstrip(".")
+            if candidate.lower() not in {"task", "the task", "it", "this"}:
+                task_title = candidate
+        actions.append(
+            {
+                "tool_name": "completeLeadTask",
+                "arguments": {
+                    "lead_reference": lead_reference,
+                    "task_title": task_title,
+                },
+            }
+        )
+        reply = "I marked that task as complete."
+    elif ("reschedule" in normalized or "move" in normalized or "push" in normalized or "postpone" in normalized) and ("event" in normalized or "showing" in normalized or "meeting" in normalized or "call" in normalized or "appointment" in normalized):
+        lead_reference = None
+        if context.get("entity_type") == "lead" and context.get("entity_id"):
+            lead_reference = "__context__"
+        title_match = re.search(r"(?:reschedule|move|push|postpone)\s+(?:the\s+)?(?:([^\s]+(?:\s+[^\s]+){0,3}?)\s+)?(?:to|until|for)\s+", message, flags=re.IGNORECASE)
+        event_title = title_match.group(1).strip() if title_match and title_match.group(1) else "showing"
+        starts_at = _parse_relative_date(message) or (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+        actions.append(
+            {
+                "tool_name": "rescheduleLeadEvent",
+                "arguments": {
+                    "lead_reference": lead_reference,
+                    "title": event_title,
+                    "starts_at": starts_at.isoformat(),
+                },
+            }
+        )
+        reply = f"I moved the event to {starts_at.strftime('%A %B %d at %I:%M %p')}."
     elif (
         ("listing copy" in normalized or "mls description" in normalized or "zillow" in normalized or "redfin" in normalized)
         and ("draft" in normalized or "write" in normalized or "create" in normalized or "open" in normalized)
+        and not is_lead_creation_request(message)
     ):
         actions.append(
             {
@@ -623,7 +770,7 @@ def _deterministic_plan(message: str, context: dict[str, Any]) -> dict[str, Any]
             }
         )
         reply = "I opened the lead note flow so you can capture it cleanly."
-    elif ("showing" in normalized and ("open" in normalized or "schedule" in normalized or "prep" in normalized)) and ("calendar" in normalized or "showing" in normalized):
+    elif ("showing" in normalized and ("open" in normalized or "schedule" in normalized or "prep" in normalized)) and ("calendar" in normalized or "showing" in normalized) and "reschedule" not in normalized:
         starts_at = _parse_relative_date(message) or (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
         actions.append(
             {
@@ -642,20 +789,25 @@ def _deterministic_plan(message: str, context: dict[str, Any]) -> dict[str, Any]
             }
         )
         reply = "I opened the showing scheduler with the event details prefilled."
-    elif "schedule" in normalized and ("showing" in normalized or "appointment" in normalized):
+    elif "schedule" in normalized and "reschedule" not in normalized and ("showing" in normalized or "appointment" in normalized or "call" in normalized or "meeting" in normalized or "walkthrough" in normalized or "tour" in normalized):
+        event_label = "Showing" if "showing" in normalized else "Call" if "call" in normalized else "Meeting" if "meeting" in normalized else "Walkthrough" if "walkthrough" in normalized else "Tour" if "tour" in normalized else "Appointment"
         starts_at = _parse_relative_date(message) or (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+        lead_reference = None
+        if context.get("entity_type") == "lead":
+            lead_reference = str(context.get("entity_id") or "")
         actions.append(
             {
                 "tool_name": "createCalendarEvent",
                 "arguments": {
-                    "title": "Showing reminder",
+                    "title": event_label,
                     "starts_at": starts_at.isoformat(),
                     "ends_at": (starts_at + timedelta(hours=1)).isoformat(),
                     "description": message,
+                    "lead_reference": lead_reference,
                 },
             }
         )
-        reply = "I prepared the calendar event for confirmation."
+        reply = f"I prepared the {event_label.lower()} for confirmation."
     elif "summarize" in normalized and ("contact" in normalized or "lead" in normalized):
         actions.append({"tool_name": "summarizeLead", "arguments": {"lead_id": context.get("entity_id") if context.get("entity_type") == "lead" else None}})
         reply = "I summarized the current contact context."
@@ -678,8 +830,12 @@ def _deterministic_plan(message: str, context: dict[str, Any]) -> dict[str, Any]
 
 
 def _llm_prompt(preference: AssistantPreference, context_summary: str | None, history: list[AssistantMessageResponse], message: str) -> tuple[str, str]:
+    from datetime import datetime
+    today_str = datetime.now().strftime("%A, %B %d, %Y")
+    
     system_prompt = (
         f"You are {preference.assistant_name}, a premium real-estate operations copilot. "
+        f"CRITICAL: Today's explicit date is {today_str}. Never answer with any other date or your training cutoff date. "
         f"Tone: {preference.tone_style}. "
         "You must respond as strict JSON with keys reply, suggested_prompts, and actions. "
         "Each action item must contain tool_name and arguments. "
@@ -690,49 +846,87 @@ def _llm_prompt(preference: AssistantPreference, context_summary: str | None, hi
     if context_summary:
         system_prompt += f"\nContext:\n{context_summary}"
     history_excerpt = "\n".join(f"{item.role}: {item.content}" for item in history[-8:])
-    user_prompt = f"Conversation:\n{history_excerpt}\n\nUser request:\n{message}\n\nReturn JSON only."
+    user_prompt = f"Today's Date: {today_str}\n\nConversation:\n{history_excerpt}\n\nUser request:\n{message}\n\nReturn JSON only."
     return system_prompt, user_prompt
 
 
-def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | None, context_payload: dict[str, Any], preference: AssistantPreference, history: list[AssistantMessageResponse], selected_provider: str | None, selected_model: str | None) -> tuple[str, str, dict[str, Any]]:
-    provider = (selected_provider or preference.preferred_provider or configured_provider_name()).lower()
-    model = selected_model or preference.preferred_model or model_for_provider(provider)
-    system_prompt, user_prompt = _llm_prompt(preference, context_summary, history, message)
-    plan = None
-    used_provider = provider
-    used_model = model
-    if provider_is_configured(provider) and provider != "fallback":
-        llm_result = generate_json_response(provider=provider, model=model, system_prompt=system_prompt, user_prompt=user_prompt)
-        if llm_result:
-            parsed = parse_json_payload(llm_result.content)
-            if parsed:
-                plan = parsed
-                used_provider = llm_result.provider
-                used_model = llm_result.model
-    if plan is None and fallback_provider_name() != provider and provider_is_configured(fallback_provider_name()) and fallback_provider_name() != "fallback":
-        fallback_provider = fallback_provider_name()
-        fallback_model = model_for_provider(fallback_provider)
-        llm_result = generate_json_response(provider=fallback_provider, model=fallback_model, system_prompt=system_prompt, user_prompt=user_prompt)
-        if llm_result:
-            parsed = parse_json_payload(llm_result.content)
-            if parsed:
-                plan = parsed
-                used_provider = llm_result.provider
-                used_model = llm_result.model
-    if plan is None:
-        plan = _deterministic_plan(message, context_payload)
-        used_provider = "fallback"
-        used_model = "deterministic-fallback"
-    return used_provider, used_model, plan
+class _ReplyStreamExtractor:
+    def __init__(self) -> None:
+        self._buffer = ""
+        self._started = False
+        self._done = False
+        self._escape = False
+        self._unicode_remaining = 0
+
+    def push(self, chunk: str) -> str:
+        if self._done:
+            return ""
+        self._buffer += chunk
+        output: list[str] = []
+        if not self._started:
+            match = re.search(r'"reply"\s*:\s*"', self._buffer)
+            if not match:
+                self._buffer = self._buffer[-64:]
+                return ""
+            self._started = True
+            self._buffer = self._buffer[match.end() :]
+        index = 0
+        while index < len(self._buffer) and not self._done:
+            char = self._buffer[index]
+            if self._unicode_remaining:
+                self._unicode_remaining -= 1
+                output.append(char)
+                index += 1
+                if self._unicode_remaining == 0:
+                    self._escape = False
+                continue
+            if self._escape:
+                if char == "n":
+                    output.append("\n")
+                elif char == "r":
+                    output.append("\r")
+                elif char == "t":
+                    output.append("\t")
+                elif char == "u":
+                    self._unicode_remaining = 4
+                else:
+                    output.append(char)
+                    self._escape = False
+                index += 1
+                if self._unicode_remaining == 0:
+                    self._escape = False
+                continue
+            if char == "\\":
+                self._escape = True
+                index += 1
+                continue
+            if char == '"':
+                self._done = True
+                index += 1
+                break
+            output.append(char)
+            index += 1
+        self._buffer = self._buffer[index:]
+        return "".join(output)
 
 
-def post_session_message(db: Session, session_id: str, request: AssistantMessageCreateRequest) -> AssistantMessageResponse | None:
-    session = get_session(db, session_id)
-    if session is None:
-        return None
-    preference = _get_or_create_preferences(db)
+def _prepare_message_context(
+    db: Session,
+    *,
+    session: AssistantSession,
+    request: AssistantMessageCreateRequest,
+) -> tuple[AssistantPreference, str | None, dict[str, Any], AssistantMessage]:
+    preference = _get_or_create_preferences(db, session.team_id)
     context_summary, context_payload = _build_context_summary(db, request.context)
     context_payload["session_id"] = session.id
+    context_payload["team_id"] = session.team_id
+    context_payload["user_id"] = session.user_id
+    if session.user_id is not None:
+        actor = db.query(User).filter(User.id == session.user_id).first()
+        if actor is not None:
+            context_payload["user_email"] = actor.email
+            context_payload["user_name"] = actor.full_name or actor.username
+            context_payload["user_role"] = actor.role
     session_attachment_summary = _attachment_context_summary(db, session.id)
     if session_attachment_summary:
         context_summary = f"{context_summary}\n{session_attachment_summary}" if context_summary else session_attachment_summary
@@ -781,19 +975,20 @@ def post_session_message(db: Session, session_id: str, request: AssistantMessage
             message_id=user_message.id,
             attachment_ids=request.attachment_ids,
         )
+    return preference, context_summary, context_payload, user_message
 
-    history = list_session_messages(db, session.id)
-    provider, model, plan = _plan_assistant_turn(
-        db,
-        message=request.content,
-        context_summary=context_summary,
-        context_payload=context_payload,
-        preference=preference,
-        history=history,
-        selected_provider=request.selected_provider,
-        selected_model=request.selected_model,
-    )
 
+def _persist_assistant_plan(
+    db: Session,
+    *,
+    session: AssistantSession,
+    request: AssistantMessageCreateRequest,
+    context_summary: str | None,
+    context_payload: dict[str, Any],
+    provider: str,
+    model: str,
+    plan: dict[str, Any],
+) -> AssistantMessageResponse:
     assistant_message = _create_message(
         db,
         session_id=session.id,
@@ -836,13 +1031,258 @@ def post_session_message(db: Session, session_id: str, request: AssistantMessage
     return _serialize_message(db, assistant_message)
 
 
-def confirm_action(db: Session, session_id: str, action_id: str) -> AssistantActionCardResponse | None:
+def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | None, context_payload: dict[str, Any], preference: AssistantPreference, history: list[AssistantMessageResponse], selected_provider: str | None, selected_model: str | None) -> tuple[str, str, dict[str, Any]]:
+    if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message):
+        return "fallback", "deterministic-fallback", _deterministic_plan(db, message, context_payload)
+    provider = _normalize_preferred_provider(selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
+    model = selected_model or preference.preferred_model or model_for_provider(provider)
+    system_prompt, user_prompt = _llm_prompt(preference, context_summary, history, message)
+    plan = None
+    used_provider = provider
+    used_model = model
+    if provider_is_configured(provider) and provider != "fallback":
+        llm_result = generate_json_response(provider=provider, model=model, system_prompt=system_prompt, user_prompt=user_prompt)
+        if llm_result:
+            parsed = parse_json_payload(llm_result.content)
+            if parsed:
+                plan = parsed
+                used_provider = llm_result.provider
+                used_model = llm_result.model
+    if plan is None and fallback_provider_name() != provider and provider_is_configured(fallback_provider_name()) and fallback_provider_name() != "fallback":
+        fallback_provider = fallback_provider_name()
+        fallback_model = model_for_provider(fallback_provider)
+        llm_result = generate_json_response(provider=fallback_provider, model=fallback_model, system_prompt=system_prompt, user_prompt=user_prompt)
+        if llm_result:
+            parsed = parse_json_payload(llm_result.content)
+            if parsed:
+                plan = parsed
+                used_provider = llm_result.provider
+                used_model = llm_result.model
+    if plan is None:
+        plan = _deterministic_plan(db, message, context_payload)
+        used_provider = "fallback"
+        used_model = "deterministic-fallback"
+    return used_provider, used_model, plan
+
+
+def _generate_plan_via_provider(
+    *,
+    provider: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+) -> tuple[str, str, dict[str, Any]] | None:
+    llm_result = generate_json_response(
+        provider=provider,
+        model=model,
+        system_prompt=system_prompt,
+        user_prompt=user_prompt,
+    )
+    if not llm_result:
+        return None
+    parsed = parse_json_payload(llm_result.content)
+    if not parsed:
+        return None
+    return llm_result.provider, llm_result.model, parsed
+
+
+def post_session_message(
+    db: Session,
+    session_id: str,
+    request: AssistantMessageCreateRequest,
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> AssistantMessageResponse | None:
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
+    if session is None:
+        return None
+    if team_id is not None:
+        require_billing_feature_for_team(db, team_id, "ai_assistant")
+        track_usage_and_enforce_limit(db, team_id, METRIC_AI_MESSAGES)
+    preference, context_summary, context_payload, _ = _prepare_message_context(
+        db,
+        session=session,
+        request=request,
+    )
+
+    history = list_session_messages(db, session.id, user_id=user_id, team_id=team_id)
+    provider, model, plan = _plan_assistant_turn(
+        db,
+        message=request.content,
+        context_summary=context_summary,
+        context_payload=context_payload,
+        preference=preference,
+        history=history,
+        selected_provider=request.selected_provider,
+        selected_model=request.selected_model,
+    )
+    return _persist_assistant_plan(
+        db,
+        session=session,
+        request=request,
+        context_summary=context_summary,
+        context_payload=context_payload,
+        provider=provider,
+        model=model,
+        plan=plan,
+    )
+
+
+async def stream_session_message(
+    db: Session,
+    session_id: str,
+    request: AssistantMessageCreateRequest,
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> AsyncIterator[dict[str, Any]]:
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Assistant session not found")
+    if team_id is not None:
+        require_billing_feature_for_team(db, team_id, "ai_assistant")
+        track_usage_and_enforce_limit(db, team_id, METRIC_AI_MESSAGES)
+
+    preference, context_summary, context_payload, _ = _prepare_message_context(
+        db,
+        session=session,
+        request=request,
+    )
+    history = list_session_messages(db, session.id, user_id=user_id, team_id=team_id)
+    selected_provider = _normalize_preferred_provider(request.selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
+    selected_model = request.selected_model or preference.preferred_model or model_for_provider(selected_provider)
+    system_prompt, user_prompt = _llm_prompt(preference, context_summary, history, request.content)
+
+    yield {"event": "start", "payload": {"session_id": session_id}}
+
+    if is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content):
+        plan = _deterministic_plan(db, request.content, context_payload)
+        reply = str(plan.get("reply") or "I'm ready to help.")
+        for index in range(0, len(reply), 24):
+            yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+        assistant_message = _persist_assistant_plan(
+            db,
+            session=session,
+            request=request,
+            context_summary=context_summary,
+            context_payload=context_payload,
+            provider="fallback",
+            model="deterministic-fallback",
+            plan=plan,
+        )
+        yield {"event": "complete", "payload": assistant_message.model_dump()}
+        return
+
+    provider = selected_provider
+    model = selected_model
+    plan: dict[str, Any] | None = None
+
+    if provider_is_configured(provider) and provider != "fallback":
+        raw_content = ""
+        extractor = _ReplyStreamExtractor()
+        try:
+            async for chunk in stream_json_response(
+                provider=provider,
+                model=model,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            ):
+                raw_content += chunk
+                reply_delta = extractor.push(chunk)
+                if reply_delta:
+                    yield {"event": "delta", "payload": {"content": reply_delta}}
+            parsed = parse_json_payload(raw_content)
+            if parsed:
+                plan = parsed
+        except Exception:
+            logger.exception("assistant provider stream failed for provider=%s model=%s", provider, model)
+        if plan is None:
+            provider_plan = _generate_plan_via_provider(
+                provider=provider,
+                model=model,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            )
+            if provider_plan:
+                provider, model, plan = provider_plan
+                reply = str(plan.get("reply") or "I'm ready to help.")
+                if not raw_content.strip():
+                    for index in range(0, len(reply), 24):
+                        yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+    if plan is None and fallback_provider_name() != provider and provider_is_configured(fallback_provider_name()) and fallback_provider_name() != "fallback":
+        fallback_provider = fallback_provider_name()
+        fallback_model = model_for_provider(fallback_provider)
+        raw_content = ""
+        extractor = _ReplyStreamExtractor()
+        try:
+            async for chunk in stream_json_response(
+                provider=fallback_provider,
+                model=fallback_model,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            ):
+                raw_content += chunk
+                reply_delta = extractor.push(chunk)
+                if reply_delta:
+                    yield {"event": "delta", "payload": {"content": reply_delta}}
+            parsed = parse_json_payload(raw_content)
+            if parsed:
+                provider = fallback_provider
+                model = fallback_model
+                plan = parsed
+        except Exception:
+            logger.exception("assistant fallback stream failed for provider=%s model=%s", fallback_provider, fallback_model)
+        if plan is None:
+            fallback_plan = _generate_plan_via_provider(
+                provider=fallback_provider,
+                model=fallback_model,
+                system_prompt=system_prompt,
+                user_prompt=user_prompt,
+            )
+            if fallback_plan:
+                provider, model, plan = fallback_plan
+                reply = str(plan.get("reply") or "I'm ready to help.")
+                if not raw_content.strip():
+                    for index in range(0, len(reply), 24):
+                        yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+    if plan is None:
+        provider = "fallback"
+        model = "deterministic-fallback"
+        plan = _deterministic_plan(db, request.content, context_payload)
+        reply = str(plan.get("reply") or "I'm ready to help.")
+        for index in range(0, len(reply), 24):
+            yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+    assistant_message = _persist_assistant_plan(
+        db,
+        session=session,
+        request=request,
+        context_summary=context_summary,
+        context_payload=context_payload,
+        provider=provider,
+        model=model,
+        plan=plan,
+    )
+    yield {"event": "complete", "payload": assistant_message.model_dump()}
+
+
+def confirm_action(
+    db: Session,
+    session_id: str,
+    action_id: str,
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> AssistantActionCardResponse | None:
     action = (
         db.query(AssistantAction)
         .filter(AssistantAction.id == action_id, AssistantAction.session_id == session_id)
         .first()
     )
-    session = get_session(db, session_id)
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
     if action is None or session is None:
         return None
     context_payload = dict(session.entity_context or {})
@@ -863,11 +1303,22 @@ def confirm_action(db: Session, session_id: str, action_id: str) -> AssistantAct
     return _serialize_action(action)
 
 
-def generate_assistant_reply(*, db: Session, request: AssistantChatRequest) -> AssistantChatResponse:
-    session = get_session(db, request.session_id) if request.session_id else None
+def generate_assistant_reply(
+    *,
+    db: Session,
+    request: AssistantChatRequest,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> AssistantChatResponse:
+    session = get_session(db, request.session_id, user_id=user_id, team_id=team_id) if request.session_id else None
     if session is None:
-        session_response = create_session(db, AssistantSessionCreateRequest(route=request.context.route if request.context else None))
-        session = get_session(db, session_response.id)
+        session_response = create_session(
+            db,
+            AssistantSessionCreateRequest(route=request.context.route if request.context else None),
+            user_id=user_id,
+            team_id=team_id,
+        )
+        session = get_session(db, session_response.id, user_id=user_id, team_id=team_id)
     if session is None:
         return AssistantChatResponse(session_id=request.session_id or uuid4().hex, reply="Unable to initialize assistant session.", provider="fallback", model="deterministic-fallback")
     assistant_message = post_session_message(
@@ -876,12 +1327,16 @@ def generate_assistant_reply(*, db: Session, request: AssistantChatRequest) -> A
         AssistantMessageCreateRequest(
             content=request.message,
             context=request.context,
+            selected_provider=request.selected_provider,
+            selected_model=request.selected_model,
             attachment_ids=request.attachment_ids,
         ),
+        user_id=user_id,
+        team_id=team_id,
     )
     if assistant_message is None:
         return AssistantChatResponse(session_id=session.id, reply="Assistant session is unavailable.", provider="fallback", model="deterministic-fallback")
-    session = get_session(db, session.id)
+    session = get_session(db, session.id, user_id=user_id, team_id=team_id)
     return AssistantChatResponse(
         session_id=session.id,
         reply=assistant_message.content,

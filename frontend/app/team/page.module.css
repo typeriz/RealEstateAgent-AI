@@ -1,0 +1,208 @@
+.page {
+  display: grid;
+  gap: 18px;
+}
+
+.hero,
+.panel,
+.summaryCard,
+.card,
+.auditItem {
+  border: 1px solid var(--border-1);
+  border-radius: 24px;
+  background: var(--surface-1);
+  box-shadow: var(--shadow-card);
+}
+
+.hero,
+.panel {
+  padding: 20px;
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(260px, 0.8fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.heroCopy,
+.heroControls,
+.panel,
+.cardStack,
+.field,
+.auditList {
+  display: grid;
+  gap: 12px;
+}
+
+.eyebrow,
+.sectionLabel {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.72rem;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(2rem, 4vw, 3.4rem);
+  line-height: 0.95;
+  letter-spacing: -0.05em;
+}
+
+.subtitle,
+.meta,
+.preview,
+.field span {
+  color: var(--text-3);
+}
+
+.summaryGrid,
+.grid,
+.formGrid,
+.metricGrid,
+.buttonRow,
+.toggleRow,
+.disclosure {
+  display: grid;
+  gap: 12px;
+}
+
+.summaryGrid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+
+.summaryCard,
+.card,
+.auditItem {
+  padding: 14px;
+}
+
+.summaryCard span,
+.metricGrid span {
+  display: block;
+  font-size: 0.76rem;
+}
+
+.summaryCard strong,
+.metricGrid strong {
+  display: block;
+  margin-top: 8px;
+}
+
+.grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.panelHeader,
+.rowTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.metricGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.metricBadge,
+.rolePill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(249, 115, 22, 0.28);
+  background: rgba(249, 115, 22, 0.12);
+  color: var(--accent-solid);
+}
+
+.input,
+.select,
+.selectCompact,
+.buttonPrimary,
+.buttonSecondary {
+  min-height: 42px;
+  border-radius: 16px;
+  font: inherit;
+}
+
+.input,
+.select,
+.selectCompact {
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  padding: 0 14px;
+}
+
+.buttonPrimary,
+.buttonSecondary {
+  padding: 0 14px;
+  font-weight: 700;
+}
+
+.buttonPrimary {
+  border: none;
+  color: #fff;
+  background: var(--accent-gradient);
+}
+
+.buttonSecondary {
+  border: 1px solid var(--border-1);
+  color: var(--text-1);
+  background: var(--surface-2);
+}
+
+.buttonRow,
+.toggleRow {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+.formGrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.check {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  color: var(--text-2);
+}
+
+.disclosure {
+  border-top: 1px solid var(--border-1);
+  padding-top: 12px;
+}
+
+.disclosureSummary {
+  list-style: none;
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.disclosureSummary::-webkit-details-marker {
+  display: none;
+}
+
+.emptyState {
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px dashed var(--border-1);
+  color: var(--text-3);
+}
+
+.state {
+  color: var(--text-2);
+}
+
+@media (max-width: 1180px) {
+  .hero,
+  .grid,
+  .summaryGrid,
+  .formGrid {
+    grid-template-columns: 1fr;
+  }
+}

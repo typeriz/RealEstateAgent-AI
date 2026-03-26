@@ -11,6 +11,7 @@ class AssistantPreference(Base):
 
     id = Column(Integer, primary_key=True, index=True)
     user_id = Column(Integer, nullable=True, index=True)
+    team_id = Column(Integer, nullable=True, index=True)
     preferred_provider = Column(String(64), nullable=True)
     preferred_model = Column(String(128), nullable=True)
     preferred_ollama_model = Column(String(128), nullable=True)

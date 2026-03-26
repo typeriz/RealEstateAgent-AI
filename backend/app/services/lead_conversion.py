@@ -279,23 +279,31 @@ def _compute_score(*, lead: Lead, interactions: list[LeadInteraction], qualifica
 
 def _build_tags(*, lead: Lead, qualification: dict[str, Any], score_category: LeadScoreCategory, appointment_ready: bool) -> list[str]:
     tags: list[str] = []
+    for existing in lead.tags or []:
+        if existing and existing not in tags:
+            tags.append(str(existing))
+
+    def add_tag(tag: str) -> None:
+        if tag not in tags:
+            tags.append(tag)
+
     text = " ".join(filter(None, [lead.preferences or "", lead.notes or "", lead.lead_message or ""])).lower()
     if "first-time" in text:
-        tags.append("First-time buyer")
+        add_tag("First-time buyer")
     if "investor" in text or "cash-flow" in text:
-        tags.append("Investor")
+        add_tag("Investor")
     if "seller" in text:
-        tags.append("Seller")
+        add_tag("Seller")
     if (lead.budget or 0) >= 1800000:
-        tags.append("Luxury")
+        add_tag("Luxury")
     if qualification["financing_status"] == "Needs financing guidance":
-        tags.append("Needs financing")
+        add_tag("Needs financing")
     if appointment_ready:
-        tags.append("Appointment ready")
+        add_tag("Appointment ready")
     if score_category == "hot":
-        tags.append("High intent")
+        add_tag("High intent")
     if lead.status in {"nurturing", "lost"} or score_category == "cold":
-        tags.append("Nurture")
+        add_tag("Nurture")
     return tags
 
 

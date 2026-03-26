@@ -6,6 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_current_user
 from app.core.database import get_db
 from app.db import (
     create_task,
@@ -30,6 +31,8 @@ from app.schemas.leads import (
     LeadReplyRequest,
     LeadReplyResponse,
     LeadResponse,
+    LeadSendMessageRequest,
+    LeadSendMessageResponse,
     ReplySuggestionRequest,
     ReplySuggestionResponse,
     LeadSequenceTemplateResponse,
@@ -48,7 +51,15 @@ from app.services.reply_suggestions import generate_reply_suggestions
 from app.services.lead_autosend import resolve_review_queue_item, update_lead_automation_state
 from app.services.lead_scoring import compute_next_best_action, normalize_preferences
 from app.services.lead_sequences import list_sequence_templates, serialize_sequence_template, update_sequence_template
+from app.services.lead_communications import send_lead_message
+from app.services.post_lead_create_workflow import run_post_lead_create_workflow
 from app.services.webhook_security import validate_facebook_signature, validate_shared_webhook_secret
+from app.services.billing import (
+    METRIC_AI_MESSAGES,
+    METRIC_LEADS_PROCESSED,
+    require_billing_feature,
+    track_usage_and_enforce_limit,
+)
 
 
 router = APIRouter(prefix="/leads", tags=["leads"])
@@ -86,6 +97,9 @@ def _serialize_lead(lead, interactions=None) -> LeadResponse:
     )
     return LeadResponse(
         id=lead.id,
+        team_id=lead.team_id,
+        assigned_agent_id=lead.assigned_agent_id,
+        assigned_agent_email=lead.assigned_agent_email,
         name=lead.lead_name,
         phone=lead.phone,
         email=lead.email,
@@ -137,19 +151,34 @@ def _serialize_preferences_for_storage(value):
     return value
 
 
+def _ensure_lead_access(lead, current_user) -> None:
+    if lead is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    if lead.team_id and lead.team_id != current_user.team_id:
+        raise HTTPException(status_code=404, detail="Lead not found")
+    if current_user.role == "agent" and lead.assigned_agent_id not in {None, current_user.id} and (lead.assigned_agent_email or "").lower() != current_user.email.lower():
+        raise HTTPException(status_code=403, detail="You do not have access to this lead")
+
+
 @router.get("/intake/sources", response_model=list[LeadIntakeSourceResponse])
 def get_lead_intake_sources():
     return [LeadIntakeSourceResponse(**item) for item in list_lead_sources()]
 
 
 @router.post("/intake", response_model=LeadResponse)
-def ingest_lead_route(request: LeadInboundCreateRequest, db: Session = Depends(get_db)):
+def ingest_lead_route(request: LeadInboundCreateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    track_usage_and_enforce_limit(db, current_user.team_id, METRIC_LEADS_PROCESSED)
     lead = ingest_inbound_lead(
         db,
         source=request.source,
         payload=request.payload,
         sequence_template_id=request.sequence_template_id,
     )
+    lead.team_id = current_user.team_id
+    lead.assigned_agent_id = current_user.id if current_user.role == "agent" else lead.assigned_agent_id
+    lead.assigned_agent_email = current_user.email if current_user.role == "agent" else lead.assigned_agent_email
+    lead.agent_name = current_user.full_name or current_user.username
+    db.commit()
     return _serialize_lead(lead, get_interactions_for_lead(db, lead.id))
 
 
@@ -194,12 +223,14 @@ def update_sequence_template_route(template_id: str, request: LeadSequenceTempla
 
 
 @router.post("/automation/run", response_model=LeadAutomationRunResponse)
-def run_lead_automation(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db)):
+def run_lead_automation(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "automation_execution")
     return LeadAutomationRunResponse(**run_sequence_automation(db, limit=limit))
 
 
 @router.put("/{lead_id}/automation-state", response_model=LeadResponse)
-def update_lead_automation_state_route(lead_id: int, request: LeadAutomationStateUpdateRequest, db: Session = Depends(get_db)):
+def update_lead_automation_state_route(lead_id: int, request: LeadAutomationStateUpdateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "automation_center")
     try:
         lead = update_lead_automation_state(
             db,
@@ -222,7 +253,9 @@ def resolve_review_queue_item_route(
     draft_id: str,
     request: ReviewQueueDecisionRequest,
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
+    require_billing_feature(db, current_user, "approvals")
     try:
         resolved = resolve_review_queue_item(db, lead_id=lead_id, draft_id=draft_id, action=request.action, provider=request.provider)
     except ValueError as exc:
@@ -236,8 +269,11 @@ def list_leads(
     stage: str | None = Query(default=None),
     search: str | None = Query(default=None),
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
-    leads = get_all_leads(db)
+    leads = [lead for lead in get_all_leads(db) if lead.team_id == current_user.team_id]
+    if current_user.role == "agent":
+        leads = [lead for lead in leads if lead.assigned_agent_id == current_user.id or (lead.assigned_agent_email or "").lower() == current_user.email.lower()]
     filtered = []
     for lead in leads:
         if stage and lead.status != stage:
@@ -256,6 +292,9 @@ def list_leads(
         responses.append(
             LeadSummaryResponse(
             id=lead.id,
+            team_id=lead.team_id,
+            assigned_agent_id=lead.assigned_agent_id,
+            assigned_agent_email=lead.assigned_agent_email,
             name=lead.lead_name,
             phone=lead.phone,
             email=lead.email,
@@ -291,12 +330,16 @@ def list_leads(
 
 
 @router.post("/", response_model=LeadResponse)
-def create_lead_route(request: LeadCreateRequest, db: Session = Depends(get_db)):
+def create_lead_route(request: LeadCreateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    track_usage_and_enforce_limit(db, current_user.team_id, METRIC_LEADS_PROCESSED)
     payload = {
         "lead_name": request.name,
         "lead_message": request.lead_message,
         "property_address": request.property_address or "",
         "agent_name": request.agent_name,
+        "team_id": current_user.team_id,
+        "assigned_agent_id": current_user.id if current_user.role == "agent" else None,
+        "assigned_agent_email": current_user.email if current_user.role == "agent" else None,
         "email": request.email,
         "status": request.stage,
         "source": request.source,
@@ -313,19 +356,31 @@ def create_lead_route(request: LeadCreateRequest, db: Session = Depends(get_db))
     persist_conversion_snapshot(lead, snapshot)
     db.commit()
     db.refresh(lead)
+    run_post_lead_create_workflow(
+        db,
+        lead=lead,
+        actor_context={
+            "team_id": current_user.team_id,
+            "user_id": current_user.id,
+            "user_name": current_user.full_name or current_user.username,
+        },
+        ensure_sequence=True,
+        ensure_first_response_draft=True,
+    )
     return _serialize_lead(lead)
 
 
 @router.get("/{lead_id}", response_model=LeadResponse)
-def get_lead_route(lead_id: int, db: Session = Depends(get_db)):
+def get_lead_route(lead_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     lead = get_lead_by_id(db, lead_id)
-    if lead is None:
-        raise HTTPException(status_code=404, detail="Lead not found")
+    _ensure_lead_access(lead, current_user)
     return _serialize_lead(lead, get_interactions_for_lead(db, lead_id))
 
 
 @router.put("/{lead_id}", response_model=LeadResponse)
-def update_lead_route(lead_id: int, request: LeadUpdateRequest, db: Session = Depends(get_db)):
+def update_lead_route(lead_id: int, request: LeadUpdateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    existing = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(existing, current_user)
     payload = request.model_dump(exclude_none=True)
     if "name" in payload:
         payload["lead_name"] = payload.pop("name")
@@ -344,10 +399,9 @@ def update_lead_route(lead_id: int, request: LeadUpdateRequest, db: Session = De
 
 
 @router.post("/{lead_id}/interactions", response_model=LeadInteractionResponse)
-def add_lead_interaction_route(lead_id: int, request: LeadInteractionCreateRequest, db: Session = Depends(get_db)):
+def add_lead_interaction_route(lead_id: int, request: LeadInteractionCreateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     lead = get_lead_by_id(db, lead_id)
-    if lead is None:
-        raise HTTPException(status_code=404, detail="Lead not found")
+    _ensure_lead_access(lead, current_user)
     interaction = create_lead_interaction(
         db,
         {
@@ -371,8 +425,37 @@ def add_lead_interaction_route(lead_id: int, request: LeadInteractionCreateReque
     return _serialize_interaction(interaction)
 
 
+@router.post("/{lead_id}/messages/send", response_model=LeadSendMessageResponse)
+def send_lead_message_route(
+    lead_id: int,
+    request: LeadSendMessageRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    payload = send_lead_message(
+        db,
+        lead=lead,
+        channel=request.channel,
+        body=request.body,
+        subject=request.subject,
+        provider=request.provider,
+        context={
+            "team_id": current_user.team_id,
+            "user_id": current_user.id,
+            "user_email": current_user.email,
+            "user_role": current_user.role,
+            "session_id": None,
+        },
+    )
+    return LeadSendMessageResponse(**payload)
+
+
 @router.post("/{lead_id}/draft-follow-up", response_model=LeadReplyResponse)
-def draft_follow_up_route(lead_id: int, db: Session = Depends(get_db)):
+def draft_follow_up_route(lead_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "smart_drafts")
+    track_usage_and_enforce_limit(db, current_user.team_id, METRIC_AI_MESSAGES)
     lead = get_lead_by_id(db, lead_id)
     if lead is None:
         raise HTTPException(status_code=404, detail="Lead not found")
@@ -422,10 +505,12 @@ def generate_follow_up_draft_route(
     lead_id: int,
     request: LeadFollowUpGenerateRequest,
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
     lead = get_lead_by_id(db, lead_id)
-    if lead is None:
-        raise HTTPException(status_code=404, detail="Lead not found")
+    _ensure_lead_access(lead, current_user)
+    require_billing_feature(db, current_user, "smart_drafts")
+    track_usage_and_enforce_limit(db, current_user.team_id, METRIC_AI_MESSAGES)
 
     reply = generate_lead_reply(
         LeadReplyRequest(
@@ -471,10 +556,12 @@ def generate_smart_draft_route(
     lead_id: int,
     request: LeadConversionDraftGenerateRequest,
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
     lead = get_lead_by_id(db, lead_id)
-    if lead is None:
-        raise HTTPException(status_code=404, detail="Lead not found")
+    _ensure_lead_access(lead, current_user)
+    require_billing_feature(db, current_user, "smart_drafts")
+    track_usage_and_enforce_limit(db, current_user.team_id, METRIC_AI_MESSAGES)
 
     interactions = get_interactions_for_lead(db, lead_id)
     snapshot = build_conversion_snapshot(lead, interactions)
@@ -499,10 +586,12 @@ def generate_reply_suggestions_route(
     lead_id: int,
     request: ReplySuggestionRequest,
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
     lead = get_lead_by_id(db, lead_id)
-    if lead is None:
-        raise HTTPException(status_code=404, detail="Lead not found")
+    _ensure_lead_access(lead, current_user)
+    require_billing_feature(db, current_user, "reply_suggestions")
+    track_usage_and_enforce_limit(db, current_user.team_id, METRIC_AI_MESSAGES)
 
     interactions = get_interactions_for_lead(db, lead_id)
     snapshot = build_conversion_snapshot(lead, interactions)
@@ -510,10 +599,9 @@ def generate_reply_suggestions_route(
 
 
 @router.get("/{lead_id}/followup-drafts", response_model=list[GeneratedMessageResponse])
-def list_follow_up_drafts_route(lead_id: int, db: Session = Depends(get_db)):
+def list_follow_up_drafts_route(lead_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     lead = get_lead_by_id(db, lead_id)
-    if lead is None:
-        raise HTTPException(status_code=404, detail="Lead not found")
+    _ensure_lead_access(lead, current_user)
     return [GeneratedMessageResponse(**draft) for draft in (lead.followup_drafts or [])]
 
 
@@ -523,10 +611,10 @@ def update_follow_up_draft_route(
     draft_id: str,
     request: LeadDraftUpdateRequest,
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
     lead = get_lead_by_id(db, lead_id)
-    if lead is None:
-        raise HTTPException(status_code=404, detail="Lead not found")
+    _ensure_lead_access(lead, current_user)
 
     drafts = list(lead.followup_drafts or [])
     updated_draft = None
@@ -611,3 +699,4 @@ def reply_to_lead(request: LeadReplyRequest, db: Session = Depends(get_db)):
     db.commit()
     save_generation_history("lead", request.model_dump(), {"id": lead.id, "reply": reply})
     return LeadReplyResponse(id=lead.id, reply=reply)
+from app.core.auth import require_current_user

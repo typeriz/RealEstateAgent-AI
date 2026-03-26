@@ -10,7 +10,10 @@ class AssistantCalendarEvent(Base):
     __tablename__ = "assistant_calendar_events"
 
     id = Column(String(64), primary_key=True, index=True)
+    team_id = Column(Integer, nullable=True, index=True)
     user_id = Column(Integer, nullable=True, index=True)
+    related_entity_type = Column(String(64), nullable=True)
+    related_entity_id = Column(Integer, nullable=True, index=True)
     title = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
     starts_at = Column(DateTime(timezone=True), nullable=False)

@@ -39,6 +39,27 @@ class LeadInteractionResponse(BaseModel):
     created_at: str
 
 
+class LeadSendMessageRequest(BaseModel):
+    channel: Literal["sms", "email"]
+    body: str = Field(..., min_length=2, max_length=5000)
+    subject: str | None = Field(default=None, min_length=2, max_length=255)
+    provider: str | None = None
+
+
+class LeadSendMessageResponse(BaseModel):
+    lead_id: int
+    channel: Literal["sms", "email"]
+    provider: str
+    status: str
+    external_id: str | None = None
+    draft_id: str | None = None
+    subject: str | None = None
+    body: str
+    to: str
+    route: str
+    web_link: str | None = None
+
+
 class LeadConversationMessageResponse(BaseModel):
     id: str
     direction: LeadInteractionDirection
@@ -241,6 +262,9 @@ class LeadAutomationRunResponse(BaseModel):
 
 class LeadResponse(BaseModel):
     id: int
+    team_id: int | None = None
+    assigned_agent_id: int | None = None
+    assigned_agent_email: str | None = None
     name: str
     phone: str | None = None
     email: str | None = None
@@ -275,6 +299,9 @@ class LeadResponse(BaseModel):
 
 class LeadSummaryResponse(BaseModel):
     id: int
+    team_id: int | None = None
+    assigned_agent_id: int | None = None
+    assigned_agent_email: str | None = None
     name: str
     phone: str | None = None
     email: str | None = None

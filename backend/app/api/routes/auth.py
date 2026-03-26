@@ -1,79 +1,164 @@
+from __future__ import annotations
+
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
-from typing import Dict
 
-from app.core.auth import get_password_hash, verify_password, create_access_token
+from app.core.audit import log_login_failure, log_login_success, log_user_registration
+from app.core.auth import (
+    create_access_token,
+    create_db_session,
+    create_invite_token,
+    get_invite_by_raw_token,
+    get_password_hash,
+    require_current_user,
+    require_roles,
+    revoke_token,
+    serialize_user,
+    verify_password,
+)
+from app.core.config import settings
 from app.core.database import get_db
 from app.db.models import User
-from app.schemas.auth import LoginRequest, LoginResponse, UserCreate
-from app.core.audit import log_login_success, log_login_failure, log_user_registration
+from app.models.team import Team
+from app.schemas.auth import (
+    AuthSessionResponse,
+    InviteAcceptRequest,
+    InviteCreateRequest,
+    InviteResponse,
+    LoginRequest,
+    LoginResponse,
+    UserCreate,
+)
+from app.services.billing import PLAN_FREE, PLAN_TEAM_BROKER, initialize_team_billing
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
 
+
 @router.post("/login", response_model=LoginResponse)
 def login(request: LoginRequest, http_request: Request, db: Session = Depends(get_db)):
-    """
-    Authenticate a user and return a JWT access token.
-    """
-    # Find user in database
-    user = db.query(User).filter(User.username == request.username).first()
-
-    # Check if user exists and password is correct
+    user = db.query(User).filter(User.email == request.email.lower().strip()).first()
     if not user or not verify_password(request.password, user.hashed_password):
-        # Log failed login attempt
         client_host = http_request.client.host if http_request.client else "unknown"
-        log_login_failure(request.username, client_host)
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid credentials",
-            headers={"WWW-Authenticate": "Bearer"},
-        )
-
-    # Log successful login
+        log_login_failure(request.email, client_host)
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
+    access_token = create_access_token({"email": user.email, "team_id": user.team_id, "role": user.role})
+    create_db_session(db, user=user, token=access_token, expires_at=datetime.now(timezone.utc) + timedelta(hours=12))
     log_login_success(user.id, user.username)
+    return LoginResponse(access_token=access_token, token_type="bearer", user=serialize_user(db, user))
 
-    # Create access token for authenticated user
-    access_token = create_access_token(
-        data={"user_id": user.id, "username": user.username}
-    )
-    return LoginResponse(access_token=access_token, token_type="bearer")
 
 @router.post("/register", response_model=LoginResponse)
 def register(request: UserCreate, db: Session = Depends(get_db)):
-    """
-    Register a new user.
-    """
-    # Check if username or email already exists
-    existing_user = db.query(User).filter(
-        (User.username == request.username) | (User.email == request.email)
-    ).first()
-
+    existing_user = db.query(User).filter((User.username == request.username) | (User.email == request.email.lower().strip())).first()
     if existing_user:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Username or email already exists"
-        )
-
-    # Hash the password
-    hashed_password = get_password_hash(request.password)
-
-    # Create new user
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username or email already exists")
+    team = Team(name=request.team_name or f"{request.full_name or request.username}'s Team", slug=f"{request.username.lower()}-team", brand_label=request.team_name or "Broker Team")
+    db.add(team)
+    db.commit()
+    db.refresh(team)
     user = User(
         username=request.username,
-        email=request.email,
-        hashed_password=hashed_password
+        full_name=request.full_name,
+        email=request.email.lower().strip(),
+        team_id=team.id,
+        role="broker" if request.role in {"admin", "broker"} else request.role,
+        hashed_password=get_password_hash(request.password),
+        is_active=True,
+        is_superuser=request.role in {"admin", "broker"},
     )
-
-    # Add to database
     db.add(user)
     db.commit()
     db.refresh(user)
-
-    # Log user registration
+    initialize_team_billing(db, team.id, plan_type=PLAN_FREE)
     log_user_registration(user.id, user.username)
+    access_token = create_access_token({"email": user.email, "team_id": user.team_id, "role": user.role})
+    create_db_session(db, user=user, token=access_token, expires_at=datetime.now(timezone.utc) + timedelta(hours=12))
+    return LoginResponse(access_token=access_token, token_type="bearer", user=serialize_user(db, user))
 
-    # Create access token for the new user
-    access_token = create_access_token(
-        data={"user_id": user.id, "username": user.username}
+
+@router.get("/me", response_model=AuthSessionResponse)
+def me(current_user=Depends(require_current_user)):
+    return AuthSessionResponse(authenticated=True, user=current_user.__dict__)
+
+
+@router.post("/logout")
+def logout(request: Request, current_user=Depends(require_current_user), db: Session = Depends(get_db)):
+    auth_header = request.headers.get("Authorization", "")
+    if auth_header.startswith("Bearer "):
+        revoke_token(db, auth_header[7:])
+    return {"ok": True}
+
+
+@router.post("/invites", response_model=InviteResponse)
+def create_invite(
+    request: InviteCreateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("broker", "team_lead")),
+):
+    invite, raw_token = create_invite_token(
+        db,
+        team_id=current_user.team_id,
+        email=request.email,
+        role=request.role,
+        invited_by_user_id=current_user.id,
+        notes=request.notes,
     )
-    return LoginResponse(access_token=access_token, token_type="bearer")
+    team = db.query(Team).filter(Team.id == current_user.team_id).first()
+    return InviteResponse(
+        id=invite.id,
+        email=invite.email,
+        role=invite.role,
+        team_id=invite.team_id,
+        team_name=team.name if team else None,
+        invite_url=f"{settings.frontend_base_url}/invite/{raw_token}",
+        expires_at=invite.expires_at.isoformat(),
+        status=invite.status,
+    )
+
+
+@router.get("/invites/{token}", response_model=InviteResponse)
+def get_invite(token: str, db: Session = Depends(get_db)):
+    invite = get_invite_by_raw_token(db, token)
+    if invite is None:
+        raise HTTPException(status_code=404, detail="Invite not found")
+    team = db.query(Team).filter(Team.id == invite.team_id).first()
+    return InviteResponse(
+        id=invite.id,
+        email=invite.email,
+        role=invite.role,
+        team_id=invite.team_id,
+        team_name=team.name if team else None,
+        invite_url=f"{settings.frontend_base_url}/invite/{token}",
+        expires_at=invite.expires_at.isoformat(),
+        status=invite.status,
+    )
+
+
+@router.post("/invites/{token}/accept", response_model=LoginResponse)
+def accept_invite(token: str, request: InviteAcceptRequest, db: Session = Depends(get_db)):
+    invite = get_invite_by_raw_token(db, token)
+    if invite is None or invite.status != "pending":
+        raise HTTPException(status_code=404, detail="Invite not found")
+    if db.query(User).filter((User.username == request.username) | (User.email == invite.email)).first():
+        raise HTTPException(status_code=400, detail="A user already exists for this invite")
+    user = User(
+        username=request.username,
+        full_name=request.full_name,
+        email=invite.email,
+        team_id=invite.team_id,
+        role=invite.role,
+        invited_by_user_id=invite.invited_by_user_id,
+        hashed_password=get_password_hash(request.password),
+        is_active=True,
+    )
+    invite.status = "accepted"
+    invite.accepted_at = datetime.now(timezone.utc)
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    initialize_team_billing(db, invite.team_id, plan_type=PLAN_TEAM_BROKER if invite.role in {"team_lead", "agent"} else PLAN_FREE)
+    access_token = create_access_token({"email": user.email, "team_id": user.team_id, "role": user.role})
+    create_db_session(db, user=user, token=access_token, expires_at=datetime.now(timezone.utc) + timedelta(hours=12))
+    return LoginResponse(access_token=access_token, token_type="bearer", user=serialize_user(db, user))

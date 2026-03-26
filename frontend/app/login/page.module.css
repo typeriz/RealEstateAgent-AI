@@ -1,0 +1,68 @@
+.page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background:
+    radial-gradient(circle at top left, rgba(249, 115, 22, 0.16), transparent 34%),
+    linear-gradient(160deg, rgba(12, 18, 30, 0.98), rgba(22, 28, 39, 0.96));
+}
+
+.card {
+  width: min(100%, 460px);
+  display: grid;
+  gap: 14px;
+  padding: 26px;
+  border-radius: 28px;
+  border: 1px solid var(--border-1);
+  background: rgba(10, 16, 26, 0.88);
+  box-shadow: var(--shadow-card);
+}
+
+.eyebrow {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.72rem;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 0.95;
+}
+
+.subtitle,
+.field span {
+  color: var(--text-3);
+}
+
+.field {
+  display: grid;
+  gap: 8px;
+}
+
+.input,
+.button {
+  min-height: 46px;
+  border-radius: 16px;
+  font: inherit;
+}
+
+.input {
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  padding: 0 14px;
+}
+
+.button {
+  border: none;
+  color: #fff;
+  font-weight: 700;
+  background: var(--accent-gradient);
+}
+
+.error {
+  color: #fecaca;
+}

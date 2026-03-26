@@ -3,12 +3,20 @@ from sqlalchemy.orm import Session
 from app.models.task import Task
 
 
-def get_task_by_id(db: Session, task_id: int) -> Task | None:
-    return db.query(Task).filter(Task.id == task_id).first()
+def get_task_by_id(db: Session, task_id: int, *, team_id: int | None = None) -> Task | None:
+    query = db.query(Task).filter(Task.id == task_id)
+    if team_id is not None:
+        query = query.filter(Task.team_id == team_id)
+    return query.first()
 
 
-def get_all_tasks(db: Session) -> list[Task]:
-    return db.query(Task).order_by(Task.due_date.asc()).all()
+def get_all_tasks(db: Session, *, team_id: int | None = None, owner_user_id: int | None = None) -> list[Task]:
+    query = db.query(Task)
+    if team_id is not None:
+        query = query.filter(Task.team_id == team_id)
+    if owner_user_id is not None:
+        query = query.filter(Task.owner_user_id == owner_user_id)
+    return query.order_by(Task.due_date.asc()).all()
 
 
 def create_task(db: Session, task_data: dict) -> Task:
@@ -26,6 +34,8 @@ def update_task(db: Session, task_id: int, update_data: dict) -> Task | None:
 
     allowed_fields = {
         "title",
+        "team_id",
+        "owner_user_id",
         "due_date",
         "priority",
         "status",

@@ -17,13 +17,15 @@ class Settings(BaseSettings):
     backend_base_url: str = "http://127.0.0.1:8000"
 
     # LLM configuration
-    ai_provider: str = "openai"
+    ai_provider: str = "openrouter"
     ai_fallback_provider: str = "fallback"
-    llm_provider: str = "openai"
+    llm_provider: str = "openrouter"
     llm_model: str = "gpt-4-turbo"
     assistant_model: str | None = None
     openai_api_key: str | None = None
     openai_model: str | None = None
+    openrouter_api_key: str | None = None
+    openrouter_model: str = "qwen/qwen3-next-80b-a3b-instruct:free"
     moonshot_api_key: str | None = None
     moonshot_model: str = "kimi-k2-0711-preview"
     moonshot_base_url: str = "https://api.moonshot.ai/v1"
@@ -52,6 +54,13 @@ class Settings(BaseSettings):
     lead_webhook_secret: str | None = None
     facebook_app_secret: str | None = None
     automation_worker_interval_seconds: int = 600
+    stripe_secret_key: str | None = None
+    stripe_publishable_key: str | None = None
+    stripe_webhook_secret: str | None = None
+    stripe_price_pro_monthly: str | None = None
+    stripe_price_power_agent_monthly: str | None = None
+    stripe_price_team_base_monthly: str | None = None
+    stripe_price_team_seat_monthly: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

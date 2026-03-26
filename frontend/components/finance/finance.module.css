@@ -125,6 +125,15 @@
   margin-bottom: 18px;
 }
 
+.referencePanel summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.referencePanel summary::-webkit-details-marker {
+  display: none;
+}
+
 .panelHeader h2,
 .calculatorTitle,
 .productTitle,
