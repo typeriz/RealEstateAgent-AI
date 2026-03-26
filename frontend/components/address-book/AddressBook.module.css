@@ -1,0 +1,271 @@
+.page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-width: 1400px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+.hero {
+  padding: 48px 32px 32px;
+  border-bottom: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-1) 50%, transparent);
+}
+
+.heroContent {
+  max-width: 800px;
+}
+
+.eyebrow {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.8rem;
+  font-weight: 700;
+  margin-bottom: 12px;
+}
+
+.title {
+  font-size: 2.4rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  margin-bottom: 16px;
+  color: var(--text-1);
+}
+
+.subtitle {
+  font-size: 1.1rem;
+  color: var(--text-2);
+  line-height: 1.6;
+}
+
+.toolbar {
+  padding: 24px 32px;
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  border-bottom: 1px solid var(--border-1);
+  background: var(--surface-1);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.searchWrap {
+  flex: 1;
+  position: relative;
+}
+
+.searchInput {
+  width: 100%;
+  padding: 0 16px;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font-size: 1rem;
+  font-family: inherit;
+  transition: all 0.2s;
+}
+
+.searchInput:focus {
+  outline: none;
+  border-color: var(--accent-solid);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-solid) 15%, transparent);
+}
+
+.select {
+  padding: 0 16px;
+  min-height: 48px;
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.95rem;
+  font-family: inherit;
+  cursor: pointer;
+  min-width: 160px;
+}
+
+.select:focus {
+  outline: none;
+  border-color: var(--accent-solid);
+}
+
+.listWrap {
+  flex: 1;
+  padding: 32px;
+  overflow: auto;
+}
+
+.contactGrid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.contactRow {
+  display: grid;
+  grid-template-columns: 2.5fr 2fr 1.5fr 1fr 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  transition: all 0.15s ease;
+  cursor: pointer;
+  text-decoration: none;
+  color: inherit;
+}
+
+.contactRow:hover {
+  background: var(--surface-2);
+  border-color: color-mix(in srgb, var(--accent-solid) 30%, var(--border-1));
+  transform: translateY(-1px);
+}
+
+.cell {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.nameCell {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.avatar {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-solid) 15%, var(--surface-1));
+  color: var(--accent-solid);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 700;
+  font-size: 1.1rem;
+  flex-shrink: 0;
+}
+
+.nameBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.name {
+  font-weight: 700;
+  color: var(--text-1);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta {
+  font-size: 0.8rem;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.textCell {
+  color: var(--text-2);
+  font-size: 0.95rem;
+}
+
+.stageBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  height: 26px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  background: var(--surface-2);
+  border: 1px solid var(--border-1);
+  color: var(--text-1);
+}
+
+.tagRow {
+  display: flex;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.tag {
+  display: inline-flex;
+  padding: 0 8px;
+  height: 22px;
+  align-items: center;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  border: 1px solid var(--border-1);
+  color: var(--text-2);
+  font-size: 0.75rem;
+  white-space: nowrap;
+}
+
+.loadingState,
+.emptyState {
+  padding: 64px 32px;
+  text-align: center;
+  color: var(--text-2);
+  background: var(--surface-1);
+  border-radius: 16px;
+  border: 1px dashed var(--border-1);
+}
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: center;
+}
+
+.emptyState svg {
+  color: var(--text-3);
+  margin-bottom: 8px;
+}
+
+@media (max-width: 900px) {
+  .contactRow {
+    grid-template-columns: 1fr;
+    padding: 16px;
+  }
+  
+  .cell {
+    display: none;
+  }
+  
+  .nameCell {
+    display: flex;
+  }
+
+  .avatar {
+    width: 48px;
+    height: 48px;
+  }
+  
+  .toolbar {
+    flex-direction: column;
+  }
+  
+  .select {
+    width: 100%;
+  }
+}

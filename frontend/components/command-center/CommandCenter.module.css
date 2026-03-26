@@ -136,7 +136,7 @@
 .settingsField select,
 .threadLabelSelect,
 .select {
-  color-scheme: dark;
+  color-scheme: light dark;
 }
 
 .settingsField select option,
@@ -189,6 +189,45 @@
   grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.78fr);
   gap: 16px;
   align-items: start;
+}
+
+.chatContainer {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  height: 100%;
+}
+
+.chatLayoutBody {
+  display: grid;
+  grid-template-columns: 1.6fr 0.8fr;
+  gap: 16px;
+  padding: 16px;
+  height: calc(100vh - 180px);
+  overflow: hidden;
+}
+
+.chatPanel {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: 20px;
+}
+
+.intelligenceAside {
+  height: 100%;
+  overflow: hidden;
+}
+
+@media (max-width: 1200px) {
+  .chatLayoutBody {
+    grid-template-columns: 1fr;
+  }
+  .intelligenceAside {
+    display: none;
+  }
 }
 
 .transcriptPanel {
@@ -314,6 +353,38 @@
 .messageText {
   white-space: pre-wrap;
   line-height: 1.55;
+}
+
+.statusRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  background: var(--surface-2);
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+  width: fit-content;
+}
+
+.statusPulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-solid);
+  animation: pulse 1.5s infinite ease-in-out;
+}
+
+@keyframes pulse {
+  0% { transform: scale(0.8); opacity: 0.5; }
+  50% { transform: scale(1.2); opacity: 1; }
+  100% { transform: scale(0.8); opacity: 0.5; }
+}
+
+.statusText {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-2);
 }
 
 .actionsStack {
@@ -1024,49 +1095,47 @@
 
 .threadButton {
   position: relative;
-  display: list-item;
-  list-style: none;
-  padding: 16px;
-  border-radius: 20px;
-  border: 1px solid var(--border-1);
-  background: var(--surface-1);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  transition: all 180ms cubic-bezier(0.4, 0, 0.2, 1);
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  transition: all 150ms ease;
   cursor: pointer;
-  overflow: hidden;
+  min-height: 36px;
+  font-size: 0.95rem;
+  margin-bottom: 2px;
 }
 
 .threadButton:hover {
-  background: var(--surface-2);
-  border-color: var(--border-1);
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-card);
+  background: color-mix(in srgb, var(--surface-2) 60%, transparent);
+  color: var(--text-1);
 }
 
 .threadButtonActive {
-  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-2));
-  border-color: color-mix(in srgb, var(--accent-solid) 35%, var(--border-1));
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
+  background: var(--surface-3);
+  color: var(--text-1);
 }
 
 .threadContent {
-  display: grid;
-  gap: 8px;
-  text-align: left;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
 }
 
 .threadTopRow {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  align-items: baseline;
+  align-items: center;
   min-width: 0;
 }
 
 .threadTitle {
-  font-weight: 800;
+  font-weight: 400;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1075,57 +1144,50 @@
 }
 
 .threadMeta {
-  color: var(--text-2);
-  font-size: 0.76rem;
-  white-space: nowrap;
-  flex-shrink: 0;
+  display: none; /* Hide timestamp for minimalist look */
 }
 
-.threadPinnedBadge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: fit-content;
-  min-height: 24px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: 1px solid color-mix(in srgb, var(--accent-solid) 26%, var(--border-1));
-  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-1));
-  color: var(--accent-solid);
-  font-size: 0.72rem;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+.threadPinnedBadge,
+.threadLabelBadge,
+.threadSelectionRow,
+.threadSummary {
+  display: none; /* Hide the bulky card elements */
 }
 
-.threadLabelBadge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: fit-content;
-  min-height: 24px;
-  padding: 0 8px;
-  border-radius: 999px;
+.threadActions {
+  display: none;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.threadButton:hover .threadActions,
+.threadButtonActive .threadActions {
+  display: flex; /* Only show actions when hovered/active */
+}
+
+.threadAction,
+.threadActionDanger {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 6px;
   border: 1px solid var(--border-1);
   background: var(--surface-1);
-  color: var(--text-2);
-  font-size: 0.72rem;
-  text-transform: capitalize;
+  color: var(--text-1);
+  font-size: 0.75rem;
+  cursor: pointer;
 }
 
-.threadSelectionRow {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  opacity: 0;
-  transform: translateY(4px);
-  transition: all 220ms cubic-bezier(0.4, 0, 0.2, 1);
-  margin-top: 8px;
+.threadAction:hover {
+  background: var(--surface-2);
 }
 
-.threadButton:hover .threadSelectionRow,
-.threadButtonActive .threadSelectionRow {
-  opacity: 1;
-  transform: translateY(0);
+.threadActionDanger {
+  color: var(--accent-danger);
+  border-color: color-mix(in srgb, var(--accent-danger) 26%, var(--border-1));
+}
+
+.threadActionDanger:hover {
+  background: color-mix(in srgb, var(--accent-danger) 8%, var(--surface-1));
 }
 
 .threadCheckbox {
@@ -1304,17 +1366,6 @@
   min-width: 0;
 }
 
-.composerFrame {
-  border: 1px solid var(--border-1);
-  border-radius: 24px;
-  background: color-mix(in srgb, var(--surface-1) 94%, transparent);
-  padding: 16px;
-  display: grid;
-  gap: 12px;
-  box-shadow: var(--shadow-panel);
-  min-width: 0;
-}
-
 .composerDrag {
   border-color: color-mix(in srgb, var(--accent-solid) 32%, var(--border-1));
   background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-1));
@@ -1327,42 +1378,123 @@
   font-size: 0.76rem;
 }
 
-.composerTextarea {
-  width: 100%;
-  min-height: 132px;
-  resize: vertical;
-  border-radius: 18px;
+.compactComposer {
   border: 1px solid var(--border-1);
-  background: var(--surface-2);
-  color: var(--text-1);
-  padding: 14px 16px;
-  line-height: 1.55;
-  box-sizing: border-box;
-}
-
-.composerFooter {
-  align-items: flex-end;
-}
-
-.composerTools,
-.composerActions {
-  display: flex;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--surface-1) 94%, transparent);
+  padding: 12px 16px;
+  display: grid;
   gap: 8px;
+  box-shadow: var(--shadow-panel);
+  min-width: 0;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.compactComposer:focus-within {
+  border-color: color-mix(in srgb, var(--accent-solid) 45%, var(--border-1));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-solid) 20%, transparent), var(--shadow-panel);
+}
+
+.compactTextarea {
+  width: 100%;
+  min-height: 48px;
+  max-height: 250px;
+  resize: vertical;
+  border: none;
+  background: transparent;
+  color: var(--text-1);
+  padding: 10px 0;
+  line-height: 1.5;
+  box-sizing: border-box;
+  font-size: 0.95rem;
+  outline: none;
+  scrollbar-width: thin;
+}
+
+.compactTextarea::placeholder {
+  color: var(--text-3);
+}
+
+.compactTextarea:focus-visible {
+  outline: none;
+}
+
+.compactFooter {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.compactFooterLeft, 
+.compactFooterRight {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   flex-wrap: wrap;
 }
 
-.toolButton {
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border-1);
+.compactIconButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.compactIconButton:hover:not(:disabled) {
   background: var(--surface-2);
   color: var(--text-1);
 }
 
-.composerMeta {
+.compactIconButton:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.compactSendButton {
+  background: var(--surface-2);
+  border: 1px solid var(--border-1);
+  color: var(--text-1);
+}
+
+.compactSendButton:hover:not(:disabled) {
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
+  color: white;
+}
+
+.compactChip {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-2);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.compactChip:hover {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.compactHint {
+  font-size: 0.75rem;
   color: var(--text-3);
-  font-size: 0.82rem;
+  margin-right: 4px;
 }
 
 .cameraBackdrop {

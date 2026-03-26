@@ -1389,6 +1389,19 @@ def _handle_create_reminder(db: Session, payload: CreateTaskToolInput, context: 
     return result.model_copy(update={"tool_name": "createReminder", "title": "Reminder created", "description": f"{payload.title} has been scheduled."})
 
 
+from app.services.intelligence_brief import generate_daily_intelligence_brief
+
+def _handle_get_daily_brief(db: Session, _: EmptyToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    brief = generate_daily_intelligence_brief(db, user_id=context.get("user_id"), team_id=context.get("team_id"))
+    return ToolExecutionResult(
+        tool_name="getDailyIntelligenceBrief",
+        title="Daily Intelligence Brief",
+        description="Here is your requested daily summary.",
+        status="completed",
+        route="/dashboard",
+        result_payload={"summary": brief.summary, "priority_items": [p.model_dump() for p in brief.priority_items]},
+    )
+
 TOOLS: dict[str, ToolDefinition] = {
     "createListing": ToolDefinition("createListing", CreateListingToolInput, _handle_create_listing, False),
     "navigateToRoute": ToolDefinition("navigateToRoute", NavigationToolInput, _handle_navigate, False),
@@ -1426,6 +1439,7 @@ TOOLS: dict[str, ToolDefinition] = {
     "sendProposalEmail": ToolDefinition("sendProposalEmail", SendProposalEmailToolInput, _handle_send_proposal_email, True),
     "proposeAppointmentSlots": ToolDefinition("proposeAppointmentSlots", ProposeAppointmentSlotsInput, _handle_propose_appointment_slots, False),
     "confirmAppointment": ToolDefinition("confirmAppointment", ConfirmAppointmentInput, _handle_confirm_appointment, False),
+    "getDailyIntelligenceBrief": ToolDefinition("getDailyIntelligenceBrief", EmptyToolInput, _handle_get_daily_brief, False),
 }
 
 
@@ -1553,6 +1567,7 @@ def tool_manifest() -> list[dict[str, Any]]:
         "estimateClosingCosts": "Estimate low, mid, and high closing-cost ranges.",
         "createProposalSpreadsheet": "Create an Excel-compatible proposal sheet and attach it to an email draft.",
         "sendProposalEmail": "Send a proposal email with the finance comparison sheet attached after confirmation.",
+        "getDailyIntelligenceBrief": "Fetch the user's daily intelligence brief, including priority actions and queue counts.",
     }
     return [
         {

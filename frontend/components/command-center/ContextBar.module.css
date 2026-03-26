@@ -1,0 +1,65 @@
+.bar {
+  display: flex;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border-1);
+  align-items: center;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-height: 48px;
+}
+
+.bar::-webkit-scrollbar {
+  display: none;
+}
+
+.label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-right: 4px;
+}
+
+.pill {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--surface-1);
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--text-1);
+  white-space: nowrap;
+  transition: all 0.2s ease;
+}
+
+.pill:hover {
+  border-color: var(--accent-solid);
+  background: var(--surface-3);
+}
+
+.pillActive {
+  background: color-mix(in srgb, var(--accent-solid) 12%, var(--surface-1));
+  border-color: var(--accent-solid);
+  color: var(--accent-solid);
+}
+
+.modeIcon {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent-info);
+}
+
+.statusIcon {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-success);
+  box-shadow: 0 0 8px var(--accent-success);
+}

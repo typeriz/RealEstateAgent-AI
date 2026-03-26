@@ -1,0 +1,152 @@
+.card {
+  border: 1px solid var(--border-1);
+  border-radius: 20px;
+  background: var(--surface-2);
+  padding: 16px;
+  display: grid;
+  gap: 12px;
+  box-shadow: var(--shadow-small);
+  transition: all 0.2s ease;
+  position: relative;
+  overflow: hidden;
+}
+
+.card:hover {
+  border-color: var(--border-hover);
+  box-shadow: var(--shadow-medium);
+}
+
+.cardHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.cardType {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--accent-solid);
+  background: color-mix(in srgb, var(--accent-solid) 10%, transparent);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.cardTitle {
+  font-size: 1.1rem;
+  font-weight: 700;
+  margin: 0;
+}
+
+.cardContent {
+  display: grid;
+  gap: 8px;
+}
+
+.fieldGroup {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+
+.field {
+  display: grid;
+  gap: 2px;
+}
+
+.fieldLabel {
+  font-size: 0.7rem;
+  color: var(--text-3);
+  text-transform: uppercase;
+}
+
+.fieldValue {
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.cardActions {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.cardActions button, .cardActions a {
+  flex: 1;
+  text-align: center;
+  padding: 8px;
+  border-radius: 10px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-decoration: none;
+}
+
+.primaryBtn {
+  background: var(--accent-solid);
+  color: white;
+  border: none;
+}
+
+.primaryBtn:hover {
+  filter: brightness(1.1);
+}
+
+.secondaryBtn {
+  background: var(--surface-3);
+  border: 1px solid var(--border-1);
+  color: var(--text-1);
+}
+
+.secondaryBtn:hover {
+  background: var(--surface-hover);
+}
+
+/* Specific Card variants */
+
+.leadCard {
+  border-left: 4px solid var(--accent-solid);
+}
+
+.taskCard {
+  border-left: 4px solid var(--accent-success);
+}
+
+.eventCard {
+  border-left: 4px solid var(--accent-info);
+}
+
+.draftCard {
+  border-left: 4px solid var(--accent-warning);
+}
+
+.statusPill {
+  font-size: 0.75rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.statusPending {
+  background: color-mix(in srgb, var(--accent-warning) 15%, transparent);
+  color: var(--accent-warning);
+}
+
+.statusCompleted {
+  background: color-mix(in srgb, var(--accent-success) 15%, transparent);
+  color: var(--accent-success);
+}
+
+.draftBody {
+  background: var(--surface-1);
+  padding: 12px;
+  border-radius: 12px;
+  font-style: italic;
+  font-size: 0.9rem;
+  color: var(--text-2);
+  border: 1px solid var(--border-1);
+  max-height: 100px;
+  overflow-y: auto;
+}

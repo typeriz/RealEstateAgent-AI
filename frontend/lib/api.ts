@@ -76,6 +76,7 @@ export async function streamJsonEvents(
   body: unknown,
   handlers: {
     onDelta?: (payload: { content?: string }) => void;
+    onStatus?: (payload: { text?: string }) => void;
     onComplete: (payload: unknown) => void;
   },
 ): Promise<void> {
@@ -108,12 +109,14 @@ export async function streamJsonEvents(
 
     for (const rawEvent of events) {
       const lines = rawEvent.split('\n');
-      const eventName = lines.find((line) => line.startsWith('event:'))?.slice(6).trim();
+      const eventName = lines.filter((line) => line.startsWith('event:')).map((line) => line.slice(6).trim()).join('\n');
       const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
       if (!data) continue;
       const payload = JSON.parse(data);
       if (eventName === 'delta') {
         handlers.onDelta?.(payload);
+      } else if (eventName === 'status') {
+        handlers.onStatus?.(payload);
       } else if (eventName === 'complete') {
         handlers.onComplete(payload);
       }

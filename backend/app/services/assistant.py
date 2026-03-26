@@ -58,6 +58,13 @@ from app.services.assistant_lead_creation import build_lead_creation_plan, is_le
 from app.services.assistant_tools import execute_tool, tool_manifest
 from app.services.billing import METRIC_AI_MESSAGES, require_billing_feature_for_team, track_usage_and_enforce_limit
 from app.services.intelligence_service import sync_lead_intelligence, sync_document_intelligence
+from app.services.assistant_context import get_global_assistant_context
+from app.services.assistant_orchestrator import (
+    OrchestrationTrace,
+    OrchestrationStep,
+    build_tool_result_context,
+    should_halt_on_step,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -829,7 +836,13 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     }
 
 
-def _llm_prompt(preference: AssistantPreference, context_summary: str | None, history: list[AssistantMessageResponse], message: str) -> tuple[str, str]:
+def _llm_prompt(
+    preference: AssistantPreference,
+    context_summary: str | None,
+    history: list[AssistantMessageResponse],
+    message: str,
+    tool_result_context: str | None = None,
+) -> tuple[str, str]:
     from datetime import datetime
     today_str = datetime.now().strftime("%A, %B %d, %Y")
     
@@ -837,9 +850,15 @@ def _llm_prompt(preference: AssistantPreference, context_summary: str | None, hi
         f"You are {preference.assistant_name}, a premium real-estate operations copilot. "
         f"CRITICAL: Today's explicit date is {today_str}. Never answer with any other date or your training cutoff date. "
         f"Tone: {preference.tone_style}. "
-        "You must respond as strict JSON with keys reply, suggested_prompts, and actions. "
-        "Each action item must contain tool_name and arguments. "
-        "Available tools:\n"
+        "You must respond as strict JSON with keys: reply, suggested_prompts, actions, and needs_continuation. "
+        "Each action must contain tool_name and arguments. "
+        "\n\nREACT ORCHESTRATION RULES:\n"
+        "- You can chain multiple steps autonomously. After tools execute, results are fed back to you.\n"
+        "- Set needs_continuation=true ONLY if you have run tools and the results require a MANDATORY follow-up action (e.g., you searched a lead and now need to create a task for them).\n"
+        "- Set needs_continuation=false when the workflow is complete or you are awaiting human input.\n"
+        "- Never set needs_continuation=true without also providing at least one action in the current reply.\n"
+        "- Maximum 5 orchestration steps per conversation turn. Stop and report if you hit complexity.\n"
+        "\nAvailable tools:\n"
         f"{tool_manifest()}\n"
         "GUIDELINES FOR OPERATIONAL ACTIONS:\n"
         "1. TASKS: Use createTask to add reminders. Use completeTask to mark tasks as finished by ID. Use updateTask for priority/due-date changes.\n"
@@ -847,11 +866,13 @@ def _llm_prompt(preference: AssistantPreference, context_summary: str | None, hi
         "3. LISTINGS: Use createListing to add new property records to the workspace when provided with an address and price. If details are missing, ask for them.\n"
         "4. LEAD CONTEXT: If the user says 'this lead' or refers to the active contact, leave lead_reference empty or use the lead's name from context. The backend will resolve it.\n"
         "5. DATES: Interpret relative dates (tomorrow, Friday morning) based on TODAY's DATE. Use ISO format for all timestamps.\n"
-        "6. NEGOTIATION: Be proactive. If a lead expresses interest in a showing or consultation, don't wait for them to ask for a time—propose two slots that might work (e.g., Friday afternoon or Saturday morning).\n"
+        "6. NEGOTIATION: Be proactive. If a lead expresses interest in a showing or consultation, don't wait — propose two slots that might work.\n"
         "Do not invent unsupported tools. Prefer deterministic operational help. Keep suggested prompts short."
     )
     if context_summary:
         system_prompt += f"\nContext:\n{context_summary}"
+    if tool_result_context:
+        system_prompt += f"\n\n{tool_result_context}"
     formatted_history = []
     for item in history[-10:]:
         formatted_history.append(f"{item.role}: {item.content}")
@@ -934,6 +955,29 @@ def _prepare_message_context(
 ) -> tuple[AssistantPreference, str | None, dict[str, Any], AssistantMessage]:
     preference = _get_or_create_preferences(db, session.team_id)
     context_summary, context_payload = _build_context_summary(db, request.context)
+    
+    ops_context = get_global_assistant_context(
+        db,
+        user_id=session.user_id,
+        team_id=session.team_id,
+        client_local_time=None
+    )
+    
+    ops_summary = (
+        f"OPERATIONAL BRAIN SYNCHRONIZATION:\n"
+        f"- Local time: {ops_context.local_time_str}\n"
+        f"- Overdue Tasks: {ops_context.total_tasks_overdue}\n"
+        f"- Unread Messages: {ops_context.total_messages_unread}\n"
+        f"- Hot Leads Waiting: {ops_context.total_leads_waiting}\n"
+        f"- Calendar Events Today: {ops_context.events_today}\n"
+    )
+    if ops_context.urgent_tasks:
+        ops_summary += "- URGENT TASKS: " + ", ".join([f"{t['title']}" for t in ops_context.urgent_tasks]) + "\n"
+    if ops_context.attention_leads:
+        ops_summary += "- ATTENTION LEADS: " + ", ".join([f"{l['name']} ({l['stage']})" for l in ops_context.attention_leads]) + "\n"
+    
+    context_summary = f"{ops_summary}\n\nUSER VIEW CONTEXT:\n{context_summary}" if context_summary else ops_summary
+    
     context_payload["session_id"] = session.id
     context_payload["team_id"] = session.team_id
     context_payload["user_id"] = session.user_id
@@ -1240,33 +1284,44 @@ async def stream_session_message(
     yield {"event": "start", "payload": {"session_id": session_id}}
     
     assistant_message: AssistantMessage | None = None
-    
+    trace = OrchestrationTrace()
+
     for iteration in range(5):
+        is_first_step = iteration == 0
+        
+        # Build tool result context from previous steps (the ReAct "Observation" phase)
+        tool_result_ctx = build_tool_result_context(trace) if not is_first_step else None
+        
+        status_text = "Analyzing context..." if is_first_step else f"Step {iteration + 1}: Reasoning over results..."
+        yield {"event": "status", "payload": {"text": status_text}}
+        
         current_history = list_session_messages(db, session.id, user_id=user_id, team_id=team_id)
-        # Track which action IDs already exist before this turn
-        old_action_ids = set()
+        old_action_ids: set[str] = set()
         if assistant_message:
             old_actions = db.query(AssistantAction).filter(AssistantAction.message_id == assistant_message.id).all()
             old_action_ids = {a.id for a in old_actions}
 
-        system_prompt, user_prompt = _llm_prompt(preference, context_summary, current_history, request.content)
+        system_prompt, user_prompt = _llm_prompt(
+            preference, context_summary, current_history, request.content,
+            tool_result_context=tool_result_ctx,
+        )
         
         plan: dict[str, Any] | None = None
         used_provider = selected_provider
         used_model = selected_model
         
-        # 1. Deterministic check
-        if is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content):
+        # 1. Deterministic check (first step only — don't short-circuit follow-up reasoning)
+        if is_first_step and (is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content)):
              plan = _deterministic_plan(db, request.content, context_payload)
              used_provider = "fallback"
              used_model = "deterministic-fallback"
-             
              reply = str(plan.get("reply") or "I'm ready to help.")
              for index in range(0, len(reply), 24):
                  yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
         
         # 2. Main Provider
         if plan is None and provider_is_configured(used_provider) and used_provider != "fallback":
+            yield {"event": "status", "payload": {"text": "Ziza is thinking..."}}
             raw_content = ""
             extractor = _ReplyStreamExtractor()
             try:
@@ -1304,6 +1359,7 @@ async def stream_session_message(
         if plan is None and fallback_provider_name() != used_provider and provider_is_configured(fallback_provider_name()):
             fallback_provider = fallback_provider_name()
             fallback_model = model_for_provider(fallback_provider)
+            yield {"event": "status", "payload": {"text": f"Retrying with {fallback_provider}..."}}
             raw_content = ""
             extractor = _ReplyStreamExtractor()
             try:
@@ -1347,7 +1403,11 @@ async def stream_session_message(
             for index in range(0, len(reply), 24):
                 yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
 
-        # Persist this turn's results
+        # Persist this step
+        num_actions = len(plan.get("actions", [])) if plan else 0
+        if num_actions > 0:
+            yield {"event": "status", "payload": {"text": f"Executing {num_actions} action{'s' if num_actions > 1 else ''}..."}}
+
         assistant_message = _persist_assistant_plan(
             db,
             session=session,
@@ -1356,18 +1416,49 @@ async def stream_session_message(
             context_payload=context_payload,
             provider=used_provider,
             model=used_model,
-            plan=plan,
+            plan=plan or {},
             assistant_message=assistant_message,
         )
 
-        # Check for autonomous continuation
+        # Collect tool results for the orchestration trace
         serialized = _serialize_message(db, assistant_message)
-        has_new_automatic_completion = any(
-            action.id not in old_action_ids and action.status == "completed" and not action.requires_confirmation
-            for action in serialized.actions
+        step_tool_results = [
+            {
+                "tool_name": a.tool_name,
+                "title": a.title,
+                "status": a.status,
+                "description": a.description,
+                "result_payload": a.result_payload,
+            }
+            for a in serialized.actions
+            if a.id not in old_action_ids
+        ]
+
+        orch_step = OrchestrationStep(
+            step_index=iteration,
+            provider=used_provider,
+            model=used_model,
+            plan=plan or {},
+            tool_results=step_tool_results,
         )
-        
-        if not has_new_automatic_completion:
+
+        # Safety check — halt on pending confirmations or critical failures
+        should_halt, halt_reason = should_halt_on_step(step_tool_results)
+        if should_halt:
+            orch_step.halted = True
+            orch_step.halt_reason = halt_reason
+            trace.add_step(orch_step)
+            if halt_reason:
+                yield {"event": "status", "payload": {"text": f"⏸ {halt_reason}"}}
+            break
+
+        trace.add_step(orch_step)
+
+        if num_actions > 0:
+            yield {"event": "status", "payload": {"text": "Step complete."}}
+
+        # Decide whether to continue the ReAct loop
+        if not trace.should_continue():
             break
 
     if assistant_message:

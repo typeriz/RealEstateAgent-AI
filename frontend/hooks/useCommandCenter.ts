@@ -343,6 +343,13 @@ export function useCommandCenter() {
         selected_provider: preferences?.preferred_provider ?? providerStatus?.selected_provider ?? undefined,
         selected_model: preferences?.preferred_model ?? providerStatus?.selected_model ?? undefined,
       }, {
+        onStatus: (payload) => {
+          if (payload.text) {
+            setMessages((current) => {
+              return current.map(msg => msg.id === placeholderId ? { ...msg, status_text: payload.text } : msg);
+            });
+          }
+        },
         onDelta: (payload) => {
           setMessages((current) => current.map((message) => (
             message.id === placeholderId ? { ...message, content: `${message.content}${payload.content || ''}` } : message

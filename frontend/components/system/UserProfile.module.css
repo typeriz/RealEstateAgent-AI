@@ -1,0 +1,151 @@
+.profileWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  z-index: 100;
+}
+
+.profileButton {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  border: 1px solid var(--nav-border);
+  background: var(--nav-brand-bg);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  color: var(--nav-text-strong);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 140ms ease, background 140ms ease;
+  padding: 0;
+}
+
+.profileButton:hover {
+  transform: translateY(-1px);
+  border-color: var(--nav-button-active-border);
+  background: var(--nav-button-hover-bg);
+}
+
+.profileButtonActive {
+  border-color: var(--nav-button-active-border);
+  background: var(--nav-button-active-bg);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+}
+
+.profileAvatar {
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: linear-gradient(135deg, rgba(255, 193, 7, 0.24), rgba(255, 255, 255, 0.08));
+  color: #ffe7a1;
+  width: 30px;
+  height: 30px;
+  font-size: 0.72rem;
+}
+
+.profileAvatarLarge {
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: linear-gradient(135deg, rgba(255, 193, 7, 0.24), rgba(255, 255, 255, 0.08));
+  color: #ffe7a1;
+  width: 42px;
+  height: 42px;
+  font-size: 0.92rem;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.profileFlyout {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  min-width: 240px;
+  padding: 16px;
+  border-radius: 20px;
+  border: 1px solid var(--nav-border);
+  background: var(--nav-flyout-bg);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
+  opacity: 0;
+  transform: translateY(-10px);
+  pointer-events: none;
+  transition: opacity 160ms ease, transform 160ms ease;
+}
+
+.flyoutVisible {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.profileHeader {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.profileInfo {
+  min-width: 0;
+}
+
+.profileName {
+  font-size: 0.94rem;
+  font-weight: 800;
+  color: var(--nav-text-strong);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profileEmail {
+  margin-top: 2px;
+  font-size: 0.76rem;
+  color: var(--nav-flyout-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profileMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--nav-border);
+  font-size: 0.74rem;
+  color: var(--nav-flyout-text);
+}
+
+.profileMetaItem {
+  display: flex;
+  justify-content: space-between;
+}
+
+.logoutButton {
+  width: 100%;
+  margin-top: 16px;
+  min-height: 40px;
+  border-radius: 14px;
+  border: 1px solid var(--nav-button-active-border);
+  background: var(--nav-button-active-bg);
+  color: var(--nav-text-strong);
+  font: inherit;
+  font-weight: 700;
+  font-size: 0.86rem;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.logoutButton:hover {
+  transform: translateY(-1px);
+  background: var(--nav-button-hover-bg);
+  border-color: var(--nav-button-hover-border);
+}

@@ -41,6 +41,8 @@ from app.services.assistant import (
     update_preferences,
 )
 from app.services.assistant_attachments import create_attachment, list_session_attachments
+from app.services.intelligence_brief import generate_daily_intelligence_brief
+from app.schemas.assistant_intelligence import DailyIntelligenceBrief
 from app.services.billing import require_billing_feature
 
 
@@ -57,6 +59,12 @@ def assistant_chat(request: AssistantChatRequest, db: Session = Depends(get_db),
 def create_assistant_session(request: AssistantSessionCreateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     require_billing_feature(db, current_user, "ai_assistant")
     return create_session(db, request, user_id=current_user.id, team_id=current_user.team_id)
+
+
+@router.get("/daily-brief", response_model=DailyIntelligenceBrief)
+def get_daily_intelligence_brief(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return generate_daily_intelligence_brief(db, user_id=current_user.id, team_id=current_user.team_id)
 
 
 @router.get("/sessions", response_model=list[AssistantSessionSummaryResponse])

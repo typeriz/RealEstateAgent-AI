@@ -6,6 +6,13 @@ import { dispatchAssistantWorkflow, persistAssistantWorkflow, type AssistantWork
 import { formatAttachmentSize } from '@/lib/commandCenter';
 import type { AssistantActionCard, AssistantAttachment, AssistantTranscriptMessage } from '@/types/dashboard';
 import styles from './CommandCenter.module.css';
+import { 
+  LeadCard, 
+  TaskCard, 
+  EventCard, 
+  DraftCard, 
+  DocumentCard 
+} from './ResultCards';
 
 type Props = {
   message: AssistantTranscriptMessage;
@@ -245,7 +252,82 @@ function financeMetrics(action: AssistantActionCard) {
 
 function ActionCard({ action, onConfirmAction }: { action: AssistantActionCard; onConfirmAction?: (action: AssistantActionCard) => void }) {
   const router = useRouter();
-  const workflow = action.result_payload?.workflow as AssistantWorkflow | undefined;
+  const payload = action.result_payload || {};
+  const workflow = payload.workflow as AssistantWorkflow | undefined;
+
+  const handleOpen = () => {
+    if (workflow) {
+      if (isModalWorkflow(workflow)) {
+        dispatchAssistantWorkflow(workflow);
+      } else {
+        persistAssistantWorkflow(workflow);
+      }
+    }
+    if (action.route && !(workflow && isModalWorkflow(workflow))) {
+      router.push(action.route);
+    }
+  };
+
+  const handleConfirm = () => {
+    if (onConfirmAction) onConfirmAction(action);
+  };
+
+  // Specialized Cards
+  if (action.tool_name === 'createLead' || action.tool_name === 'updateLead') {
+    const lead = (payload.lead as any) || {};
+    return (
+      <LeadCard 
+        name={lead.name || 'New Lead'} 
+        email={lead.email} 
+        phone={lead.phone} 
+        stage={lead.stage || 'new'} 
+        onOpen={handleOpen}
+        onAction={(a) => console.log('Lead action', a)}
+      />
+    );
+  }
+
+  if (action.tool_name === 'createTask' || action.tool_name === 'completeLeadTask' || action.tool_name === 'updateTask') {
+    return (
+      <TaskCard 
+        title={String(payload.title || action.title)} 
+        dueDate={String(payload.due_date || '')} 
+        priority={String(payload.priority || 'medium')} 
+        status={action.status === 'completed' ? 'completed' : 'open'}
+        onOpen={handleOpen}
+        onComplete={handleConfirm}
+      />
+    );
+  }
+
+  if (action.tool_name === 'createCalendarEvent' || action.tool_name === 'updateCalendarEvent' || action.tool_name === 'rescheduleLeadEvent') {
+    return (
+      <EventCard 
+        title={String(payload.title || action.title)} 
+        time={String(payload.starts_at || '')} 
+        location={String(payload.location || '')}
+        type={String(payload.appointment_type || 'Showing')}
+        onOpen={handleOpen}
+        onReschedule={handleOpen}
+      />
+    );
+  }
+
+  if (action.tool_name === 'draftEmail' || action.tool_name === 'replyToEmail' || action.tool_name === 'sendSms' || action.tool_name === 'sendLeadMessage') {
+    const isSms = action.tool_name === 'sendSms' || payload.channel === 'sms';
+    return (
+      <DraftCard 
+        type={isSms ? 'SMS' : 'Email'} 
+        subject={String(payload.subject || '')} 
+        body={String(payload.body || '')}
+        onEdit={handleOpen}
+        onSend={handleConfirm}
+        onApprove={handleConfirm}
+      />
+    );
+  }
+
+  // Fallback to generic card
   const metrics = financeMetrics(action);
   const family = actionFamily(action);
   const summary = actionSummary(action);
@@ -281,32 +363,12 @@ function ActionCard({ action, onConfirmAction }: { action: AssistantActionCard; 
       ) : null}
       <div className={styles.actionButtons}>
         {action.route ? (
-          <button
-            type="button"
-            className={styles.secondaryButton}
-            onClick={() => {
-              if (workflow) {
-                if (isModalWorkflow(workflow)) {
-                  dispatchAssistantWorkflow(workflow);
-                } else {
-                  persistAssistantWorkflow(workflow);
-                }
-              }
-              if (action.route && !(workflow && isModalWorkflow(workflow))) {
-                router.push(action.route);
-              }
-            }}
-          >
+          <button type="button" className={styles.secondaryButton} onClick={handleOpen}>
             {openLabel(action)}
           </button>
         ) : null}
-        {typeof action.result_payload?.download_url === 'string' ? (
-          <a className={styles.secondaryButton} href={`http://127.0.0.1:8000${action.result_payload.download_url}`} target="_blank" rel="noreferrer">
-            Download Asset
-          </a>
-        ) : null}
         {action.requires_confirmation && action.status === 'pending_confirmation' && onConfirmAction ? (
-          <button type="button" className={styles.primaryButton} onClick={() => onConfirmAction(action)}>
+          <button type="button" className={styles.primaryButton} onClick={handleConfirm}>
             Confirm
           </button>
         ) : null}
@@ -326,6 +388,12 @@ export default function ChatMessage({ message, onConfirmAction, onAttachmentProm
           <span className={styles.messageRole}>{roleLabel}</span>
           <span className={styles.messageTimestamp}>{formatTime(message.created_at)}</span>
         </div>
+        {message.status_text && (
+          <div className={styles.statusRow}>
+            <div className={styles.statusPulse} />
+            <span className={styles.statusText}>{message.status_text}</span>
+          </div>
+        )}
         {message.content ? <div className={styles.messageText}>{message.content}</div> : null}
         {message.attachments.length ? (
           <div className={styles.attachmentGrid}>

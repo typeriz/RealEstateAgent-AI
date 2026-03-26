@@ -1,0 +1,41 @@
+.tray {
+  display: flex;
+  gap: 8px;
+  padding: 4px 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.tray::-webkit-scrollbar {
+  display: none;
+}
+
+.actionBtn {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.actionBtn:hover {
+  background: var(--surface-3);
+  color: var(--accent-solid);
+  border-color: var(--accent-solid);
+}
+
+.icon {
+  width: 14px;
+  height: 14px;
+  opacity: 0.7;
+}

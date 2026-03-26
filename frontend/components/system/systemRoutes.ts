@@ -21,6 +21,7 @@ export const systemRoutes: SystemRouteItem[] = [
   { label: 'Tasks', description: 'Task queue and action management', route: '/tasks', shortcut: 'T' },
   { label: 'Pipeline', description: 'Deal pipeline by stage', route: '/pipeline', shortcut: 'P' },
   { label: 'Leads', description: 'Lead list and contact visibility', route: '/leads', shortcut: 'L' },
+  { label: 'Address Book', description: 'Contact directory', route: '/address-book', shortcut: 'B' },
   { label: 'MLS', description: 'Matches and watch workflows', route: '/mls', shortcut: 'S' },
   { label: 'Notifications', description: 'Recommendations and alerts', route: '/notifications' },
   { label: 'Automation', description: 'Automation rules and logs', route: '/automation' },

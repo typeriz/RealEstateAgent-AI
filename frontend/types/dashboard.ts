@@ -519,6 +519,7 @@ export interface AssistantTranscriptMessage {
   suggested_prompts: string[];
   actions: AssistantActionCard[];
   attachments: AssistantAttachment[];
+  status_text?: string | null;
   created_at: string;
 }
 

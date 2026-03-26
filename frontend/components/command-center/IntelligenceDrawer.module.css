@@ -1,0 +1,405 @@
+/* ─────────── Drawer Shell ─────────── */
+.drawer {
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: 20px;
+  padding: 20px;
+  display: grid;
+  gap: 24px;
+  height: 100%;
+  overflow-y: auto;
+  box-shadow: var(--shadow-premium);
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-1) transparent;
+}
+
+.drawer::-webkit-scrollbar {
+  width: 4px;
+}
+.drawer::-webkit-scrollbar-track {
+  background: transparent;
+}
+.drawer::-webkit-scrollbar-thumb {
+  background: var(--border-1);
+  border-radius: 10px;
+}
+
+/* ─────────── Sections ─────────── */
+.section {
+  display: grid;
+  gap: 14px;
+}
+
+.sectionTitle {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+
+/* ─────────── Brief Header ─────────── */
+.briefHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.refreshBtn {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 1rem;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 160ms ease;
+}
+
+.refreshBtn:hover {
+  background: var(--surface-3);
+  color: var(--accent-solid);
+  border-color: color-mix(in srgb, var(--accent-solid) 35%, var(--border-1));
+}
+
+/* ─────────── Brief Summary ─────────── */
+.briefSummary {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--text-2);
+  padding: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-solid) 5%, var(--surface-2));
+  border-left: 3px solid var(--accent-solid);
+  margin: 0;
+}
+
+/* ─────────── Metrics Grid ─────────── */
+.metricsGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.metricTile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 12px 8px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-1);
+  transition: all 160ms ease;
+  text-align: center;
+}
+
+.metricTile:hover {
+  border-color: color-mix(in srgb, var(--accent-solid) 20%, var(--border-1));
+}
+
+.metricIcon {
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.metricValue {
+  font-size: 1.4rem;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.metricLabel {
+  font-size: 0.66rem;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.accent_warn {
+  border-color: color-mix(in srgb, var(--accent-warning, #f59e0b) 30%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-warning, #f59e0b) 8%, var(--surface-2));
+}
+
+.accent_warn .metricValue {
+  color: var(--accent-warning, #f59e0b);
+}
+
+.accent_danger {
+  border-color: color-mix(in srgb, var(--accent-danger, #ef4444) 30%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-danger, #ef4444) 8%, var(--surface-2));
+}
+
+.accent_danger .metricValue {
+  color: var(--accent-danger, #ef4444);
+}
+
+/* ─────────── Priority Queue ─────────── */
+.priorityStack {
+  display: grid;
+  gap: 8px;
+}
+
+.priorityHeader {
+  font-size: 0.7rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--text-3);
+}
+
+.priorityItem {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-1);
+  border-left-width: 3px;
+  transition: all 160ms ease;
+}
+
+.priorityItem:hover {
+  background: var(--surface-3, var(--surface-2));
+}
+
+.urgency_border_critical { border-left-color: var(--accent-danger, #ef4444); }
+.urgency_border_high { border-left-color: var(--accent-warning, #f59e0b); }
+.urgency_border_medium { border-left-color: var(--accent-info, #3b82f6); }
+.urgency_border_low { border-left-color: var(--accent-success, #22c55e); }
+
+.priorityTop {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.priorityType {
+  font-size: 0.9rem;
+}
+
+.urgencyBadge {
+  font-size: 0.65rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--border-1);
+}
+
+.urgency_critical {
+  background: color-mix(in srgb, var(--accent-danger, #ef4444) 12%, var(--surface-2));
+  color: var(--accent-danger, #ef4444);
+  border-color: color-mix(in srgb, var(--accent-danger, #ef4444) 25%, transparent);
+}
+
+.urgency_high {
+  background: color-mix(in srgb, var(--accent-warning, #f59e0b) 12%, var(--surface-2));
+  color: var(--accent-warning, #f59e0b);
+  border-color: color-mix(in srgb, var(--accent-warning, #f59e0b) 25%, transparent);
+}
+
+.urgency_medium {
+  background: color-mix(in srgb, var(--accent-info, #3b82f6) 12%, var(--surface-2));
+  color: var(--accent-info, #3b82f6);
+  border-color: color-mix(in srgb, var(--accent-info, #3b82f6) 25%, transparent);
+}
+
+.urgency_low {
+  background: color-mix(in srgb, var(--accent-success, #22c55e) 12%, var(--surface-2));
+  color: var(--accent-success, #22c55e);
+  border-color: color-mix(in srgb, var(--accent-success, #22c55e) 25%, transparent);
+}
+
+.priorityLabel {
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.priorityReason {
+  font-size: 0.78rem;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+
+.priorityPromptBtn {
+  align-self: start;
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--accent-gradient);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  transition: opacity 150ms ease;
+}
+
+.priorityPromptBtn:hover {
+  opacity: 0.85;
+}
+
+/* ─────────── Lead Info ─────────── */
+.leadInfo {
+  display: grid;
+  gap: 4px;
+}
+
+.leadName {
+  font-size: 1.4rem;
+  font-weight: 800;
+}
+
+.leadMeta {
+  font-size: 0.85rem;
+  color: var(--text-2);
+}
+
+.statsGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.statCard {
+  background: var(--surface-2);
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+  display: grid;
+  gap: 4px;
+}
+
+.statLabel {
+  font-size: 0.7rem;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.statValue {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.summary {
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--accent-solid) 5%, var(--surface-2));
+  padding: 12px;
+  border-radius: 12px;
+  border-left: 3px solid var(--accent-solid);
+}
+
+/* ─────────── Recommendations ─────────── */
+.recommendationsList {
+  display: grid;
+  gap: 8px;
+}
+
+.recommendationCard {
+  background: var(--surface-2);
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+  display: grid;
+  gap: 8px;
+  transition: all 160ms ease;
+}
+
+.recommendationCard:hover {
+  border-color: var(--accent-solid);
+}
+
+.recTitle {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.recReason {
+  font-size: 0.8rem;
+  color: var(--text-2);
+  line-height: 1.4;
+}
+
+.recActions {
+  display: flex;
+  gap: 8px;
+}
+
+.recButton {
+  flex: 1;
+  padding: 6px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  border-radius: 6px;
+  cursor: pointer;
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  color: var(--text-1);
+  transition: all 150ms ease;
+}
+
+.recButton:hover {
+  background: var(--surface-2);
+  border-color: var(--accent-solid);
+}
+
+.recButtonPrimary {
+  background: var(--accent-solid);
+  color: #fff;
+  border: none;
+}
+
+.recButtonPrimary:hover {
+  opacity: 0.85;
+}
+
+/* ─────────── Loading & Error States ─────────── */
+.loadingState {
+  display: grid;
+  gap: 8px;
+}
+
+.loadingPulse {
+  height: 12px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+
+@keyframes shimmer {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 0.8; }
+}
+
+.errorState {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent-danger, #ef4444) 8%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--accent-danger, #ef4444) 20%, var(--border-1));
+  font-size: 0.82rem;
+  color: var(--text-2);
+}
+
+.errorState p {
+  margin: 0;
+}
+
+/* ─────────── Empty State ─────────── */
+.emptyState {
+  text-align: center;
+  color: var(--text-3);
+  font-size: 0.84rem;
+  padding: 24px 0;
+  line-height: 1.5;
+}

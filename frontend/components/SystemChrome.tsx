@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 
+import UserProfile from './system/UserProfile';
 import CommandPalette from './system/CommandPalette';
 import QuickMenu from './system/QuickMenu';
 import ThemeToggle from './ThemeToggle';
@@ -224,9 +225,6 @@ export default function SystemChrome() {
     };
   }, [openPaletteMenu, openCreateMenu, openRecentMenu, openPinnedMenu, openAssistant, toggleCurrentPin]);
 
-  if (pathname === '/' || pathname?.startsWith('/command-center')) {
-    return null;
-  }
 
   return (
     <div className={styles.chrome}>
@@ -236,6 +234,7 @@ export default function SystemChrome() {
 
       <div className={styles.clockControls}>
         <ThemeToggle />
+        <UserProfile />
         <div className={styles.clock}>
           <div className={styles.time}>{parts.time}</div>
           <div className={styles.date}>{parts.day} {parts.date}</div>

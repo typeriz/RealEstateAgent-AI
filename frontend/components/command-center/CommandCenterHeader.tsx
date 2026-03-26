@@ -76,7 +76,6 @@ export default function CommandCenterHeader({
         <button type="button" className={styles.secondaryButton} onClick={() => setEditing((current) => !current)}>
           {editing ? 'Close Settings' : 'Provider'}
         </button>
-        <ThemeToggle />
         <button type="button" className={styles.primaryButton} onClick={onNewChat}>
           New Chat
         </button>

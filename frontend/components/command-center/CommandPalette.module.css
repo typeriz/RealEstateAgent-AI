@@ -1,0 +1,63 @@
+.palette {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  width: 100%;
+  background: var(--surface-panel);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--border-1);
+  border-radius: 16px;
+  box-shadow: var(--shadow-panel);
+  z-index: 1000;
+  overflow: hidden;
+  margin-bottom: 12px;
+}
+
+
+.commandList {
+  list-style: none;
+  padding: 8px;
+  margin: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.commandItem {
+  padding: 10px 12px;
+  cursor: pointer;
+  border-radius: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  transition: all 0.2s ease;
+}
+
+.commandItem:hover, .commandItemActive {
+  background: var(--surface-3);
+  color: var(--accent-solid);
+}
+
+.commandInfo {
+  display: grid;
+  gap: 2px;
+}
+
+.commandLabel {
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+
+.commandDesc {
+  font-size: 0.75rem;
+  color: var(--text-3);
+}
+
+.shortcut {
+  font-family: monospace;
+  font-size: 0.7rem;
+  background: var(--surface-4);
+  padding: 2px 6px;
+  border-radius: 4px;
+  color: var(--text-2);
+}

@@ -7,6 +7,8 @@ import { validateCommandCenterFile } from '@/lib/commandCenter';
 import AttachmentPreviewList from './AttachmentPreviewList';
 import CameraCaptureModal from './CameraCaptureModal';
 import styles from './CommandCenter.module.css';
+import CommandPalette, { COMMANDS } from './CommandPalette';
+import ActionTray from './ActionTray';
 
 type Props = {
   value: string;
@@ -37,8 +39,11 @@ export default function ChatComposer({
 }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [showPalette, setShowPalette] = useState(false);
+  const [paletteIndex, setPaletteIndex] = useState(0);
   const cameraAvailable = useMemo(() => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia, []);
 
   function handleFiles(files: FileList | null, source: 'upload' | 'camera' = 'upload') {
@@ -66,7 +71,7 @@ export default function ChatComposer({
     <>
       <div className={styles.composerShell}>
         <div
-          className={`${styles.composerFrame} ${dragActive ? styles.composerDrag : ''}`}
+          className={`${styles.compactComposer} ${dragActive ? styles.composerDrag : ''}`}
           onDragOver={(event) => {
             event.preventDefault();
             setDragActive(true);
@@ -78,47 +83,110 @@ export default function ChatComposer({
             handleFiles(event.dataTransfer.files);
           }}
         >
-          <div className={styles.sectionLabel}>Message Composer</div>
-          <div className={styles.templateRow}>
-            {templates.map((template) => (
-              <button key={template.id} type="button" className={styles.templateChip} onClick={() => onApplyTemplate(template.prompt)}>
-                {template.label}
-              </button>
-            ))}
-          </div>
-          <AttachmentPreviewList attachments={attachments} onRemove={onRemoveAttachment} />
+          {attachments.length > 0 && (
+            <AttachmentPreviewList attachments={attachments} onRemove={onRemoveAttachment} />
+          )}
           {error ? <div className={styles.notice}>{error}</div> : null}
-          <textarea
-            className={styles.composerTextarea}
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            placeholder="Ask Ziza to draft, extract, summarize, compare, or create next steps from the material you upload."
-            onKeyDown={(event) => {
-              if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                event.preventDefault();
-                onSend();
-              }
-            }}
-          />
-          <div className={styles.composerFooter}>
-            <div className={styles.composerTools}>
-              <button type="button" className={styles.toolButton} onClick={() => inputRef.current?.click()}>
-                Attach PDF / Image
+          
+          <div style={{ position: 'relative' }}>
+            {showPalette && (
+              <CommandPalette 
+                selectedIndex={paletteIndex} 
+                onSelect={(prompt) => {
+                  onChange(prompt);
+                  setShowPalette(false);
+                }} 
+                onClose={() => setShowPalette(false)} 
+              />
+            )}
+            <textarea
+              ref={textareaRef}
+              className={styles.compactTextarea}
+              value={value}
+              onChange={(event) => {
+                const val = event.target.value;
+                onChange(val);
+                if (val === '/') {
+                  setShowPalette(true);
+                  setPaletteIndex(0);
+                } else if (showPalette && !val.startsWith('/')) {
+                  setShowPalette(false);
+                }
+              }}
+              placeholder="Ask anything, @ to mention, / for workflows"
+              onKeyDown={(event) => {
+                if (showPalette) {
+                  if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    setPaletteIndex((prev) => (prev + 1) % COMMANDS.length);
+                  } else if (event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    setPaletteIndex((prev) => (prev - 1 + COMMANDS.length) % COMMANDS.length);
+                  } else if (event.key === 'Enter') {
+                    event.preventDefault();
+                    onChange(COMMANDS[paletteIndex].prompt);
+                    setShowPalette(false);
+                  } else if (event.key === 'Escape') {
+                    setShowPalette(false);
+                  }
+                  return;
+                }
+
+                if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                  event.preventDefault();
+                  onSend();
+                }
+              }}
+            />
+          </div>
+          
+          <div className={styles.compactFooter}>
+            <div className={styles.compactFooterLeft}>
+              <button 
+                type="button" 
+                className={styles.compactIconButton} 
+                onClick={() => inputRef.current?.click()}
+                title="Attach file"
+              >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14m-7-7h14"/></svg>
               </button>
-              <button type="button" className={styles.toolButton} onClick={() => imageInputRef.current?.click()}>
-                Add Image
-              </button>
-              <button type="button" className={styles.toolButton} onClick={() => setCameraOpen(true)} disabled={!cameraAvailable}>
-                Camera
+              
+              <button 
+                type="button" 
+                className={styles.compactChip}
+                onClick={() => {
+                  onChange('/');
+                  setShowPalette(true);
+                  setPaletteIndex(0);
+                  textareaRef.current?.focus();
+                }}
+              >
+                 / Commands
               </button>
             </div>
-            <div className={styles.composerRight}>
-              <span className={styles.composerMeta}>{uploading ? 'Processing attachments…' : 'Cmd/Ctrl + Enter to send'}</span>
-              <button type="button" className={styles.primaryButton} onClick={() => onSend()} disabled={loading || uploading || (!value.trim() && !attachments.length)}>
-                {loading ? 'Sending…' : 'Send'}
+            
+            <div className={styles.compactFooterRight}>
+              <span className={styles.compactHint}>{uploading ? 'Processing files...' : ''}</span>
+              <button 
+                type="button" 
+                className={styles.compactIconButton} 
+                title="Voice input"
+                disabled
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2m7 11v-4"/></svg>
+              </button>
+              <button 
+                type="button" 
+                className={`${styles.compactIconButton} ${styles.compactSendButton}`} 
+                onClick={() => onSend()} 
+                disabled={loading || uploading || (!value.trim() && !attachments.length)}
+                title="Send"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
               </button>
             </div>
           </div>
+          
           <input
             ref={inputRef}
             hidden
