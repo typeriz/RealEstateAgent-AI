@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { validateCommandCenterFile } from '@/lib/commandCenter';
 
+import AttachmentMenu from './AttachmentMenu';
 import AttachmentPreviewList from './AttachmentPreviewList';
 import CameraCaptureModal from './CameraCaptureModal';
 import styles from './CommandCenter.module.css';
@@ -38,12 +39,68 @@ export default function ChatComposer({
   onApplyTemplate,
 }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const attachButtonRef = useRef<HTMLButtonElement | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [cameraOpen, setCameraOpen] = useState(false);
   const [showPalette, setShowPalette] = useState(false);
   const [paletteIndex, setPaletteIndex] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+      if (SpeechRecognition) {
+        const recognition = new SpeechRecognition();
+        recognition.continuous = true;
+        recognition.interimResults = true;
+        recognition.lang = 'en-US';
+
+        recognition.onresult = (event: any) => {
+          let transcript = '';
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            transcript += event.results[i][0].transcript;
+          }
+          if (transcript) {
+            onChange(value + (value && !value.endsWith(' ') ? ' ' : '') + transcript);
+          }
+        };
+
+        recognition.onerror = (event: any) => {
+          console.error('Speech recognition error:', event.error);
+          setListening(false);
+        };
+
+        recognition.onend = () => {
+          setListening(false);
+        };
+
+        recognitionRef.current = recognition;
+      }
+    }
+  }, [value, onChange]);
+
+  const toggleListening = () => {
+    if (!recognitionRef.current) {
+      alert('Speech recognition is not supported in this browser.');
+      return;
+    }
+
+    if (listening) {
+      recognitionRef.current.stop();
+      setListening(false);
+    } else {
+      try {
+        recognitionRef.current.start();
+        setListening(true);
+      } catch (err) {
+        console.error('Failed to start listening:', err);
+      }
+    }
+  };
+
   const cameraAvailable = useMemo(() => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia, []);
 
   function handleFiles(files: FileList | null, source: 'upload' | 'camera' = 'upload') {
@@ -88,7 +145,6 @@ export default function ChatComposer({
           )}
           {error ? <div className={styles.notice}>{error}</div> : null}
           
-          <div style={{ position: 'relative' }}>
             {showPalette && (
               <CommandPalette 
                 selectedIndex={paletteIndex} 
@@ -99,9 +155,10 @@ export default function ChatComposer({
                 onClose={() => setShowPalette(false)} 
               />
             )}
-            <textarea
-              ref={textareaRef}
-              className={styles.compactTextarea}
+            <div style={{ position: 'relative' }}>
+              <textarea
+                ref={textareaRef}
+                className={styles.compactTextarea}
               value={value}
               onChange={(event) => {
                 const val = event.target.value;
@@ -113,40 +170,47 @@ export default function ChatComposer({
                   setShowPalette(false);
                 }
               }}
-              placeholder="Ask anything, @ to mention, / for workflows"
-              onKeyDown={(event) => {
-                if (showPalette) {
-                  if (event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    setPaletteIndex((prev) => (prev + 1) % COMMANDS.length);
-                  } else if (event.key === 'ArrowUp') {
-                    event.preventDefault();
-                    setPaletteIndex((prev) => (prev - 1 + COMMANDS.length) % COMMANDS.length);
-                  } else if (event.key === 'Enter') {
-                    event.preventDefault();
-                    onChange(COMMANDS[paletteIndex].prompt);
-                    setShowPalette(false);
-                  } else if (event.key === 'Escape') {
-                    setShowPalette(false);
+              placeholder={listening ? "Listening..." : "Ask anything, @ to mention, / for workflows"}
+                onKeyDown={(event) => {
+                  if (showPalette) {
+                    if (event.key === 'ArrowDown') {
+                      event.preventDefault();
+                      setPaletteIndex((prev) => (prev + 1) % COMMANDS.length);
+                    } else if (event.key === 'ArrowUp') {
+                      event.preventDefault();
+                      setPaletteIndex((prev) => (prev - 1 + COMMANDS.length) % COMMANDS.length);
+                    } else if (event.key === 'Enter') {
+                      event.preventDefault();
+                      onChange(COMMANDS[paletteIndex].prompt);
+                      setShowPalette(false);
+                    } else if (event.key === 'Escape') {
+                      setShowPalette(false);
+                    }
+                    return;
                   }
-                  return;
-                }
 
-                if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                  event.preventDefault();
-                  onSend();
-                }
-              }}
-            />
-          </div>
+                  if (event.key === 'Enter') {
+                    if (!event.shiftKey) {
+                      event.preventDefault();
+                      const canSend = !loading && !uploading && (value.trim() || attachments.length > 0);
+                      if (canSend) {
+                        onSend();
+                      }
+                    }
+                    // Shift+Enter falls through to default textarea behavior (new line)
+                  }
+                }}
+              />
+            </div>
           
           <div className={styles.compactFooter}>
             <div className={styles.compactFooterLeft}>
               <button 
+                ref={attachButtonRef}
                 type="button" 
                 className={styles.compactIconButton} 
-                onClick={() => inputRef.current?.click()}
-                title="Attach file"
+                onClick={() => setMenuOpen(!menuOpen)}
+                title="Attach"
               >
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 5v14m-7-7h14"/></svg>
               </button>
@@ -169,9 +233,9 @@ export default function ChatComposer({
               <span className={styles.compactHint}>{uploading ? 'Processing files...' : ''}</span>
               <button 
                 type="button" 
-                className={styles.compactIconButton} 
-                title="Voice input"
-                disabled
+                className={`${styles.compactIconButton} ${listening ? styles.micPulse : ''}`} 
+                onClick={toggleListening}
+                title={listening ? "Stop listening" : "Voice input"}
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2m7 11v-4"/></svg>
               </button>
@@ -195,16 +259,17 @@ export default function ChatComposer({
             multiple
             onChange={(event) => handleFiles(event.target.files)}
           />
-          <input
-            ref={imageInputRef}
-            hidden
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={(event) => handleFiles(event.target.files)}
-          />
         </div>
       </div>
+
+      {menuOpen && (
+        <AttachmentMenu 
+          anchorRef={attachButtonRef} 
+          onClose={() => setMenuOpen(false)} 
+          onUpload={() => inputRef.current?.click()}
+          onCamera={() => setCameraOpen(true)}
+        />
+      )}
 
       <CameraCaptureModal
         open={cameraOpen}

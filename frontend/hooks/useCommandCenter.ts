@@ -286,6 +286,7 @@ export function useCommandCenter() {
 
   async function sendMessage(override?: string) {
     const trimmed = (override ?? composerValue).trim();
+    console.log('Composer: sendMessage triggered', { trimmed, attachments: attachments.length });
     if (!trimmed && !attachments.length) return;
     setLoading(true);
     setError(null);
@@ -334,7 +335,20 @@ export function useCommandCenter() {
       });
 
       setMessages((current) => [...current, ...optimisticMessages]);
-      setStreamingMessageId(placeholderId);
+      setComposerValue('');
+      setAttachments((current) => {
+        current.forEach((attachment) => attachment.previewUrl && URL.revokeObjectURL(attachment.previewUrl));
+        return [];
+      });
+
+      console.log('Composer: Starting streamJsonEvents', { 
+        url: `/assistant/sessions/${activeSession.id}/messages/stream`,
+        payload: {
+          content: trimmed || 'Review the uploaded attachments and tell me what stands out.',
+          context: { route: '/command-center' },
+          attachment_ids: attachmentIds,
+        }
+      });
 
       await streamJsonEvents(`/assistant/sessions/${activeSession.id}/messages/stream`, {
         content: trimmed || 'Review the uploaded attachments and tell me what stands out.',
@@ -344,6 +358,7 @@ export function useCommandCenter() {
         selected_model: preferences?.preferred_model ?? providerStatus?.selected_model ?? undefined,
       }, {
         onStatus: (payload) => {
+          console.log('Composer: Received status event', payload);
           if (payload.text) {
             setMessages((current) => {
               return current.map(msg => msg.id === placeholderId ? { ...msg, status_text: payload.text } : msg);
@@ -351,11 +366,13 @@ export function useCommandCenter() {
           }
         },
         onDelta: (payload) => {
+          console.log('Composer: Received delta event', payload);
           setMessages((current) => current.map((message) => (
             message.id === placeholderId ? { ...message, content: `${message.content}${payload.content || ''}` } : message
           )));
         },
         onComplete: (payload) => {
+          console.log('Composer: Received complete event', payload);
           const finalMessage = payload as AssistantTranscriptMessage;
           setMessages((current) => current.map((message) => (
             message.id === placeholderId ? finalMessage : message
@@ -363,11 +380,6 @@ export function useCommandCenter() {
         },
       });
 
-      setComposerValue('');
-      setAttachments((current) => {
-        current.forEach((attachment) => attachment.previewUrl && URL.revokeObjectURL(attachment.previewUrl));
-        return [];
-      });
       await Promise.all([refreshSessions(), loadSession(activeSession.id)]);
     } catch (sendError) {
       setError(sendError instanceof Error ? sendError.message : 'Unable to send the message.');
@@ -391,7 +403,12 @@ export function useCommandCenter() {
 
   async function confirmAction(action: AssistantActionCard) {
     if (!session) return;
-    const updated = await sendJson<AssistantActionCard>(`/assistant/sessions/${session.id}/actions/${action.id}/confirm`, {});
+    const body = { updates: action.result_payload || {} };
+    const updated = await sendJson<AssistantActionCard>(`/assistant/sessions/${session.id}/actions/${action.id}/confirm`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json' },
+    });
     setMessages((current) =>
       current.map((message) =>
         message.actions.some((item) => item.id === action.id)
@@ -411,6 +428,14 @@ export function useCommandCenter() {
       'Review this property photo and suggest marketing copy',
     ];
   }, [messages]);
+
+  function pushMessage(message: AssistantTranscriptMessage) {
+    setMessages((prev) => [...prev, message]);
+  }
+
+  function pushMessages(newMessages: AssistantTranscriptMessage[]) {
+    setMessages((prev) => [...prev, ...newMessages]);
+  }
 
   return {
     session,
@@ -441,5 +466,7 @@ export function useCommandCenter() {
     leadMemory,
     proactiveRecommendations,
     refreshProactiveRecommendations,
+    pushMessage,
+    pushMessages,
   };
 }

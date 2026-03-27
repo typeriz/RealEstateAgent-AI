@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.db import create_lead_interaction, update_lead
+from app.db import create_lead_interaction, update_lead, create_lead_note
 from app.db.models import User
 from app.models.lead import Lead
 from app.schemas.assistant import (
@@ -198,6 +198,7 @@ def append_lead_note_from_chat(db: Session, *, payload: AppendLeadNoteRequest, c
     existing = lead.notes or ""
     separator = "\n\n" if existing.strip() else ""
     update_lead(db, lead.id, {"notes": f"{existing}{separator}{payload.note}"})
+    create_lead_note(db, lead_id=lead.id, team_id=context.get("team_id"), author_id=context.get("user_id"), content=payload.note, source="assistant")
     create_lead_interaction(db, {"lead_id": lead.id, "interaction_type": "note", "direction": "internal", "channel": "note", "content": payload.note})
     return AssistantCRMActionResult(status="completed", lead_id=lead.id, display_name=lead.lead_name, route=f"/leads/{lead.id}", message=f"I added a note to {lead.lead_name}.", changed_fields=["notes"])
 

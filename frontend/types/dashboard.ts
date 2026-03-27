@@ -259,6 +259,19 @@ export interface LeadInteraction {
   created_at: string;
 }
 
+export interface LeadNote {
+  id: number;
+  lead_id: number;
+  team_id: number | null;
+  author_id: number | null;
+  content: string;
+  source: string;
+  is_pinned: boolean;
+  tags: string[];
+  created_at: string;
+  updated_at: string;
+}
+
 export interface LeadConversationMessage {
   id: string;
   direction: 'inbound' | 'outbound' | 'internal';
@@ -391,6 +404,7 @@ export interface LeadDetail extends LeadSummary {
   appointment_intent: LeadAppointmentIntent;
   conversation_messages: LeadConversationMessage[];
   interactions: LeadInteraction[];
+  crm_notes: LeadNote[];
   recommendations: Recommendation[];
   followup_drafts: GeneratedMessage[];
 }

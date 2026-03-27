@@ -304,7 +304,13 @@ export default function AutomationPage() {
                   <Link href={item.action_path} className={styles.logLink}>Open lead</Link>
                 </div>
               </article>
-            )) : <div className={styles.emptyState}>Only blocked or risky messages surface here by default.</div>}
+            )) : (
+              <div className={styles.emptyState}>
+                <div style={{ fontSize: '2rem', marginBottom: '12px' }}>✨</div>
+                <div>Only blocked or risky messages surface here by default.</div>
+                <div style={{ fontSize: '0.8rem', opacity: 0.6, marginTop: '4px' }}>Currently healthy automation flow</div>
+              </div>
+            )}
           </div>
         </section>
       </section>

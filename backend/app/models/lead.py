@@ -21,6 +21,7 @@ class Lead(Base):
     phone = Column(String(50), nullable=True)
     preferences = Column(Text, nullable=True)
     notes = Column(Text, nullable=True)
+    heat_score = Column(String(32), nullable=False, default="cold")
     last_contacted_at = Column(DateTime(timezone=True), nullable=True)
     next_follow_up_at = Column(DateTime(timezone=True), nullable=True)
     last_inbound_at = Column(DateTime(timezone=True), nullable=True)

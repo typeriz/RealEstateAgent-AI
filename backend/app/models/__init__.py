@@ -2,6 +2,7 @@ from .base import Base
 from .listing import Listing
 from .lead import Lead
 from .lead_interaction import LeadInteraction
+from .lead_note import LeadNote
 from .investment import Investment
 from .pipeline import PipelineItem
 from .task import Task
@@ -31,6 +32,7 @@ __all__ = [
     "Listing",
     "Lead",
     "LeadInteraction",
+    "LeadNote",
     "Investment",
     "PipelineItem",
     "Task",

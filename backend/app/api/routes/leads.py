@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_current_user
@@ -17,6 +17,10 @@ from app.db import (
     get_lead_by_id,
     save_generation_history,
     update_lead,
+    get_notes_for_lead,
+    create_lead_note,
+    update_lead_note,
+    delete_lead_note,
 )
 from app.schemas.leads import (
     LeadAutomationRunResponse,
@@ -28,6 +32,7 @@ from app.schemas.leads import (
     LeadIntakeSourceResponse,
     LeadInteractionCreateRequest,
     LeadInteractionResponse,
+    LeadNoteResponse,
     LeadReplyRequest,
     LeadReplyResponse,
     LeadResponse,
@@ -80,12 +85,27 @@ def _serialize_interaction(interaction) -> LeadInteractionResponse:
         metadata=interaction.interaction_metadata or {},
         created_at=_iso(interaction.created_at) or datetime.now(timezone.utc).isoformat(),
     )
+    
+
+def _serialize_note(note) -> LeadNoteResponse:
+    return LeadNoteResponse(
+        id=note.id,
+        lead_id=note.lead_id,
+        team_id=note.team_id,
+        author_id=note.author_id,
+        content=note.content,
+        source=note.source,
+        is_pinned=note.is_pinned,
+        tags=note.tags or [],
+        created_at=_iso(note.created_at) or datetime.now(timezone.utc).isoformat(),
+        updated_at=_iso(note.updated_at) or datetime.now(timezone.utc).isoformat(),
+    )
 
 
 VALID_STAGES = {"new", "contacted", "qualified", "nurturing", "appointment_set", "active_buyer", "active_seller", "touring", "offer", "closed", "lost"}
 
 
-def _serialize_lead(lead, interactions=None) -> LeadResponse:
+def _serialize_lead(lead, interactions=None, notes=None) -> LeadResponse:
     stage = lead.status if lead.status in VALID_STAGES else "new"
     interaction_items = interactions or []
     snapshot = build_conversion_snapshot(lead, interaction_items)
@@ -128,6 +148,7 @@ def _serialize_lead(lead, interactions=None) -> LeadResponse:
         appointment_intent=snapshot.appointment_intent,
         conversation_messages=snapshot.conversation_messages,
         interactions=[_serialize_interaction(item) for item in interaction_items],
+        crm_notes=[_serialize_note(item) for item in (notes or [])],
         recommendations=[
             RecommendationResponse(
                 id=f"lead-{lead.id}-action",
@@ -179,7 +200,7 @@ def ingest_lead_route(request: LeadInboundCreateRequest, db: Session = Depends(g
     lead.assigned_agent_email = current_user.email if current_user.role == "agent" else lead.assigned_agent_email
     lead.agent_name = current_user.full_name or current_user.username
     db.commit()
-    return _serialize_lead(lead, get_interactions_for_lead(db, lead.id))
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead.id), get_notes_for_lead(db, lead.id))
 
 
 @router.post("/webhooks/{source}", response_model=LeadResponse)
@@ -206,7 +227,7 @@ async def ingest_source_webhook(
         payload=payload,
         sequence_template_id=sequence_template_id,
     )
-    return _serialize_lead(lead, get_interactions_for_lead(db, lead.id))
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead.id), get_notes_for_lead(db, lead.id))
 
 
 @router.get("/sequence-templates", response_model=list[LeadSequenceTemplateResponse])
@@ -244,7 +265,7 @@ def update_lead_automation_state_route(lead_id: int, request: LeadAutomationStat
         )
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id))
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id), get_notes_for_lead(db, lead_id))
 
 
 @router.post("/{lead_id}/followup-drafts/{draft_id}/review", response_model=LeadResponse)
@@ -261,7 +282,7 @@ def resolve_review_queue_item_route(
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     lead = resolved["lead"]
-    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id))
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id), get_notes_for_lead(db, lead_id))
 
 
 @router.get("/", response_model=list[LeadSummaryResponse])
@@ -367,14 +388,14 @@ def create_lead_route(request: LeadCreateRequest, db: Session = Depends(get_db),
         ensure_sequence=True,
         ensure_first_response_draft=True,
     )
-    return _serialize_lead(lead)
+    return _serialize_lead(lead, interactions=None, notes=get_notes_for_lead(db, lead.id))
 
 
 @router.get("/{lead_id}", response_model=LeadResponse)
 def get_lead_route(lead_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     lead = get_lead_by_id(db, lead_id)
     _ensure_lead_access(lead, current_user)
-    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id))
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id), get_notes_for_lead(db, lead_id))
 
 
 @router.put("/{lead_id}", response_model=LeadResponse)
@@ -395,7 +416,7 @@ def update_lead_route(lead_id: int, request: LeadUpdateRequest, db: Session = De
     persist_conversion_snapshot(lead, snapshot)
     db.commit()
     db.refresh(lead)
-    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id))
+    return _serialize_lead(lead, get_interactions_for_lead(db, lead_id), get_notes_for_lead(db, lead_id))
 
 
 @router.post("/{lead_id}/interactions", response_model=LeadInteractionResponse)
@@ -423,6 +444,42 @@ def add_lead_interaction_route(lead_id: int, request: LeadInteractionCreateReque
         persist_conversion_snapshot(updated_lead, snapshot)
         db.commit()
     return _serialize_interaction(interaction)
+
+
+@router.get("/{lead_id}/notes", response_model=list[LeadNoteResponse])
+def get_lead_notes_route(lead_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    notes = get_notes_for_lead(db, lead_id, team_id=current_user.team_id)
+    return [_serialize_note(note) for note in notes]
+
+
+@router.post("/{lead_id}/notes", response_model=LeadNoteResponse)
+def add_lead_note_route(lead_id: int, content: str = Body(..., embed=True), db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    note = create_lead_note(db, lead_id=lead_id, team_id=current_user.team_id, author_id=current_user.id, content=content, source="manual")
+    return _serialize_note(note)
+
+
+@router.put("/{lead_id}/notes/{note_id}", response_model=LeadNoteResponse)
+def update_lead_note_route(lead_id: int, note_id: int, content: str = Body(..., embed=True), db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    note = update_lead_note(db, note_id=note_id, team_id=current_user.team_id, updates={"content": content})
+    if note is None:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return _serialize_note(note)
+
+
+@router.delete("/{lead_id}/notes/{note_id}")
+def delete_lead_note_route(lead_id: int, note_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    success = delete_lead_note(db, note_id=note_id, team_id=current_user.team_id)
+    if not success:
+        raise HTTPException(status_code=404, detail="Note not found")
+    return {"status": "ok"}
 
 
 @router.post("/{lead_id}/messages/send", response_model=LeadSendMessageResponse)

@@ -17,11 +17,13 @@ import type {
 } from '@/types/dashboard';
 
 import { AppointmentCard } from './AppointmentCard';
+import { LeadRecallResultCard } from './LeadRecallResultCard';
+import { DailyIntelligencePanel } from './DailyIntelligencePanel';
 import styles from './AssistantShell.module.css';
 
 const STORAGE_KEY = 'assistant-session-id';
 const ALLOWED_PROVIDER_IDS = new Set(['ollama']);
-const OLLAMA_DEFAULT_MODEL = 'qwen3-coder:30b-a3b-q4_K_M';
+const OLLAMA_DEFAULT_MODEL = 'qwen3.5:9b';
 
 function buildVisibleProviders(providerStatus: AssistantProviderStatus | null, preferredProvider?: string | null) {
   if (!providerStatus) return [];
@@ -369,6 +371,33 @@ export default function AssistantShell() {
   }
 
   function renderActionCard(action: AssistantActionCard) {
+    if (action.tool_name === 'searchCRMIntelligence') {
+      const items = (action.result_payload?.items as any[]) || [];
+      return (
+        <div key={action.id} className={styles.searchResultGroup}>
+          {items.map((item) => (
+            <LeadRecallResultCard
+              key={item.id}
+              lead={item}
+              onOpenLead={(id) => {
+                router.push(`/leads/${id}`);
+                setOpen(false);
+              }}
+              onAction={(id, type) => {
+                const leadName = items.find(i => i.id === id)?.name || 'this lead';
+                if (type === 'task') {
+                  setInput(`Create a task for ${leadName}: `);
+                } else if (type === 'sms') {
+                  setInput(`Draft an SMS to ${leadName}: `);
+                }
+              }}
+            />
+          ))}
+          {items.length === 0 && <div className={styles.emptyResults}>No matching leads found.</div>}
+        </div>
+      );
+    }
+
     if (action.tool_name === 'proposeAppointmentSlots' || action.tool_name === 'confirmAppointment') {
       return (
         <AppointmentCard 
@@ -557,6 +586,14 @@ export default function AssistantShell() {
         ) : null}
 
         <div className={styles.messages} ref={messagesRef}>
+          {session && (
+            <DailyIntelligencePanel 
+              sessionId={session.id} 
+              onActionComplete={(message: AssistantTranscriptMessage) => {
+                setMessages((current) => [...current, message]);
+              }}
+            />
+          )}
           {messages.length === 0 ? (
             <div className={styles.emptyState}>
               Ask for tasks, reminders, routing, drafts, summaries, or follow-up help. The assistant uses your current route as context.

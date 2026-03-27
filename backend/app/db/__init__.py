@@ -20,6 +20,13 @@ from .lead_interactions_dao import (
     get_interaction_by_external_id,
     update_interaction_metadata,
 )
+from .lead_notes_dao import (
+    create_lead_note,
+    get_notes_for_lead,
+    update_lead_note,
+    delete_lead_note,
+    search_lead_notes,
+)
 from .tasks_dao import (
     get_task_by_id,
     get_all_tasks,
@@ -70,6 +77,12 @@ __all__ = [
     "get_interactions_for_lead",
     "get_interaction_by_external_id",
     "update_interaction_metadata",
+    # Lead Notes
+    "create_lead_note",
+    "get_notes_for_lead",
+    "update_lead_note",
+    "delete_lead_note",
+    "search_lead_notes",
     # Tasks
     "get_task_by_id",
     "get_all_tasks",

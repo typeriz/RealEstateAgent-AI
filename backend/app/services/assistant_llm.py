@@ -46,13 +46,22 @@ def fallback_provider_name() -> str:
     return (settings.ai_fallback_provider or "fallback").lower()
 
 
-def model_for_provider(provider: str, preference_model: str | None = None) -> str:
+def select_model(task_type: str = "default") -> str:
+    """
+    Simple router to select between default (light) and heavy models.
+    """
+    if task_type == "heavy" or task_type == "complex":
+        return settings.llm_heavy_model
+    return settings.llm_default_model
+
+
+def model_for_provider(provider: str, preference_model: str | None = None, task_type: str = "default") -> str:
     if preference_model:
         return preference_model
+    if provider == "ollama":
+        return select_model(task_type)
     if provider == "openrouter":
         return settings.openrouter_model
-    if provider == "ollama":
-        return settings.ollama_model
     return "deterministic-fallback"
 
 

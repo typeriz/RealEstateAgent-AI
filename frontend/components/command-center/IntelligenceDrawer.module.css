@@ -38,11 +38,34 @@
   letter-spacing: 0.14em;
 }
 
-/* ─────────── Brief Header ─────────── */
 .briefHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 12px;
+}
+
+.headerActions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.bulkActionBtn {
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--accent-gradient);
+  color: #fff;
+  border: none;
+  cursor: pointer;
+  transition: opacity 150ms ease;
+  white-space: nowrap;
+}
+
+.bulkActionBtn:hover {
+  opacity: 0.85;
 }
 
 .refreshBtn {
@@ -179,6 +202,20 @@
 
 .priorityType {
   font-size: 0.9rem;
+  display: flex;
+  align-items: center;
+}
+
+.typeIconWrapper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  background: var(--surface-1);
+  border-radius: 6px;
+  border: 1px solid var(--border-soft);
+  margin-right: 2px;
 }
 
 .urgencyBadge {
@@ -227,8 +264,39 @@
   line-height: 1.4;
 }
 
+.priorityActions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.priorityActionBtn {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--surface-1);
+  color: var(--text-2);
+  border: 1px solid var(--border-1);
+  cursor: pointer;
+  transition: all 150ms ease;
+  flex: 1;
+}
+
+.priorityActionBtn:hover {
+  background: var(--surface-2);
+  border-color: var(--accent-solid);
+  color: var(--accent-solid);
+}
+
+.actionHandle {
+  background: color-mix(in srgb, var(--accent-solid) 10%, var(--surface-1));
+  border-color: color-mix(in srgb, var(--accent-solid) 30%, var(--border-1));
+  color: var(--accent-solid);
+}
+
 .priorityPromptBtn {
-  align-self: start;
+  flex: 1;
   font-size: 0.74rem;
   font-weight: 700;
   padding: 5px 10px;

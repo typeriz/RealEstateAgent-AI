@@ -3,20 +3,39 @@
   gap: 14px;
 }
 
-.hero,
-.panel {
-  background: var(--surface-panel);
+.hero {
+  background: var(--surface-1);
   border: 1px solid var(--border-1);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-panel);
-  padding: 16px;
-  backdrop-filter: blur(18px);
+  padding: 42px 32px;
+  position: relative;
+  overflow: hidden;
+}
+
+.hero::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 400px;
+  height: 400px;
+  background: radial-gradient(circle at top right, rgba(234, 107, 5, 0.08), transparent 70%);
+  pointer-events: none;
+}
+
+.panel {
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: var(--radius-panel);
+  box-shadow: var(--shadow-panel);
+  padding: 24px;
 }
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
 }
 
 .fullWidth {
@@ -38,11 +57,12 @@
 }
 
 .subtitle {
-  max-width: 720px;
-  margin: 12px 0 0;
+  max-width: 640px;
+  margin: 16px 0 0;
   color: var(--text-2);
-  font-size: 0.94rem;
-  line-height: 1.5;
+  font-size: 1.05rem;
+  line-height: 1.6;
+  font-weight: 500;
 }
 
 .sectionHeader {
@@ -68,8 +88,8 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 14px;
-  padding: 10px 0;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding: 12px 0;
+  border-top: 1px solid var(--border-soft);
 }
 
 .disclosureSummary {
@@ -82,9 +102,9 @@
 }
 
 .panelInset {
-  padding: 12px;
-  border-radius: 16px;
-  background: rgba(8, 12, 20, 0.36);
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--surface-2);
   border: 1px solid var(--border-1);
 }
 
@@ -135,18 +155,18 @@
 .field input,
 .field select {
   width: 100%;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid var(--border-1);
-  background: rgba(8, 12, 20, 0.44);
+  background: var(--surface-2);
   color: var(--text-1);
-  padding: 9px 11px;
+  padding: 10px 14px;
   outline: none;
 }
 
 .field input:focus,
 .field select:focus {
-  border-color: rgba(251, 191, 36, 0.45);
-  box-shadow: 0 0 0 1px rgba(251, 191, 36, 0.18);
+  border-color: var(--accent-solid);
+  box-shadow: 0 0 0 1px var(--accent-muted);
 }
 
 .toolbar {
@@ -170,7 +190,7 @@
 }
 
 .buttonSecondary {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--surface-2);
   color: var(--text-1);
   border: 1px solid var(--border-1);
 }
@@ -182,27 +202,40 @@
 
 .metricsGrid {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 14px;
 }
 
 .metricCard {
-  padding: 10px;
-  border-radius: 14px;
-  background: rgba(8, 12, 20, 0.42);
+  padding: 24px;
+  border-radius: var(--radius-card);
+  background: var(--surface-1);
   border: 1px solid var(--border-1);
   display: grid;
-  gap: 4px;
+  gap: 6px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  box-shadow: var(--shadow-card);
+}
+
+.metricCard:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-medium);
+  border-color: var(--border-accent);
 }
 
 .metricCard strong {
-  font-size: 1.32rem;
+  font-size: 1.8rem;
   line-height: 1;
+  font-weight: 950;
+  color: var(--accent-solid);
 }
 
 .metricCard span {
-  color: var(--text-3);
-  font-size: 0.78rem;
+  color: var(--text-2);
+  font-size: 0.8rem;
+  font-weight: 750;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }
 
 .workerRow {
@@ -231,9 +264,9 @@
 
 .runtimeCard,
 .setupCard {
-  padding: 10px;
-  border-radius: 14px;
-  background: rgba(8, 12, 20, 0.42);
+  padding: 12px;
+  border-radius: 18px;
+  background: var(--surface-2);
   border: 1px solid var(--border-1);
   display: grid;
   gap: 6px;
@@ -309,15 +342,15 @@
 }
 
 .setupReady {
-  border: 1px solid rgba(34, 197, 94, 0.24);
-  background: rgba(34, 197, 94, 0.12);
-  color: #86efac;
+  border: 1px solid color-mix(in srgb, var(--accent-success) 24%, transparent);
+  background: color-mix(in srgb, var(--accent-success) 12%, transparent);
+  color: var(--accent-success);
 }
 
 .setupMissing {
-  border: 1px solid rgba(245, 158, 11, 0.24);
-  background: rgba(245, 158, 11, 0.12);
-  color: #fcd34d;
+  border: 1px solid color-mix(in srgb, var(--accent-warning) 24%, transparent);
+  background: color-mix(in srgb, var(--accent-warning) 12%, transparent);
+  color: var(--accent-warning);
 }
 
 .codeBlock {
@@ -336,12 +369,19 @@
 }
 
 .performanceCard {
-  padding: 12px;
-  border-radius: 14px;
-  background: rgba(8, 12, 20, 0.42);
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--surface-1);
   border: 1px solid var(--border-1);
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.performanceMetrics {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
 }
 
 .performanceMetrics div {
@@ -357,6 +397,7 @@
 
 .performanceMetrics strong {
   font-size: 0.95rem;
+  color: var(--text-1);
 }
 
 .flag,
@@ -370,54 +411,66 @@
   padding: 0 10px;
   border-radius: 999px;
   font-size: 0.72rem;
+  font-weight: 700;
 }
 
 .flag {
   border: 1px solid var(--border-1);
-  background: rgba(255, 255, 255, 0.04);
+  background: var(--surface-2);
+  color: var(--text-2);
 }
 
 .statusActive {
-  border: 1px solid rgba(34, 197, 94, 0.24);
-  background: rgba(34, 197, 94, 0.12);
-  color: #86efac;
+  border: 1px solid color-mix(in srgb, var(--accent-success) 24%, transparent);
+  background: color-mix(in srgb, var(--accent-success) 12%, transparent);
+  color: var(--accent-success);
 }
 
 .statusWaiting,
 .statusWarn {
-  border: 1px solid rgba(245, 158, 11, 0.24);
-  background: rgba(245, 158, 11, 0.12);
-  color: #fcd34d;
+  border: 1px solid color-mix(in srgb, var(--accent-warning) 24%, transparent);
+  background: color-mix(in srgb, var(--accent-warning) 12%, transparent);
+  color: var(--accent-warning);
 }
 
 .statusDone {
-  border: 1px solid rgba(96, 165, 250, 0.24);
-  background: rgba(96, 165, 250, 0.12);
-  color: #bfdbfe;
+  border: 1px solid color-mix(in srgb, var(--accent-info) 24%, transparent);
+  background: color-mix(in srgb, var(--accent-info) 12%, transparent);
+  color: var(--accent-info);
 }
 
 .emptyState {
-  padding: 14px;
-  border-radius: 14px;
+  padding: 16px;
+  border-radius: 18px;
   border: 1px dashed var(--border-1);
   color: var(--text-3);
+  background: var(--surface-2);
+  text-align: center;
 }
 
 .warningText {
-  color: #fbbf24;
+  color: var(--accent-warning);
   font-size: 0.86rem;
 }
 
 .logList {
   display: grid;
-  gap: 6px;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.logSummary {
+  margin: 8px 0 0;
+  color: var(--text-2);
+  line-height: 1.5;
 }
 
 .logItem {
-  padding: 10px;
-  border-radius: 14px;
-  background: rgba(8, 12, 20, 0.42);
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--surface-1);
   border: 1px solid var(--border-1);
+  box-shadow: var(--shadow-card);
 }
 
 .logTop {
@@ -429,6 +482,7 @@
 
 .logTitle {
   font-weight: 800;
+  color: var(--text-1);
 }
 
 .logTime {
@@ -437,30 +491,75 @@
   font-size: 0.76rem;
 }
 
-.logSummary {
-  margin: 6px 0 0;
+.draftList {
+  display: grid;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.draftCard {
+  padding: 16px;
+  border-radius: 20px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  display: grid;
+  gap: 12px;
+  box-shadow: var(--shadow-card);
+}
+
+.messageMeta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  font-weight: 800;
+  color: var(--text-1);
+}
+
+.messageMeta span:last-child {
+  color: var(--accent-solid);
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.draftBody {
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-soft);
   color: var(--text-2);
-  line-height: 1.45;
+  font-size: 0.88rem;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.rowActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
 }
 
 .logBadge,
 .logBadgeWarning {
   border-radius: 999px;
-  padding: 6px 9px;
+  padding: 6px 11px;
   font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-1);
 }
 
 .logBadge {
-  background: rgba(255, 255, 255, 0.05);
+  background: var(--surface-3);
 }
 
 .logBadgeWarning {
-  background: rgba(245, 158, 11, 0.14);
-  border-color: rgba(245, 158, 11, 0.26);
-  color: #fcd34d;
+  background: color-mix(in srgb, var(--accent-warning) 12%, transparent);
+  border-color: color-mix(in srgb, var(--accent-warning) 24%, transparent);
+  color: var(--accent-warning);
 }
 
 .logLink {

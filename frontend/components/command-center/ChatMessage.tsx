@@ -13,6 +13,7 @@ import {
   DraftCard, 
   DocumentCard 
 } from './ResultCards';
+import { ActionPreviewCard } from './ActionPreviewCard';
 
 type Props = {
   message: AssistantTranscriptMessage;
@@ -21,6 +22,7 @@ type Props = {
 };
 
 function formatTime(value: string) {
+  if (typeof window === 'undefined') return '';
   return new Date(value).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
@@ -104,8 +106,17 @@ function actionSummary(action: AssistantActionCard) {
   if (action.tool_name === 'sendSms' || action.tool_name === 'sendLeadMessage') {
     return typeof payload.channel === 'string' ? `${String(payload.channel).toUpperCase()} message sent.` : 'Lead message sent.';
   }
-  if (action.tool_name === 'createProposalSpreadsheet' || action.tool_name === 'sendProposalEmail') {
+  if (action.tool_name === 'sendProposalEmail') {
     return payload.variant ? `Proposal variant: ${String(payload.variant)}` : 'Proposal materials prepared.';
+  }
+  if (action.tool_name === 'confirmPendingAction') {
+    return 'Action confirmed and executed.';
+  }
+  if (action.tool_name === 'cancelPendingAction') {
+    return 'Draft discarded.';
+  }
+  if (action.tool_name === 'updatePendingAction') {
+    return 'Draft updated with changes.';
   }
   return null;
 }
@@ -268,9 +279,29 @@ function ActionCard({ action, onConfirmAction }: { action: AssistantActionCard; 
     }
   };
 
-  const handleConfirm = () => {
-    if (onConfirmAction) onConfirmAction(action);
+  const handleConfirm = (updatedPayload?: any) => {
+    const finalAction = updatedPayload ? { ...action, result_payload: updatedPayload } : action;
+    if (onConfirmAction) onConfirmAction(finalAction);
   };
+
+  const handleCancel = () => {
+    // In a real app we'd call a cancel endpoint, but for now we just don't confirm.
+  };
+
+  // If pending confirmation, use the new structured preview card
+  if (action.status === 'pending_confirmation' && action.requires_confirmation) {
+    return (
+      <ActionPreviewCard 
+        action={action} 
+        onConfirm={handleConfirm} 
+        onCancel={handleCancel}
+        onUpdate={(p) => { 
+          // Logic for updating the local session state could go here but for now 
+          // we just pass it to confirm if user saves. 
+        }}
+      />
+    );
+  }
 
   // Specialized Cards
   if (action.tool_name === 'createLead' || action.tool_name === 'updateLead') {
@@ -368,7 +399,7 @@ function ActionCard({ action, onConfirmAction }: { action: AssistantActionCard; 
           </button>
         ) : null}
         {action.requires_confirmation && action.status === 'pending_confirmation' && onConfirmAction ? (
-          <button type="button" className={styles.primaryButton} onClick={handleConfirm}>
+          <button type="button" className={styles.primaryButton} onClick={() => handleConfirm()}>
             Confirm
           </button>
         ) : null}

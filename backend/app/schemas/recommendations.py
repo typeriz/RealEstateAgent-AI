@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -26,6 +26,9 @@ class RecommendationResponse(BaseModel):
     surface_targets: list[str] = Field(default_factory=list)
     confidence: float | None = None
     score: float = 0.0
+    tool_name: str | None = None
+    tool_arguments: dict[str, Any] | None = None
+    priority_score: float = 0.0
     status: RecommendationStatus = "open"
     snoozed_until: str | None = None
     suppressed_until: str | None = None

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import logging
+
+logger = logging.getLogger(__name__)
 from datetime import datetime, timedelta, timezone
 import re
 from typing import Any, AsyncIterator
@@ -72,8 +74,13 @@ logger = logging.getLogger(__name__)
 
 def _iso(value) -> str:
     if value is None:
-        return datetime.now(timezone.utc).isoformat()
-    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+        return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    if hasattr(value, "isoformat"):
+        res = value.isoformat()
+        if "+" not in res and "Z" not in res:
+            res += "Z"
+        return res.replace("+00:00", "Z")
+    return str(value)
 
 
 def _normalize_preferred_provider(provider: str | None) -> str | None:
@@ -170,6 +177,7 @@ def _serialize_message(db: Session, message: AssistantMessage) -> AssistantMessa
     attachments = list_message_attachments(db, message.id)
     return AssistantMessageResponse(
         id=message.id,
+        session_id=message.session_id,
         role=message.role,  # type: ignore[arg-type]
         content=message.content,
         provider=message.provider,
@@ -819,9 +827,9 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
         actions.append({"tool_name": "summarizeLead", "arguments": {"lead_id": context.get("entity_id") if context.get("entity_type") == "lead" else None}})
         reply = "I summarized the current contact context."
     elif "search" in normalized and ("contact" in normalized or "lead" in normalized):
-        query = message.split("search", 1)[-1].strip() or "lead"
-        actions.append({"tool_name": "searchContacts", "arguments": {"query": query}})
-        reply = "I searched the contact records."
+        query = message.split("search", 1)[-1].strip() or "leads"
+        actions.append({"tool_name": "searchCRMIntelligence", "arguments": {"query": query}})
+        reply = "I'm running an intelligence search across your CRM records to find the best matches."
     elif "search" in normalized and ("property" in normalized or "listing" in normalized):
         query = message.split("search", 1)[-1].strip() or "listing"
         actions.append({"tool_name": "searchProperties", "arguments": {"query": query}})
@@ -842,6 +850,7 @@ def _llm_prompt(
     history: list[AssistantMessageResponse],
     message: str,
     tool_result_context: str | None = None,
+    pending_actions: list[AssistantAction] | None = None,
 ) -> tuple[str, str]:
     from datetime import datetime
     today_str = datetime.now().strftime("%A, %B %d, %Y")
@@ -862,13 +871,22 @@ def _llm_prompt(
         f"{tool_manifest()}\n"
         "GUIDELINES FOR OPERATIONAL ACTIONS:\n"
         "1. TASKS: Use createTask to add reminders. Use completeTask to mark tasks as finished by ID. Use updateTask for priority/due-date changes.\n"
-        "2. CALENDAR & BOOKING: Use createCalendarEvent only for fixed, already-agreed times. For new scheduling requests, use proposeAppointmentSlots to provide 2-3 specific time options. If a lead confirms a proposed slot, use confirmAppointment with the selected_slot_index. ALWAYS specify ISO timestamps for slots.\n"
+        "2. CALENDAR & BOOKING: Use createCalendarEvent only for fixed, already-agreed times. For new scheduling requests, use propose appointment slots to provide 2-3 specific time options. If a lead confirms a proposed slot, use confirmAppointment with the selected_slot_index. ALWAYS specify ISO timestamps for slots.\n"
         "3. LISTINGS: Use createListing to add new property records to the workspace when provided with an address and price. If details are missing, ask for them.\n"
         "4. LEAD CONTEXT: If the user says 'this lead' or refers to the active contact, leave lead_reference empty or use the lead's name from context. The backend will resolve it.\n"
         "5. DATES: Interpret relative dates (tomorrow, Friday morning) based on TODAY's DATE. Use ISO format for all timestamps.\n"
-        "6. NEGOTIATION: Be proactive. If a lead expresses interest in a showing or consultation, don't wait — propose two slots that might work.\n"
+        "6. CRM INTELLIGENCE SEARCH: Use searchCRMIntelligence for any natural language queries about leads, contacts, status, or business memory (e.g., 'Who had a dog?', 'Who is ready to buy soon?'). It returns ranked results with reasoning.\n"
+        "7. NEGOTIATION: Be proactive. If a lead expresses interest in a showing or consultation, don't wait — propose two slots that might work.\n"
+        "8. PENDING ACTIONS & CONFIRMATION: Critical! Many tools now require human confirmation. If an action is pending, it stays in a draft state until confirmed.\n"
+        "   - To confirm: Use confirmPendingAction with the action_id.\n"
+        "   - To edit: Use updatePendingAction with the action_id and any property updates.\n"
+        "   - To cancel: Use cancelPendingAction with the action_id.\n"
+        "   - Always resolve natural language confirmation ('yes', 'do it', 'confirm that') to confirmPendingAction.\n"
         "Do not invent unsupported tools. Prefer deterministic operational help. Keep suggested prompts short."
     )
+    if pending_actions:
+        pending_str = "\n".join([f"- PENDING_ACTION[{a.id}]: {a.tool_name} ({a.title}). Payload: {a.input_payload}" for a in pending_actions])
+        system_prompt += f"\n\nCURRENTLY PENDING ACTIONS (Drafts waiting for user confirmation):\n{pending_str}\n"
     if context_summary:
         system_prompt += f"\nContext:\n{context_summary}"
     if tool_result_context:
@@ -1138,7 +1156,21 @@ def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | No
         return "fallback", "deterministic-fallback", _deterministic_plan(db, message, context_payload)
     provider = _normalize_preferred_provider(selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
     model = selected_model or preference.preferred_model or model_for_provider(provider)
-    system_prompt, user_prompt = _llm_prompt(preference, context_summary, history, message)
+    
+    # Query pending actions for context
+    pending_actions = (
+        db.query(AssistantAction)
+        .filter(
+            AssistantAction.session_id == history[0].session_id if history else None,
+            AssistantAction.status == "pending_confirmation",
+            AssistantAction.requires_confirmation == True
+        )
+        .order_by(AssistantAction.created_at.desc())
+        .limit(3)
+        .all()
+    )
+    
+    system_prompt, user_prompt = _llm_prompt(preference, context_summary, history, message, pending_actions=pending_actions)
     plan = None
     used_provider = provider
     used_model = model
@@ -1301,6 +1333,7 @@ async def stream_session_message(
             old_actions = db.query(AssistantAction).filter(AssistantAction.message_id == assistant_message.id).all()
             old_action_ids = {a.id for a in old_actions}
 
+        logger.info(f"Iteration {iteration}: preparing context and prompts")
         system_prompt, user_prompt = _llm_prompt(
             preference, context_summary, current_history, request.content,
             tool_result_context=tool_result_ctx,
@@ -1420,6 +1453,8 @@ async def stream_session_message(
             assistant_message=assistant_message,
         )
 
+        logger.info(f"Iteration {iteration}: turn complete, persisted assistant message {assistant_message.id if assistant_message else 'None'}")
+        
         # Collect tool results for the orchestration trace
         serialized = _serialize_message(db, assistant_message)
         step_tool_results = [
@@ -1473,6 +1508,7 @@ def confirm_action(
     *,
     user_id: int | None = None,
     team_id: int | None = None,
+    updates: dict[str, Any] | None = None,
 ) -> AssistantActionCardResponse | None:
     action = (
         db.query(AssistantAction)
@@ -1482,9 +1518,16 @@ def confirm_action(
     session = get_session(db, session_id, user_id=user_id, team_id=team_id)
     if action is None or session is None:
         return None
+    
+    # Apply manual updates from the frontend if provided
+    raw_input = dict(action.input_payload or {})
+    if updates:
+        raw_input.update(updates)
+        action.input_payload = raw_input
+
     context_payload = dict(session.entity_context or {})
     context_payload["session_id"] = session.id
-    result = execute_tool(db, action.tool_name, action.input_payload or {}, context_payload, confirmed=True)
+    result = execute_tool(db, action.tool_name, raw_input, context_payload, confirmed=True)
     action.title = result.title
     action.description = result.description
     action.status = result.status
@@ -1599,3 +1642,77 @@ def confirm_appointment_slot_service(
     db.commit()
     db.refresh(action)
     return _serialize_action(action)
+
+
+def prepare_action_from_priority_service(
+    db: Session,
+    session_id: str,
+    priority_id: str,
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> AssistantMessageResponse:
+    from app.services.autopilot_service import compute_operational_priorities
+    
+    # 1. Find the priority
+    recs = compute_operational_priorities(db, user_id=user_id)
+    priority = next((r for r in recs if r.id == priority_id), None)
+    if not priority or not priority.tool_name:
+        raise HTTPException(status_code=404, detail="Priority item or tool mapping not found.")
+        
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
+    if not session:
+         raise HTTPException(status_code=404, detail="Session not found.")
+
+    # 2. Create Assistant Message
+    # Provide a nice conversational intro
+    intro = f"I've prepared a {priority.title.lower()} for you. Here is the draft ready for your review:"
+    
+    assistant_message = _create_message(
+        db,
+        session_id=session.id,
+        role="assistant",
+        content=intro,
+        metadata={"priority_id": priority_id}
+    )
+    
+    # 3. Create Assistant Action (Pending)
+    action_id = f"action-{uuid4().hex[:8]}"
+    action = AssistantAction(
+        id=action_id,
+        session_id=session.id,
+        message_id=assistant_message.id,
+        tool_name=priority.tool_name,
+        input_payload=priority.tool_arguments or {},
+        title=priority.title,
+        description=priority.reason,
+        status="pending_confirmation",
+        requires_confirmation=True,
+        entity_type=priority.related_entity_type,
+        entity_id=str(priority.related_entity_id) if priority.related_entity_id else None,
+        route=priority.action_path
+    )
+    db.add(action)
+    db.commit()
+    db.refresh(assistant_message)
+    
+    return _serialize_message(db, assistant_message)
+
+
+def prepare_bulk_actions_from_priorities_service(
+    db: Session,
+    session_id: str,
+    priority_ids: list[str],
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> list[AssistantMessageResponse]:
+    responses = []
+    for pid in priority_ids:
+        try:
+            # We use a separate sub-transaction or just commit each for now
+            responses.append(prepare_action_from_priority_service(db, session_id, pid, user_id=user_id, team_id=team_id))
+        except Exception as e:
+            logger.error(f"Failed to prepare priority {pid}: {e}")
+            continue
+    return responses

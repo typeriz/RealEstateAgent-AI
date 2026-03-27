@@ -10,6 +10,14 @@ AssistantRole = Literal["user", "assistant", "system"]
 AssistantActionStatus = Literal["completed", "pending_confirmation", "failed"]
 AssistantAttachmentKind = Literal["pdf", "image"]
 
+class AssistantActionConfirmRequest(BaseModel):
+    updates: dict[str, Any] = Field(default_factory=dict)
+
+
+class BulkPriorityPrepareRequest(BaseModel):
+    priority_ids: list[str] = Field(default_factory=list)
+
+
 class ConfirmAppointmentSlotRequest(BaseModel):
     slot_index: int
 
@@ -155,6 +163,7 @@ class AssistantActionCardResponse(BaseModel):
 
 class AssistantMessageResponse(BaseModel):
     id: str
+    session_id: str
     role: AssistantRole
     content: str
     provider: str | None = None

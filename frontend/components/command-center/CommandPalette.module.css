@@ -1,7 +1,4 @@
 .palette {
-  position: absolute;
-  bottom: 100%;
-  left: 0;
   width: 100%;
   background: var(--surface-panel);
   backdrop-filter: blur(24px);
@@ -10,8 +7,9 @@
   border-radius: 16px;
   box-shadow: var(--shadow-panel);
   z-index: 1000;
-  overflow: hidden;
-  margin-bottom: 12px;
+  overflow-y: auto;
+  max-height: 280px;
+  margin-bottom: 8px;
 }
 
 

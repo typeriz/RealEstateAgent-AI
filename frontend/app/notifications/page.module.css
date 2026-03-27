@@ -5,12 +5,12 @@
 
 .hero,
 .panel {
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border-1);
   border-radius: 28px;
-  background: rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  background: var(--surface-1);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: var(--shadow-card);
 }
 
 .hero {
@@ -18,7 +18,7 @@
 }
 
 .eyebrow {
-  color: #fbbf24;
+  color: var(--accent-solid);
   text-transform: uppercase;
   letter-spacing: 0.16em;
   font-size: 0.76rem;
@@ -28,13 +28,13 @@
 .title {
   margin: 0;
   font-size: clamp(1.6rem, 3.2vw, 2.4rem);
-  line-height: 0.96;
-  letter-spacing: -0.06em;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
 }
 
 .subtitle {
   margin-top: 8px;
-  color: rgba(255, 255, 255, 0.68);
+  color: var(--text-2);
   line-height: 1.45;
   max-width: 680px;
 }
@@ -63,7 +63,7 @@
 }
 
 .panelHeader span {
-  color: rgba(255, 255, 255, 0.56);
+  color: var(--text-3);
   font-size: 0.82rem;
 }
 

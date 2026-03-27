@@ -1,0 +1,178 @@
+.actionPreview {
+  border: 1px solid var(--border-1);
+  border-radius: 20px;
+  background: var(--surface-2);
+  padding: 16px;
+  display: grid;
+  gap: 16px;
+  box-shadow: var(--shadow-premium);
+  position: relative;
+  overflow: hidden;
+  border-left: 6px solid var(--accent-solid);
+}
+
+.actionPreviewHigh {
+  border-left-color: var(--accent-danger);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-danger) 5%, var(--surface-2)), var(--surface-2));
+}
+
+.actionPreviewMedium {
+  border-left-color: var(--accent-warning);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-warning) 5%, var(--surface-2)), var(--surface-2));
+}
+
+.previewHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.previewType {
+  font-size: 0.7rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-2);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.riskBadge {
+  font-size: 0.65rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.riskLow { background: color-mix(in srgb, var(--accent-success) 15%, transparent); color: var(--accent-success); }
+.riskMedium { background: color-mix(in srgb, var(--accent-warning) 15%, transparent); color: var(--accent-warning); }
+.riskHigh { background: color-mix(in srgb, var(--accent-danger) 15%, transparent); color: var(--accent-danger); }
+
+.previewTitle {
+  font-size: 1.25rem;
+  font-weight: 800;
+  margin: 0;
+  letter-spacing: -0.01em;
+}
+
+.previewReason {
+  font-size: 0.9rem;
+  color: var(--text-2);
+  line-height: 1.5;
+  background: var(--surface-1);
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+}
+
+.payloadBox {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  background: var(--surface-1);
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+}
+
+.previewField {
+  display: grid;
+  gap: 4px;
+}
+
+.previewLabel {
+  font-size: 0.7rem;
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  font-weight: 600;
+}
+
+.previewValue {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--text-1);
+}
+
+.editableArea {
+  width: 100%;
+  min-height: 80px;
+  background: var(--surface-2);
+  border: 1px solid var(--accent-solid);
+  border-radius: 8px;
+  padding: 8px;
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: 0.95rem;
+  resize: vertical;
+}
+
+.editableInput {
+  width: 100%;
+  background: var(--surface-2);
+  border: 1px solid var(--accent-solid);
+  border-radius: 8px;
+  padding: 6px 10px;
+  color: var(--text-1);
+  font-family: inherit;
+  font-size: 0.95rem;
+}
+
+.diffRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+
+.oldValue {
+  color: var(--text-3);
+  text-decoration: line-through;
+  opacity: 0.7;
+}
+
+.newValue {
+  color: var(--accent-success);
+  font-weight: 600;
+}
+
+.previewActions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.confirmBtn {
+  flex: 2;
+  background: var(--accent-gradient);
+  color: white;
+  border: none;
+  padding: 12px;
+  border-radius: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent-solid) 30%, transparent);
+}
+
+.editBtn, .cancelBtn {
+  flex: 1;
+  background: var(--surface-3);
+  border: 1px solid var(--border-1);
+  color: var(--text-1);
+  padding: 12px;
+  border-radius: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.saveBtn {
+  flex: 2;
+  background: var(--accent-success);
+  color: white;
+  border: none;
+  padding: 12px;
+  border-radius: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}

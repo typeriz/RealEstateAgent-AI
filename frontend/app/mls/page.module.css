@@ -5,23 +5,23 @@
 
 .hero,
 .panel {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 22px;
-  background: rgba(255, 255, 255, 0.06);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--border-1);
+  border-radius: 28px;
+  background: var(--surface-1);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  box-shadow: var(--shadow-card);
 }
 
 .hero {
-  padding: 16px;
+  padding: 24px;
   display: flex;
   justify-content: space-between;
   gap: 12px;
 }
 
 .eyebrow {
-  color: #fbbf24;
+  color: var(--accent-solid);
   text-transform: uppercase;
   letter-spacing: 0.16em;
   font-size: 0.76rem;
@@ -36,10 +36,10 @@
 }
 
 .subtitle {
-  margin-top: 6px;
-  color: rgba(255, 255, 255, 0.68);
-  line-height: 1.4;
-  max-width: 700px;
+  margin-top: 8px;
+  color: var(--text-2);
+  line-height: 1.5;
+  max-width: 760px;
 }
 
 .message {
@@ -77,13 +77,13 @@
 }
 
 .secondaryAction {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
 }
 
 .panel {
-  padding: 14px;
+  padding: 24px;
 }
 
 .panelHeader {
@@ -100,7 +100,7 @@
 }
 
 .panelHeader span {
-  color: rgba(255, 255, 255, 0.56);
+  color: var(--text-3);
   font-size: 0.82rem;
 }
 
@@ -113,12 +113,12 @@
 
 .searchInput {
   flex: 1 1 260px;
-  min-height: 36px;
-  border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(13, 18, 33, 0.8);
-  color: #fff;
-  padding: 0 14px;
+  min-height: 42px;
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  padding: 0 16px;
 }
 
 .savedSearchList {
@@ -130,12 +130,12 @@
 .savedSearchCard {
   display: flex;
   justify-content: space-between;
-  gap: 10px;
+  gap: 12px;
   align-items: center;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 13px;
-  background: rgba(255, 255, 255, 0.04);
-  padding: 9px 10px;
+  border: 1px solid var(--border-1);
+  border-radius: 18px;
+  background: var(--surface-2);
+  padding: 12px 14px;
 }
 
 .savedSearchName {
@@ -166,7 +166,7 @@
 .scoreLabel,
 .selectStack span,
 .trackedMeta {
-  color: rgba(255, 255, 255, 0.58);
+  color: var(--text-3);
   font-size: 0.78rem;
 }
 
@@ -188,12 +188,12 @@
 }
 
 .select {
-  min-height: 38px;
-  border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(13, 18, 33, 0.82);
-  color: #fff;
-  padding: 0 14px;
+  min-height: 42px;
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  padding: 0 16px;
 }
 
 .bridgeSummary {
@@ -253,10 +253,10 @@
 }
 
 .emptyState {
-  border: 1px dashed rgba(255, 255, 255, 0.12);
-  border-radius: 14px;
-  padding: 12px 14px;
-  color: rgba(255, 255, 255, 0.6);
-  line-height: 1.45;
-  background: rgba(255, 255, 255, 0.03);
+  border: 1px dashed var(--border-1);
+  border-radius: 18px;
+  padding: 16px;
+  color: var(--text-2);
+  line-height: 1.5;
+  background: var(--surface-2);
 }

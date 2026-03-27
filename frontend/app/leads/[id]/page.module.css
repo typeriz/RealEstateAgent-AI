@@ -304,3 +304,59 @@
     align-items: stretch;
   }
 }
+
+.noteCard {
+  padding: 16px;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  display: grid;
+  gap: 10px;
+  transition: transform 0.2s ease, border-color 0.2s ease;
+}
+
+.noteCard:hover {
+  border-color: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.noteHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 0.75rem;
+}
+
+.noteSource {
+  color: var(--accent-dot);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-weight: 700;
+}
+
+.noteDate {
+  color: var(--text-muted);
+}
+
+.deleteButton {
+  margin-left: auto;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 1.2rem;
+  cursor: pointer;
+  padding: 0 4px;
+  line-height: 1;
+  transition: color 0.2s ease;
+}
+
+.deleteButton:hover {
+  color: #ff4d4d;
+}
+
+.noteContent {
+  color: var(--text-secondary);
+  line-height: 1.6;
+  font-size: 0.96rem;
+  white-space: pre-wrap;
+}

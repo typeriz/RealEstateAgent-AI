@@ -76,15 +76,15 @@ def get_global_assistant_context(
     attention_leads = []
     
     for lead in all_leads:
-        # Just an example of heuristic check; we can refine based on real `reply_needed` flags if any exist
-        # Normally handled in proactive_assistant, but we'll surface to context here if there's high heat
-        if lead.heat_score in ('hot', 'warm') and lead.status not in ('closed', 'lost'):
+        # Avoid crashing if the database column wasn't added yet or if null
+        heat = getattr(lead, 'heat_score', 'cold') or 'cold'
+        if heat in ('hot', 'warm') and lead.status not in ('closed', 'lost'):
             total_leads_waiting += 1
             if len(attention_leads) < 5:
                 attention_leads.append({
                     "id": lead.id,
                     "name": lead.lead_name,
-                    "heat_score": lead.heat_score,
+                    "heat_score": heat,
                     "stage": lead.status,
                     "address": lead.property_address
                 })
@@ -104,15 +104,13 @@ def get_global_assistant_context(
             "id": e.id,
             "title": e.title,
             "starts_at": e.starts_at.isoformat() if e.starts_at else None,
-            "lead_reference": e.lead_reference
+            "related_entity_id": e.related_entity_id,
+            "related_entity_type": e.related_entity_type
         })
 
     # 5. Gather Deal / Pipeline State
-    pipeline_query = db.query(PipelineItem).filter(PipelineItem.stage.in_(["pending", "offer"]))
-    if team_id is not None:
-        pipeline_query = pipeline_query.filter(PipelineItem.team_id == team_id)
-    deals = pipeline_query.limit(3).all()
-    active_deals = [{"id": d.id, "title": d.title, "stage": d.stage, "amount": d.amount, "probability": d.probability} for d in deals]
+    deals = db.query(PipelineItem).filter(PipelineItem.stage.in_(["pending", "offer"])).limit(3).all()
+    active_deals = [{"id": d.id, "title": d.title, "stage": d.stage, "amount": getattr(d, 'deal_value', 0), "probability": d.probability} for d in deals]
 
     # Combine into operational context
     return AssistantOperationalContext(

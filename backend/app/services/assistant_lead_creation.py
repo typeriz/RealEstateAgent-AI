@@ -6,7 +6,7 @@ from typing import Any
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.db import create_lead
+from app.db import create_lead, create_lead_note
 from app.db.models import User
 from app.models.lead import Lead
 from app.schemas.assistant import CreateLeadResult, LeadCreateActionPayload, LeadDuplicateCheckResult
@@ -372,6 +372,8 @@ def create_lead_from_assistant_action(db: Session, *, payload: LeadCreateActionP
             "reply": None,
         },
     )
+    if payload.notes:
+        create_lead_note(db, lead_id=lead.id, team_id=context.get("team_id"), author_id=context.get("user_id"), content=payload.notes, source="assistant")
     workflow = handle_lead_created(
         db,
         lead=lead,

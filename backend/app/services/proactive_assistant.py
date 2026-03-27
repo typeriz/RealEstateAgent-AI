@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Iterable
+from typing import Any, Iterable, Union
 
 from sqlalchemy.orm import Session
 
@@ -84,6 +84,13 @@ def build_proactive_recommendations(
                         latest_inbound.get("channel", "conversation"),
                     ],
                     confidence=0.94,
+                    tool_name="sendLeadMessage",
+                    tool_arguments={
+                        "lead_reference": str(lead.id),
+                        "body": snapshot.appointment_intent.get("suggested_message") or f"Hi {lead.first_name or lead.lead_name}, I saw your message. How can I help?",
+                        "channel": latest_inbound.get("channel", "sms")
+                    },
+                    priority_score=98.0 if snapshot.score_category == "hot" else 90.0,
                 )
             )
 
@@ -106,6 +113,13 @@ def build_proactive_recommendations(
                     surface_targets=["dashboard", "leads", "command_center"],
                     source_signals=["missing financing status", f"heat {snapshot.score_category}"],
                     confidence=0.88,
+                    tool_name="sendLeadMessage",
+                    tool_arguments={
+                        "lead_reference": str(lead.id),
+                        "body": f"Hi {lead.first_name or lead.lead_name}, just checking in on your search. Have you already started the pre-approval process, or would you like a recommendation for a lender?",
+                        "channel": "sms"
+                    },
+                    priority_score=81.0,
                 )
             )
 
@@ -128,6 +142,13 @@ def build_proactive_recommendations(
                     surface_targets=["dashboard", "leads", "command_center"],
                     source_signals=["missing timeline", f"stage {lead_stage}"],
                     confidence=0.84,
+                    tool_name="sendLeadMessage",
+                    tool_arguments={
+                        "lead_reference": str(lead.id),
+                        "body": f"Hi {lead.first_name or lead.lead_name}, I was reviewing your preferences. Are you looking to move in the next 30-60 days, or is your timeline more flexible?",
+                        "channel": "sms"
+                    },
+                    priority_score=70.0,
                 )
             )
 
@@ -149,6 +170,15 @@ def build_proactive_recommendations(
                     surface_targets=["dashboard", "leads"],
                     source_signals=["hot lead", "no active task"],
                     confidence=0.92,
+                    tool_name="createTask",
+                    tool_arguments={
+                        "title": f"Follow up with {lead.lead_name}",
+                        "related_entity_type": "lead",
+                        "related_entity_id": lead.id,
+                        "priority": "high",
+                        "due_date": (now + timedelta(days=1)).isoformat()
+                    },
+                    priority_score=89.0,
                 )
             )
 
@@ -170,6 +200,14 @@ def build_proactive_recommendations(
                     surface_targets=["dashboard", "leads", "command_center"],
                     source_signals=["appointment ready", snapshot.appointment_intent.get("confidence", "medium")],
                     confidence=0.9,
+                    tool_name="proposeAppointmentSlots",
+                    tool_arguments={
+                        "lead_reference": str(lead.id),
+                        "appointment_type": "showing",
+                        "num_slots": 3,
+                        "extra_instructions": snapshot.appointment_intent.get("suggested_message") or f"Hi {lead.first_name or lead.lead_name}, would you like to schedule a showing?"
+                    },
+                    priority_score=91.0,
                 )
             )
 
@@ -193,6 +231,12 @@ def build_proactive_recommendations(
                         surface_targets=["dashboard", "leads", "command_center"],
                         source_signals=["financing question detected", latest_message.get("channel", "message")],
                         confidence=0.82,
+                        tool_name="sendMessage",
+                        tool_arguments={
+                            "lead_reference": str(lead.id),
+                            "content": f"Hi {lead.first_name or lead.lead_name}, I saw you had some questions about financing. Would you like a quick breakdown of current rates and estimated monthly payments for your price point?"
+                        },
+                        priority_score=76.0,
                     )
                 )
 
@@ -217,6 +261,12 @@ def build_proactive_recommendations(
                         surface_targets=["dashboard", "leads", "command_center"],
                         source_signals=["nurture stage", "stale conversation"],
                         confidence=0.72,
+                        tool_name="sendMessage",
+                        tool_arguments={
+                            "lead_reference": str(lead.id),
+                            "content": f"Hi {lead.first_name or lead.lead_name}, just checking in! I haven't heard from you in a bit and wanted to see if there's anything I can help with regarding your real estate search."
+                        },
+                        priority_score=54.0,
                     )
                 )
 
@@ -244,6 +294,13 @@ def build_proactive_recommendations(
                 surface_targets=["dashboard"],
                 source_signals=["overdue task", task.priority],
                 confidence=0.98,
+                tool_name="updateTask",
+                tool_arguments={
+                    "task_id": task.id,
+                    "due_date": (now + timedelta(days=1)).isoformat(),
+                    "notes": f"Rescheduling overdue task: {task.title}"
+                },
+                priority_score=96.0 if task.priority == "high" else 84.0,
             )
         )
 
@@ -276,6 +333,16 @@ def build_proactive_recommendations(
                     surface_targets=["dashboard", "pipeline"],
                     source_signals=["offer stage", "no next action"],
                     confidence=0.93,
+                    tool_name="createTask",
+                    tool_arguments={
+                        "title": f"Plan next move for {item.client_name or item.title} (Offer Stage)",
+                        "related_entity_type": "pipeline",
+                        "related_entity_id": item.id,
+                        "priority": "high",
+                        "due_date": (now + timedelta(hours=2)).isoformat(),
+                        "notes": "Offer-stage deals should always have a concrete follow-up."
+                    },
+                    priority_score=88.0,
                 )
             )
 
@@ -296,6 +363,12 @@ def build_proactive_recommendations(
                     surface_targets=["dashboard", "pipeline"],
                     source_signals=["showing stage", f"{days_in_stage} day in stage"],
                     confidence=0.83,
+                    tool_name="sendMessage",
+                    tool_arguments={
+                        "lead_reference": str(item.lead_id) if hasattr(item, 'lead_id') else None,
+                        "content": f"Hi {item.client_name or 'there'}, I hope the showing went well! Do you have any feedback or next steps you'd like to discuss?"
+                    },
+                    priority_score=73.0,
                 )
             )
 
@@ -342,6 +415,16 @@ def build_proactive_recommendations(
                 surface_targets=["dashboard", "command_center"],
                 source_signals=["recent PDF upload", "document review pending"],
                 confidence=0.79,
+                tool_name="createTask",
+                tool_arguments={
+                    "title": f"Review document: {attachment.original_filename}",
+                    "related_entity_type": "document",
+                    "related_entity_id": attachment.id,
+                    "priority": "medium",
+                    "due_date": (now + timedelta(hours=4)).isoformat(),
+                    "notes": "Extract key dates and obligations."
+                },
+                priority_score=68.0,
             )
         )
 
@@ -436,7 +519,11 @@ def _recommendation(
     source_signals: list[str],
     suggested_prompt: str | None = None,
     confidence: float | None = None,
+    tool_name: str | None = None,
+    tool_arguments: dict[str, Any] | None = None,
+    priority_score: float = 0.0,
 ) -> RecommendationResponse:
+    # We extend the schema dynamically here if needed or just use the extra fields
     return RecommendationResponse(
         id=recommendation_id,
         recommendation_type=recommendation_type,
@@ -453,4 +540,7 @@ def _recommendation(
         source_signals=source_signals,
         suggested_prompt=suggested_prompt,
         confidence=confidence,
+        tool_name=tool_name,
+        tool_arguments=tool_arguments,
+        priority_score=priority_score,
     )

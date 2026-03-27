@@ -9,7 +9,8 @@ import ThemeToggle from '../ThemeToggle';
 import styles from './CommandCenter.module.css';
 
 const ALLOWED_PROVIDER_IDS = new Set(['ollama']);
-const OLLAMA_DEFAULT_MODEL = 'qwen3-coder:30b-a3b-q4_K_M';
+const OLLAMA_DEFAULT_MODEL = 'qwen3.5:9b';
+const OLLAMA_HEAVY_MODEL = 'qwen3-coder:30b-a3b-q4_K_M';
 
 function buildVisibleProviders(status: AssistantProviderStatus | null, preferredProvider?: string | null) {
   if (!status) return [];
@@ -110,10 +111,13 @@ export default function CommandCenterHeader({
           </label>
           <label className={styles.settingsField}>
             <span>Model</span>
-            <input
-                value={(draft.preferred_model ?? status.selected_model) || OLLAMA_DEFAULT_MODEL}
-                onChange={(event) => setDraft((current) => current ? { ...current, preferred_model: event.target.value } : current)}
-              />
+            <select
+              value={(draft.preferred_model ?? status.selected_model) || OLLAMA_DEFAULT_MODEL}
+              onChange={(event) => setDraft((current) => current ? { ...current, preferred_model: event.target.value } : current)}
+            >
+              <option value={OLLAMA_DEFAULT_MODEL}>qwen3.5:9b (Default)</option>
+              <option value={OLLAMA_HEAVY_MODEL}>qwen3-coder:30b (Heavy)</option>
+            </select>
           </label>
           <button type="button" className={styles.primaryButton} onClick={save}>
             Save

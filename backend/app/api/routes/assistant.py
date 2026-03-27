@@ -11,19 +11,22 @@ from app.core.database import get_db
 from app.models.assistant_message import AssistantMessage
 from app.schemas.assistant import (
     AssistantActionCardResponse,
+    AssistantActionConfirmRequest,
     AssistantAttachmentResponse,
     AssistantAttachmentUploadResponse,
     AssistantChatRequest,
     AssistantChatResponse,
     AssistantMessageCreateRequest,
     AssistantMessageResponse,
-    AssistantPreferenceResponse,
-    AssistantPreferenceUpdateRequest,
-    AssistantProviderStatusResponse,
     AssistantSessionSummaryResponse,
     AssistantSessionCreateRequest,
     AssistantSessionUpdateRequest,
     AssistantSessionResponse,
+    AssistantPreferenceResponse,
+    AssistantPreferenceUpdateRequest,
+    AssistantProviderStatusResponse,
+    BulkPriorityPrepareRequest,
+    ConfirmAppointmentSlotRequest,
 )
 from app.services.assistant import (
     confirm_action,
@@ -36,6 +39,8 @@ from app.services.assistant import (
     list_sessions,
     list_session_messages,
     post_session_message,
+    prepare_action_from_priority_service,
+    prepare_bulk_actions_from_priorities_service,
     stream_session_message,
     update_session,
     update_preferences,
@@ -224,11 +229,12 @@ async def stream_assistant_session_message(
 def confirm_assistant_action(
     session_id: str,
     action_id: str,
+    request: AssistantActionConfirmRequest,
     db: Session = Depends(get_db),
     current_user=Depends(require_current_user),
 ):
     require_billing_feature(db, current_user, "ai_assistant")
-    action = confirm_action(db, session_id, action_id, user_id=current_user.id, team_id=current_user.team_id)
+    action = confirm_action(db, session_id, action_id, user_id=current_user.id, team_id=current_user.team_id, updates=request.updates)
     if action is None:
         raise HTTPException(status_code=404, detail="Assistant action not found")
     return action
@@ -255,6 +261,36 @@ def confirm_appointment_slot(
     if action is None:
         raise HTTPException(status_code=404, detail="Assistant action not found")
     return action
+
+
+
+@router.post("/sessions/{session_id}/bulk-prepare-priorities", response_model=list[AssistantMessageResponse])
+def prepare_bulk_priority_actions(
+    session_id: str,
+    request: BulkPriorityPrepareRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return prepare_bulk_actions_from_priorities_service(
+        db, session_id, request.priority_ids, user_id=current_user.id, team_id=current_user.team_id
+    )
+
+
+@router.post("/sessions/{session_id}/priorities/{priority_id}/prepare", response_model=AssistantMessageResponse)
+def prepare_priority_action(
+    session_id: str,
+    priority_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return prepare_action_from_priority_service(
+        db, session_id, priority_id, user_id=current_user.id, team_id=current_user.team_id
+    )
+
+
+
 
 
 @router.get("/providers/status", response_model=AssistantProviderStatusResponse)

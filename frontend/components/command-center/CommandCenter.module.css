@@ -43,8 +43,8 @@
 .emptyTitle {
   margin: 10px 0 0;
   font-size: clamp(2.1rem, 4vw, 3.6rem);
-  line-height: 0.96;
-  letter-spacing: -0.07em;
+  line-height: 1.1;
+  letter-spacing: -0.03em;
 }
 
 .subtitle,
@@ -202,7 +202,7 @@
   grid-template-columns: 1.6fr 0.8fr;
   gap: 16px;
   padding: 16px;
-  height: calc(100vh - 180px);
+  height: calc(100vh - 80px);
   overflow: hidden;
 }
 
@@ -705,9 +705,9 @@
 
 .sidebar {
   display: grid;
+  grid-template-rows: auto auto 1fr;
   gap: 16px;
-  position: sticky;
-  top: 18px;
+  height: calc(100vh - 80px);
 }
 
 .threadHeaderActions {
@@ -919,7 +919,7 @@
   display: grid;
   grid-template-columns: minmax(280px, 320px) minmax(0, 1fr);
   gap: 16px;
-  align-items: start;
+  align-items: stretch;
   min-width: 0;
 }
 
@@ -1083,8 +1083,9 @@
 }
 
 .threadList {
-  max-height: calc(100vh - 260px);
+  height: 100%;
   overflow: auto;
+  min-height: 0;
 }
 
 .messageScroller {
@@ -1296,12 +1297,21 @@
 }
 
 .statusCard,
-.emptyState,
-.notice {
+.emptyState {
   padding: 14px 16px;
   border-radius: 18px;
   border: 1px solid var(--border-1);
   background: var(--surface-2);
+}
+
+.notice {
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--accent-danger);
+  background: color-mix(in srgb, var(--accent-danger) 10%, var(--surface-1));
+  color: var(--text-1);
+  font-size: 0.84rem;
+  margin-bottom: 8px;
 }
 
 .emptyState {
@@ -1403,12 +1413,15 @@
   border: none;
   background: transparent;
   color: var(--text-1);
+  caret-color: var(--accent-solid);
   padding: 10px 0;
   line-height: 1.5;
   box-sizing: border-box;
   font-size: 0.95rem;
   outline: none;
   scrollbar-width: thin;
+  opacity: 1 !important;
+  display: block;
 }
 
 .compactTextarea::placeholder {
@@ -1953,4 +1966,47 @@
   .composerMeta {
     order: 2;
   }
+}
+
+.attachmentMenu {
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  border-radius: 14px;
+  box-shadow: var(--shadow-panel);
+  padding: 8px;
+  display: grid;
+  gap: 4px;
+  min-width: 160px;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.attachmentMenuItem {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: none;
+  background: transparent;
+  color: var(--text-1);
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.attachmentMenuItem:hover {
+  background: var(--surface-2);
+}
+
+.micPulse {
+  animation: mic-pulse 1.5s infinite ease-in-out;
+  color: var(--accent-solid) !important;
+}
+
+@keyframes mic-pulse {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.15); opacity: 0.7; }
+  100% { transform: scale(1); opacity: 1; }
 }

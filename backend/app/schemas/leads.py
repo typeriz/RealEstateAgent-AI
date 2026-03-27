@@ -27,16 +27,28 @@ class LeadInteractionCreateRequest(BaseModel):
     channel: LeadInteractionChannel | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
 
-
 class LeadInteractionResponse(BaseModel):
     id: int
     lead_id: int
     interaction_type: str
-    direction: LeadInteractionDirection = "internal"
-    channel: LeadInteractionChannel = "note"
+    direction: LeadInteractionDirection | None = None
+    channel: LeadInteractionChannel | None = None
     content: str
     metadata: dict[str, Any] = Field(default_factory=dict)
     created_at: str
+
+
+class LeadNoteResponse(BaseModel):
+    id: int
+    lead_id: int
+    team_id: int | None = None
+    author_id: int | None = None
+    content: str
+    source: str
+    is_pinned: bool = False
+    tags: list[str] = Field(default_factory=list)
+    created_at: str
+    updated_at: str
 
 
 class LeadSendMessageRequest(BaseModel):
@@ -293,6 +305,7 @@ class LeadResponse(BaseModel):
     appointment_intent: LeadAppointmentIntentResponse = Field(default_factory=LeadAppointmentIntentResponse)
     conversation_messages: list[LeadConversationMessageResponse] = Field(default_factory=list)
     interactions: list[LeadInteractionResponse] = Field(default_factory=list)
+    crm_notes: list[LeadNoteResponse] = Field(default_factory=list)
     recommendations: list[RecommendationResponse] = Field(default_factory=list)
     followup_drafts: list[GeneratedMessageResponse] = Field(default_factory=list)
 

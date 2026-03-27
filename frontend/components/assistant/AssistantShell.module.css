@@ -193,10 +193,21 @@
   line-height: 1.5;
 }
 
-.actionList {
-  display: grid;
-  gap: 8px;
+.searchResultGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   margin-top: 10px;
+}
+
+.emptyResults {
+  padding: 16px;
+  text-align: center;
+  color: var(--text-3);
+  font-size: 0.9rem;
+  background: var(--surface-2);
+  border-radius: 16px;
+  border: 1px dashed var(--border-1);
 }
 
 .actionCard {

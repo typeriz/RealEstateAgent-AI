@@ -5,12 +5,15 @@ import { fetchJson } from '@/lib/api';
 
 export type IntelligenceItem = {
   id: string;
-  type: 'lead' | 'task' | 'calendar' | 'document' | 'pipeline' | 'mail';
-  label: string;
+  type: 'reply' | 'task' | 'appointment' | 'doc' | 'workflow' | 'crm' | 'pipeline' | 'deal' | 'lead' | 'calendar' | 'mail';
+  title: string;
   urgency: 'low' | 'medium' | 'high' | 'critical';
-  reason: string;
+  description: string;
   action_route?: string | null;
   action_prompt?: string | null;
+  tool_name?: string | null;
+  tool_arguments?: Record<string, any> | null;
+  priority_score?: number;
 };
 
 export type DailyBrief = {
@@ -25,7 +28,7 @@ export type DailyBrief = {
   generated_at: string;
 };
 
-export function useDailyBrief() {
+export function useDailyBrief(sessionId?: string | null) {
   const [brief, setBrief] = useState<DailyBrief | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,9 +46,24 @@ export function useDailyBrief() {
     }
   }, []);
 
+  const preparePriorityAction = useCallback(async (priorityId: string) => {
+    if (!sessionId) return null;
+    return fetchJson<any>(`/assistant/sessions/${sessionId}/priorities/${priorityId}/prepare`, {
+      method: 'POST',
+    });
+  }, [sessionId]);
+
+  const prepareBulkActions = useCallback(async (priorityIds: string[]) => {
+    if (!sessionId || priorityIds.length === 0) return null;
+    return fetchJson<any[]>(`/assistant/sessions/${sessionId}/bulk-prepare-priorities`, {
+      method: 'POST',
+      body: JSON.stringify({ priority_ids: priorityIds }),
+    });
+  }, [sessionId]);
+
   useEffect(() => {
     refresh();
   }, [refresh]);
 
-  return { brief, loading, error, refresh };
+  return { brief, loading, error, refresh, preparePriorityAction, prepareBulkActions };
 }

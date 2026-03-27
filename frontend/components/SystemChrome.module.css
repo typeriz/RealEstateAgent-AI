@@ -2,7 +2,7 @@
   position: fixed;
   top: 18px;
   right: 18px;
-  left: calc(18px + 80px + 16px);
+  left: calc(var(--nav-left, 28px) + var(--nav-width, 88px) + var(--nav-gap, 20px));
   z-index: 18;
   display: flex;
   align-items: center;
@@ -92,8 +92,8 @@
 @media (max-width: 900px) {
   .chrome {
     top: 82px;
-    left: 16px;
-    right: 16px;
+    left: var(--frame-padding, 18px);
+    right: var(--frame-padding, 18px);
     justify-content: flex-end;
   }
 

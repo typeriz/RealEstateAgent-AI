@@ -1,15 +1,18 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import styles from './IntelligenceDrawer.module.css';
 import type { LeadDetail, Recommendation } from '@/types/dashboard';
 import { useDailyBrief, type IntelligenceItem } from '@/hooks/useDailyBrief';
 
 type Props = {
+  sessionId?: string | null;
   lead?: LeadDetail | null;
   recommendations: Recommendation[];
   onApplyPrompt: (prompt: string) => void;
   onUpdateRecommendation: (rec: Recommendation, status: 'snoozed' | 'not_relevant' | 'done') => void;
+  onActionPrepared?: (message: any) => void;
+  onBulkActionsPrepared?: (messages: any[]) => void;
 };
 
 function UrgencyBadge({ urgency }: { urgency: IntelligenceItem['urgency'] }) {
@@ -24,14 +27,19 @@ function UrgencyBadge({ urgency }: { urgency: IntelligenceItem['urgency'] }) {
 
 function TypeIcon({ type }: { type: IntelligenceItem['type'] }) {
   const icons: Record<string, string> = {
-    lead: '👤',
+    reply: '💬',
+    appointment: '📅',
+    crm: '👤',
+    doc: '📄',
     task: '✅',
-    calendar: '📅',
-    document: '📄',
+    workflow: '⚙️',
     pipeline: '💼',
-    mail: '✉️',
+    deal: '💰',
+    lead: '👤',
+    calendar: '📅',
+    mail: '📧',
   };
-  return <span>{icons[type] ?? '•'}</span>;
+  return <span className={styles.typeIconWrapper}>{icons[type] ?? '•'}</span>;
 }
 
 function MetricTile({ label, value, icon, accent }: { label: string; value: number; icon: string; accent?: string }) {
@@ -44,8 +52,47 @@ function MetricTile({ label, value, icon, accent }: { label: string; value: numb
   );
 }
 
-export default function IntelligenceDrawer({ lead, recommendations, onApplyPrompt, onUpdateRecommendation }: Props) {
-  const { brief, loading, error, refresh } = useDailyBrief();
+export default function IntelligenceDrawer({ 
+  sessionId, 
+  lead, 
+  recommendations, 
+  onApplyPrompt, 
+  onUpdateRecommendation, 
+  onActionPrepared,
+  onBulkActionsPrepared
+}: Props) {
+  const { brief, loading, error, refresh, preparePriorityAction, prepareBulkActions } = useDailyBrief(sessionId);
+  const [processing, setProcessing] = useState(false);
+
+  const handlePriority = async (id: string) => {
+    try {
+      const message = await preparePriorityAction(id);
+      if (message && onActionPrepared) {
+        onActionPrepared(message);
+      }
+    } catch (err) {
+      console.error('Failed to prepare priority:', err);
+    }
+  };
+
+  const handleBulk = async () => {
+    if (!brief || processing) return;
+    console.log('[Autopilot] Starting bulk preparation for IDs:', brief.priority_items.map(i => i.id));
+    console.log('[Autopilot] Current sessionId:', sessionId);
+    setProcessing(true);
+    try {
+      const ids = brief.priority_items.map(i => i.id);
+      const messages = await prepareBulkActions(ids);
+      console.log('[Autopilot] Bulk preparation response:', messages);
+      if (messages && messages.length > 0 && onBulkActionsPrepared) {
+        onBulkActionsPrepared(messages);
+      }
+    } catch (err) {
+      console.error('[Autopilot] Failed to prepare bulk actions:', err);
+    } finally {
+      setProcessing(false);
+    }
+  };
 
   return (
     <div className={styles.drawer}>
@@ -53,9 +100,21 @@ export default function IntelligenceDrawer({ lead, recommendations, onApplyPromp
       <section className={styles.section}>
         <div className={styles.briefHeader}>
           <span className={styles.sectionTitle}>System Brief</span>
-          <button className={styles.refreshBtn} onClick={refresh} title="Refresh brief" aria-label="Refresh daily brief">
-            ↻
-          </button>
+          <div className={styles.headerActions}>
+            {brief && brief.priority_items.length > 0 && (
+              <button 
+                className={styles.bulkActionBtn} 
+                onClick={handleBulk} 
+                title="Handle All Priority Items"
+                disabled={processing}
+              >
+                {processing ? '⏳ Processing...' : '🚀 Handle All'}
+              </button>
+            )}
+            <button className={styles.refreshBtn} onClick={refresh} title="Refresh brief" aria-label="Refresh daily brief">
+              ↻
+            </button>
+          </div>
         </div>
 
         {loading && !brief && (
@@ -93,16 +152,26 @@ export default function IntelligenceDrawer({ lead, recommendations, onApplyPromp
                       <span className={styles.priorityType}><TypeIcon type={item.type} /></span>
                       <UrgencyBadge urgency={item.urgency} />
                     </div>
-                    <div className={styles.priorityLabel}>{item.label}</div>
-                    <div className={styles.priorityReason}>{item.reason}</div>
-                    {item.action_prompt && (
-                      <button
-                        className={styles.priorityPromptBtn}
-                        onClick={() => onApplyPrompt(item.action_prompt!)}
-                      >
-                        Ask Ziza →
-                      </button>
-                    )}
+                    <div className={styles.priorityLabel}>{item.title}</div>
+                    <div className={styles.priorityReason}>{item.description}</div>
+                    <div className={styles.priorityActions}>
+                      {item.tool_name && (
+                        <button
+                          className={`${styles.priorityActionBtn} ${styles.actionHandle}`}
+                          onClick={() => handlePriority(item.id)}
+                        >
+                          ⚡ Handle
+                        </button>
+                      )}
+                      {item.action_prompt && (
+                        <button
+                          className={styles.priorityPromptBtn}
+                          onClick={() => onApplyPrompt(item.action_prompt!)}
+                        >
+                          Ask Ziza →
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

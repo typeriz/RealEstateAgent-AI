@@ -34,7 +34,7 @@ function formatDateParts(value: Date) {
 export default function SystemChrome() {
   const pathname = usePathname();
   const closeLockRef = useRef(0);
-  const [now, setNow] = useState(() => new Date());
+  const [now, setNow] = useState<Date | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
@@ -44,6 +44,7 @@ export default function SystemChrome() {
   const [currentRoute, setCurrentRoute] = useState<SystemRouteItem | null>(null);
 
   useEffect(() => {
+    setNow(new Date());
     const timer = window.setInterval(() => setNow(new Date()), 1000);
     return () => window.clearInterval(timer);
   }, []);
@@ -104,7 +105,7 @@ export default function SystemChrome() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const parts = useMemo(() => formatDateParts(now), [now]);
+  const parts = useMemo(() => now ? formatDateParts(now) : null, [now]);
   const recentItems = useMemo(() => recentActions.length ? recentActions : shellMemoryFallbackRecent(), [recentActions]);
   const pinnedItems = useMemo(() => pinnedRecords.length ? pinnedRecords : [], [pinnedRecords]);
   const currentPinned = useMemo(() => (currentRoute ? pinnedRecords.some((item) => item.route === currentRoute.route) : false), [currentRoute, pinnedRecords]);
@@ -236,8 +237,8 @@ export default function SystemChrome() {
         <ThemeToggle />
         <UserProfile />
         <div className={styles.clock}>
-          <div className={styles.time}>{parts.time}</div>
-          <div className={styles.date}>{parts.day} {parts.date}</div>
+          <div className={styles.time}>{parts?.time || '--:--'}</div>
+          <div className={styles.date}>{parts ? `${parts.day} ${parts.date}` : ''}</div>
         </div>
       </div>
 

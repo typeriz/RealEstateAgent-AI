@@ -92,16 +92,16 @@
 }
 
 [data-theme='light'] {
-  /* ── Page background — clean cool blue-white, no warm orange bleed ── */
+  /* ── Page background — 20% darker slate-blue for better widget pop ── */
   --bg-base:
-    radial-gradient(circle at 20% 0%,  rgba(59, 130, 246, 0.06), transparent 40%),
-    radial-gradient(circle at 80% 10%, rgba(11, 115, 185, 0.05), transparent 36%),
-    linear-gradient(180deg, #f1f5f9 0%, #e8eef6 60%, #dde7f2 100%);
+    radial-gradient(circle at 20% 0%,  rgba(59, 130, 246, 0.12), transparent 40%),
+    radial-gradient(circle at 80% 10%, rgba(11, 115, 185, 0.10), transparent 36%),
+    linear-gradient(180deg, #e2e8f0 0%, #cbd5e1 60%, #94a3b8 100%);
 
-  /* ── Surfaces — fully opaque so they don't bleed the bg tint ── */
+  /* ── Surfaces — kept clean white for maximum pop ── */
   --surface-1:       #ffffff;
-  --surface-2:       #f8fafc;
-  --surface-3:       #f1f5f9;
+  --surface-2:       #f1f5f9;
+  --surface-3:       #e2e8f0;
   --surface-panel:   #ffffff;
   --surface-card:    #ffffff;
   --surface-elevated: #ffffff;
@@ -151,7 +151,7 @@
   --border:  var(--border-1);
 
   /* ── Navigation — clean white with cool-slate tint ── */
-  --nav-rail-bg:             linear-gradient(180deg, #f8fafc, #f1f5f9);
+  --nav-rail-bg:             linear-gradient(180deg, #f1f5f9, #e2e8f0);
   --nav-border:              rgba(51, 65, 85, 0.10);
   --nav-shadow:              4px 0 24px rgba(51, 65, 85, 0.08);
   --nav-brand-bg:            #ffffff;
@@ -172,7 +172,7 @@
   --field-bg:     #ffffff;
   --field-border: rgba(51, 65, 85, 0.18);
   --field-text:   #0f172a;
-  --card-soft-bg:     #f8fafc;
+  --card-soft-bg:     #f1f5f9;
   --card-soft-border: rgba(51, 65, 85, 0.10);
 }
 
@@ -204,14 +204,14 @@ body {
 }
 
 h1, h2, h3, h4 {
-  line-height: 1.02;
-  letter-spacing: -0.045em;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
   font-weight: 800;
 }
 
-h1 { font-weight: 900; letter-spacing: -0.055em; }
+h1 { font-weight: 900; letter-spacing: -0.03em; }
 h2 { font-weight: 800; }
-h3 { font-weight: 700; letter-spacing: -0.03em; }
+h3 { font-weight: 700; letter-spacing: -0.01em; }
 
 ::selection {
   background: color-mix(in srgb, var(--accent-solid) 28%, transparent);

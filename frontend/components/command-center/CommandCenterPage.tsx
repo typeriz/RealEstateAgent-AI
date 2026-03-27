@@ -46,6 +46,8 @@ export default function CommandCenterPage() {
     leadMemory,
     proactiveRecommendations,
     refreshProactiveRecommendations,
+    pushMessage,
+    pushMessages,
   } = useCommandCenter();
 
   useEffect(() => {
@@ -115,7 +117,7 @@ export default function CommandCenterPage() {
             pills={[
               ...(leadMemory ? [{ id: 'lead', label: 'Lead', value: leadMemory.name, type: 'lead' as const, active: true }] : []),
               { id: 'mode', label: 'Mode', value: 'Command Console', type: 'mode' as const, active: true },
-              { id: 'ollama', label: 'AI Status', value: 'Local Ready (Qwen 32B)', type: 'status' as const, active: true },
+              { id: 'ollama', label: 'AI Status', value: `Local Ready (${providerStatus?.selected_model || 'Ollama'})`, type: 'status' as const, active: true },
             ]} 
           />
           <div className={styles.chatLayoutBody}>
@@ -143,10 +145,13 @@ export default function CommandCenterPage() {
             </section>
             <aside className={styles.intelligenceAside}>
               <IntelligenceDrawer 
+                sessionId={session?.id}
                 lead={leadMemory}
                 recommendations={proactiveRecommendations}
                 onApplyPrompt={setComposerValue}
                 onUpdateRecommendation={updateRecommendationState}
+                onActionPrepared={pushMessage}
+                onBulkActionsPrepared={pushMessages}
               />
             </aside>
           </div>

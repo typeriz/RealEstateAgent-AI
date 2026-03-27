@@ -7,7 +7,7 @@ from typing import Any, Callable, Literal
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.db import create_lead_interaction, create_task, get_all_tasks, get_lead_by_id, update_lead, update_task
+from app.db import create_lead_interaction, create_task, get_all_tasks, get_lead_by_id, update_lead, update_task, create_lead_note, search_lead_notes
 from app.db.tasks_dao import get_task_by_id
 from app.models.assistant_calendar_event import AssistantCalendarEvent
 from app.models.lead import Lead
@@ -117,8 +117,30 @@ class UpdateCalendarEventToolInput(BaseModel):
     event_id: str
     starts_at: datetime | None = None
     ends_at: datetime | None = None
+    title: str | None = None
     description: str | None = None
     location: str | None = None
+
+
+class CancelCalendarEventToolInput(BaseModel):
+    event_id: str
+
+
+class DeleteTaskToolInput(BaseModel):
+    task_id: int
+
+
+class ConfirmPendingActionInput(BaseModel):
+    action_id: str
+
+
+class CancelPendingActionInput(BaseModel):
+    action_id: str
+
+
+class UpdatePendingActionInput(BaseModel):
+    action_id: str
+    updates: dict[str, Any]
 
 
 class SendSmsToolInput(BaseModel):
@@ -239,8 +261,13 @@ class AttachNoteToContactToolInput(BaseModel):
     note: str = Field(min_length=2)
 
 
-class SearchContactsToolInput(BaseModel):
+class SearchCRMIntelligenceToolInput(BaseModel):
     query: str = Field(min_length=1)
+
+
+class SearchLeadNotesToolInput(BaseModel):
+    query: str = Field(min_length=1)
+    lead_id: int | None = None
 
 
 class SearchPropertiesToolInput(BaseModel):
@@ -594,6 +621,8 @@ def _handle_update_calendar_event(db: Session, payload: UpdateCalendarEventToolI
     if str(context.get("user_role") or "") == "agent" and event.user_id not in {None, context.get("user_id")}:
         return ToolExecutionResult(tool_name="updateCalendarEvent", title="Calendar event update blocked", description="You do not have permission to update that event.", status="failed")
 
+    if payload.title is not None:
+        event.title = payload.title
     if payload.starts_at is not None:
         event.starts_at = payload.starts_at
     if payload.ends_at is not None:
@@ -612,7 +641,108 @@ def _handle_update_calendar_event(db: Session, payload: UpdateCalendarEventToolI
         route=_calendar_route(event.id),
         entity_type="calendar_event",
         entity_id=event.id,
-        result_payload={"event_id": event.id, "starts_at": event.starts_at.isoformat(), "ends_at": event.ends_at.isoformat()},
+        result_payload={"event_id": event.id, "title": event.title, "starts_at": event.starts_at.isoformat(), "ends_at": event.ends_at.isoformat()},
+    )
+
+
+def _handle_cancel_calendar_event(db: Session, payload: CancelCalendarEventToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    from app.services.booking_engine import cancel_appointment
+    event = cancel_appointment(db, event_id=payload.event_id)
+    if event is None:
+        return ToolExecutionResult(tool_name="cancelCalendarEvent", title="Cancellation failed", description="Calendar event not found.", status="failed")
+
+    return ToolExecutionResult(
+        tool_name="cancelCalendarEvent",
+        title="Event cancelled",
+        description=f"Cancelled {event.title}.",
+        status="completed",
+        route="/calendar",
+        entity_type="calendar_event",
+        entity_id=event.id,
+        result_payload={"event_id": event.id, "status": "cancelled"},
+    )
+
+
+def _handle_delete_task(db: Session, payload: DeleteTaskToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    from app.models.task import Task
+    task = db.query(Task).filter(Task.id == payload.task_id, Task.team_id == context.get("team_id")).first()
+    if task is None:
+        return ToolExecutionResult(tool_name="deleteTask", title="Deletion failed", description="Task not found.", status="failed")
+    
+    title = task.title
+    db.delete(task)
+    db.commit()
+    
+    return ToolExecutionResult(
+        tool_name="deleteTask",
+        title="Task deleted",
+        description=f"Deleted {title}.",
+        status="completed",
+        route="/tasks",
+        result_payload={"task_id": payload.task_id},
+    )
+
+
+def _handle_confirm_pending_action(db: Session, payload: ConfirmPendingActionInput, context: dict[str, Any]) -> ToolExecutionResult:
+    from app.services.assistant import confirm_action
+    result = confirm_action(db, session_id=context.get("session_id"), action_id=payload.action_id, user_id=context.get("user_id"), team_id=context.get("team_id"))
+    if not result:
+        return ToolExecutionResult(tool_name="confirmPendingAction", title="Confirmation failed", description="Action not found or already completed.", status="failed")
+    
+    return ToolExecutionResult(
+        tool_name="confirmPendingAction",
+        title=result.title,
+        description=result.description,
+        status="completed",
+        route=result.route,
+        entity_type=result.entity_type,
+        entity_id=result.entity_id,
+        result_payload=result.result_payload,
+    )
+
+
+def _handle_cancel_pending_action(db: Session, payload: CancelPendingActionInput, context: dict[str, Any]) -> ToolExecutionResult:
+    from app.models.assistant_action import AssistantAction
+    action = db.query(AssistantAction).filter(AssistantAction.id == payload.action_id, AssistantAction.session_id == context.get("session_id")).first()
+    if not action:
+        return ToolExecutionResult(tool_name="cancelPendingAction", title="Cancellation failed", description="Action not found.", status="failed")
+    
+    title = action.title
+    db.delete(action)
+    db.commit()
+    
+    return ToolExecutionResult(
+        tool_name="cancelPendingAction",
+        title="Action cancelled",
+        description=f"Draft for '{title}' was removed.",
+        status="completed",
+        result_payload={"action_id": payload.action_id},
+    )
+
+
+def _handle_update_pending_action(db: Session, payload: UpdatePendingActionInput, context: dict[str, Any]) -> ToolExecutionResult:
+    from app.models.assistant_action import AssistantAction
+    action = db.query(AssistantAction).filter(AssistantAction.id == payload.action_id, AssistantAction.session_id == context.get("session_id")).first()
+    if not action:
+        return ToolExecutionResult(tool_name="updatePendingAction", title="Update failed", description="Action not found.", status="failed")
+    
+    current_payload = dict(action.input_payload or {})
+    current_payload.update(payload.updates)
+    action.input_payload = current_payload
+    
+    # Also update description to reflect changes if appropriate
+    if "title" in payload.updates:
+        action.title = f"Confirm {action.tool_name}: {payload.updates['title']}"
+    
+    db.commit()
+    db.refresh(action)
+    
+    return ToolExecutionResult(
+        tool_name="updatePendingAction",
+        title="Draft updated",
+        description=f"Updated the {action.tool_name} draft with your changes.",
+        status="completed",
+        result_payload={"action_id": action.id, "updated_payload": action.input_payload},
     )
 
 
@@ -952,16 +1082,49 @@ def _handle_update_lead(db: Session, payload: UpdateLeadToolInput, context: dict
 
 
 def _handle_append_lead_note(db: Session, payload: AppendLeadNoteToolInput, context: dict[str, Any]) -> ToolExecutionResult:
-    result = append_lead_note_from_chat(db, payload=payload, context=context, raw_message=f"{payload.lead_reference or ''} {payload.note}".strip())
+    result = append_lead_note_from_chat(db, payload=payload, context=context, raw_message="")
     return ToolExecutionResult(
         tool_name="appendLeadNote",
-        title="Lead note added" if result.status == "completed" else "Lead note blocked",
+        title=result.status.title(),
         description=result.message,
         status="completed" if result.status == "completed" else "failed",
         route=result.route,
-        entity_type="lead" if result.lead_id is not None else None,
-        entity_id=str(result.lead_id) if result.lead_id is not None else None,
-        result_payload={"changed_fields": result.changed_fields},
+        entity_type="lead",
+        entity_id=str(result.lead_id) if result.lead_id else None,
+        result_payload=result.model_dump(),
+    )
+
+
+def _handle_search_lead_notes(db: Session, payload: SearchLeadNotesToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    from app.models.lead_note import LeadNote
+    query = db.query(LeadNote)
+    if context.get("team_id") is not None:
+        query = query.filter(LeadNote.team_id == context.get("team_id"))
+    if payload.lead_id:
+        query = query.filter(LeadNote.lead_id == payload.lead_id)
+    
+    needle = payload.query.lower().strip()
+    notes = query.filter(LeadNote.content.ilike(f"%{needle}%")).all()
+    
+    items = []
+    for note in notes:
+        lead = db.query(Lead).filter(Lead.id == note.lead_id).first()
+        items.append({
+            "id": note.id,
+            "lead_id": note.lead_id,
+            "lead_name": lead.lead_name if lead else "Unknown",
+            "content": note.content,
+            "source": note.source,
+            "created_at": note.created_at.isoformat(),
+            "route": _lead_route(note.lead_id)
+        })
+    
+    return ToolExecutionResult(
+        tool_name="searchLeadNotes",
+        title=f'Note search for "{payload.query}"',
+        description=f"Found {len(items)} matching notes.",
+        status="completed",
+        result_payload={"items": items},
     )
 
 
@@ -1043,19 +1206,27 @@ def _handle_attach_note(db: Session, payload: AttachNoteToContactToolInput, cont
     )
 
 
-def _handle_search_contacts(db: Session, payload: SearchContactsToolInput, _: dict[str, Any]) -> ToolExecutionResult:
-    needle = payload.query.lower().strip()
+def _handle_search_crm_intelligence(db: Session, payload: SearchCRMIntelligenceToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    from app.services.crm_search import search_crm_intelligence
+    results = search_crm_intelligence(db, query=payload.query, team_id=context.get("team_id"))
+    
     items = []
-    for lead in db.query(Lead).order_by(Lead.created_at.desc()).all():
-        haystack = " ".join(filter(None, [lead.lead_name, lead.email, lead.property_address, lead.notes or ""])).lower()
-        if needle in haystack:
-            items.append({"id": lead.id, "name": lead.lead_name, "stage": lead.status, "route": _lead_route(lead.id)})
+    for res in results:
+        items.append({
+            "id": res.lead_id,
+            "name": res.lead_name,
+            "status": res.status,
+            "heat_score": res.heat_score,
+            "explanation": res.explanation,
+            "match_reasons": [m.model_dump() for m in res.match_reasons],
+            "route": res.route
+        })
+        
     return ToolExecutionResult(
-        tool_name="searchContacts",
-        title=f'Contact search for "{payload.query}"',
-        description=f"Found {len(items)} matching contacts.",
+        tool_name="searchCRMIntelligence",
+        title=f'Intelligence search for "{payload.query}"',
+        description=f"Found {len(items)} matching leads with reasoning." if items else "No matching leads found.",
         status="completed",
-        route="/leads",
         result_payload={"items": items},
     )
 
@@ -1406,10 +1577,15 @@ TOOLS: dict[str, ToolDefinition] = {
     "createListing": ToolDefinition("createListing", CreateListingToolInput, _handle_create_listing, False),
     "navigateToRoute": ToolDefinition("navigateToRoute", NavigationToolInput, _handle_navigate, False),
     "listTasks": ToolDefinition("listTasks", ListTasksToolInput, _handle_list_tasks, False),
-    "createTask": ToolDefinition("createTask", CreateTaskToolInput, _handle_create_task, False),
-    "updateTask": ToolDefinition("updateTask", UpdateTaskToolInput, _handle_update_task, False),
-    "createCalendarEvent": ToolDefinition("createCalendarEvent", CalendarEventToolInput, _handle_create_calendar_event, False),
-    "updateCalendarEvent": ToolDefinition("updateCalendarEvent", UpdateCalendarEventToolInput, _handle_update_calendar_event, False),
+    "createTask": ToolDefinition("createTask", CreateTaskToolInput, _handle_create_task, True),
+    "updateTask": ToolDefinition("updateTask", UpdateTaskToolInput, _handle_update_task, True),
+    "deleteTask": ToolDefinition("deleteTask", DeleteTaskToolInput, _handle_delete_task, True),
+    "createCalendarEvent": ToolDefinition("createCalendarEvent", CalendarEventToolInput, _handle_create_calendar_event, True),
+    "updateCalendarEvent": ToolDefinition("updateCalendarEvent", UpdateCalendarEventToolInput, _handle_update_calendar_event, True),
+    "cancelCalendarEvent": ToolDefinition("cancelCalendarEvent", CancelCalendarEventToolInput, _handle_cancel_calendar_event, True),
+    "confirmPendingAction": ToolDefinition("confirmPendingAction", ConfirmPendingActionInput, _handle_confirm_pending_action, False),
+    "cancelPendingAction": ToolDefinition("cancelPendingAction", CancelPendingActionInput, _handle_cancel_pending_action, False),
+    "updatePendingAction": ToolDefinition("updatePendingAction", UpdatePendingActionInput, _handle_update_pending_action, False),
     "listCalendarEvents": ToolDefinition("listCalendarEvents", EmptyToolInput, _handle_list_calendar_events, False),
     "draftEmail": ToolDefinition("draftEmail", DraftEmailToolInput, _handle_draft_email, False),
     "replyToEmail": ToolDefinition("replyToEmail", DraftEmailToolInput, _handle_reply_to_email, False),
@@ -1429,7 +1605,8 @@ TOOLS: dict[str, ToolDefinition] = {
     "updateLeadStage": ToolDefinition("updateLeadStage", UpdateLeadStageToolInput, _handle_update_lead_stage, False),
     "createLeadFollowup": ToolDefinition("createLeadFollowup", CreateLeadFollowupToolInput, _handle_create_lead_followup, False),
     "attachNoteToContact": ToolDefinition("attachNoteToContact", AttachNoteToContactToolInput, _handle_attach_note, True),
-    "searchContacts": ToolDefinition("searchContacts", SearchContactsToolInput, _handle_search_contacts, False),
+    "searchCRMIntelligence": ToolDefinition("searchCRMIntelligence", SearchCRMIntelligenceToolInput, _handle_search_crm_intelligence, False),
+    "searchLeadNotes": ToolDefinition("searchLeadNotes", SearchLeadNotesToolInput, _handle_search_lead_notes, False),
     "searchProperties": ToolDefinition("searchProperties", SearchPropertiesToolInput, _handle_search_properties, False),
     "calculateMortgageScenario": ToolDefinition("calculateMortgageScenario", MortgageScenarioToolInput, _handle_calculate_mortgage, False),
     "calculateAffordability": ToolDefinition("calculateAffordability", AffordabilityToolInput, _handle_calculate_affordability, False),
@@ -1515,7 +1692,17 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
                     "to_email": raw_input.get("to_email"),
                     "subject": raw_input.get("subject") or f"{raw_input.get('title', 'Proposal')} proposal",
                 }
-            } if tool_name == "sendEmail" else {})},
+            } if tool_name == "sendEmail" else {
+                "workflow": {
+                    "type": "task.delete",
+                    "task_id": raw_input.get("task_id")
+                }
+            } if tool_name == "deleteTask" else {
+                "workflow": {
+                    "type": "calendar.cancel",
+                    "event_id": raw_input.get("event_id")
+                }
+            } if tool_name == "cancelCalendarEvent" else {})},
         )
     try:
         return definition.handler(db, payload, context)

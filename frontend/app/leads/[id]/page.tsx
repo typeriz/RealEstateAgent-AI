@@ -12,7 +12,7 @@ import { recordRecentAction } from '@/components/system/systemMemory';
 import { useToastStack } from '@/hooks/useToastStack';
 import { persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
-import type { GeneratedMessage, LeadDetail, ListingCard, MlsBuyerMatch, MlsWatchEvent, PipelineItem, RecommendationHistoryItem, TaskItem } from '@/types/dashboard';
+import type { GeneratedMessage, LeadDetail, LeadNote, ListingCard, MlsBuyerMatch, MlsWatchEvent, PipelineItem, RecommendationHistoryItem, TaskItem } from '@/types/dashboard';
 import type { MlsTrackedOpportunity } from '@/types/mls';
 
 import styles from './page.module.css';
@@ -35,6 +35,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
   const [recommendationHistory, setRecommendationHistory] = useState<RecommendationHistoryItem[]>([]);
   const [listingContext, setListingContext] = useState<ListingCard | null>(null);
   const [timelineNote, setTimelineNote] = useState('');
+  const [crmNoteContent, setCrmNoteContent] = useState('');
   const [nextFollowUp, setNextFollowUp] = useState('');
   const [leadTaskTitle, setLeadTaskTitle] = useState('');
   const [leadTaskNotes, setLeadTaskNotes] = useState('');
@@ -183,8 +184,15 @@ export default function LeadDetailPage({ params }: { params: Params }) {
         meta: `${event.watch_name} | ${new Date(event.created_at).toLocaleString()}`,
         timestamp: new Date(event.created_at).getTime(),
       })),
+      ...(lead.crm_notes || []).map((note) => ({
+        key: `note-${note.id}`,
+        title: 'INTELLIGENCE NOTE',
+        description: note.content,
+        meta: `${note.source.toUpperCase()} | ${new Date(note.created_at).toLocaleString()}`,
+        timestamp: new Date(note.created_at).getTime(),
+      })),
     ];
-    return items.sort((left, right) => right.timestamp - left.timestamp);
+    return items.sort((left: any, right: any) => right.timestamp - left.timestamp);
   }, [lead, mlsActivity, pipelineItems, recommendationHistory, tasks]);
 
   async function saveLead() {
@@ -225,6 +233,37 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       notifySuccess('Interaction saved.');
     } catch (interactionError) {
       notifyError(interactionError instanceof Error ? interactionError.message : 'Unable to save interaction.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function addCrmNote() {
+    if (!lead || !crmNoteContent.trim()) return;
+    setSaving(true);
+    try {
+      const newNote = await sendJson<LeadNote>(`/leads/${lead.id}/notes`, {
+        content: crmNoteContent.trim(),
+      });
+      setLead(current => current ? { ...current, crm_notes: [newNote, ...(current.crm_notes || [])] } as LeadDetail : null);
+      setCrmNoteContent('');
+      notifySuccess('Intelligence note saved.');
+    } catch (noteError) {
+      notifyError(noteError instanceof Error ? noteError.message : 'Unable to save note.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function deleteCrmNote(noteId: number) {
+    if (!lead) return;
+    setSaving(true);
+    try {
+      await fetchJson(`/leads/${lead.id}/notes/${noteId}`, { method: 'DELETE' });
+      setLead(current => current ? { ...current, crm_notes: current.crm_notes.filter(n => n.id !== noteId) } : null);
+      notifySuccess('Note deleted.');
+    } catch (noteError) {
+      notifyError(noteError instanceof Error ? noteError.message : 'Unable to delete note.');
     } finally {
       setSaving(false);
     }
@@ -683,9 +722,51 @@ export default function LeadDetailPage({ params }: { params: Params }) {
             className={styles.textarea}
             value={lead.notes || ''}
             onChange={(event) => setLead((current) => current ? { ...current, notes: event.target.value } : current)}
-            placeholder="Lead notes"
+            placeholder="CRM raw notes (legacy)"
           />
           <button type="button" className={styles.secondaryAction} onClick={saveLead} disabled={saving}>Save CRM Updates</button>
+        </section>
+
+        <section className={styles.panel}>
+          <div className={styles.sectionHeader}>
+            <h2>Memory & Intelligence</h2>
+            <span>Knowledge base</span>
+          </div>
+          <div className={styles.timelineComposer}>
+            <textarea
+              className={styles.textarea}
+              value={crmNoteContent}
+              onChange={(event) => setCrmNoteContent(event.target.value)}
+              placeholder="Store a personal detail, preference, or trait for AI recall (e.g. 'He has a black dog')."
+            />
+            <button
+              type="button"
+              className={styles.primaryAction}
+              onClick={addCrmNote}
+              disabled={saving || !crmNoteContent.trim()}
+            >
+              Add Intelligence Note
+            </button>
+          </div>
+          <div className={styles.cardList} style={{ marginTop: '1.5rem' }}>
+            {(lead.crm_notes || []).map((note) => (
+              <div key={note.id} className={styles.noteCard}>
+                <div className={styles.noteHeader}>
+                  <span className={styles.noteSource}>{note.source}</span>
+                  <span className={styles.noteDate}>{new Date(note.created_at).toLocaleDateString()}</span>
+                  <button
+                    type="button"
+                    className={styles.deleteButton}
+                    onClick={() => deleteCrmNote(note.id)}
+                    title="Delete note"
+                  >
+                    ×
+                  </button>
+                </div>
+                <div className={styles.noteContent}>{note.content}</div>
+              </div>
+            ))}
+          </div>
         </section>
       </section>
 

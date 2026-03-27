@@ -1,0 +1,110 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import { PriorityCard, type OperationalPriority } from './PriorityCard';
+import styles from './DailyIntelligencePanel.module.css';
+import { fetchJson, sendJson } from '@/lib/api';
+
+interface DailyIntelligenceBrief {
+  summary: string;
+  priority_items: OperationalPriority[];
+  priority_groups: { type: string; items: OperationalPriority[] }[];
+}
+
+interface DailyIntelligencePanelProps {
+  sessionId: string;
+  onActionComplete: (message: any) => void;
+}
+
+export const DailyIntelligencePanel: React.FC<DailyIntelligencePanelProps> = ({ 
+  sessionId, 
+  onActionComplete 
+}) => {
+  const [brief, setBrief] = useState<DailyIntelligenceBrief | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const fetchBrief = async () => {
+    try {
+      setLoading(true);
+      const data = await fetchJson<DailyIntelligenceBrief>('/assistant/daily-brief');
+      setBrief(data);
+    } catch (error) {
+      console.error('Failed to fetch intelligence brief:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchBrief();
+  }, []);
+
+  const handleAction = async (priorityId: string) => {
+    try {
+      const message = await sendJson<any>(`/assistant/sessions/${sessionId}/priorities/${priorityId}/prepare`, {});
+      onActionComplete(message);
+    } catch (error) {
+      console.error('Failed to prepare priority action:', error);
+    }
+  };
+
+  const handleHandleAll = async () => {
+    if (!brief) return;
+    const criticalIds = brief.priority_items
+      .filter(p => p.urgency === 'critical' || p.urgency === 'high')
+      .map(p => p.id);
+    
+    if (criticalIds.length === 0) return;
+
+    try {
+      const messages = await sendJson<any[]>(`/assistant/sessions/${sessionId}/bulk-prepare-priorities`, {
+        priority_ids: criticalIds
+      });
+      // Handle the first one or all as a sequence
+      messages.forEach(msg => onActionComplete(msg));
+    } catch (error) {
+      console.error('Failed bulk action:', error);
+    }
+  };
+
+  if (loading) {
+    return <div className={styles.loading}>Generating Intelligence Brief...</div>;
+  }
+
+  if (!brief || brief.priority_items.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className={styles.container}>
+      <header className={styles.header}>
+        <div className={styles.headerTitle}>
+          <span className={styles.eyebrow}>DAILY INTELLIGENCE</span>
+          <h2 className={styles.summary}>{brief.summary}</h2>
+        </div>
+        <div className={styles.headerActions}>
+          <button className={styles.handleAllBtn} onClick={handleHandleAll}>
+            Handle All High Priority
+          </button>
+        </div>
+      </header>
+
+      <div className={styles.scrollArea}>
+        <div className={styles.priorityGrid}>
+          {brief.priority_items.map((priority) => (
+            <PriorityCard
+              key={priority.id}
+              priority={priority}
+              onAction={handleAction}
+              onSnooze={(id) => console.log('Snooze', id)}
+              onDismiss={(id) => setBrief(prev => prev ? ({
+                ...prev,
+                priority_items: prev.priority_items.filter(p => p.id !== id)
+              }) : null)}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
