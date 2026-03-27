@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
-import { fetchJson, sendJson } from '@/lib/api';
+import { downloadBlobFile, fetchJson, openBlobFile, sendJson } from '@/lib/api';
 import type { DashboardStats } from '@/types/dashboard';
 
 import styles from './page.module.css';
@@ -68,6 +68,15 @@ type MailDraft = {
     file_name?: string | null;
     summary?: string | null;
     download_path?: string | null;
+  }>;
+  download_attachments?: Array<{
+    id: string;
+    filename: string;
+    category: string;
+    source_label: string;
+    summary?: string | null;
+    file_url: string;
+    app_url: string;
   }>;
   created_at?: string | null;
   updated_at?: string | null;
@@ -362,14 +371,19 @@ export default function MailPage() {
           </div>
 
           <div className={styles.panel}>
-            <div className={styles.panelHeader}>
-              <div>
-                <h2>Draft Queue</h2>
-                <span>Assistant and manual drafts</span>
-              </div>
-              <button type="button" className={styles.secondaryButton} onClick={() => { setComposerOpen(true); setComposer(EMPTY_COMPOSER); }}>
+          <div className={styles.panelHeader}>
+            <div>
+              <h2>Draft Queue</h2>
+              <span>Assistant and manual drafts</span>
+            </div>
+              <div className={styles.actions}>
+                <button type="button" className={styles.secondaryButton} onClick={() => window.location.assign('/downloads')}>
+                  Downloads
+                </button>
+                <button type="button" className={styles.secondaryButton} onClick={() => { setComposerOpen(true); setComposer(EMPTY_COMPOSER); }}>
                 Compose
-              </button>
+                </button>
+              </div>
             </div>
             <div className={styles.messages}>
               {drafts.length ? drafts.map((draft) => (
@@ -381,6 +395,7 @@ export default function MailPage() {
                   <div className={styles.messageSubject}>{draft.subject}</div>
                   <div className={styles.messagePreview}>{draft.body.slice(0, 120)}</div>
                   {draft.proposal_sheets?.length ? <div className={styles.attachmentMeta}>{draft.proposal_sheets.length} proposal sheet attached</div> : null}
+                  {draft.download_attachments?.length ? <div className={styles.attachmentMeta}>{draft.download_attachments.length} managed file attached</div> : null}
                 </button>
               )) : <div className={styles.empty}>No drafts saved yet.</div>}
             </div>
@@ -446,6 +461,31 @@ export default function MailPage() {
                               </a>
                             </div>
                           ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                {activeDraft?.download_attachments?.length ? (
+                  <div className={styles.attachmentPanel}>
+                    <div className={styles.composerLabel}>Downloads attachments</div>
+                    <div className={styles.attachmentList}>
+                      {activeDraft.download_attachments.map((attachment) => (
+                        <div key={attachment.id} className={styles.attachmentCard}>
+                          <div>
+                            <strong>{attachment.filename}</strong>
+                            <div className={styles.attachmentSummary}>
+                              {attachment.category} | {attachment.source_label.replace(/_/g, ' ')}
+                            </div>
+                          </div>
+                          <div className={styles.attachmentActions}>
+                            <button type="button" className={styles.secondaryButton} onClick={() => openBlobFile(`${attachment.file_url}?disposition=inline`, attachment.filename).catch((error) => notifyError(error instanceof Error ? error.message : 'Unable to open file.'))}>
+                              Open
+                            </button>
+                            <button type="button" className={styles.secondaryButton} onClick={() => downloadBlobFile(attachment.file_url, attachment.filename).catch((error) => notifyError(error instanceof Error ? error.message : 'Unable to download file.'))}>
+                              Download
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>

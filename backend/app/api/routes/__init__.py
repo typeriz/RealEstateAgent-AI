@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from app.api.routes import assistant, auth, automation, billing, dashboard, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team
+from app.api.routes import assistant, auth, automation, billing, dashboard, downloads, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team
 
 router = APIRouter()
 
@@ -9,6 +9,7 @@ router.include_router(auth.router, prefix="/auth")
 router.include_router(billing.router, prefix="/billing")
 router.include_router(automation.router, prefix="/automation")
 router.include_router(dashboard.router, prefix="/dashboard")
+router.include_router(downloads.router, prefix="/downloads")
 router.include_router(health.router, prefix="/health")
 router.include_router(history.router, prefix="/history")
 router.include_router(integrations.router, prefix="/integrations")

@@ -7,9 +7,11 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
+import fitz  # PyMuPDF
 from sqlalchemy.orm import Session
 
 from app.models.assistant_attachment import AssistantAttachment
+from app.models.document import Document
 from app.services.listing_media import STATIC_DIR
 
 
@@ -49,62 +51,47 @@ def _detect_kind_and_extension(raw: bytes, upload: UploadFile) -> tuple[str, str
     raise HTTPException(status_code=400, detail="Only PDF and common image attachments are supported.")
 
 
-def _decode_pdf_literal(value: bytes) -> str:
-    text = value
-    replacements = {
-        b"\\n": b" ",
-        b"\\r": b" ",
-        b"\\t": b" ",
-        b"\\(": b"(",
-        b"\\)": b")",
-        b"\\\\": b"\\",
-    }
-    for source, target in replacements.items():
-        text = text.replace(source, target)
-    return text.decode("latin-1", errors="ignore")
+def extract_pdf_text(raw: bytes) -> tuple[str, int]:
+    try:
+        with fitz.open(stream=raw, filetype="pdf") as doc:
+            pages_text = []
+            total_pages = len(doc)
+            for i in range(total_pages):
+                page = doc.load_page(i)
+                text = page.get_text().strip()
+                if text:
+                    pages_text.append(f"--- PAGE {i + 1} ---\n{text}")
 
-
-def extract_pdf_text(raw: bytes) -> str:
-    direct_matches = re.findall(rb"\((?:\\.|[^\\()]){4,}\)\s*T[Jj]", raw)
-    fragments: list[str] = []
-    for match in direct_matches[:400]:
-        literal = match.rsplit(b")", 1)[0][1:]
-        decoded = _decode_pdf_literal(literal).strip()
-        if decoded:
-          fragments.append(decoded)
-
-    if not fragments:
-        fallback_matches = re.findall(rb"\((?:\\.|[^\\()]){10,}\)", raw)
-        for match in fallback_matches[:500]:
-            decoded = _decode_pdf_literal(match[1:-1]).strip()
-            if decoded:
-                fragments.append(decoded)
-
-    combined = " ".join(fragments)
-    combined = re.sub(r"\s+", " ", combined).strip()
-    return combined[:12000]
+            return "\n\n".join(pages_text), total_pages
+    except Exception:
+        return "", 0
 
 
 def summarize_pdf_text(text: str) -> str | None:
     if not text:
         return None
-    normalized = re.sub(r"\s+", " ", text).strip()
+    
+    # Remove the page headers for summarization
+    clean_text = re.sub(r"--- PAGE \d+ ---", "", text)
+    normalized = re.sub(r"\s+", " ", clean_text).strip()
     if not normalized:
         return None
+        
     sentences = re.split(r"(?<=[.!?])\s+", normalized)
     summary = " ".join(sentences[:3]).strip()
-    if len(summary) < 80:
-        summary = normalized[:240].strip()
+    if len(summary) < 100:
+        summary = normalized[:300].strip()
+        
+    # Extract some key real estate terms or dates
     date_matches = re.findall(r"\b(?:\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|20\d{2}[/-]\d{2}[/-]\d{2}|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\s+\d{1,2}(?:,\s*20\d{2})?)\b", normalized, flags=re.IGNORECASE)
     if date_matches:
-        unique_dates: list[str] = []
-        for item in date_matches:
-            if item not in unique_dates:
-                unique_dates.append(item)
-            if len(unique_dates) == 2:
-                break
-        summary = f"{summary} Key dates: {', '.join(unique_dates)}."
-    return summary[:255]
+        unique_dates = []
+        for d in date_matches:
+            if d not in unique_dates: unique_dates.append(d)
+            if len(unique_dates) >= 3: break
+        summary = f"{summary} [Key dates: {', '.join(unique_dates)}]"
+        
+    return summary[:400]
 
 
 async def create_attachment(
@@ -132,16 +119,28 @@ async def create_attachment(
 
     derived_caption = caption
     extracted_text = None
+    document_id = None
     if kind == "pdf":
-        extracted_text = extract_pdf_text(raw)
+        extracted_text, _ = extract_pdf_text(raw)
+        document = Document(
+            id=uuid4().hex,
+            filename=sanitize_filename(upload.filename),
+            extracted_text=extracted_text or "",
+        )
+        db.add(document)
+        db.flush()
+        document_id = document.id
         if not derived_caption:
             derived_caption = summarize_pdf_text(extracted_text)
+            if not derived_caption:
+                derived_caption = "This document appears to be scanned. OCR may be required."
 
     attachment = AssistantAttachment(
         id=uuid4().hex,
         session_id=session_id,
         message_id=message_id,
         user_id=user_id,
+        document_id=document_id,
         original_filename=sanitize_filename(upload.filename),
         stored_filename=stored_filename,
         file_kind=kind,

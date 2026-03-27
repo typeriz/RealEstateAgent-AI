@@ -3,9 +3,40 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services import assistant as assistant_service
 from app.services import assistant_llm, assistant_tools
+from app.core.database import SessionLocal
+from app.services.downloads import create_managed_download
 
 
 client = TestClient(app)
+
+
+def _build_test_pdf(text: str | None) -> bytes:
+    safe_text = (text or "").replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    content_stream = f"BT /F1 12 Tf 72 720 Td ({safe_text}) Tj ET" if safe_text else ""
+    stream_bytes = content_stream.encode("utf-8")
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+        b"<< /Length " + str(len(stream_bytes)).encode("utf-8") + b" >>\nstream\n" + stream_bytes + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for idx, obj in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out.extend(f"{idx} 0 obj\n".encode("utf-8"))
+        out.extend(obj)
+        out.extend(b"\nendobj\n")
+    xref_start = len(out)
+    out.extend(f"xref\n0 {len(objects) + 1}\n".encode("utf-8"))
+    out.extend(b"0000000000 65535 f \n")
+    for off in offsets[1:]:
+        out.extend(f"{off:010d} 00000 n \n".encode("utf-8"))
+    out.extend(
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_start}\n%%EOF".encode("utf-8")
+    )
+    return bytes(out)
 
 
 def test_assistant_chat_with_listing_context():
@@ -343,3 +374,140 @@ def test_assistant_session_rename_and_delete():
 
     missing_response = client.get(f"/api/assistant/sessions/{session_id}")
     assert missing_response.status_code == 404
+
+
+def test_assistant_auto_reads_uploaded_pdf_and_calls_document_tool():
+    pdf_bytes = _build_test_pdf("Purchase contract for 123 Main St. Close date is 2026-04-15.")
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("contract.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+    assert attachment["kind"] == "pdf"
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Summarize this PDF",
+            "context": {"route": "/command-center"},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    assert "cannot read pdf" not in payload["content"].lower()
+    assert "cannot extract content from pdf attachments" not in payload["content"].lower()
+
+    doc_actions = [a for a in payload["actions"] if a["tool_name"] == "getDocumentContent"]
+    assert doc_actions
+    action = doc_actions[0]
+    assert action["status"] == "completed"
+    assert "Purchase contract for 123 Main St." in action["result_payload"]["content"]
+    assert action["result_payload"]["document_id"]
+
+
+def test_assistant_pdf_scanned_fallback_message():
+    pdf_bytes = _build_test_pdf(None)
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("scanned.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Please summarize this document",
+            "context": {"route": "/command-center"},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    doc_actions = [a for a in payload["actions"] if a["tool_name"] == "getDocumentContent"]
+    assert doc_actions
+    action = doc_actions[0]
+    assert action["status"] == "completed"
+    assert action["description"] == "This document appears to be scanned. OCR may be required."
+    assert action["result_payload"]["ocr_required"] is True
+
+
+def test_calculate_mortgage_supports_multi_scenario_payload():
+    with SessionLocal() as db:
+        result = assistant_tools.execute_tool(
+            db,
+            "calculateMortgageScenario",
+            {
+                "home_price": 1200000,
+                "down_payment": 379000,
+                "annual_rate_percent": 6.5,
+                "term_years": 30,
+                "annual_taxes": 0,
+                "annual_insurance": 0,
+                "monthly_pmi": 0,
+                "monthly_hoa": 0,
+                "comparison_scenarios": [
+                    {"label": "30-Year Fixed", "annual_rate_percent": 6.5, "term_years": 30, "scenario_type": "fixed"},
+                    {"label": "15-Year Fixed", "annual_rate_percent": 6.1, "term_years": 15, "scenario_type": "fixed"},
+                    {"label": "5/6 ARM", "annual_rate_percent": 5.75, "term_years": 30, "scenario_type": "arm", "arm_note": "May adjust later."},
+                ],
+            },
+            {},
+            confirmed=True,
+        )
+    assert result.status == "completed"
+    assert result.result_payload["type"] == "finance_scenarios"
+    scenarios = result.result_payload["scenarios"]
+    assert len(scenarios) == 3
+    assert scenarios[0]["label"] == "30-Year Fixed"
+    assert scenarios[1]["label"] == "15-Year Fixed"
+    assert scenarios[2]["scenario_type"] == "arm"
+
+
+def test_assistant_download_tools_can_resolve_and_attach_latest_file():
+    with SessionLocal() as db:
+        download = create_managed_download(
+            db,
+            filename="mortgage-report.pdf",
+            original_filename="mortgage-report.pdf",
+            content=b"%PDF-1.4 managed",
+            mime_type="application/pdf",
+            category="pdf",
+            source_label="finance_export",
+            created_by="assistant",
+            team_id=1,
+            user_id=1,
+        )
+        latest = assistant_tools.execute_tool(
+            db,
+            "getLatestDownload",
+            {"category": "pdf"},
+            {"team_id": 1, "user_id": 1},
+            confirmed=True,
+        )
+        assert latest.status == "completed"
+        assert latest.result_payload["id"] == download.id
+
+        attached = assistant_tools.execute_tool(
+            db,
+            "attachDownloadToEmail",
+            {"download_id": download.id, "to_email": "client@example.com"},
+            {"team_id": 1, "user_id": 1, "entity_type": "lead", "entity_id": 1},
+            confirmed=True,
+        )
+        assert attached.status == "completed"
+        assert attached.result_payload["draft_id"]
+        assert attached.result_payload["download"]["id"] == download.id
+        assert attached.route.startswith("/mail?draft=")

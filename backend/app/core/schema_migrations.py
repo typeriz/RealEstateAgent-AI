@@ -94,6 +94,9 @@ def ensure_sqlite_legacy_columns(engine) -> None:
         "assistant_email_drafts": {
             "team_id": "ALTER TABLE assistant_email_drafts ADD COLUMN team_id INTEGER",
         },
+        "assistant_attachments": {
+            "document_id": "ALTER TABLE assistant_attachments ADD COLUMN document_id VARCHAR(64)",
+        },
     }
 
     with engine.begin() as connection:

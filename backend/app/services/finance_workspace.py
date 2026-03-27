@@ -14,6 +14,7 @@ from textwrap import wrap
 from sqlalchemy.orm import Session
 
 from app.models.assistant_proposal_sheet import AssistantProposalSheet
+from app.services.downloads import create_managed_download
 
 
 def clamp_number(value: float, minimum: float = 0) -> float:
@@ -158,6 +159,8 @@ class ProposalSheetResult:
     file_name: str
     summary: str
     csv_content: str
+    workbook_download_id: str | None = None
+    pdf_download_id: str | None = None
 
 
 def _currency(value: float) -> str:
@@ -742,6 +745,10 @@ def create_proposal_sheet(
     current_term_years: int | None = None,
     current_monthly_payment: float | None = None,
     draft_id: str | None = None,
+    user_id: int | None = None,
+    team_id: int | None = None,
+    related_entity_type: str | None = None,
+    related_entity_id: int | None = None,
 ) -> ProposalSheetResult:
     scenario = estimate_mortgage_scenario(
         home_price=home_price,
@@ -811,9 +818,46 @@ def create_proposal_sheet(
     db.add(row)
     db.commit()
     db.refresh(row)
+    workbook_download = create_managed_download(
+        db,
+        filename=file_name,
+        original_filename=file_name,
+        content=row.csv_content.encode("utf-8"),
+        mime_type="application/vnd.ms-excel",
+        category="spreadsheet",
+        source_label="finance_export",
+        created_by="assistant",
+        team_id=team_id,
+        user_id=user_id,
+        related_entity_type=related_entity_type,
+        related_entity_id=related_entity_id,
+        tags=["finance", "proposal", variant],
+    )
+    proposal_payload = _proposal_payload_from_html(row.csv_content)
+    pdf_download_id: str | None = None
+    if proposal_payload is not None:
+        pdf_name = f"{file_name.rsplit('.', 1)[0]}.pdf"
+        pdf_download = create_managed_download(
+            db,
+            filename=pdf_name,
+            original_filename=pdf_name,
+            content=_proposal_pdf_bytes(proposal_payload),
+            mime_type="application/pdf",
+            category="pdf",
+            source_label="finance_export",
+            created_by="assistant",
+            team_id=team_id,
+            user_id=user_id,
+            related_entity_type=related_entity_type,
+            related_entity_id=related_entity_id,
+            tags=["finance", "proposal", variant],
+        )
+        pdf_download_id = pdf_download.id
     return ProposalSheetResult(
         proposal_id=row.id,
         file_name=row.file_name,
         summary=row.summary or summary,
         csv_content=row.csv_content,
+        workbook_download_id=workbook_download.id,
+        pdf_download_id=pdf_download_id,
     )

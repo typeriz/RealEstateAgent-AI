@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import assistant, auth, automation, billing, dashboard, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team
+from app.api.routes import assistant, auth, automation, billing, dashboard, downloads, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.schema_migrations import ensure_sqlite_legacy_columns
@@ -19,6 +19,7 @@ from app.models import (
     AssistantAttachment,
     AssistantCalendarEvent,
     AssistantEmailDraft,
+    AssistantEmailDraftAttachment,
     AssistantMessage,
     AssistantPreference,
     AssistantProposalSheet,
@@ -40,19 +41,30 @@ from app.models import (
     MlsOpportunity,
     PipelineItem,
     Task,
+    Document,
+    ManagedDownload,
 )
 from app.db.models import User
 from app.db.models import AuthSession, InviteToken
 from app.services.listing_media import STATIC_DIR, ensure_upload_dir
 from app.services.automation_worker import start_automation_worker, stop_automation_worker
+from app.services.downloads import ensure_downloads_dir
 
 ensure_upload_dir()
+ensure_downloads_dir()
+
+
+def initialize_schema() -> None:
+    Base.metadata.create_all(bind=engine)
+    ensure_sqlite_legacy_columns(engine)
+
+
+initialize_schema()
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    ensure_sqlite_legacy_columns(engine)
+    initialize_schema()
     with SessionLocal() as db:
         seed_demo_data(db)
     start_automation_worker()
@@ -89,6 +101,7 @@ app.include_router(integrations.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
 app.include_router(billing.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
+app.include_router(downloads.router, prefix="/api")
 app.include_router(notifications.router, prefix="/api")
 app.include_router(tasks.router, prefix="/api")
 app.include_router(pipeline.router, prefix="/api")

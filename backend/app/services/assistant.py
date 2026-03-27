@@ -441,6 +441,8 @@ def _build_context_summary(db: Session, context: AssistantContext | None) -> tup
         summary_parts.append(f"Workspace overview: {listing_count} listings and {lead_count} leads are loaded in the app.")
     if context.route == "/finance":
         summary_parts.append("Finance view: mortgage calculators, ARM comparisons, affordability, LTV, closing costs, and proposal sheet workflows are available.")
+    if context.route == "/downloads":
+        summary_parts.append("Downloads view: managed spreadsheets, PDFs, exports, and workflow artifacts can be searched, opened, reused, and attached to email drafts.")
     return ("\n".join(summary_parts) if summary_parts else None), entity_context
 
 
@@ -451,12 +453,13 @@ def _attachment_context_summary(db: Session, session_id: str) -> str | None:
     parts: list[str] = []
     for attachment in attachments[-5:]:
         label = attachment.original_filename
+        doc_id = attachment.document_id or attachment.id
         if attachment.file_kind == "pdf":
             description = attachment.caption or "PDF uploaded and ready for extraction."
-            parts.append(f"PDF {label}: {description}")
+            parts.append(f"PDF {label} (ID: {doc_id}): {description}")
         else:
             description = attachment.caption or "Image uploaded and ready for review."
-            parts.append(f"Image {label}: {description}")
+            parts.append(f"Image {label} (ID: {doc_id}): {description}")
     return "Session attachments:\n" + "\n".join(parts)
 
 
@@ -538,6 +541,163 @@ def _parse_finance_scenario(message: str) -> dict[str, Any]:
     }
 
 
+def _message_references_document(message: str) -> bool:
+    normalized = message.lower()
+    document_phrases = (
+        "this pdf",
+        "this document",
+        "attached pdf",
+        "attached document",
+        "attachment",
+        "summarize this",
+        "summarise this",
+    )
+    return any(phrase in normalized for phrase in document_phrases)
+
+
+def _pdf_documents_from_context(context: dict[str, Any]) -> list[dict[str, str]]:
+    candidates: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for item in (context.get("attachments") or []) + (context.get("session_attachments") or []):
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("kind") or "").lower() != "pdf":
+            continue
+        doc_id = str(item.get("document_id") or item.get("id") or "").strip()
+        if not doc_id or doc_id in seen:
+            continue
+        seen.add(doc_id)
+        candidates.append(
+            {
+                "document_id": doc_id,
+                "filename": str(item.get("file_name") or item.get("filename") or "document.pdf"),
+            }
+        )
+    return candidates
+
+
+def _ensure_document_tool_action(plan: dict[str, Any], *, message: str, context: dict[str, Any]) -> dict[str, Any]:
+    existing_actions = [item for item in plan.get("actions", []) if isinstance(item, dict)]
+    already_in_plan = {
+        str(item.get("arguments", {}).get("document_id"))
+        for item in existing_actions
+        if str(item.get("tool_name") or "") == "getDocumentContent" and isinstance(item.get("arguments"), dict)
+    }
+    already_retrieved = set(str(item) for item in (context.get("retrieved_document_ids") or []))
+    pdf_documents = _pdf_documents_from_context(context)
+    if not pdf_documents:
+        return plan
+
+    has_new_pdf_attachments = any(
+        isinstance(item, dict) and str(item.get("kind") or "").lower() == "pdf"
+        for item in (context.get("attachments") or [])
+    )
+    should_trigger = has_new_pdf_attachments or _message_references_document(message)
+    if not should_trigger:
+        return plan
+
+    injected: list[dict[str, Any]] = []
+    for document in pdf_documents:
+        doc_id = document["document_id"]
+        if doc_id in already_in_plan or doc_id in already_retrieved:
+            continue
+        injected.append(
+            {
+                "tool_name": "getDocumentContent",
+                "arguments": {
+                    "document_id": doc_id,
+                    "chunk_index": 0,
+                    "chunk_size": 4000,
+                },
+            }
+        )
+
+    if not injected:
+        return plan
+
+    merged_actions = injected + existing_actions
+    updated = dict(plan)
+    updated["actions"] = merged_actions[:6]
+    updated["needs_continuation"] = True
+    if not str(updated.get("reply") or "").strip():
+        updated["reply"] = "I'm retrieving the attached document content now."
+    return updated
+
+
+def _sanitize_document_claims(reply: str) -> str:
+    lowered = reply.lower()
+    blocked_phrases = (
+        "i cannot read pdfs",
+        "i can't read pdfs",
+        "i cannot extract content from pdf attachments",
+    )
+    if any(phrase in lowered for phrase in blocked_phrases):
+        return "I can read uploaded documents. I will retrieve the document content now and analyze it."
+    return reply
+
+
+def _is_finance_tool_request(message: str) -> bool:
+    normalized = message.lower()
+    finance_phrases = (
+        "mortgage payment",
+        "monthly payment",
+        "affordability",
+        "dti",
+        "ltv",
+        "closing costs",
+        "test rates",
+        "rate options",
+        "finance tab",
+    )
+    return any(phrase in normalized for phrase in finance_phrases)
+
+
+def _download_category_from_message(message: str) -> str | None:
+    normalized = message.lower()
+    if "spreadsheet" in normalized or "excel" in normalized or ".xls" in normalized or ".xlsx" in normalized:
+        return "spreadsheet"
+    if "csv" in normalized:
+        return "csv"
+    if "pdf" in normalized:
+        return "pdf"
+    if "image" in normalized or "photo" in normalized:
+        return "image"
+    if "report" in normalized:
+        return "report"
+    return None
+
+
+def _is_download_tool_request(message: str) -> bool:
+    normalized = message.lower()
+    download_phrases = (
+        "downloads",
+        "downloads shelf",
+        "generated file",
+        "generated files",
+        "latest file",
+        "latest report",
+        "latest spreadsheet",
+        "latest export",
+        "latest pdf",
+        "latest csv",
+        "attach that spreadsheet",
+        "attach the spreadsheet",
+        "attach the latest",
+        "attach the file",
+        "send the latest report",
+        "what files did i generate",
+        "open the csv",
+        "open the pdf",
+    )
+    if any(phrase in normalized for phrase in download_phrases):
+        return True
+    if "attach" in normalized and ("spreadsheet" in normalized or "csv" in normalized or "pdf" in normalized or "report" in normalized or "file" in normalized):
+        return True
+    if ("download" in normalized or "file" in normalized or "report" in normalized) and ("open" in normalized or "find" in normalized or "list" in normalized or "show" in normalized):
+        return True
+    return False
+
+
 def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> dict[str, Any]:
     normalized = message.lower()
     actions: list[dict[str, Any]] = []
@@ -558,6 +718,50 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     if "show my tasks" in normalized or "tasks for today" in normalized:
         actions.append({"tool_name": "listTasks", "arguments": {"due_today": "today" in normalized}})
         reply = "I pulled the task list so you can review what needs attention next."
+    elif _is_download_tool_request(message):
+        category = _download_category_from_message(message)
+        if "attach" in normalized:
+            actions.append(
+                {
+                    "tool_name": "attachDownloadToEmail",
+                    "arguments": {
+                        "category": category,
+                        "to_email": _extract_email(message),
+                    },
+                }
+            )
+            reply = "I found the managed file and attached it to an email draft for review."
+        elif "latest" in normalized or "yesterday" in normalized or "today" in normalized:
+            actions.append(
+                {
+                    "tool_name": "getLatestDownload",
+                    "arguments": {
+                        "category": category,
+                        "related_entity_type": context.get("entity_type"),
+                        "related_entity_id": context.get("entity_id"),
+                    },
+                }
+            )
+            reply = "I pulled the latest matching file from the downloads shelf."
+        elif "find" in normalized or "search" in normalized:
+            actions.append(
+                {
+                    "tool_name": "searchDownloads",
+                    "arguments": {
+                        "query": category or message,
+                        "category": category,
+                    },
+                }
+            )
+            reply = "I searched the downloads shelf for matching files."
+        else:
+            actions.append(
+                {
+                    "tool_name": "listDownloads",
+                    "arguments": {"category": category, "limit": 12},
+                }
+            )
+            reply = "I pulled the recent managed files from Downloads."
     elif "proposal" in normalized and ("open" in normalized or "compose" in normalized or "prepare" in normalized) and "send" not in normalized and "sheet" not in normalized and "spreadsheet" not in normalized and "excel" not in normalized:
         finance = _parse_finance_scenario(message)
         variant = _proposal_variant(message)
@@ -615,6 +819,30 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             }
         )
         reply = "I created the proposal sheet, staged it in a draft email, and attached the comparison file for review."
+    elif (
+        "test rates" in normalized
+        or "test the rates" in normalized
+        or "rate options" in normalized
+        or "different loan options" in normalized
+        or ("finance tab" in normalized and "rate" in normalized)
+    ):
+        finance = _parse_finance_scenario(message)
+        base_rate = float(finance.get("annual_rate_percent") or 6.5)
+        actions.append(
+            {
+                "tool_name": "calculateMortgageScenario",
+                "arguments": {
+                    **finance,
+                    "comparison_scenarios": [
+                        {"label": "30-Year Fixed", "annual_rate_percent": base_rate, "term_years": 30, "scenario_type": "fixed", "arm_note": "Stable payment."},
+                        {"label": "15-Year Fixed", "annual_rate_percent": max(base_rate - 0.35, 0), "term_years": 15, "scenario_type": "fixed", "arm_note": "Faster payoff, higher monthly payment."},
+                        {"label": "5/6 ARM", "annual_rate_percent": max(base_rate - 0.75, 0), "term_years": 30, "scenario_type": "arm", "arm_note": "Initial rate shown; payment may adjust after fixed period."},
+                        {"label": "7/6 ARM", "annual_rate_percent": max(base_rate - 0.55, 0), "term_years": 30, "scenario_type": "arm", "arm_note": "Initial rate shown; payment may adjust after fixed period."},
+                    ],
+                },
+            }
+        )
+        reply = "I ran a side-by-side mortgage comparison for 30-year fixed, 15-year fixed, and ARM options."
     elif "mortgage payment" in normalized or "monthly payment" in normalized:
         actions.append({"tool_name": "calculateMortgageScenario", "arguments": _parse_finance_scenario(message)})
         reply = "I ran the mortgage scenario and posted the monthly payment breakdown."
@@ -861,6 +1089,14 @@ def _llm_prompt(
         f"Tone: {preference.tone_style}. "
         "You must respond as strict JSON with keys: reply, suggested_prompts, actions, and needs_continuation. "
         "Each action must contain tool_name and arguments. "
+        "\n\nDOCUMENTS & PDFS:\n"
+        "- You CAN read and analyze uploaded documents (PDFs, images) using available tools.\n"
+        "- When a document is attached to a message or session, always use the `getDocumentContent` tool to retrieve its content before responding to questions about it.\n"
+        "- If a user says 'this PDF', 'summarize this', or refers to an attachment, you MUST call `getDocumentContent` and then reason over the extracted text.\n"
+        "\nDOWNLOADS & FILES:\n"
+        "- Managed files live in the Downloads shelf and must be accessed through tools, never by inventing raw filesystem paths.\n"
+        "- Use listDownloads, searchDownloads, getLatestDownload, and getDownloadMetadata when a user asks about generated files, reports, exports, spreadsheets, CSVs, or PDFs.\n"
+        "- Use attachDownloadToEmail when the user asks to attach a generated file, report, spreadsheet, CSV, or PDF to an email draft.\n"
         "\n\nREACT ORCHESTRATION RULES:\n"
         "- You can chain multiple steps autonomously. After tools execute, results are fed back to you.\n"
         "- Set needs_continuation=true ONLY if you have run tools and the results require a MANDATORY follow-up action (e.g., you searched a lead and now need to create a task for them).\n"
@@ -1005,6 +1241,18 @@ def _prepare_message_context(
             context_payload["user_email"] = actor.email
             context_payload["user_name"] = actor.full_name or actor.username
             context_payload["user_role"] = actor.role
+    session_attachments = list_session_attachments(db, session.id)
+    context_payload["session_attachments"] = [
+        {
+            "id": attachment.id,
+            "document_id": attachment.document_id or attachment.id,
+            "file_name": attachment.original_filename,
+            "content_type": attachment.content_type,
+            "kind": attachment.file_kind,
+            "url": attachment.url,
+        }
+        for attachment in session_attachments
+    ]
     session_attachment_summary = _attachment_context_summary(db, session.id)
     if session_attachment_summary:
         context_summary = f"{context_summary}\n{session_attachment_summary}" if context_summary else session_attachment_summary
@@ -1025,16 +1273,22 @@ def _prepare_message_context(
         attachment_meta = [
             {
                 "id": attachment.id,
+                "document_id": attachment.document_id or attachment.id,
                 "file_name": attachment.original_filename,
                 "content_type": attachment.content_type,
+                "kind": attachment.file_kind,
                 "url": attachment.url,
             }
             for attachment in attachment_records
         ]
         context_payload["attachments"] = attachment_meta
+        context_payload["request_attachment_ids"] = list(request.attachment_ids)
         attachment_lines = ", ".join(item["file_name"] for item in attachment_meta)
         attachment_summary = f"Attachments provided: {attachment_lines}."
         context_summary = f"{context_summary}\n{attachment_summary}" if context_summary else attachment_summary
+    else:
+        context_payload["attachments"] = []
+        context_payload["request_attachment_ids"] = []
 
     user_message = _create_message(
         db,
@@ -1069,18 +1323,19 @@ def _persist_assistant_plan(
     assistant_message: AssistantMessage | None = None,
 ) -> AssistantMessage:
     if assistant_message is None:
+        initial_reply = _sanitize_document_claims(str(plan.get("reply") or ""))
         assistant_message = _create_message(
             db,
             session_id=session.id,
             role="assistant",
-            content=str(plan.get("reply") or ""),
+            content=initial_reply,
             provider=provider,
             model=model,
             suggested_prompts=[str(item) for item in plan.get("suggested_prompts", [])[:4]],
             metadata={"context_summary": context_summary},
         )
     else:
-        new_reply = str(plan.get("reply") or "")
+        new_reply = _sanitize_document_claims(str(plan.get("reply") or ""))
         if new_reply:
             if assistant_message.content and new_reply not in assistant_message.content:
                 assistant_message.content = f"{assistant_message.content}\n\n{new_reply}"
@@ -1104,6 +1359,12 @@ def _persist_assistant_plan(
         tool_name = str(item.get("tool_name") or "")
         raw_input = item.get("arguments") if isinstance(item.get("arguments"), dict) else {}
         result = execute_tool(db, tool_name, raw_input, context_payload, confirmed=False)
+        if result.tool_name == "getDocumentContent" and result.status == "completed":
+            retrieved = set(str(item) for item in (context_payload.get("retrieved_document_ids") or []))
+            doc_id = result.result_payload.get("document_id")
+            if doc_id:
+                retrieved.add(str(doc_id))
+            context_payload["retrieved_document_ids"] = sorted(retrieved)
         _create_action_row(
             db,
             session_id=session.id,
@@ -1152,7 +1413,7 @@ def _finalize_assistant_turn(db: Session, session: AssistantSession, assistant_m
     db.refresh(session)
 
 def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | None, context_payload: dict[str, Any], preference: AssistantPreference, history: list[AssistantMessageResponse], selected_provider: str | None, selected_model: str | None) -> tuple[str, str, dict[str, Any]]:
-    if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message):
+    if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message) or _is_finance_tool_request(message) or _is_download_tool_request(message):
         return "fallback", "deterministic-fallback", _deterministic_plan(db, message, context_payload)
     provider = _normalize_preferred_provider(selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
     model = selected_model or preference.preferred_model or model_for_provider(provider)
@@ -1259,6 +1520,7 @@ def post_session_message(
             selected_provider=request.selected_provider,
             selected_model=request.selected_model,
         )
+        plan = _ensure_document_tool_action(plan, message=request.content, context=context_payload)
         assistant_message = _persist_assistant_plan(
             db,
             session=session,
@@ -1344,7 +1606,7 @@ async def stream_session_message(
         used_model = selected_model
         
         # 1. Deterministic check (first step only — don't short-circuit follow-up reasoning)
-        if is_first_step and (is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content)):
+        if is_first_step and (is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content) or _is_finance_tool_request(request.content) or _is_download_tool_request(request.content)):
              plan = _deterministic_plan(db, request.content, context_payload)
              used_provider = "fallback"
              used_model = "deterministic-fallback"
@@ -1435,6 +1697,8 @@ async def stream_session_message(
             reply = str(plan.get("reply") or "I'm ready to help.")
             for index in range(0, len(reply), 24):
                 yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+        plan = _ensure_document_tool_action(plan or {}, message=request.content, context=context_payload)
 
         # Persist this step
         num_actions = len(plan.get("actions", [])) if plan else 0

@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     secret_key: str = "your-secret-key-here"  # In production, use environment variable
     frontend_base_url: str = "http://127.0.0.1:3000"
     backend_base_url: str = "http://127.0.0.1:8000"
+    downloads_dir: str | None = None
 
     # LLM configuration
     ai_provider: str = "ollama"

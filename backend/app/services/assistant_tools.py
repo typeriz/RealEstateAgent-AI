@@ -24,6 +24,14 @@ from app.services.assistant_crm_updates import (
     update_lead_tags_from_chat,
 )
 from app.services.assistant_lead_creation import create_lead_from_assistant_action
+from app.services.downloads import (
+    attach_download_to_draft,
+    get_latest_managed_download,
+    get_managed_download,
+    list_managed_downloads,
+    search_managed_downloads,
+    serialize_managed_download,
+)
 from app.services.finance_workspace import (
     calculate_dti,
     calculate_ltv,
@@ -55,6 +63,51 @@ class ToolExecutionResult(BaseModel):
 
 class EmptyToolInput(BaseModel):
     pass
+
+
+class GetDocumentContentToolInput(BaseModel):
+    document_id: str
+    page_number: int | None = None
+    chunk_index: int = Field(default=0, ge=0)
+    chunk_size: int = Field(default=4000, ge=500, le=12000)
+
+
+class ListDownloadsToolInput(BaseModel):
+    limit: int = Field(default=12, ge=1, le=50)
+    category: str | None = None
+    source_label: str | None = None
+    related_entity_type: str | None = None
+    related_entity_id: int | None = None
+    sort: Literal["newest", "oldest"] = "newest"
+
+
+class SearchDownloadsToolInput(BaseModel):
+    query: str = Field(min_length=1)
+    limit: int = Field(default=12, ge=1, le=50)
+    category: str | None = None
+    source_label: str | None = None
+
+
+class GetLatestDownloadToolInput(BaseModel):
+    category: str | None = None
+    source_label: str | None = None
+    related_entity_type: str | None = None
+    related_entity_id: int | None = None
+
+
+class GetDownloadMetadataToolInput(BaseModel):
+    download_id: str
+
+
+class AttachDownloadToEmailToolInput(BaseModel):
+    download_id: str | None = None
+    query: str | None = None
+    category: str | None = None
+    source_label: str | None = None
+    draft_id: str | None = None
+    to_email: str | None = None
+    subject: str | None = None
+    body: str | None = None
 
 
 class NavigationToolInput(BaseModel):
@@ -283,6 +336,21 @@ class MortgageScenarioToolInput(BaseModel):
     annual_insurance: float = Field(default=0, ge=0)
     monthly_pmi: float = Field(default=0, ge=0)
     monthly_hoa: float = Field(default=0, ge=0)
+    scenario_label: str | None = None
+    scenario_type: Literal["fixed", "arm"] | None = None
+    arm_note: str | None = None
+
+
+class MortgageComparisonScenarioInput(BaseModel):
+    label: str
+    annual_rate_percent: float = Field(ge=0)
+    term_years: int = Field(default=30, ge=1, le=40)
+    scenario_type: Literal["fixed", "arm"] = "fixed"
+    arm_note: str | None = None
+
+
+class MortgageScenarioBatchToolInput(MortgageScenarioToolInput):
+    comparison_scenarios: list[MortgageComparisonScenarioInput] = Field(default_factory=list)
 
 
 class AffordabilityToolInput(BaseModel):
@@ -335,7 +403,7 @@ class ToolDefinition:
 def normalize_route(route: str) -> str:
     if not route.startswith("/"):
         route = f"/{route}"
-    allowed_roots = {"/", "/dashboard", "/workspace", "/leads", "/pipeline", "/tasks", "/mls", "/calendar", "/mail", "/listings", "/notifications", "/automation", "/finance"}
+    allowed_roots = {"/", "/dashboard", "/workspace", "/leads", "/pipeline", "/tasks", "/mls", "/calendar", "/mail", "/listings", "/notifications", "/automation", "/finance", "/downloads"}
     for root in sorted(allowed_roots, key=len, reverse=True):
         if route == root or route.startswith(f"{root}/") or route.startswith(f"{root}?"):
             return route
@@ -356,6 +424,10 @@ def _calendar_route(event_id: str) -> str:
 
 def _mail_route(draft_id: str) -> str:
     return f"/mail?draft={draft_id}"
+
+
+def _downloads_route(download_id: str | None = None) -> str:
+    return f"/downloads?download={download_id}" if download_id else "/downloads"
 
 
 def _lead_route(lead_id: int) -> str:
@@ -764,6 +836,7 @@ def _handle_draft_email(db: Session, payload: DraftEmailToolInput, context: dict
         db,
         draft_id=None,
         user_id=context.get("user_id"),
+        team_id=context.get("team_id"),
         to_email=payload.to_email,
         subject=payload.subject,
         body=payload.body,
@@ -799,6 +872,7 @@ def _handle_send_email(db: Session, payload: SendEmailToolInput, context: dict[s
         db,
         draft_id=None,
         user_id=context.get("user_id"),
+        team_id=context.get("team_id"),
         to_email=payload.to_email,
         subject=payload.subject,
         body=payload.body,
@@ -1248,7 +1322,86 @@ def _handle_search_properties(db: Session, payload: SearchPropertiesToolInput, _
     )
 
 
-def _handle_calculate_mortgage(_: Session, payload: MortgageScenarioToolInput, __: dict[str, Any]) -> ToolExecutionResult:
+def _handle_calculate_mortgage(_: Session, payload: MortgageScenarioBatchToolInput, __: dict[str, Any]) -> ToolExecutionResult:
+    def _calculate_variant(*, label: str, rate: float, term: int, scenario_type: str, arm_note: str | None) -> dict[str, Any]:
+        variant_result = estimate_mortgage_scenario(
+            home_price=payload.home_price,
+            down_payment=payload.down_payment,
+            annual_rate_percent=rate,
+            term_years=term,
+            annual_taxes=payload.annual_taxes,
+            annual_insurance=payload.annual_insurance,
+            monthly_pmi=payload.monthly_pmi,
+            monthly_hoa=payload.monthly_hoa,
+        )
+        return {
+            "label": label,
+            "scenario_type": scenario_type,
+            "annual_rate_percent": rate,
+            "term_years": term,
+            "loan_amount": variant_result["loan_amount"],
+            "down_payment_percent": variant_result["down_payment_percent"],
+            "total_monthly_payment": variant_result["total_monthly_payment"],
+            "principal_and_interest": variant_result["principal_and_interest"],
+            "taxes_and_insurance": float(variant_result.get("monthly_taxes", 0)) + float(variant_result.get("monthly_insurance", 0)),
+            "monthly_taxes": variant_result.get("monthly_taxes", 0),
+            "monthly_insurance": variant_result.get("monthly_insurance", 0),
+            "monthly_pmi": float(payload.monthly_pmi),
+            "monthly_hoa": float(payload.monthly_hoa),
+            "arm_note": arm_note,
+        }
+
+    if payload.comparison_scenarios:
+        scenarios = [
+            _calculate_variant(
+                label=item.label,
+                rate=item.annual_rate_percent,
+                term=item.term_years,
+                scenario_type=item.scenario_type,
+                arm_note=item.arm_note,
+            )
+            for item in payload.comparison_scenarios
+        ]
+        cheapest = min(scenarios, key=lambda item: float(item["total_monthly_payment"])) if scenarios else None
+        description = "Compared multiple mortgage scenarios."
+        if cheapest is not None:
+            description = (
+                f"Compared {len(scenarios)} scenarios. "
+                f"Lowest estimated monthly payment is ${float(cheapest['total_monthly_payment']):,.0f} for {cheapest['label']}."
+            )
+        return ToolExecutionResult(
+            tool_name="calculateMortgageScenario",
+            title="Mortgage scenarios compared",
+            description=description,
+            status="completed",
+            route="/finance",
+            result_payload={
+                "type": "finance_scenarios",
+                "property_details": {
+                    "home_price": payload.home_price,
+                    "down_payment": payload.down_payment,
+                    "down_payment_percent": ((payload.down_payment / payload.home_price) * 100) if payload.home_price else 0,
+                },
+                "scenarios": scenarios,
+                "scenario_count": len(scenarios),
+                "workflow": {
+                    "type": "finance.mortgage",
+                    "home_price": payload.home_price,
+                    "down_payment": payload.down_payment,
+                    "annual_rate_percent": payload.annual_rate_percent,
+                    "term_years": payload.term_years,
+                    "annual_taxes": payload.annual_taxes,
+                    "annual_insurance": payload.annual_insurance,
+                    "monthly_pmi": payload.monthly_pmi,
+                    "monthly_hoa": payload.monthly_hoa,
+                    "fixed30_rate": payload.annual_rate_percent,
+                    "arm5_rate": max(payload.annual_rate_percent - 0.75, 0),
+                    "arm7_rate": max(payload.annual_rate_percent - 0.55, 0),
+                    "arm10_rate": max(payload.annual_rate_percent - 0.35, 0),
+                },
+            },
+        )
+
     result = estimate_mortgage_scenario(
         home_price=payload.home_price,
         down_payment=payload.down_payment,
@@ -1267,6 +1420,12 @@ def _handle_calculate_mortgage(_: Session, payload: MortgageScenarioToolInput, _
         route="/finance",
         result_payload={
             **result,
+            "scenario_label": payload.scenario_label or f"{payload.term_years}-Year Fixed",
+            "scenario_type": payload.scenario_type or "fixed",
+            "term_years": payload.term_years,
+            "annual_rate_percent": payload.annual_rate_percent,
+            "arm_note": payload.arm_note,
+            "taxes_and_insurance": float(result.get("monthly_taxes", 0)) + float(result.get("monthly_insurance", 0)),
             "workflow": {
                 "type": "finance.mortgage",
                 "home_price": payload.home_price,
@@ -1370,10 +1529,16 @@ def _handle_create_proposal_spreadsheet(db: Session, payload: ProposalSpreadshee
         current_rate_percent=payload.current_rate_percent,
         current_term_years=payload.current_term_years,
         current_monthly_payment=payload.current_monthly_payment,
+        user_id=context.get("user_id"),
+        team_id=context.get("team_id"),
+        related_entity_type=context.get("entity_type"),
+        related_entity_id=context.get("entity_id"),
     )
     draft = save_email_draft(
         db,
         draft_id=None,
+        user_id=context.get("user_id"),
+        team_id=context.get("team_id"),
         to_email=recipient_email,
         subject=f"{payload.title} proposal",
         body=(
@@ -1386,6 +1551,14 @@ def _handle_create_proposal_spreadsheet(db: Session, payload: ProposalSpreadshee
         related_entity_id=context.get("entity_id"),
     )
     link_proposal_sheet_to_draft(db, proposal.proposal_id, draft["id"])
+    if proposal.pdf_download_id:
+        attach_download_to_draft(
+            db,
+            draft_id=draft["id"],
+            download_id=proposal.pdf_download_id,
+            team_id=context.get("team_id"),
+            user_id=context.get("user_id"),
+        )
     return ToolExecutionResult(
         tool_name="createProposalSpreadsheet",
         title="Proposal spreadsheet ready",
@@ -1399,6 +1572,9 @@ def _handle_create_proposal_spreadsheet(db: Session, payload: ProposalSpreadshee
             "proposal_sheet_id": proposal.proposal_id,
             "file_name": proposal.file_name,
             "download_url": _proposal_download_path(proposal.proposal_id),
+            "managed_download_id": proposal.workbook_download_id,
+            "pdf_download_id": proposal.pdf_download_id,
+            "downloads_route": _downloads_route(proposal.workbook_download_id),
             "variant": payload.variant,
             "workflow": {"type": "mail.draft", "draft_id": draft["id"]},
         },
@@ -1430,10 +1606,16 @@ def _handle_send_proposal_email(db: Session, payload: SendProposalEmailToolInput
         current_rate_percent=payload.current_rate_percent,
         current_term_years=payload.current_term_years,
         current_monthly_payment=payload.current_monthly_payment,
+        user_id=context.get("user_id"),
+        team_id=context.get("team_id"),
+        related_entity_type=context.get("entity_type"),
+        related_entity_id=context.get("entity_id"),
     )
     draft = save_email_draft(
         db,
         draft_id=None,
+        user_id=context.get("user_id"),
+        team_id=context.get("team_id"),
         to_email=recipient_email,
         subject=f"{payload.title} proposal",
         body=(
@@ -1446,7 +1628,15 @@ def _handle_send_proposal_email(db: Session, payload: SendProposalEmailToolInput
         related_entity_id=context.get("entity_id"),
     )
     link_proposal_sheet_to_draft(db, proposal.proposal_id, draft["id"])
-    sent = send_email_draft(db, draft["id"])
+    if proposal.pdf_download_id:
+        attach_download_to_draft(
+            db,
+            draft_id=draft["id"],
+            download_id=proposal.pdf_download_id,
+            team_id=context.get("team_id"),
+            user_id=context.get("user_id"),
+        )
+    sent = send_email_draft(db, draft["id"], user_id=context.get("user_id"))
     return ToolExecutionResult(
         tool_name="sendProposalEmail",
         title="Proposal email sent",
@@ -1460,6 +1650,8 @@ def _handle_send_proposal_email(db: Session, payload: SendProposalEmailToolInput
             "proposal_sheet_id": proposal.proposal_id,
             "file_name": proposal.file_name,
             "download_url": _proposal_download_path(proposal.proposal_id),
+            "managed_download_id": proposal.workbook_download_id,
+            "pdf_download_id": proposal.pdf_download_id,
             "provider": sent["provider"],
             "variant": payload.variant,
             "workflow": {"type": "mail.draft", "draft_id": draft["id"]},
@@ -1573,7 +1765,273 @@ def _handle_get_daily_brief(db: Session, _: EmptyToolInput, context: dict[str, A
         result_payload={"summary": brief.summary, "priority_items": [p.model_dump() for p in brief.priority_items]},
     )
 
+def _handle_get_document_content(db: Session, payload: GetDocumentContentToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    from app.models.document import Document
+    from app.models.assistant_attachment import AssistantAttachment
+    attachment = db.query(AssistantAttachment).filter(AssistantAttachment.id == payload.document_id).first()
+    document = db.query(Document).filter(Document.id == payload.document_id).first()
+
+    if document is None and attachment and attachment.document_id:
+        document = db.query(Document).filter(Document.id == attachment.document_id).first()
+
+    if document is None and attachment is None:
+        return ToolExecutionResult(tool_name="getDocumentContent", title="Document not found", description="The requested document could not be found.", status="failed")
+
+    resolved_document_id = document.id if document else payload.document_id
+    resolved_filename = (document.filename if document else None) or (attachment.original_filename if attachment else "document")
+    text = (document.extracted_text if document else None) or (attachment.extracted_text if attachment else "") or ""
+    if not text.strip():
+        return ToolExecutionResult(
+            tool_name="getDocumentContent",
+            title=f"Document Content: {resolved_filename}",
+            description="This document appears to be scanned. OCR may be required.",
+            status="completed",
+            result_payload={
+                "content": "",
+                "document_id": resolved_document_id,
+                "filename": resolved_filename,
+                "total_pages": 0,
+                "total_chunks": 0,
+                "chunk_index": 0,
+                "is_truncated": False,
+                "ocr_required": True,
+            },
+        )
+
+    if payload.page_number:
+        import re
+        pattern = rf"--- PAGE {payload.page_number} ---(.*?)(?=--- PAGE \d+ ---|$)"
+        match = re.search(pattern, text, re.DOTALL)
+        if match:
+            display_text = match.group(1).strip()
+            title = f"Document Content: {resolved_filename} (Page {payload.page_number})"
+        else:
+            return ToolExecutionResult(tool_name="getDocumentContent", title="Page not found", description=f"Page {payload.page_number} was not found in the document.", status="failed")
+    else:
+        total_pages = text.count("--- PAGE")
+        total_chunks = max(1, (len(text) + payload.chunk_size - 1) // payload.chunk_size)
+        chunk_index = min(payload.chunk_index, total_chunks - 1)
+        start = chunk_index * payload.chunk_size
+        end = start + payload.chunk_size
+        display_text = text[start:end]
+        if len(text) > payload.chunk_size:
+            display_text += f"\n\n[Chunk {chunk_index + 1}/{total_chunks}. Use getDocumentContent with chunk_index {chunk_index + 1} for the next chunk.]"
+        title = f"Document Content: {resolved_filename}"
+
+    return ToolExecutionResult(
+        tool_name="getDocumentContent",
+        title=title,
+        description=f"Extracted content from {resolved_filename}.",
+        status="completed",
+        result_payload={
+            "content": display_text,
+            "document_id": resolved_document_id,
+            "filename": resolved_filename,
+            "total_pages": max(1, text.count("--- PAGE")),
+            "total_chunks": 1 if payload.page_number else max(1, (len(text) + payload.chunk_size - 1) // payload.chunk_size),
+            "chunk_index": 0 if payload.page_number else min(payload.chunk_index, max(0, ((len(text) + payload.chunk_size - 1) // payload.chunk_size) - 1)),
+            "is_truncated": (len(text) > payload.chunk_size) and not payload.page_number,
+            "ocr_required": False,
+        }
+    )
+
+
+def _handle_list_downloads(db: Session, payload: ListDownloadsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    rows = list_managed_downloads(
+        db,
+        team_id=context.get("team_id"),
+        user_id=context.get("user_id"),
+        category=payload.category,
+        source_label=payload.source_label,
+        related_entity_type=payload.related_entity_type,
+        related_entity_id=payload.related_entity_id,
+        limit=payload.limit,
+        sort=payload.sort,
+    )
+    items = [serialize_managed_download(row) for row in rows]
+    return ToolExecutionResult(
+        tool_name="listDownloads",
+        title="Managed downloads",
+        description=f"Found {len(items)} files in the downloads shelf.",
+        status="completed",
+        route="/downloads",
+        result_payload={"items": items},
+    )
+
+
+def _handle_search_downloads(db: Session, payload: SearchDownloadsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    rows = search_managed_downloads(
+        db,
+        query=payload.query,
+        team_id=context.get("team_id"),
+        user_id=context.get("user_id"),
+        category=payload.category,
+        source_label=payload.source_label,
+        limit=payload.limit,
+    )
+    items = [serialize_managed_download(row) for row in rows]
+    return ToolExecutionResult(
+        tool_name="searchDownloads",
+        title="Download search results",
+        description=f"Found {len(items)} files matching '{payload.query}'.",
+        status="completed",
+        route="/downloads",
+        result_payload={"items": items, "query": payload.query},
+    )
+
+
+def _handle_get_latest_download(db: Session, payload: GetLatestDownloadToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    download = get_latest_managed_download(
+        db,
+        team_id=context.get("team_id"),
+        user_id=context.get("user_id"),
+        category=payload.category,
+        source_label=payload.source_label,
+        related_entity_type=payload.related_entity_type,
+        related_entity_id=payload.related_entity_id,
+    )
+    if download is None and (payload.related_entity_type or payload.related_entity_id is not None):
+        download = get_latest_managed_download(
+            db,
+            team_id=context.get("team_id"),
+            user_id=context.get("user_id"),
+            category=payload.category,
+            source_label=payload.source_label,
+        )
+    if download is None:
+        return ToolExecutionResult(
+            tool_name="getLatestDownload",
+            title="No download found",
+            description="There are no matching files in the downloads shelf yet.",
+            status="failed",
+            route="/downloads",
+        )
+    item = serialize_managed_download(download)
+    return ToolExecutionResult(
+        tool_name="getLatestDownload",
+        title="Latest download found",
+        description=f"Resolved the latest file: {download.filename}.",
+        status="completed",
+        route=_downloads_route(download.id),
+        entity_type="download",
+        entity_id=download.id,
+        result_payload=item,
+    )
+
+
+def _handle_get_download_metadata(db: Session, payload: GetDownloadMetadataToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    download = get_managed_download(db, payload.download_id, team_id=context.get("team_id"), user_id=context.get("user_id"))
+    if download is None:
+        return ToolExecutionResult(
+            tool_name="getDownloadMetadata",
+            title="Download not found",
+            description="The requested file could not be found.",
+            status="failed",
+            route="/downloads",
+        )
+    item = serialize_managed_download(download)
+    return ToolExecutionResult(
+        tool_name="getDownloadMetadata",
+        title=f"File ready: {download.filename}",
+        description=f"Retrieved metadata for {download.filename}.",
+        status="completed",
+        route=_downloads_route(download.id),
+        entity_type="download",
+        entity_id=download.id,
+        result_payload=item,
+    )
+
+
+def _resolve_download_for_attachment(db: Session, payload: AttachDownloadToEmailToolInput, context: dict[str, Any]):
+    if payload.download_id:
+        return get_managed_download(db, payload.download_id, team_id=context.get("team_id"), user_id=context.get("user_id"))
+    if payload.query:
+        matches = search_managed_downloads(
+            db,
+            query=payload.query,
+            team_id=context.get("team_id"),
+            user_id=context.get("user_id"),
+            category=payload.category,
+            source_label=payload.source_label,
+            limit=1,
+        )
+        return matches[0] if matches else None
+    download = get_latest_managed_download(
+        db,
+        team_id=context.get("team_id"),
+        user_id=context.get("user_id"),
+        category=payload.category,
+        source_label=payload.source_label,
+        related_entity_type=context.get("entity_type"),
+        related_entity_id=context.get("entity_id"),
+    )
+    if download is None:
+        download = get_latest_managed_download(
+            db,
+            team_id=context.get("team_id"),
+            user_id=context.get("user_id"),
+            category=payload.category,
+            source_label=payload.source_label,
+        )
+    return download
+
+
+def _handle_attach_download_to_email(db: Session, payload: AttachDownloadToEmailToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    download = _resolve_download_for_attachment(db, payload, context)
+    if download is None:
+        return ToolExecutionResult(
+            tool_name="attachDownloadToEmail",
+            title="No matching file found",
+            description="I could not find a managed download that matches that request.",
+            status="failed",
+            route="/downloads",
+        )
+    draft_id = payload.draft_id
+    if not draft_id:
+        draft = save_email_draft(
+            db,
+            draft_id=None,
+            user_id=context.get("user_id"),
+            team_id=context.get("team_id"),
+            to_email=payload.to_email,
+            subject=payload.subject or f"Sharing {download.filename}",
+            body=payload.body or "Attached is the requested file from the downloads shelf.",
+            tone="professional and warm",
+            related_entity_type=context.get("entity_type"),
+            related_entity_id=context.get("entity_id"),
+        )
+        draft_id = str(draft["id"])
+    draft, managed_download = attach_download_to_draft(
+        db,
+        draft_id=draft_id,
+        download_id=download.id,
+        team_id=context.get("team_id"),
+        user_id=context.get("user_id"),
+    )
+    item = serialize_managed_download(managed_download)
+    return ToolExecutionResult(
+        tool_name="attachDownloadToEmail",
+        title="File attached to email draft",
+        description=f"Attached {managed_download.filename} to your draft email.",
+        status="completed",
+        route=_mail_route(draft.id),
+        entity_type="email_draft",
+        entity_id=draft.id,
+        result_payload={
+            "draft_id": draft.id,
+            "download": item,
+            "workflow": {"type": "mail.draft", "draft_id": draft.id},
+        },
+    )
+
+
 TOOLS: dict[str, ToolDefinition] = {
+    "getDocumentContent": ToolDefinition("getDocumentContent", GetDocumentContentToolInput, _handle_get_document_content, False),
+    "listDownloads": ToolDefinition("listDownloads", ListDownloadsToolInput, _handle_list_downloads, False),
+    "searchDownloads": ToolDefinition("searchDownloads", SearchDownloadsToolInput, _handle_search_downloads, False),
+    "getLatestDownload": ToolDefinition("getLatestDownload", GetLatestDownloadToolInput, _handle_get_latest_download, False),
+    "getDownloadMetadata": ToolDefinition("getDownloadMetadata", GetDownloadMetadataToolInput, _handle_get_download_metadata, False),
+    "attachDownloadToEmail": ToolDefinition("attachDownloadToEmail", AttachDownloadToEmailToolInput, _handle_attach_download_to_email, False),
     "createListing": ToolDefinition("createListing", CreateListingToolInput, _handle_create_listing, False),
     "navigateToRoute": ToolDefinition("navigateToRoute", NavigationToolInput, _handle_navigate, False),
     "listTasks": ToolDefinition("listTasks", ListTasksToolInput, _handle_list_tasks, False),
@@ -1608,7 +2066,7 @@ TOOLS: dict[str, ToolDefinition] = {
     "searchCRMIntelligence": ToolDefinition("searchCRMIntelligence", SearchCRMIntelligenceToolInput, _handle_search_crm_intelligence, False),
     "searchLeadNotes": ToolDefinition("searchLeadNotes", SearchLeadNotesToolInput, _handle_search_lead_notes, False),
     "searchProperties": ToolDefinition("searchProperties", SearchPropertiesToolInput, _handle_search_properties, False),
-    "calculateMortgageScenario": ToolDefinition("calculateMortgageScenario", MortgageScenarioToolInput, _handle_calculate_mortgage, False),
+    "calculateMortgageScenario": ToolDefinition("calculateMortgageScenario", MortgageScenarioBatchToolInput, _handle_calculate_mortgage, False),
     "calculateAffordability": ToolDefinition("calculateAffordability", AffordabilityToolInput, _handle_calculate_affordability, False),
     "calculateLtv": ToolDefinition("calculateLtv", LtvToolInput, _handle_calculate_ltv, False),
     "estimateClosingCosts": ToolDefinition("estimateClosingCosts", ClosingCostToolInput, _handle_estimate_closing_costs, False),
@@ -1755,6 +2213,12 @@ def tool_manifest() -> list[dict[str, Any]]:
         "createProposalSpreadsheet": "Create an Excel-compatible proposal sheet and attach it to an email draft.",
         "sendProposalEmail": "Send a proposal email with the finance comparison sheet attached after confirmation.",
         "getDailyIntelligenceBrief": "Fetch the user's daily intelligence brief, including priority actions and queue counts.",
+        "getDocumentContent": "Fetch the full text content or specific pages from an uploaded PDF or document using its document_id.",
+        "listDownloads": "List recent files from the managed downloads shelf.",
+        "searchDownloads": "Search managed downloads by filename, category, or source.",
+        "getLatestDownload": "Resolve the newest managed file, optionally filtered by category, source, or related entity.",
+        "getDownloadMetadata": "Fetch metadata for a managed download by id.",
+        "attachDownloadToEmail": "Attach a managed download to an existing or new email draft without exposing raw storage paths.",
     }
     return [
         {

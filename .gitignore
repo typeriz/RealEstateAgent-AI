@@ -32,6 +32,8 @@ frontend/dev-server.out.log
 frontend/dev-server.log
 frontend/frontend-dev.err
 frontend/frontend-dev.log
+backend/downloads/
+backend/venv_win/
 
 # Local/Temp
 *.db*

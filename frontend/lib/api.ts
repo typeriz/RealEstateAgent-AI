@@ -71,6 +71,60 @@ export async function tryFetchJson<T>(path: string, init?: RequestInit): Promise
   }
 }
 
+function resolveApiUrl(path: string): string {
+  if (path.startsWith('http://') || path.startsWith('https://')) {
+    return path;
+  }
+  if (path.startsWith('/api/')) {
+    return `${getApiBaseUrl().replace(/\/api$/, '')}${path}`;
+  }
+  return `${getApiBaseUrl()}${path}`;
+}
+
+export async function fetchBlob(path: string, init?: RequestInit): Promise<Blob> {
+  const token = typeof window !== 'undefined' ? window.localStorage.getItem('reauth-token') : null;
+  const response = await fetch(resolveApiUrl(path), {
+    cache: 'no-store',
+    ...init,
+    headers: {
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers || {}),
+    },
+  });
+
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(text || `Request failed with ${response.status}`);
+  }
+
+  return response.blob();
+}
+
+export async function openBlobFile(path: string, fileName: string) {
+  const blob = await fetchBlob(path);
+  const blobUrl = window.URL.createObjectURL(blob);
+  const opened = window.open(blobUrl, '_blank', 'noopener,noreferrer');
+  if (!opened) {
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.target = '_blank';
+    link.rel = 'noreferrer';
+    link.click();
+  }
+  window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60_000);
+  return fileName;
+}
+
+export async function downloadBlobFile(path: string, fileName: string) {
+  const blob = await fetchBlob(path);
+  const blobUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = blobUrl;
+  link.download = fileName;
+  link.click();
+  window.setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60_000);
+}
+
 export async function streamJsonEvents(
   path: string,
   body: unknown,

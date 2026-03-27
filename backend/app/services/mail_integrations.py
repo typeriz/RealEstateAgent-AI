@@ -21,6 +21,7 @@ from app.models.assistant_email_draft import AssistantEmailDraft
 from app.models.lead import Lead
 from app.models.integration_connection import IntegrationConnection
 from app.services.finance_workspace import get_proposal_sheet, list_proposal_sheets_for_draft, serialize_proposal_sheet
+from app.services.downloads import attach_download_to_draft, build_email_attachment_payload, list_draft_downloads, serialize_managed_download
 from app.services.lead_conversion import build_conversion_snapshot, persist_conversion_snapshot
 
 ProviderName = Literal["gmail", "outlook"]
@@ -354,6 +355,7 @@ def _serialize_draft(draft: AssistantEmailDraft) -> dict[str, Any]:
         "related_entity_type": draft.related_entity_type,
         "related_entity_id": draft.related_entity_id,
         "proposal_sheets": [serialize_proposal_sheet(item) for item in list_proposal_sheets_for_draft(session, draft.id)] if session else [],
+        "download_attachments": [serialize_managed_download(item) for item in list_draft_downloads(session, draft.id)] if session else [],
         "created_at": _iso(draft.created_at),
         "updated_at": _iso(draft.updated_at),
     }
@@ -427,15 +429,25 @@ def save_email_draft(
 
 def _build_mail_attachments(db: Session, draft_id: str) -> list[dict[str, str]]:
     attachments: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
     for proposal in list_proposal_sheets_for_draft(db, draft_id):
         content_type = "application/vnd.ms-excel" if proposal.file_name.lower().endswith(".xls") else "text/csv"
-        attachments.append(
-            {
-                "file_name": proposal.file_name,
-                "content_type": content_type,
-                "content_bytes_b64": base64.b64encode((proposal.csv_content or "").encode("utf-8")).decode("utf-8"),
-            }
-        )
+        key = (proposal.file_name, content_type)
+        if key not in seen:
+            seen.add(key)
+            attachments.append(
+                {
+                    "file_name": proposal.file_name,
+                    "content_type": content_type,
+                    "content_bytes_b64": base64.b64encode((proposal.csv_content or "").encode("utf-8")).decode("utf-8"),
+                }
+            )
+    for download in list_draft_downloads(db, draft_id):
+        key = (download.filename, download.mime_type)
+        if key in seen:
+            continue
+        seen.add(key)
+        attachments.append(build_email_attachment_payload(download))
     return attachments
 
 

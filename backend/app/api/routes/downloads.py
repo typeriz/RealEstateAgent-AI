@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+from typing import Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import Response
+from sqlalchemy.orm import Session
+
+from app.core.auth import require_current_user
+from app.core.database import get_db
+from app.schemas.downloads import (
+    AttachDownloadRequest,
+    DeleteDownloadResponse,
+    ManagedDownloadListResponse,
+    ManagedDownloadResponse,
+)
+from app.schemas.integrations import MailDraftResponse
+from app.services.downloads import (
+    attach_download_to_draft,
+    delete_managed_download,
+    get_managed_download,
+    list_managed_downloads,
+    read_download_bytes,
+    serialize_managed_download,
+)
+from app.services.mail_integrations import save_email_draft, serialize_email_draft
+
+router = APIRouter(prefix="/downloads", tags=["downloads"])
+
+
+@router.get("", response_model=ManagedDownloadListResponse)
+def get_downloads(
+    q: str | None = Query(default=None),
+    category: str | None = Query(default=None),
+    source: str | None = Query(default=None),
+    related_entity_type: str | None = Query(default=None),
+    related_entity_id: int | None = Query(default=None),
+    sort: Literal["newest", "oldest"] = Query(default="newest"),
+    limit: int = Query(default=40, ge=1, le=100),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+) -> ManagedDownloadListResponse:
+    rows = list_managed_downloads(
+        db,
+        team_id=current_user.team_id,
+        user_id=current_user.id,
+        search=q,
+        category=category,
+        source_label=source,
+        related_entity_type=related_entity_type,
+        related_entity_id=related_entity_id,
+        sort=sort,
+        limit=limit,
+    )
+    return ManagedDownloadListResponse(items=[ManagedDownloadResponse(**serialize_managed_download(row)) for row in rows])
+
+
+@router.get("/{download_id}", response_model=ManagedDownloadResponse)
+def get_download_metadata(download_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)) -> ManagedDownloadResponse:
+    row = get_managed_download(db, download_id, team_id=current_user.team_id, user_id=current_user.id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Download not found")
+    return ManagedDownloadResponse(**serialize_managed_download(row))
+
+
+@router.get("/{download_id}/file")
+def get_download_file(
+    download_id: str,
+    disposition: Literal["inline", "attachment"] = Query(default="attachment"),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    row = get_managed_download(db, download_id, team_id=current_user.team_id, user_id=current_user.id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Download not found")
+    file_bytes = read_download_bytes(row)
+    return Response(
+        content=file_bytes,
+        media_type=row.mime_type or "application/octet-stream",
+        headers={"Content-Disposition": f'{disposition}; filename="{row.filename}"'},
+    )
+
+
+@router.post("/{download_id}/attach", response_model=MailDraftResponse)
+def attach_download_route(
+    download_id: str,
+    request: AttachDownloadRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    draft_id = request.draft_id
+    if not draft_id:
+        draft = save_email_draft(
+            db,
+            draft_id=None,
+            user_id=current_user.id,
+            team_id=current_user.team_id,
+            to_email=request.to_email,
+            subject=request.subject or "Files from RealEstateAgent AI",
+            body=request.body or "Attached is the requested file.",
+            tone="professional and warm",
+        )
+        draft_id = draft["id"]
+    draft, _ = attach_download_to_draft(
+        db,
+        draft_id=draft_id,
+        download_id=download_id,
+        team_id=current_user.team_id,
+        user_id=current_user.id,
+    )
+    return MailDraftResponse(**serialize_email_draft(draft))
+
+
+@router.delete("/{download_id}", response_model=DeleteDownloadResponse)
+def delete_download_route(download_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)) -> DeleteDownloadResponse:
+    row = get_managed_download(db, download_id, team_id=current_user.team_id, user_id=current_user.id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Download not found")
+    delete_managed_download(db, row)
+    return DeleteDownloadResponse(ok=True, deleted_id=download_id)

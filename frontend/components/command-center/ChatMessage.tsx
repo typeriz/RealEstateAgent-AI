@@ -227,35 +227,87 @@ function attachmentCard(attachment: AssistantAttachment, onAttachmentPrompt?: (p
   );
 }
 
-function financeMetrics(action: AssistantActionCard) {
-  const payload = action.result_payload || {};
-  const formatCurrency = (value: unknown) => {
-    const amount = Number(value);
-    return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Number.isFinite(amount) ? amount : 0);
-  };
-  const formatPercent = (value: unknown, digits = 1) => `${(Number(value) || 0).toFixed(digits)}%`;
+type MortgageScenarioView = {
+  label: string;
+  scenario_type: 'fixed' | 'arm';
+  annual_rate_percent?: number;
+  term_years?: number;
+  loan_amount?: number;
+  down_payment_percent?: number;
+  total_monthly_payment?: number;
+  principal_and_interest?: number;
+  taxes_and_insurance?: number;
+  monthly_hoa?: number;
+  monthly_pmi?: number;
+  arm_note?: string;
+};
 
-  if (action.tool_name === 'calculateMortgageScenario') {
+function formatCurrency(value: unknown) {
+  const amount = Number(value);
+  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Number.isFinite(amount) ? amount : 0);
+}
+
+function formatPercent(value: unknown, digits = 1) {
+  const amount = Number(value);
+  return `${(Number.isFinite(amount) ? amount : 0).toFixed(digits)}%`;
+}
+
+function mortgageScenariosFromPayload(payload: Record<string, any>): MortgageScenarioView[] {
+  if (Array.isArray(payload.scenarios)) {
+    return payload.scenarios
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => ({
+        label: String(item.label || 'Mortgage scenario'),
+        scenario_type: item.scenario_type === 'arm' ? 'arm' : 'fixed',
+        annual_rate_percent: Number(item.annual_rate_percent),
+        term_years: Number(item.term_years),
+        loan_amount: Number(item.loan_amount),
+        down_payment_percent: Number(item.down_payment_percent),
+        total_monthly_payment: Number(item.total_monthly_payment),
+        principal_and_interest: Number(item.principal_and_interest),
+        taxes_and_insurance: Number(item.taxes_and_insurance),
+        monthly_hoa: Number(item.monthly_hoa),
+        monthly_pmi: Number(item.monthly_pmi),
+        arm_note: typeof item.arm_note === 'string' ? item.arm_note : undefined,
+      }));
+  }
+  if (typeof payload.loan_amount === 'number' || typeof payload.total_monthly_payment === 'number') {
     return [
-      { label: 'Total Payment', value: formatCurrency(payload.total_monthly_payment) },
-      { label: 'Loan Amount', value: formatCurrency(payload.loan_amount) },
-      { label: 'Down %', value: formatPercent(payload.down_payment_percent) },
+      {
+        label: String(payload.scenario_label || `${payload.term_years || 30}-Year Fixed`),
+        scenario_type: payload.scenario_type === 'arm' ? 'arm' : 'fixed',
+        annual_rate_percent: Number(payload.annual_rate_percent),
+        term_years: Number(payload.term_years),
+        loan_amount: Number(payload.loan_amount),
+        down_payment_percent: Number(payload.down_payment_percent),
+        total_monthly_payment: Number(payload.total_monthly_payment),
+        principal_and_interest: Number(payload.principal_and_interest),
+        taxes_and_insurance: Number(payload.taxes_and_insurance),
+        monthly_hoa: Number(payload.monthly_hoa),
+        monthly_pmi: Number(payload.monthly_pmi),
+        arm_note: typeof payload.arm_note === 'string' ? payload.arm_note : undefined,
+      },
     ];
   }
+  return [];
+}
+
+function financeMetrics(action: AssistantActionCard) {
+  const payload = action.result_payload || {};
   if (action.tool_name === 'calculateAffordability') {
     return [
-      { label: 'Front-End', value: formatPercent(payload.front_end_ratio) },
-      { label: 'Back-End', value: formatPercent(payload.back_end_ratio) },
+      { label: 'Front-End', value: formatPercent(payload.front_end_ratio as number) },
+      { label: 'Back-End', value: formatPercent(payload.back_end_ratio as number) },
     ];
   }
   if (action.tool_name === 'calculateLtv') {
-    return [{ label: 'LTV', value: formatPercent(payload.ltv) }];
+    return [{ label: 'LTV', value: formatPercent(payload.ltv as number) }];
   }
   if (action.tool_name === 'estimateClosingCosts') {
     return [
-      { label: 'Low', value: formatCurrency(payload.low) },
-      { label: 'Mid', value: formatCurrency(payload.mid) },
-      { label: 'High', value: formatCurrency(payload.high) },
+      { label: 'Low', value: formatCurrency(payload.low as number) },
+      { label: 'Mid', value: formatCurrency(payload.mid as number) },
+      { label: 'High', value: formatCurrency(payload.high as number) },
     ];
   }
   return [];
@@ -358,6 +410,53 @@ function ActionCard({ action, onConfirmAction }: { action: AssistantActionCard; 
     );
   }
 
+  if (action.tool_name === 'calculateMortgageScenario') {
+    const scenarios = mortgageScenariosFromPayload(payload as Record<string, any>);
+    return (
+      <div className={`${styles.actionCard} ${styles.actionFinance}`}>
+        <div className={styles.actionRow}>
+          <div className={styles.actionHeading}>
+            <span className={styles.actionFamily}>Finance</span>
+            <strong>{action.title}</strong>
+          </div>
+          <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
+        </div>
+        {action.description ? <div className={styles.actionSummary}>{action.description}</div> : null}
+        {scenarios.length ? (
+          <div className={styles.mortgageScenarioList}>
+            {scenarios.map((scenario, index) => (
+              <div key={`${scenario.label}-${index}`} className={styles.mortgageScenarioCard}>
+                <div className={styles.mortgageScenarioHeader}>
+                  <strong>{scenario.label}</strong>
+                  <span className={styles.inlineMetaChip}>{scenario.scenario_type === 'arm' ? 'ARM' : 'Fixed'}</span>
+                </div>
+                <div className={styles.mortgageScenarioGrid}>
+                  <div><span>Rate</span><strong>{formatPercent(scenario.annual_rate_percent, 3)}</strong></div>
+                  <div><span>Loan Amount</span><strong>{formatCurrency(scenario.loan_amount)}</strong></div>
+                  <div><span>Down %</span><strong>{formatPercent(scenario.down_payment_percent)}</strong></div>
+                  <div><span>Total Monthly</span><strong>{formatCurrency(scenario.total_monthly_payment)}</strong></div>
+                  <div><span>P + I</span><strong>{formatCurrency(scenario.principal_and_interest)}</strong></div>
+                  <div><span>Taxes/Ins</span><strong>{formatCurrency(scenario.taxes_and_insurance)}</strong></div>
+                  <div><span>HOA</span><strong>{formatCurrency(scenario.monthly_hoa)}</strong></div>
+                </div>
+                {scenario.scenario_type === 'arm' ? (
+                  <div className={styles.mortgageScenarioNote}>{scenario.arm_note || 'Initial payment shown. Payment may adjust later.'}</div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        <div className={styles.actionButtons}>
+          {action.route ? (
+            <button type="button" className={styles.secondaryButton} onClick={handleOpen}>
+              {openLabel(action)}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   // Fallback to generic card
   const metrics = financeMetrics(action);
   const family = actionFamily(action);
@@ -411,6 +510,24 @@ function ActionCard({ action, onConfirmAction }: { action: AssistantActionCard; 
 export default function ChatMessage({ message, onConfirmAction, onAttachmentPrompt }: Props) {
   const roleClass = message.role === 'user' ? styles.messageUser : message.role === 'system' ? styles.messageSystem : styles.messageAssistant;
   const roleLabel = message.role === 'user' ? 'You' : message.role === 'system' ? 'System' : 'Ziza';
+  const mortgageActions = message.actions.filter((action) => action.tool_name === 'calculateMortgageScenario' && action.status === 'completed');
+  const comparisonAction = mortgageActions.length > 1 ? ({
+    ...mortgageActions[0],
+    id: `comparison-${mortgageActions.map((action) => action.id).join('-')}`,
+    title: 'Mortgage scenarios compared',
+    description: `Compared ${mortgageActions.length} mortgage scenarios.`,
+    result_payload: {
+      ...mortgageActions[0].result_payload,
+      type: 'finance_scenarios',
+      scenarios: mortgageActions.flatMap((action) => mortgageScenariosFromPayload((action.result_payload || {}) as Record<string, any>)),
+    },
+  } as AssistantActionCard) : null;
+  const actionsForRender = comparisonAction
+    ? [
+        comparisonAction,
+        ...message.actions.filter((action) => !(action.tool_name === 'calculateMortgageScenario' && action.status === 'completed')),
+      ]
+    : message.actions;
 
   return (
     <article className={`${styles.message} ${roleClass}`}>
@@ -433,7 +550,7 @@ export default function ChatMessage({ message, onConfirmAction, onAttachmentProm
         ) : null}
         {message.actions.length ? (
           <div className={styles.actionList}>
-            {message.actions.map((action) => (
+            {actionsForRender.map((action) => (
               <ActionCard key={action.id} action={action} onConfirmAction={onConfirmAction} />
             ))}
           </div>

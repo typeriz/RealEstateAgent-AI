@@ -1,6 +1,6 @@
-'use client';
+﻿'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { setManyThreadLabels, setThreadLabel, type CommandCenterThreadLabel } from '@/lib/commandCenterThreads';
 import type { AssistantSessionSummary } from '@/types/dashboard';
@@ -56,6 +56,7 @@ export default function ThreadList({
   const [query, setQuery] = useState('');
   const [folder, setFolder] = useState<ThreadFolder>('all');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
 
   const filteredSessions = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -93,6 +94,20 @@ export default function ThreadList({
     }
     setSelectedIds([]);
   }
+
+  useEffect(() => {
+    if (!menuOpenId) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest(`[data-thread-root="${menuOpenId}"]`)) {
+        return;
+      }
+      setMenuOpenId(null);
+      setEditingId(null);
+    };
+    document.addEventListener('pointerdown', handlePointerDown);
+    return () => document.removeEventListener('pointerdown', handlePointerDown);
+  }, [menuOpenId]);
 
   return (
     <aside className={`${styles.panel} ${styles.sidebar} ${open ? styles.sidebarOpen : ''}`}>
@@ -140,24 +155,33 @@ export default function ThreadList({
           <div
             key={session.id}
             className={`${styles.threadButton} ${activeSessionId === session.id ? styles.threadButtonActive : ''}`}
-            onClick={() => onOpen(session.id)}
+            data-thread-root={session.id}
+            onClick={() => {
+              if (activeSessionId === session.id) {
+                setMenuOpenId((current) => current === session.id ? null : session.id);
+                return;
+              }
+              setMenuOpenId(null);
+              setEditingId(null);
+              onOpen(session.id);
+            }}
           >
             <div className={styles.threadContent}>
               <div className={styles.threadTopRow}>
-                <span className={styles.threadTitle}>
-                  {editingId === session.id ? (
-                    <input
-                      className={styles.threadInput}
-                      value={draftTitle}
-                      autoFocus
-                      onChange={(event) => setDraftTitle(event.target.value)}
-                      onClick={(event) => event.stopPropagation()}
-                    />
-                  ) : (
-                    session.title || 'Untitled chat'
-                  )}
-                </span>
+                <span className={styles.threadTitle}>{session.title || 'Untitled chat'}</span>
                 <span className={styles.threadMeta}>{formatSessionMeta(session)}</span>
+                <button
+                  type="button"
+                  className={styles.threadUtilityButton}
+                  aria-label={`Thread options for ${session.title || 'Untitled chat'}`}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    setEditingId(null);
+                    setMenuOpenId((current) => current === session.id ? null : session.id);
+                  }}
+                >
+                  ...
+                </button>
               </div>
               
               <div className={styles.threadSelectionRow} onClick={(e) => e.stopPropagation()}>
@@ -188,40 +212,54 @@ export default function ThreadList({
                 {session.summary || session.route || 'Command Center conversation'}
               </div>
 
-              <div className={styles.threadActions} onClick={(e) => e.stopPropagation()}>
-                {editingId === session.id ? (
-                  <>
-                    <button
-                      type="button"
-                      className={styles.threadAction}
-                      onClick={async () => {
-                        await onRename(session.id, draftTitle.trim() || 'Untitled chat');
-                        setEditingId(null);
-                      }}
-                    >
-                      Save
-                    </button>
-                    <button type="button" className={styles.threadAction} onClick={() => setEditingId(null)}>Cancel</button>
-                  </>
-                ) : (
-                  <>
-                    <button type="button" className={styles.threadAction} onClick={() => onTogglePinned(session.id)}>
-                      {pinnedIds.includes(session.id) ? 'Unpin' : 'Pin'}
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.threadAction}
-                      onClick={() => {
-                        setEditingId(session.id);
-                        setDraftTitle(session.title || '');
-                      }}
-                    >
-                      Rename
-                    </button>
-                    <button type="button" className={styles.threadActionDanger} onClick={() => onDelete(session.id)}>Delete</button>
-                  </>
-                )}
-              </div>
+              {menuOpenId === session.id ? (
+                <div className={styles.threadMenuBubble} onClick={(event) => event.stopPropagation()}>
+                  {editingId === session.id ? (
+                    <>
+                      <input
+                        className={styles.threadMenuInput}
+                        value={draftTitle}
+                        autoFocus
+                        onChange={(event) => setDraftTitle(event.target.value)}
+                      />
+                      <div className={styles.threadMenuActions}>
+                        <button
+                          type="button"
+                          className={styles.threadAction}
+                          onClick={async () => {
+                            await onRename(session.id, draftTitle.trim() || 'Untitled chat');
+                            setEditingId(null);
+                            setMenuOpenId(null);
+                          }}
+                        >
+                          Save
+                        </button>
+                        <button type="button" className={styles.threadAction} onClick={() => setEditingId(null)}>Cancel</button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className={styles.threadMenuMeta}>Updated {formatSessionMeta(session)}</div>
+                      <div className={styles.threadMenuActions}>
+                        <button type="button" className={styles.threadAction} onClick={() => onTogglePinned(session.id)}>
+                          {pinnedIds.includes(session.id) ? 'Unpin' : 'Pin'}
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.threadAction}
+                          onClick={() => {
+                            setEditingId(session.id);
+                            setDraftTitle(session.title || '');
+                          }}
+                        >
+                          Rename
+                        </button>
+                        <button type="button" className={styles.threadActionDanger} onClick={() => onDelete(session.id)}>Delete</button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : null}
             </div>
           </div>
         )) : (
@@ -236,3 +274,4 @@ export default function ThreadList({
     </aside>
   );
 }
+

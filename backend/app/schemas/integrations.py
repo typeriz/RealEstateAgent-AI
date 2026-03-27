@@ -61,6 +61,7 @@ class MailDraftResponse(BaseModel):
     related_entity_type: str | None = None
     related_entity_id: int | None = None
     proposal_sheets: list[dict[str, str | None]] = Field(default_factory=list)
+    download_attachments: list[dict[str, object]] = Field(default_factory=list)
     created_at: str | None = None
     updated_at: str | None = None
 

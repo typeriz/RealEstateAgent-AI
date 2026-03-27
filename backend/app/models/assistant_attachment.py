@@ -13,6 +13,7 @@ class AssistantAttachment(Base):
     session_id = Column(String(64), ForeignKey("assistant_sessions.id"), nullable=False, index=True)
     message_id = Column(String(64), ForeignKey("assistant_messages.id"), nullable=True, index=True)
     user_id = Column(Integer, nullable=True, index=True)
+    document_id = Column(String(64), ForeignKey("documents.id"), nullable=True, index=True)
     original_filename = Column(String(255), nullable=False)
     stored_filename = Column(String(255), nullable=False, unique=True, index=True)
     file_kind = Column(String(32), nullable=False)

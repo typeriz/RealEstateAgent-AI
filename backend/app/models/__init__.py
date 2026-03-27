@@ -15,6 +15,7 @@ from .assistant_action import AssistantAction
 from .assistant_preference import AssistantPreference
 from .assistant_calendar_event import AssistantCalendarEvent
 from .assistant_email_draft import AssistantEmailDraft
+from .assistant_email_draft_attachment import AssistantEmailDraftAttachment
 from .assistant_proposal_sheet import AssistantProposalSheet
 from .lead_sequence_template import LeadSequenceTemplate
 from .team import Team
@@ -26,6 +27,8 @@ from .audit_log_entry import AuditLogEntry
 from .billing_customer import BillingCustomer
 from .subscription import Subscription
 from .usage_record import UsageRecord
+from .document import Document
+from .managed_download import ManagedDownload
 
 __all__ = [
     "Base",
@@ -45,6 +48,7 @@ __all__ = [
     "AssistantPreference",
     "AssistantCalendarEvent",
     "AssistantEmailDraft",
+    "AssistantEmailDraftAttachment",
     "AssistantProposalSheet",
     "LeadSequenceTemplate",
     "Team",
@@ -56,4 +60,6 @@ __all__ = [
     "BillingCustomer",
     "Subscription",
     "UsageRecord",
+    "Document",
+    "ManagedDownload",
 ]

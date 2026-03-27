@@ -30,6 +30,7 @@ from app.schemas.integrations import (
     SmsSendResponse,
 )
 from app.services.finance_workspace import create_proposal_sheet, link_proposal_sheet_to_draft
+from app.services.downloads import attach_download_to_draft
 from app.services.mail_integrations import (
     build_authorize_url,
     create_calendar_event,
@@ -162,7 +163,7 @@ def send_mail_draft(draft_id: str, provider: ProviderName | None = Query(default
 
 
 @router.post("/mail/proposals", response_model=ProposalCreateResponse)
-def create_mail_proposal(request: ProposalCreateRequest, db: Session = Depends(get_db)):
+def create_mail_proposal(request: ProposalCreateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     proposal = create_proposal_sheet(
         db,
         title=request.title,
@@ -185,12 +186,16 @@ def create_mail_proposal(request: ProposalCreateRequest, db: Session = Depends(g
         current_rate_percent=request.current_rate_percent,
         current_term_years=request.current_term_years,
         current_monthly_payment=request.current_monthly_payment,
+        user_id=current_user.id,
+        team_id=current_user.team_id,
     )
     draft_id: str | None = None
     if request.to_email:
         draft = save_email_draft(
             db,
             draft_id=None,
+            user_id=current_user.id,
+            team_id=current_user.team_id,
             to_email=request.to_email,
             subject=f"{request.title} proposal",
             body=(
@@ -202,6 +207,14 @@ def create_mail_proposal(request: ProposalCreateRequest, db: Session = Depends(g
         )
         draft_id = draft["id"]
         link_proposal_sheet_to_draft(db, proposal.proposal_id, draft_id)
+        if proposal.pdf_download_id:
+            attach_download_to_draft(
+                db,
+                draft_id=draft_id,
+                download_id=proposal.pdf_download_id,
+                team_id=current_user.team_id,
+                user_id=current_user.id,
+            )
     return ProposalCreateResponse(
         proposal_id=proposal.proposal_id,
         file_name=proposal.file_name,
