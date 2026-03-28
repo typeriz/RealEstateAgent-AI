@@ -242,6 +242,37 @@ type MortgageScenarioView = {
   arm_note?: string;
 };
 
+type KnowledgeBaseSearchItemView = {
+  id: string;
+  score?: number;
+  term_coverage?: number;
+  topic: string;
+  subtopic: string;
+  question: string;
+  answer: string;
+  practical_note?: string;
+  snippet?: string;
+  match_reasons: string[];
+  tags: string[];
+};
+
+type KnowledgeBaseSourceView = {
+  title: string;
+  url: string;
+  domain: string;
+  snippet?: string;
+};
+
+type KnowledgeBaseSearchPayload = {
+  type: 'knowledge_base_search';
+  query?: string;
+  answer?: string;
+  items: KnowledgeBaseSearchItemView[];
+  sources: KnowledgeBaseSourceView[];
+  fallback_mode?: 'kb' | 'hybrid' | 'web';
+  no_results?: boolean;
+};
+
 type DocumentComparisonCoverageView = {
   concept: string;
   topic: string;
@@ -537,6 +568,46 @@ function comparisonStatusClass(status: DocumentComparisonCoverageView['status'])
   return styles.comparisonStatusMissing;
 }
 
+function knowledgeBaseSearchPayload(payload: Record<string, any>): KnowledgeBaseSearchPayload | null {
+  if (payload.type !== 'knowledge_base_search') return null;
+  return {
+    type: 'knowledge_base_search',
+    query: typeof payload.query === 'string' ? payload.query : undefined,
+    answer: typeof payload.answer === 'string' ? payload.answer : undefined,
+    items: Array.isArray(payload.items)
+      ? payload.items
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            id: String(item.id || ''),
+            score: typeof item.score === 'number' ? item.score : undefined,
+            term_coverage: typeof item.term_coverage === 'number' ? item.term_coverage : undefined,
+            topic: String(item.topic || 'Knowledge Base'),
+            subtopic: String(item.subtopic || 'Match'),
+            question: String(item.question || ''),
+            answer: String(item.answer || item.snippet || ''),
+            practical_note: typeof item.practical_note === 'string' ? item.practical_note : undefined,
+            snippet: typeof item.snippet === 'string' ? item.snippet : undefined,
+            match_reasons: Array.isArray(item.match_reasons) ? item.match_reasons.map((reason) => String(reason)) : [],
+            tags: Array.isArray(item.tags) ? item.tags.map((tag) => String(tag)) : [],
+          }))
+          .filter((item) => item.answer)
+      : [],
+    sources: Array.isArray(payload.sources)
+      ? payload.sources
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            title: String(item.title || 'Web source'),
+            url: String(item.url || ''),
+            domain: String(item.domain || ''),
+            snippet: typeof item.snippet === 'string' ? item.snippet : undefined,
+          }))
+          .filter((item) => item.url)
+      : [],
+    fallback_mode: payload.fallback_mode === 'hybrid' || payload.fallback_mode === 'web' ? payload.fallback_mode : 'kb',
+    no_results: payload.no_results === true,
+  };
+}
+
 function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: AssistantActionCard; onConfirmAction?: (action: AssistantActionCard) => void; onAttachmentPrompt?: (prompt: string) => void }) {
   const router = useRouter();
   const payload = action.result_payload || {};
@@ -677,6 +748,81 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
             </button>
           ) : null}
         </div>
+      </div>
+    );
+  }
+
+  const knowledgeBaseSearch = knowledgeBaseSearchPayload(payload as Record<string, any>);
+  if (action.tool_name === 'searchCaliforniaRealEstateKnowledgeBase' || knowledgeBaseSearch) {
+    const knowledge = knowledgeBaseSearch || {
+      type: 'knowledge_base_search',
+      items: [],
+      no_results: false,
+    } as KnowledgeBaseSearchPayload;
+    const visibleItems = knowledge.items.slice(0, 4);
+    return (
+      <div className={`${styles.actionCard} ${styles.actionDefault}`}>
+        <div className={styles.actionRow}>
+          <div className={styles.actionHeading}>
+            <span className={styles.actionFamily}>Knowledge Base</span>
+            <strong>{action.title}</strong>
+          </div>
+          <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
+        </div>
+        {knowledge.answer ? <div className={styles.messageText}>{knowledge.answer}</div> : null}
+        <div className={styles.comparisonStatusRow}>
+          {knowledge.query ? <span className={styles.inlineMetaChip}>Query: {knowledge.query}</span> : null}
+          {knowledge.fallback_mode === 'hybrid' ? <span className={styles.inlineMetaChip}>KB + web fallback</span> : null}
+          {knowledge.fallback_mode === 'web' ? <span className={styles.inlineMetaChip}>Web fallback used</span> : null}
+          <span className={styles.inlineMetaChip}>
+            {knowledge.no_results ? 'No confident matches' : `${knowledge.items.length} match${knowledge.items.length === 1 ? '' : 'es'}`}
+          </span>
+        </div>
+        {visibleItems.length ? (
+          <div className={styles.comparisonCoverageList}>
+            {visibleItems.map((item) => (
+              <div key={item.id || `${item.topic}-${item.subtopic}`} className={styles.comparisonFinding}>
+                <div className={styles.comparisonFindingHeader}>
+                  <strong>{item.subtopic}</strong>
+                  <span className={styles.inlineMetaChip}>{item.topic}</span>
+                </div>
+                {item.question ? <div className={styles.helperText}>{item.question}</div> : null}
+                <div className={styles.comparisonEvidence}>{item.answer}</div>
+                {item.practical_note ? <div className={styles.helperText}>{item.practical_note}</div> : null}
+                {item.match_reasons.length ? (
+                  <div className={styles.comparisonStatusRow}>
+                    {item.match_reasons.slice(0, 3).map((reason) => (
+                      <span key={reason} className={styles.inlineMetaChip}>{reason}</span>
+                    ))}
+                    {typeof item.term_coverage === 'number' ? (
+                      <span className={styles.inlineMetaChip}>Coverage {Math.round(item.term_coverage * 100)}%</span>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {knowledge.sources.length ? (
+          <div className={styles.comparisonFollowups}>
+            <strong>Web Sources</strong>
+            {knowledge.sources.slice(0, 3).map((source) => (
+              <div key={source.url} className={styles.comparisonFinding}>
+                <div className={styles.comparisonFindingHeader}>
+                  <strong>{source.title}</strong>
+                  <span className={styles.inlineMetaChip}>{source.domain}</span>
+                </div>
+                {source.snippet ? <div className={styles.helperText}>{source.snippet}</div> : null}
+                <a className={styles.knowledgeSourceLink} href={source.url} target="_blank" rel="noreferrer">
+                  Open source
+                </a>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {!visibleItems.length && knowledge.no_results ? (
+          <div className={styles.helperText}>No strong California real estate knowledge-base match was found for this question.</div>
+        ) : null}
       </div>
     );
   }

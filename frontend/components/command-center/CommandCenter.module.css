@@ -567,6 +567,83 @@
   line-height: 1.45;
 }
 
+.comparisonStatusRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.comparisonCoverageList {
+  display: grid;
+  gap: 10px;
+}
+
+.comparisonFinding {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+}
+
+.comparisonFindingHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+
+.comparisonEvidence {
+  color: var(--text-2);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  border: 1px solid var(--border-1);
+}
+
+.knowledgeSourceLink {
+  color: var(--accent-solid);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.knowledgeSourceLink:hover {
+  text-decoration: underline;
+}
+
+.comparisonFollowups {
+  display: grid;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 68%, transparent);
+}
+
+.comparisonStatusFound {
+  border-color: color-mix(in srgb, var(--success) 55%, var(--border-1));
+  color: color-mix(in srgb, var(--success) 85%, white);
+}
+
+.comparisonStatusLikely {
+  border-color: color-mix(in srgb, var(--accent-solid) 55%, var(--border-1));
+  color: color-mix(in srgb, var(--accent-solid) 88%, white);
+}
+
+.comparisonStatusUnclear {
+  border-color: color-mix(in srgb, var(--warning) 55%, var(--border-1));
+  color: color-mix(in srgb, var(--warning) 88%, white);
+}
+
+.comparisonStatusMissing {
+  border-color: color-mix(in srgb, var(--danger) 55%, var(--border-1));
+  color: color-mix(in srgb, var(--danger) 88%, white);
+}
+
 .composerShell {
   position: sticky;
   bottom: 0;

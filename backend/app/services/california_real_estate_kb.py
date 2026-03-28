@@ -82,6 +82,14 @@ class CaliforniaRealEstateKbMatch:
     score: float
     snippet: str
     match_reasons: tuple[str, ...]
+    matched_terms: tuple[str, ...] = ()
+    query_term_count: int = 0
+
+    @property
+    def term_coverage(self) -> float:
+        if self.query_term_count <= 0:
+            return 0.0
+        return len(self.matched_terms) / self.query_term_count
 
 
 def _normalize_text(value: str) -> str:
@@ -272,6 +280,8 @@ def search_ca_real_estate_kb(query: str, top_k: int = 5) -> list[CaliforniaRealE
                 score=round(score, 3),
                 snippet=snippet,
                 match_reasons=reasons,
+                matched_terms=tuple(sorted(set(_tokenize(query)).intersection(_tokenize(entry.question + " " + entry.answer + " " + entry.subtopic + " " + entry.topic + " " + " ".join(entry.tags))))),
+                query_term_count=len(tuple(dict.fromkeys(_tokenize(query)))),
             )
         )
 
@@ -347,6 +357,7 @@ def serialize_ca_real_estate_kb_match(match: CaliforniaRealEstateKbMatch) -> dic
     return {
         "id": match.entry.id,
         "score": match.score,
+        "term_coverage": round(match.term_coverage, 3),
         "topic": match.entry.topic,
         "subtopic": match.entry.subtopic,
         "question": match.entry.question,
@@ -355,4 +366,26 @@ def serialize_ca_real_estate_kb_match(match: CaliforniaRealEstateKbMatch) -> dic
         "tags": list(match.entry.tags),
         "snippet": match.snippet,
         "match_reasons": list(match.match_reasons),
+        "matched_terms": list(match.matched_terms),
     }
+
+
+def kb_match_needs_web_fallback(query: str, matches: list[CaliforniaRealEstateKbMatch]) -> bool:
+    if not matches:
+        return True
+    query_terms = _tokenize(query)
+    if not query_terms:
+        return False
+    top_match = matches[0]
+    high_signal_reason = any(
+        reason in {"question phrase match", "answer phrase match", "subtopic phrase match"}
+        for reason in top_match.match_reasons
+    )
+    if top_match.term_coverage >= 0.55:
+        return False
+    if high_signal_reason and top_match.term_coverage >= 0.35:
+        return False
+    meaningful_terms = [term for term in query_terms if len(term) >= 4]
+    if len(meaningful_terms) >= 4 and top_match.term_coverage < 0.34:
+        return True
+    return top_match.term_coverage < 0.25

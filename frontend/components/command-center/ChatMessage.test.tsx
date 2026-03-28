@@ -26,6 +26,58 @@ function baseMessage(actions: AssistantTranscriptMessage['actions']): AssistantT
 }
 
 describe('ChatMessage mortgage rendering', () => {
+  it('renders grounded knowledge-base answers and matched entries', () => {
+    const message = baseMessage([
+      {
+        id: 'kb1',
+        tool_name: 'searchCaliforniaRealEstateKnowledgeBase',
+        title: 'California Real Estate Knowledge Base',
+        description: 'Found 5 grounded California real estate knowledge matches.',
+        status: 'completed',
+        requires_confirmation: false,
+        result_payload: {
+          type: 'knowledge_base_search',
+          query: 'If a buyer backs out, what happens to the earnest money deposit?',
+          answer: 'An earnest money deposit is not automatically forfeited just because a buyer backs out. What happens usually depends on the contract terms, contingencies, and whether the buyer had a valid contractual basis to cancel.\n\nThis is informational, not legal advice.',
+          fallback_mode: 'hybrid',
+          items: [
+            {
+              id: 'ca_re_0201',
+              term_coverage: 0.72,
+              topic: 'Contracts',
+              subtopic: 'Earnest Money Deposit',
+              question: 'What happens to an earnest money deposit if a buyer cancels a transaction?',
+              answer: 'The outcome depends on the purchase contract, contingency status, and whether the parties agree on release of funds.',
+              practical_note: 'Agents should review contingency timelines and direct clients to the contract terms and escrow instructions.',
+              match_reasons: ['question phrase match', 'matched subtopic'],
+              tags: ['contracts', 'emd', 'contingency'],
+            },
+          ],
+          sources: [
+            {
+              title: 'California purchase contract guidance',
+              url: 'https://example.com/emd',
+              domain: 'example.com',
+              snippet: 'The handling of earnest money usually depends on contingencies, cancellation rights, and escrow release instructions.',
+            },
+          ],
+          no_results: false,
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
+
+    expect(screen.getByText('California Real Estate Knowledge Base')).toBeInTheDocument();
+    expect(screen.getByText(/An earnest money deposit is not automatically forfeited/)).toBeInTheDocument();
+    expect(screen.getByText('Earnest Money Deposit')).toBeInTheDocument();
+    expect(screen.getByText(/What happens to an earnest money deposit if a buyer cancels a transaction/)).toBeInTheDocument();
+    expect(screen.getByText(/The outcome depends on the purchase contract/)).toBeInTheDocument();
+    expect(screen.getByText('KB + web fallback')).toBeInTheDocument();
+    expect(screen.getByText('Web Sources')).toBeInTheDocument();
+    expect(screen.getByText('Open source')).toBeInTheDocument();
+  });
+
   it('renders combined multi-scenario mortgage comparison from multiple actions', () => {
     const message = baseMessage([
       {

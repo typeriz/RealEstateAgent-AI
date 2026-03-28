@@ -67,7 +67,11 @@ from app.services.assistant_orchestrator import (
     build_tool_result_context,
     should_halt_on_step,
 )
-from app.services.california_real_estate_kb import build_grounded_ca_real_estate_answer, search_ca_real_estate_kb
+from app.services.california_real_estate_kb import (
+    build_grounded_ca_real_estate_answer,
+    kb_match_needs_web_fallback,
+    search_ca_real_estate_kb,
+)
 from app.services.document_intelligence import (
     analyze_document_intelligence,
     build_document_intelligence_answer,
@@ -918,16 +922,19 @@ def _is_ca_real_estate_kb_request(message: str) -> bool:
     starters = (
         "what is",
         "what are",
+        "what happens",
         "why is",
         "why are",
         "why does",
         "how does",
         "how do",
+        "if",
         "explain",
         "define",
         "tell me about",
         "can a seller",
         "can a buyer",
+        "can they",
         "when does",
     )
     domain_terms = (
@@ -945,7 +952,15 @@ def _is_ca_real_estate_kb_request(message: str) -> bool:
         "nhd",
         "escrow",
         "title insurance",
+        "title",
         "deed",
+        "deeds",
+        "record",
+        "recorded",
+        "recording",
+        "recordation",
+        "unrecorded",
+        "adverse possession",
         "vesting",
         "grant deed",
         "quitclaim deed",
@@ -981,6 +996,8 @@ def _is_ca_real_estate_kb_request(message: str) -> bool:
     )
 
     asks_for_explanation = normalized.endswith("?") or any(normalized.startswith(item) for item in starters)
+    if any(phrase in normalized for phrase in ("what happens", "can they", "claim the house back", "back out")):
+        asks_for_explanation = True
     if "simpl" in normalized or "plain english" in normalized or "client" in normalized or "exam" in normalized:
         asks_for_explanation = True
 
@@ -1035,6 +1052,25 @@ def _kb_followup_plan_from_history(history: list[AssistantMessageResponse]) -> d
     )
     if informational_action is None:
         return None
+    payload = informational_action.result_payload if isinstance(informational_action.result_payload, dict) else {}
+    reply_candidate = ""
+    if informational_action.tool_name == "searchCaliforniaRealEstateKnowledgeBase":
+        reply_candidate = str(payload.get("answer") or "").strip()
+    elif informational_action.tool_name == "compareDocumentToKnowledgeBase":
+        reply_candidate = str(payload.get("summary") or "").strip()
+    elif informational_action.tool_name == "analyzeDocumentIntelligence":
+        reply_candidate = str(payload.get("summary") or "").strip()
+    elif informational_action.tool_name == "getDealTimeline":
+        summary = payload.get("summary")
+        if isinstance(summary, dict):
+            reply_candidate = str(summary.get("headline") or "").strip()
+    if reply_candidate and reply_candidate not in (latest_message.content or ""):
+        return {
+            "reply": reply_candidate,
+            "suggested_prompts": [],
+            "actions": [],
+            "needs_continuation": False,
+        }
     return {
         "reply": "",
         "suggested_prompts": [],
@@ -1131,7 +1167,10 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
                 "arguments": {"query": message, "top_k": 5},
             }
         )
-        reply = build_grounded_ca_real_estate_answer(message, matches)
+        if kb_match_needs_web_fallback(message, matches):
+            reply = "I’m checking the California real estate knowledge base and current web sources so I can give you a better grounded answer. This is informational, not legal advice."
+        else:
+            reply = build_grounded_ca_real_estate_answer(message, matches)
     elif "show my tasks" in normalized or "tasks for today" in normalized:
         actions.append({"tool_name": "listTasks", "arguments": {"due_today": "today" in normalized}})
         reply = "I pulled the task list so you can review what needs attention next."

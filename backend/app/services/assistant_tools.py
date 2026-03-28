@@ -26,9 +26,11 @@ from app.services.assistant_crm_updates import (
 )
 from app.services.assistant_lead_creation import create_lead_from_assistant_action
 from app.services.california_real_estate_kb import (
-    build_grounded_ca_real_estate_answer,
-    search_ca_real_estate_kb,
     serialize_ca_real_estate_kb_match,
+)
+from app.services.california_real_estate_research import (
+    build_california_real_estate_research_response,
+    serialize_web_research_source,
 )
 from app.services.downloads import (
     attach_download_to_draft,
@@ -1353,13 +1355,15 @@ def _handle_search_california_real_estate_knowledge_base(
     db: Session, payload: SearchCaliforniaRealEstateKnowledgeBaseToolInput, context: dict[str, Any]
 ) -> ToolExecutionResult:
     del db, context
-    matches = search_ca_real_estate_kb(payload.query, top_k=payload.top_k)
-    grounded_answer = build_grounded_ca_real_estate_answer(payload.query, matches)
+    research = build_california_real_estate_research_response(payload.query, top_k=payload.top_k)
+    matches = list(research.matches)
     return ToolExecutionResult(
         tool_name="searchCaliforniaRealEstateKnowledgeBase",
         title="California Real Estate Knowledge Base",
         description=(
-            f"Found {len(matches)} grounded California real estate knowledge matches."
+            f"Found {len(matches)} knowledge-base matches and used web fallback."
+            if research.fallback_mode in {"hybrid", "web"} and (matches or research.web_sources)
+            else f"Found {len(matches)} grounded California real estate knowledge matches."
             if matches
             else "No confident California real estate knowledge base match was found."
         ),
@@ -1367,9 +1371,11 @@ def _handle_search_california_real_estate_knowledge_base(
         result_payload={
             "type": "knowledge_base_search",
             "query": payload.query,
-            "answer": grounded_answer,
+            "answer": research.answer,
             "items": [serialize_ca_real_estate_kb_match(match) for match in matches],
-            "no_results": not matches,
+            "sources": [serialize_web_research_source(source) for source in research.web_sources],
+            "fallback_mode": research.fallback_mode,
+            "no_results": research.no_results,
         },
     )
 
