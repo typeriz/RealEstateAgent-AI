@@ -242,6 +242,93 @@ type MortgageScenarioView = {
   arm_note?: string;
 };
 
+type DocumentComparisonCoverageView = {
+  concept: string;
+  topic: string;
+  status: 'found' | 'likely_found' | 'unclear' | 'not_found';
+  reason: string;
+  evidence_snippet?: string;
+};
+
+type DocumentComparisonPayload = {
+  type: 'document_kb_comparison';
+  filename?: string;
+  summary?: string;
+  coverage: DocumentComparisonCoverageView[];
+  follow_up_suggestions: string[];
+  recommended_actions: Array<Record<string, unknown>>;
+  status_counts?: Record<string, number>;
+  ocr_required?: boolean;
+};
+
+type DocumentIntelligenceHighlightView = {
+  label: string;
+  value: string;
+};
+
+type DocumentIntelligenceDeadlineView = {
+  title: string;
+  date?: string;
+  description?: string;
+};
+
+type DocumentIntelligenceActionItemView = {
+  title: string;
+  description: string;
+  priority: 'high' | 'medium' | 'low';
+};
+
+type DocumentIntelligencePayload = {
+  type: 'document_intelligence';
+  filename?: string;
+  document_type: string;
+  document_type_label?: string;
+  confidence?: number;
+  summary?: string;
+  key_highlights: DocumentIntelligenceHighlightView[];
+  deadlines: DocumentIntelligenceDeadlineView[];
+  action_items: DocumentIntelligenceActionItemView[];
+  risks_or_uncertainties: string[];
+  evidence_snippets: string[];
+  recommended_actions: Array<Record<string, unknown>>;
+  compare_prompt?: string;
+  ocr_required?: boolean;
+};
+
+type DealTimelineRiskView = {
+  id: string;
+  severity: 'high' | 'medium' | 'low';
+  title: string;
+  description: string;
+  suggested_prompt?: string;
+};
+
+type DealTimelineNextActionView = {
+  id: string;
+  title: string;
+  rationale: string;
+  kind: 'task' | 'calendar' | 'message' | 'note';
+  priority: 'high' | 'medium' | 'low';
+  suggested_prompt: string;
+};
+
+type DealTimelineCardPayload = {
+  type: 'deal_timeline';
+  summary: {
+    headline?: string;
+    stage?: string;
+    next_up_title?: string;
+    next_up_date?: string;
+    upcoming_count?: number;
+    risk_count?: number;
+    missing_action_count?: number;
+    document_count?: number;
+  };
+  risks: DealTimelineRiskView[];
+  next_best_actions: DealTimelineNextActionView[];
+  milestones: Array<{ id: string; label: string; status: 'completed' | 'upcoming' | 'at_risk'; date?: string }>;
+};
+
 function formatCurrency(value: unknown) {
   const amount = Number(value);
   return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Number.isFinite(amount) ? amount : 0);
@@ -313,7 +400,144 @@ function financeMetrics(action: AssistantActionCard) {
   return [];
 }
 
-function ActionCard({ action, onConfirmAction }: { action: AssistantActionCard; onConfirmAction?: (action: AssistantActionCard) => void }) {
+function documentComparisonPayload(payload: Record<string, any>): DocumentComparisonPayload | null {
+  if (payload.type !== 'document_kb_comparison') return null;
+  return {
+    type: 'document_kb_comparison',
+    filename: typeof payload.filename === 'string' ? payload.filename : undefined,
+    summary: typeof payload.summary === 'string' ? payload.summary : undefined,
+    coverage: Array.isArray(payload.coverage)
+      ? payload.coverage
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            concept: String(item.concept || 'Concept'),
+            topic: String(item.topic || 'Knowledge base'),
+            status: item.status === 'found' || item.status === 'likely_found' || item.status === 'unclear' ? item.status : 'not_found',
+            reason: String(item.reason || ''),
+            evidence_snippet: typeof item.evidence_snippet === 'string' ? item.evidence_snippet : undefined,
+          }))
+      : [],
+    follow_up_suggestions: Array.isArray(payload.follow_up_suggestions) ? payload.follow_up_suggestions.map((item) => String(item)) : [],
+    recommended_actions: Array.isArray(payload.recommended_actions) ? payload.recommended_actions.filter((item) => item && typeof item === 'object') : [],
+    status_counts: payload.status_counts && typeof payload.status_counts === 'object' ? payload.status_counts : undefined,
+    ocr_required: payload.ocr_required === true,
+  };
+}
+
+function documentIntelligencePayload(payload: Record<string, any>): DocumentIntelligencePayload | null {
+  if (payload.type !== 'document_intelligence') return null;
+  return {
+    type: 'document_intelligence',
+    filename: typeof payload.filename === 'string' ? payload.filename : undefined,
+    document_type: String(payload.document_type || 'unknown'),
+    document_type_label: typeof payload.document_type_label === 'string' ? payload.document_type_label : undefined,
+    confidence: typeof payload.confidence === 'number' ? payload.confidence : undefined,
+    summary: typeof payload.summary === 'string' ? payload.summary : undefined,
+    key_highlights: Array.isArray(payload.key_highlights)
+      ? payload.key_highlights
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            label: String(item.label || 'Detail'),
+            value: String(item.value || ''),
+          }))
+          .filter((item) => item.value)
+      : [],
+    deadlines: Array.isArray(payload.deadlines)
+      ? payload.deadlines
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            title: String(item.title || 'Deadline'),
+            date: typeof item.date === 'string' ? item.date : undefined,
+            description: typeof item.description === 'string' ? item.description : undefined,
+          }))
+      : [],
+    action_items: Array.isArray(payload.action_items)
+      ? payload.action_items
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            title: String(item.title || 'Follow-up'),
+            description: String(item.description || ''),
+            priority: item.priority === 'high' || item.priority === 'low' ? item.priority : 'medium',
+          }))
+      : [],
+    risks_or_uncertainties: Array.isArray(payload.risks_or_uncertainties)
+      ? payload.risks_or_uncertainties.map((item) => String(item))
+      : [],
+    evidence_snippets: Array.isArray(payload.evidence_snippets)
+      ? payload.evidence_snippets.map((item) => String(item))
+      : [],
+    recommended_actions: Array.isArray(payload.recommended_actions) ? payload.recommended_actions : [],
+    compare_prompt: typeof payload.compare_prompt === 'string' ? payload.compare_prompt : undefined,
+    ocr_required: Boolean(payload.ocr_required),
+  };
+}
+
+function dealTimelinePayload(payload: Record<string, any>): DealTimelineCardPayload | null {
+  if (payload.type !== 'deal_timeline') return null;
+  const summary = payload.summary && typeof payload.summary === 'object' ? payload.summary : {};
+  return {
+    type: 'deal_timeline',
+    summary: {
+      headline: typeof summary.headline === 'string' ? summary.headline : undefined,
+      stage: typeof summary.stage === 'string' ? summary.stage : undefined,
+      next_up_title: typeof summary.next_up_title === 'string' ? summary.next_up_title : undefined,
+      next_up_date: typeof summary.next_up_date === 'string' ? summary.next_up_date : undefined,
+      upcoming_count: Number(summary.upcoming_count || 0),
+      risk_count: Number(summary.risk_count || 0),
+      missing_action_count: Number(summary.missing_action_count || 0),
+      document_count: Number(summary.document_count || 0),
+    },
+    risks: Array.isArray(payload.risks)
+      ? payload.risks
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            id: String(item.id || ''),
+            severity: item.severity === 'high' || item.severity === 'low' ? item.severity : 'medium',
+            title: String(item.title || 'Risk'),
+            description: String(item.description || ''),
+            suggested_prompt: typeof item.suggested_prompt === 'string' ? item.suggested_prompt : undefined,
+          }))
+      : [],
+    next_best_actions: Array.isArray(payload.next_best_actions)
+      ? payload.next_best_actions
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            id: String(item.id || ''),
+            title: String(item.title || 'Next action'),
+            rationale: String(item.rationale || ''),
+            kind: item.kind === 'calendar' || item.kind === 'message' || item.kind === 'note' ? item.kind : 'task',
+            priority: item.priority === 'high' || item.priority === 'low' ? item.priority : 'medium',
+            suggested_prompt: String(item.suggested_prompt || ''),
+          }))
+          .filter((item) => item.suggested_prompt)
+      : [],
+    milestones: Array.isArray(payload.milestones)
+      ? payload.milestones
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            id: String(item.id || ''),
+            label: String(item.label || 'Milestone'),
+            status: item.status === 'at_risk' || item.status === 'upcoming' ? item.status : 'completed',
+            date: typeof item.date === 'string' ? item.date : undefined,
+          }))
+      : [],
+  };
+}
+
+function comparisonStatusLabel(status: DocumentComparisonCoverageView['status']) {
+  if (status === 'likely_found') return 'Likely Found';
+  if (status === 'not_found') return 'Not Found';
+  return status.charAt(0).toUpperCase() + status.slice(1);
+}
+
+function comparisonStatusClass(status: DocumentComparisonCoverageView['status']) {
+  if (status === 'found') return styles.comparisonStatusFound;
+  if (status === 'likely_found') return styles.comparisonStatusLikely;
+  if (status === 'unclear') return styles.comparisonStatusUnclear;
+  return styles.comparisonStatusMissing;
+}
+
+function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: AssistantActionCard; onConfirmAction?: (action: AssistantActionCard) => void; onAttachmentPrompt?: (prompt: string) => void }) {
   const router = useRouter();
   const payload = action.result_payload || {};
   const workflow = payload.workflow as AssistantWorkflow | undefined;
@@ -457,6 +681,252 @@ function ActionCard({ action, onConfirmAction }: { action: AssistantActionCard; 
     );
   }
 
+  const dealTimeline = dealTimelinePayload(payload as Record<string, any>);
+  if (action.tool_name === 'getDealTimeline' || dealTimeline) {
+    const timeline = dealTimeline || {
+      type: 'deal_timeline',
+      summary: {},
+      risks: [],
+      next_best_actions: [],
+      milestones: [],
+    } as DealTimelineCardPayload;
+    return (
+      <div className={`${styles.actionCard} ${styles.actionDefault}`}>
+        <div className={styles.actionRow}>
+          <div className={styles.actionHeading}>
+            <span className={styles.actionFamily}>Deal</span>
+            <strong>{action.title}</strong>
+          </div>
+          <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
+        </div>
+        {timeline.summary.headline ? <div className={styles.actionSummary}>{timeline.summary.headline}</div> : null}
+        <div className={styles.comparisonStatusRow}>
+          {timeline.summary.stage ? <span className={styles.inlineMetaChip}>{timeline.summary.stage.replaceAll('_', ' ')}</span> : null}
+          <span className={styles.inlineMetaChip}>Upcoming: {timeline.summary.upcoming_count || 0}</span>
+          <span className={styles.inlineMetaChip}>Risks: {timeline.summary.risk_count || 0}</span>
+          <span className={styles.inlineMetaChip}>Docs: {timeline.summary.document_count || 0}</span>
+        </div>
+        {timeline.milestones.length ? (
+          <div className={styles.comparisonFollowups}>
+            <strong>Milestones</strong>
+            <div className={styles.comparisonStatusRow}>
+              {timeline.milestones.slice(0, 4).map((item) => (
+                <span key={item.id} className={`${styles.inlineMetaChip} ${item.status === 'at_risk' ? styles.comparisonStatusMissing : item.status === 'upcoming' ? styles.comparisonStatusLikely : styles.comparisonStatusFound}`}>
+                  {item.label}{item.date ? ` - ${item.date}` : ''}
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        {timeline.risks.length ? (
+          <div className={styles.comparisonFollowups}>
+            <strong>Risk Alerts</strong>
+            {timeline.risks.slice(0, 3).map((item) => (
+              <div key={item.id} className={styles.comparisonEvidence}>
+                <strong>{item.title}</strong> - {item.description}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {timeline.next_best_actions.length ? (
+          <div className={styles.comparisonFollowups}>
+            <strong>Next Actions</strong>
+            {timeline.next_best_actions.slice(0, 3).map((item) => (
+              <div key={item.id} className={styles.comparisonEvidence}>
+                <strong>{item.title}</strong> - {item.rationale}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        <div className={styles.actionButtons}>
+          {timeline.next_best_actions.slice(0, 2).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => onAttachmentPrompt?.(item.suggested_prompt)}
+            >
+              {item.kind === 'message' ? 'Draft Message' : item.kind === 'calendar' ? 'Schedule Event' : 'Create Task'}
+            </button>
+          ))}
+          {action.route ? (
+            <button type="button" className={styles.secondaryButton} onClick={handleOpen}>
+              {openLabel(action)}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  const documentAnalysis = documentIntelligencePayload(payload as Record<string, any>);
+  if (action.tool_name === 'analyzeDocumentIntelligence' || documentAnalysis) {
+    const analysis = documentAnalysis || {
+      type: 'document_intelligence',
+      document_type: 'unknown',
+      key_highlights: [],
+      deadlines: [],
+      action_items: [],
+      risks_or_uncertainties: [],
+      evidence_snippets: [],
+      recommended_actions: [],
+    } as DocumentIntelligencePayload;
+    const confidenceLabel = typeof analysis.confidence === 'number'
+      ? `${Math.round(analysis.confidence * 100)}% confidence`
+      : null;
+    return (
+      <div className={`${styles.actionCard} ${styles.actionDefault}`}>
+        <div className={styles.actionRow}>
+          <div className={styles.actionHeading}>
+            <span className={styles.actionFamily}>Document</span>
+            <strong>{action.title}</strong>
+          </div>
+          <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
+        </div>
+        {analysis.summary ? <div className={styles.actionSummary}>{analysis.summary}</div> : null}
+        <div className={styles.comparisonStatusRow}>
+          <span className={styles.inlineMetaChip}>{analysis.document_type_label || 'General Document'}</span>
+          {confidenceLabel ? <span className={styles.inlineMetaChip}>{confidenceLabel}</span> : null}
+          {analysis.filename ? <span className={styles.inlineMetaChip}>{analysis.filename}</span> : null}
+        </div>
+        {analysis.key_highlights.length ? (
+          <div className={styles.mortgageScenarioList}>
+            {analysis.key_highlights.map((item) => (
+              <div key={`${item.label}-${item.value}`} className={styles.mortgageScenarioCard}>
+                <span>{item.label}</span>
+                <strong>{item.value}</strong>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {analysis.deadlines.length ? (
+          <div className={styles.comparisonFollowups}>
+            <strong>Deadlines</strong>
+            {analysis.deadlines.slice(0, 4).map((item) => (
+              <div key={`${item.title}-${item.date || 'none'}`} className={styles.comparisonEvidence}>
+                <strong>{item.title}</strong>{item.date ? ` - ${item.date}` : ''}{item.description ? ` - ${item.description}` : ''}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {analysis.action_items.length ? (
+          <div className={styles.comparisonFollowups}>
+            <strong>Action Items</strong>
+            {analysis.action_items.slice(0, 4).map((item) => (
+              <div key={`${item.title}-${item.description}`} className={styles.comparisonEvidence}>
+                <strong>{item.title}</strong>{` (${item.priority})`} - {item.description}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {analysis.risks_or_uncertainties.length ? (
+          <div className={styles.comparisonFollowups}>
+            <strong>Unclear Or Worth Verifying</strong>
+            {analysis.risks_or_uncertainties.slice(0, 3).map((item) => (
+              <div key={item} className={styles.comparisonEvidence}>{item}</div>
+            ))}
+          </div>
+        ) : null}
+        {analysis.evidence_snippets.length ? (
+          <div className={styles.comparisonFollowups}>
+            <strong>Evidence</strong>
+            {analysis.evidence_snippets.slice(0, 3).map((item) => (
+              <div key={item} className={styles.comparisonEvidence}>{item}</div>
+            ))}
+          </div>
+        ) : null}
+        <div className={styles.actionButtons}>
+          {analysis.recommended_actions.length && onAttachmentPrompt ? (
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => onAttachmentPrompt(`Create tasks from this document: ${analysis.filename || 'attached PDF'}`)}
+            >
+              Create Tasks
+            </button>
+          ) : null}
+          {analysis.compare_prompt && onAttachmentPrompt ? (
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => onAttachmentPrompt(analysis.compare_prompt || 'Compare this document to the California real estate knowledge base')}
+            >
+              Compare To KB
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
+  const comparisonPayload = documentComparisonPayload(payload as Record<string, any>);
+  if (action.tool_name === 'compareDocumentToKnowledgeBase' || comparisonPayload) {
+    const comparison = comparisonPayload || {
+      type: 'document_kb_comparison',
+      coverage: [],
+      follow_up_suggestions: [],
+      recommended_actions: [],
+    } as DocumentComparisonPayload;
+    const counts = comparison.status_counts || {};
+    return (
+      <div className={`${styles.actionCard} ${styles.actionDefault}`}>
+        <div className={styles.actionRow}>
+          <div className={styles.actionHeading}>
+            <span className={styles.actionFamily}>Document Review</span>
+            <strong>{action.title}</strong>
+          </div>
+          <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
+        </div>
+        {comparison.summary ? <div className={styles.actionSummary}>{comparison.summary}</div> : null}
+        <div className={styles.comparisonStatusRow}>
+          {(['found', 'likely_found', 'unclear', 'not_found'] as const).map((status) => {
+            const value = Number(counts[status] || 0);
+            if (!value) return null;
+            return (
+              <span key={status} className={`${styles.inlineMetaChip} ${comparisonStatusClass(status)}`}>
+                {comparisonStatusLabel(status)}: {value}
+              </span>
+            );
+          })}
+          {comparison.filename ? <span className={styles.inlineMetaChip}>{comparison.filename}</span> : null}
+        </div>
+        {comparison.coverage.length ? (
+          <div className={styles.comparisonCoverageList}>
+            {comparison.coverage.slice(0, 6).map((item) => (
+              <div key={`${item.topic}-${item.concept}`} className={styles.comparisonFinding}>
+                <div className={styles.comparisonFindingHeader}>
+                  <strong>{item.concept}</strong>
+                  <span className={`${styles.inlineMetaChip} ${comparisonStatusClass(item.status)}`}>{comparisonStatusLabel(item.status)}</span>
+                </div>
+                <div className={styles.helperText}>{item.reason}</div>
+                {item.evidence_snippet ? <div className={styles.comparisonEvidence}>“{item.evidence_snippet}”</div> : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+        {comparison.follow_up_suggestions.length ? (
+          <div className={styles.comparisonFollowups}>
+            <div className={styles.documentCardTitle}>Next Steps</div>
+            {comparison.follow_up_suggestions.slice(0, 3).map((item) => (
+              <div key={item} className={styles.helperText}>• {item}</div>
+            ))}
+          </div>
+        ) : null}
+        <div className={styles.actionButtons}>
+          {comparison.recommended_actions.length && onAttachmentPrompt ? (
+            <button
+              type="button"
+              className={styles.secondaryButton}
+              onClick={() => onAttachmentPrompt(`Create tasks for anything important that seems missing or unclear in ${comparison.filename || 'this document'}`)}
+            >
+              Create Review Tasks
+            </button>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   // Fallback to generic card
   const metrics = financeMetrics(action);
   const family = actionFamily(action);
@@ -551,7 +1021,7 @@ export default function ChatMessage({ message, onConfirmAction, onAttachmentProm
         {message.actions.length ? (
           <div className={styles.actionList}>
             {actionsForRender.map((action) => (
-              <ActionCard key={action.id} action={action} onConfirmAction={onConfirmAction} />
+              <ActionCard key={action.id} action={action} onConfirmAction={onConfirmAction} onAttachmentPrompt={onAttachmentPrompt} />
             ))}
           </div>
         ) : null}

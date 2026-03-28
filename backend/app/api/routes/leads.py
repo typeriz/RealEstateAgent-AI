@@ -45,6 +45,7 @@ from app.schemas.leads import (
     LeadSummaryResponse,
     LeadUpdateRequest,
 )
+from app.schemas.deal_timeline import DealTimelineResponse
 from app.schemas.automation import LeadAutomationStateUpdateRequest, ReviewQueueDecisionRequest
 from app.schemas.generated_messages import GeneratedMessageResponse
 from app.schemas.recommendations import RecommendationResponse
@@ -58,6 +59,7 @@ from app.services.lead_scoring import compute_next_best_action, normalize_prefer
 from app.services.lead_sequences import list_sequence_templates, serialize_sequence_template, update_sequence_template
 from app.services.lead_communications import send_lead_message
 from app.services.post_lead_create_workflow import run_post_lead_create_workflow
+from app.services.deal_timeline import compute_deal_timeline, serialize_deal_timeline
 from app.services.webhook_security import validate_facebook_signature, validate_shared_webhook_secret
 from app.services.billing import (
     METRIC_AI_MESSAGES,
@@ -396,6 +398,14 @@ def get_lead_route(lead_id: int, db: Session = Depends(get_db), current_user=Dep
     lead = get_lead_by_id(db, lead_id)
     _ensure_lead_access(lead, current_user)
     return _serialize_lead(lead, get_interactions_for_lead(db, lead_id), get_notes_for_lead(db, lead_id))
+
+
+@router.get("/{lead_id}/deal-timeline", response_model=DealTimelineResponse)
+def get_lead_deal_timeline_route(lead_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    bundle = compute_deal_timeline(db, lead_id=lead_id, team_id=current_user.team_id)
+    return serialize_deal_timeline(bundle)
 
 
 @router.put("/{lead_id}", response_model=LeadResponse)

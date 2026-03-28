@@ -404,11 +404,12 @@ def test_assistant_auto_reads_uploaded_pdf_and_calls_document_tool():
     assert "cannot read pdf" not in payload["content"].lower()
     assert "cannot extract content from pdf attachments" not in payload["content"].lower()
 
-    doc_actions = [a for a in payload["actions"] if a["tool_name"] == "getDocumentContent"]
+    doc_actions = [a for a in payload["actions"] if a["tool_name"] == "analyzeDocumentIntelligence"]
     assert doc_actions
     action = doc_actions[0]
     assert action["status"] == "completed"
-    assert "Purchase contract for 123 Main St." in action["result_payload"]["content"]
+    assert action["result_payload"]["document_type"] in {"purchase_agreement", "unknown"}
+    assert action["result_payload"]["summary"]
     assert action["result_payload"]["document_id"]
 
 
@@ -436,12 +437,201 @@ def test_assistant_pdf_scanned_fallback_message():
     )
     assert message_response.status_code == 200
     payload = message_response.json()
-    doc_actions = [a for a in payload["actions"] if a["tool_name"] == "getDocumentContent"]
+    doc_actions = [a for a in payload["actions"] if a["tool_name"] == "analyzeDocumentIntelligence"]
     assert doc_actions
     action = doc_actions[0]
     assert action["status"] == "completed"
-    assert action["description"] == "This document appears to be scanned. OCR may be required."
+    assert "scanned or empty" in action["description"].lower()
     assert action["result_payload"]["ocr_required"] is True
+
+
+def test_assistant_uses_type_aware_document_analysis_for_summary():
+    pdf_bytes = _build_test_pdf(
+        "Loan Estimate Loan Terms Loan Amount $821,000 Interest Rate 6.5% Annual Percentage Rate APR 6.73% Cash to Close $118,400 Closing Costs $12,800"
+    )
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("loan_estimate.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "What kind of document is this and what fees stand out?",
+            "context": {"route": "/command-center"},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    analysis_actions = [a for a in payload["actions"] if a["tool_name"] == "analyzeDocumentIntelligence"]
+    assert analysis_actions
+    analysis = analysis_actions[0]
+    assert analysis["status"] == "completed"
+    assert analysis["result_payload"]["document_type"] == "loan_estimate"
+    assert analysis["result_payload"]["document_type_label"] == "Loan Estimate"
+    assert analysis["result_payload"]["key_highlights"]
+
+
+def test_assistant_document_analysis_can_stage_tasks():
+    pdf_bytes = _build_test_pdf(
+        "Residential Purchase Agreement Buyer Jane Buyer Seller Sam Seller Purchase Price $925,000 Initial Deposit $25,000 Inspection Contingency Removal 04/12/2026 Close of Escrow 2026-04-30"
+    )
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("purchase_agreement.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Create tasks from this document",
+            "context": {"route": "/command-center"},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    assert any(action["tool_name"] == "analyzeDocumentIntelligence" for action in payload["actions"])
+    task_actions = [action for action in payload["actions"] if action["tool_name"] == "createTask"]
+    assert task_actions
+    assert all(action["status"] == "pending_confirmation" for action in task_actions)
+
+
+def test_assistant_compares_uploaded_document_against_ca_kb():
+    pdf_bytes = _build_test_pdf(
+        "Disclosure package includes Transfer Disclosure Statement, Seller Property Questionnaire, and agency relationship disclosure. "
+        "Buyer received material facts discussion. No natural hazard disclosure is referenced in this excerpt."
+    )
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("disclosures.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Does this disclosure package cover what California usually requires?",
+            "context": {"route": "/command-center"},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    compare_actions = [a for a in payload["actions"] if a["tool_name"] == "compareDocumentToKnowledgeBase"]
+    assert compare_actions
+    comparison = compare_actions[0]["result_payload"]
+    assert comparison["type"] == "document_kb_comparison"
+    assert "informational, not legal advice" in payload["content"].lower()
+    coverage = {item["concept"]: item for item in comparison["coverage"]}
+    assert coverage["Transfer Disclosure Statement"]["status"] == "found"
+    assert coverage["Seller Property Questionnaire"]["status"] in {"found", "likely_found"}
+    assert any(item["tool_name"] == "getDocumentContent" for item in payload["actions"])
+
+
+def test_assistant_document_comparison_can_stage_review_tasks():
+    pdf_bytes = _build_test_pdf(
+        "Packet references Transfer Disclosure Statement and agency relationship disclosure. "
+        "There is no clear natural hazard disclosure or seller property questionnaire in this excerpt."
+    )
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("packet.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Compare this PDF to California disclosure concepts and create tasks for anything important that seems missing or unclear",
+            "context": {"route": "/command-center"},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    assert any(action["tool_name"] == "compareDocumentToKnowledgeBase" for action in payload["actions"])
+    task_actions = [action for action in payload["actions"] if action["tool_name"] == "createTask"]
+    assert task_actions
+    assert all(action["status"] == "pending_confirmation" for action in task_actions)
+
+
+def test_assistant_document_comparison_without_attachment_requests_document():
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Compare this PDF to California disclosure requirements",
+            "context": {"route": "/command-center"},
+        },
+    )
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    assert "need a pdf or document attached" in payload["content"].lower()
+    assert not any(action["tool_name"] == "compareDocumentToKnowledgeBase" for action in payload["actions"])
+
+
+def test_assistant_compares_financing_document_concepts():
+    pdf_bytes = _build_test_pdf(
+        "Loan Estimate shows annual percentage rate of 6.75 percent, loan to value of 80 percent, "
+        "and debt to income ratio of 35 percent for the proposed mortgage."
+    )
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("loan-estimate.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "What concepts in this loan estimate should I pay attention to?",
+            "context": {"route": "/command-center"},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    compare_action = next(action for action in payload["actions"] if action["tool_name"] == "compareDocumentToKnowledgeBase")
+    coverage = {item["concept"]: item for item in compare_action["result_payload"]["coverage"]}
+    assert coverage["APR"]["status"] in {"found", "likely_found"}
+    assert any(concept in coverage for concept in {"LTV", "DTI"})
 
 
 def test_calculate_mortgage_supports_multi_scenario_payload():

@@ -409,6 +409,107 @@ export interface LeadDetail extends LeadSummary {
   followup_drafts: GeneratedMessage[];
 }
 
+export interface DealTimelineSummary {
+  lead_id: number;
+  lead_name: string;
+  stage: string;
+  headline: string;
+  next_up_title?: string | null;
+  next_up_date?: string | null;
+  upcoming_count: number;
+  overdue_count: number;
+  risk_count: number;
+  missing_action_count: number;
+  last_activity_at?: string | null;
+  document_count: number;
+}
+
+export interface DealTimelineItem {
+  id: string;
+  type: 'deal' | 'deadline' | 'task' | 'event' | 'document' | 'note';
+  title: string;
+  date?: string | null;
+  status: 'upcoming' | 'completed' | 'overdue' | 'missing';
+  source: string;
+  related_entity_type?: string | null;
+  related_entity_id?: string | number | null;
+  importance: 'high' | 'medium' | 'low';
+  description: string;
+  metadata: Record<string, unknown>;
+}
+
+export interface DealMilestone {
+  id: string;
+  label: string;
+  status: 'completed' | 'upcoming' | 'at_risk';
+  date?: string | null;
+  source: string;
+  details: string;
+}
+
+export interface DealRisk {
+  id: string;
+  severity: 'high' | 'medium' | 'low';
+  title: string;
+  description: string;
+  reason: string;
+  suggested_action: string;
+  suggested_prompt?: string | null;
+  related_entity_type?: string | null;
+  related_entity_id?: string | number | null;
+}
+
+export interface MissingDealAction {
+  id: string;
+  title: string;
+  description: string;
+  reason: string;
+  severity: 'high' | 'medium' | 'low';
+  preferred_action_kind: 'task' | 'calendar' | 'message' | 'note';
+  suggested_prompt: string;
+  due_date?: string | null;
+  related_entity_type?: string | null;
+  related_entity_id?: string | number | null;
+}
+
+export interface DealNextBestAction {
+  id: string;
+  title: string;
+  rationale: string;
+  priority: 'high' | 'medium' | 'low';
+  kind: 'task' | 'calendar' | 'message' | 'note';
+  suggested_prompt: string;
+  due_date?: string | null;
+  source: string;
+  related_entity_type?: string | null;
+  related_entity_id?: string | number | null;
+}
+
+export interface DealDocumentSnapshot {
+  document_id: string;
+  filename: string;
+  uploaded_at?: string | null;
+  document_type: string;
+  document_type_label: string;
+  summary: string;
+  deadlines: Array<{ title?: string | null; date?: string | null; description?: string | null }>;
+  action_items: Array<{ title: string; description: string; priority: string }>;
+  ocr_required: boolean;
+}
+
+export interface DealTimelineResponse {
+  type: 'deal_timeline';
+  lead_id: number;
+  summary: DealTimelineSummary;
+  timeline: DealTimelineItem[];
+  milestones: DealMilestone[];
+  risks: DealRisk[];
+  missing_actions: MissingDealAction[];
+  next_best_actions: DealNextBestAction[];
+  documents: DealDocumentSnapshot[];
+  generated_at: string;
+}
+
 export interface TaskItem {
   id: number;
   title: string;

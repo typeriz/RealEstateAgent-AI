@@ -64,7 +64,7 @@ describe('ChatMessage mortgage rendering', () => {
       },
     ]);
 
-    render(<ChatMessage message={message} />);
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
 
     expect(screen.getByText('Mortgage scenarios compared')).toBeInTheDocument();
     expect(screen.getByText('30-Year Fixed')).toBeInTheDocument();
@@ -93,9 +93,168 @@ describe('ChatMessage mortgage rendering', () => {
       },
     ]);
 
-    render(<ChatMessage message={message} />);
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
 
     expect(screen.getByText('5/6 ARM')).toBeInTheDocument();
     expect(screen.getByText('Initial rate shown; payment may adjust after fixed period.')).toBeInTheDocument();
+  });
+
+  it('renders document comparison findings with statuses and evidence', () => {
+    const message = baseMessage([
+      {
+        id: 'cmp1',
+        tool_name: 'compareDocumentToKnowledgeBase',
+        title: 'Document comparison: disclosures.pdf',
+        description: 'disclosures.pdf appears to clearly cover Transfer Disclosure Statement.',
+        status: 'completed',
+        requires_confirmation: false,
+        result_payload: {
+          type: 'document_kb_comparison',
+          filename: 'disclosures.pdf',
+          summary: 'disclosures.pdf appears to clearly cover Transfer Disclosure Statement and likely touches Seller Property Questionnaire.',
+          status_counts: {
+            found: 1,
+            likely_found: 1,
+            unclear: 0,
+            not_found: 1,
+          },
+          coverage: [
+            {
+              concept: 'Transfer Disclosure Statement',
+              topic: 'Disclosures',
+              status: 'found',
+              reason: 'The extracted text explicitly references transfer disclosure statement.',
+              evidence_snippet: 'Disclosure package includes Transfer Disclosure Statement for the property.',
+            },
+            {
+              concept: 'Natural Hazard Disclosure',
+              topic: 'Disclosures',
+              status: 'not_found',
+              reason: 'Natural Hazard Disclosure was not clearly identified in the extracted text.',
+              evidence_snippet: '',
+            },
+          ],
+          follow_up_suggestions: [
+            'Verify whether Natural Hazard Disclosure appears elsewhere in the packet, appendices, or scanned pages.',
+          ],
+          recommended_actions: [
+            {
+              tool_name: 'createTask',
+              arguments: {
+                title: 'Verify Natural Hazard Disclosure in disclosures.pdf',
+              },
+            },
+          ],
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
+
+    expect(screen.getByText('Document comparison: disclosures.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Transfer Disclosure Statement')).toBeInTheDocument();
+    expect(screen.getByText('Natural Hazard Disclosure')).toBeInTheDocument();
+    expect(screen.getByText('Found: 1')).toBeInTheDocument();
+    expect(screen.getByText('Not Found: 1')).toBeInTheDocument();
+    expect(screen.getByText(/Disclosure package includes Transfer Disclosure Statement/)).toBeInTheDocument();
+  });
+
+  it('renders type-aware document analysis card with highlights and deadlines', () => {
+    const message = baseMessage([
+      {
+        id: 'doc1',
+        tool_name: 'analyzeDocumentIntelligence',
+        title: 'Document analysis: purchase_agreement.pdf',
+        description: 'This appears to be a purchase agreement.',
+        status: 'completed',
+        requires_confirmation: false,
+        result_payload: {
+          type: 'document_intelligence',
+          filename: 'purchase_agreement.pdf',
+          document_type: 'purchase_agreement',
+          document_type_label: 'Purchase Agreement',
+          confidence: 0.91,
+          summary: 'This appears to be a purchase agreement outlining price, deposit, contingencies, and closing timing.',
+          key_highlights: [
+            { label: 'Price', value: '$925,000' },
+            { label: 'Deposit', value: '$25,000' },
+            { label: 'Close of Escrow', value: '2026-04-30' },
+          ],
+          deadlines: [
+            { title: 'Close of Escrow', date: '2026-04-30', description: 'Closing date referenced in the agreement.' },
+          ],
+          action_items: [
+            { title: 'Track contingency removals', description: 'Monitor these contingencies: Inspection, Loan.', priority: 'high' },
+          ],
+          risks_or_uncertainties: ['Specific contingencies were not clearly identified in the extracted text.'],
+          evidence_snippets: ['Purchase Price $925,000 with close of escrow on 2026-04-30.'],
+          recommended_actions: [{ tool_name: 'createTask', arguments: { title: 'Close of Escrow' } }],
+          compare_prompt: 'Compare this document to California real estate knowledge-base concepts: purchase_agreement.pdf',
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
+
+    expect(screen.getByText('Document analysis: purchase_agreement.pdf')).toBeInTheDocument();
+    expect(screen.getByText('Purchase Agreement')).toBeInTheDocument();
+    expect(screen.getByText('91% confidence')).toBeInTheDocument();
+    expect(screen.getAllByText('Close of Escrow').length).toBeGreaterThan(0);
+    expect(screen.getByText(/Track contingency removals/)).toBeInTheDocument();
+    expect(screen.getByText('Compare To KB')).toBeInTheDocument();
+  });
+
+  it('renders deal timeline intelligence card with risks and next actions', () => {
+    const message = baseMessage([
+      {
+        id: 'timeline1',
+        tool_name: 'getDealTimeline',
+        title: 'Deal timeline: Timeline Buyer',
+        description: 'Timeline Buyer is currently in Offer.',
+        status: 'completed',
+        requires_confirmation: false,
+        route: '/leads/1',
+        result_payload: {
+          type: 'deal_timeline',
+          summary: {
+            stage: 'offer',
+            headline: 'Timeline Buyer is currently in Offer. Next up: Inspection Contingency on 2026-04-12.',
+            upcoming_count: 3,
+            risk_count: 2,
+            document_count: 1,
+          },
+          milestones: [
+            { id: 'm1', label: 'Purchase agreement on file', status: 'completed', date: '2026-04-08' },
+          ],
+          risks: [
+            {
+              id: 'r1',
+              severity: 'high',
+              title: 'Overdue task: Collect preapproval letter',
+              description: 'This task is overdue and may block financing progress.',
+              suggested_prompt: 'Update the overdue task.',
+            },
+          ],
+          next_best_actions: [
+            {
+              id: 'n1',
+              title: 'Track Inspection Contingency',
+              rationale: 'No task exists for the upcoming contingency deadline.',
+              priority: 'high',
+              kind: 'task',
+              suggested_prompt: 'Create a task to track the inspection contingency.',
+            },
+          ],
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
+
+    expect(screen.getByText('Deal timeline: Timeline Buyer')).toBeInTheDocument();
+    expect(screen.getByText(/Timeline Buyer is currently in Offer/)).toBeInTheDocument();
+    expect(screen.getByText(/Purchase agreement on file/)).toBeInTheDocument();
+    expect(screen.getByText('Overdue task: Collect preapproval letter')).toBeInTheDocument();
+    expect(screen.getByText('Track Inspection Contingency')).toBeInTheDocument();
   });
 });

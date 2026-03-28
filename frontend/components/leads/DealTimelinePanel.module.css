@@ -1,0 +1,225 @@
+.panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-soft);
+  padding: 22px;
+  display: grid;
+  gap: 18px;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  align-items: flex-start;
+}
+
+.eyebrow {
+  color: var(--accent-dot);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.74rem;
+  margin-bottom: 10px;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+.summary,
+.empty,
+.riskCard p,
+.nextActionCard p,
+.timelineItem p,
+.documentCard p {
+  color: var(--text-secondary);
+  line-height: 1.6;
+}
+
+.generatedAt,
+.footerHint,
+.cardTop small,
+.riskCard small,
+.timelineItem small,
+.documentCard small {
+  color: var(--text-muted);
+  font-size: 0.84rem;
+}
+
+.signalGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.signalCard,
+.riskCard,
+.nextActionCard,
+.timelineItem,
+.documentCard {
+  border-radius: 20px;
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.signalCard {
+  display: grid;
+  gap: 6px;
+}
+
+.signalCard span,
+.groupLabel,
+.documentType {
+  color: var(--accent-dot);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.72rem;
+}
+
+.signalCard strong {
+  font-size: 1.4rem;
+}
+
+.signalCard small {
+  color: var(--text-secondary);
+}
+
+.section {
+  display: grid;
+  gap: 12px;
+}
+
+.sectionHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.sectionHeader h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.sectionHeader span {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+}
+
+.milestones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.milestone {
+  min-width: 180px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  display: grid;
+  gap: 4px;
+}
+
+.milestone strong {
+  font-size: 0.96rem;
+}
+
+.milestone span {
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+}
+
+.milestoneComplete {
+  background: rgba(46, 204, 113, 0.08);
+}
+
+.milestoneUpcoming {
+  background: rgba(255, 184, 77, 0.08);
+}
+
+.milestoneRisk {
+  background: rgba(255, 107, 107, 0.1);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  gap: 18px;
+}
+
+.column,
+.cardList,
+.timelineGroup {
+  display: grid;
+  gap: 12px;
+}
+
+.cardTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.severityBadge,
+.statusBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 0.68rem;
+  font-weight: 700;
+}
+
+.severityHigh,
+.itemOverdue {
+  background: rgba(255, 107, 107, 0.16);
+  color: #ff9b9b;
+}
+
+.severityMedium,
+.itemUpcoming {
+  background: rgba(255, 184, 77, 0.14);
+  color: #ffd089;
+}
+
+.severityLow,
+.itemCompleted {
+  background: rgba(46, 204, 113, 0.14);
+  color: #7be6a8;
+}
+
+.itemMissing {
+  background: rgba(122, 162, 255, 0.16);
+  color: #adc8ff;
+}
+
+.actionButton {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 14px;
+  border: none;
+  background: var(--accent);
+  color: #fff;
+  font-weight: 700;
+}
+
+.footerHint {
+  padding-top: 4px;
+}
+
+@media (max-width: 1080px) {
+  .signalGrid,
+  .columns {
+    grid-template-columns: 1fr;
+  }
+}

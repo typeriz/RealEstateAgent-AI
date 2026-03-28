@@ -8,11 +8,12 @@ import RecommendationCard from '@/components/ui/RecommendationCard';
 import ScoreBadge from '@/components/ui/ScoreBadge';
 import TimelineItem from '@/components/ui/TimelineItem';
 import ToastStack from '@/components/ui/ToastStack';
+import DealTimelinePanel from '@/components/leads/DealTimelinePanel';
 import { recordRecentAction } from '@/components/system/systemMemory';
 import { useToastStack } from '@/hooks/useToastStack';
 import { persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
-import type { GeneratedMessage, LeadDetail, LeadNote, ListingCard, MlsBuyerMatch, MlsWatchEvent, PipelineItem, RecommendationHistoryItem, TaskItem } from '@/types/dashboard';
+import type { DealTimelineResponse, GeneratedMessage, LeadDetail, LeadNote, ListingCard, MlsBuyerMatch, MlsWatchEvent, PipelineItem, RecommendationHistoryItem, TaskItem } from '@/types/dashboard';
 import type { MlsTrackedOpportunity } from '@/types/mls';
 
 import styles from './page.module.css';
@@ -34,6 +35,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
   const [mlsActivity, setMlsActivity] = useState<MlsWatchEvent[]>([]);
   const [recommendationHistory, setRecommendationHistory] = useState<RecommendationHistoryItem[]>([]);
   const [listingContext, setListingContext] = useState<ListingCard | null>(null);
+  const [dealTimeline, setDealTimeline] = useState<DealTimelineResponse | null>(null);
   const [timelineNote, setTimelineNote] = useState('');
   const [crmNoteContent, setCrmNoteContent] = useState('');
   const [nextFollowUp, setNextFollowUp] = useState('');
@@ -45,7 +47,9 @@ export default function LeadDetailPage({ params }: { params: Params }) {
   const [messageBody, setMessageBody] = useState('');
   const [tone, setTone] = useState<Tone>('warm');
   const [error, setError] = useState<string | null>(null);
+  const [timelineError, setTimelineError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [timelineLoading, setTimelineLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
 
@@ -107,6 +111,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
   }
 
   async function loadLead() {
+    setTimelineLoading(true);
     const [leadDetail, relatedTasks, relatedPipeline, listings, trackedMls, leadMatches, leadActivity, recommendationHistoryData] = await Promise.all([
       fetchJson<LeadDetail>(`/leads/${leadId}`),
       fetchJson<TaskItem[]>(`/tasks?related_entity_type=lead&related_entity_id=${leadId}`),
@@ -137,6 +142,17 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     setLeadTaskNotes(leadDetail.next_best_action || 'Reach out and confirm the next step.');
     setMessageSubject(`Follow-up for ${leadDetail.name}`);
     setMessageBody(`Hi ${leadDetail.name},\n\nI wanted to follow up and share the next step.\n`);
+
+    try {
+      const timeline = await fetchJson<DealTimelineResponse>(`/leads/${leadId}/deal-timeline`);
+      setDealTimeline(timeline);
+      setTimelineError(null);
+    } catch (timelineLoadError) {
+      setDealTimeline(null);
+      setTimelineError(timelineLoadError instanceof Error ? timelineLoadError.message : 'Unable to load deal timeline.');
+    } finally {
+      setTimelineLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -581,6 +597,13 @@ export default function LeadDetailPage({ params }: { params: Params }) {
           </div>
         </div>
       </section>
+
+      <DealTimelinePanel
+        data={dealTimeline}
+        loading={timelineLoading}
+        error={timelineError}
+        onActionPrompt={openAssistant}
+      />
 
       <section className={styles.grid}>
         <section className={styles.section}>

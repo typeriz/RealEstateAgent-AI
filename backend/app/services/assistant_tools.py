@@ -25,6 +25,11 @@ from app.services.assistant_crm_updates import (
     update_lead_tags_from_chat,
 )
 from app.services.assistant_lead_creation import create_lead_from_assistant_action
+from app.services.california_real_estate_kb import (
+    build_grounded_ca_real_estate_answer,
+    search_ca_real_estate_kb,
+    serialize_ca_real_estate_kb_match,
+)
 from app.services.downloads import (
     attach_download_to_draft,
     get_latest_managed_download,
@@ -33,6 +38,15 @@ from app.services.downloads import (
     search_managed_downloads,
     serialize_managed_download,
 )
+from app.services.document_intelligence import (
+    analyze_document_intelligence,
+    serialize_document_intelligence,
+)
+from app.services.document_kb_comparison import (
+    analyze_document_against_ca_real_estate_kb,
+    serialize_document_kb_comparison,
+)
+from app.services.deal_timeline import build_deal_timeline_answer, compute_deal_timeline, serialize_deal_timeline
 from app.services.finance_workspace import (
     calculate_dti,
     calculate_ltv,
@@ -71,6 +85,23 @@ class GetDocumentContentToolInput(BaseModel):
     page_number: int | None = None
     chunk_index: int = Field(default=0, ge=0)
     chunk_size: int = Field(default=4000, ge=500, le=12000)
+
+
+class CompareDocumentToKnowledgeBaseToolInput(BaseModel):
+    document_id: str
+    query: str = Field(min_length=2)
+    top_k: int = Field(default=8, ge=2, le=10)
+    max_concepts: int = Field(default=6, ge=3, le=8)
+
+
+class AnalyzeDocumentIntelligenceToolInput(BaseModel):
+    document_id: str
+    query: str = Field(min_length=2)
+
+
+class GetDealTimelineToolInput(BaseModel):
+    lead_id: int | None = None
+    include_completed: bool = True
 
 
 class ListDownloadsToolInput(BaseModel):
@@ -317,6 +348,11 @@ class AttachNoteToContactToolInput(BaseModel):
 
 class SearchCRMIntelligenceToolInput(BaseModel):
     query: str = Field(min_length=1)
+
+
+class SearchCaliforniaRealEstateKnowledgeBaseToolInput(BaseModel):
+    query: str = Field(min_length=2)
+    top_k: int = Field(default=5, ge=1, le=8)
 
 
 class SearchLeadNotesToolInput(BaseModel):
@@ -1313,6 +1349,31 @@ def _handle_search_crm_intelligence(db: Session, payload: SearchCRMIntelligenceT
     )
 
 
+def _handle_search_california_real_estate_knowledge_base(
+    db: Session, payload: SearchCaliforniaRealEstateKnowledgeBaseToolInput, context: dict[str, Any]
+) -> ToolExecutionResult:
+    del db, context
+    matches = search_ca_real_estate_kb(payload.query, top_k=payload.top_k)
+    grounded_answer = build_grounded_ca_real_estate_answer(payload.query, matches)
+    return ToolExecutionResult(
+        tool_name="searchCaliforniaRealEstateKnowledgeBase",
+        title="California Real Estate Knowledge Base",
+        description=(
+            f"Found {len(matches)} grounded California real estate knowledge matches."
+            if matches
+            else "No confident California real estate knowledge base match was found."
+        ),
+        status="completed",
+        result_payload={
+            "type": "knowledge_base_search",
+            "query": payload.query,
+            "answer": grounded_answer,
+            "items": [serialize_ca_real_estate_kb_match(match) for match in matches],
+            "no_results": not matches,
+        },
+    )
+
+
 def _handle_search_properties(db: Session, payload: SearchPropertiesToolInput, _: dict[str, Any]) -> ToolExecutionResult:
     needle = payload.query.lower().strip()
     items = []
@@ -1847,6 +1908,79 @@ def _handle_get_document_content(db: Session, payload: GetDocumentContentToolInp
     )
 
 
+def _handle_compare_document_to_knowledge_base(
+    db: Session, payload: CompareDocumentToKnowledgeBaseToolInput, context: dict[str, Any]
+) -> ToolExecutionResult:
+    result = analyze_document_against_ca_real_estate_kb(
+        db,
+        document_id=payload.document_id,
+        query=payload.query,
+        top_k=payload.top_k,
+        max_concepts=payload.max_concepts,
+        related_entity_type=context.get("entity_type"),
+        related_entity_id=context.get("entity_id"),
+    )
+    return ToolExecutionResult(
+        tool_name="compareDocumentToKnowledgeBase",
+        title=f"Document comparison: {result.filename}",
+        description=result.summary,
+        status="completed",
+        result_payload=serialize_document_kb_comparison(result),
+    )
+
+
+def _handle_analyze_document_intelligence(
+    db: Session, payload: AnalyzeDocumentIntelligenceToolInput, context: dict[str, Any]
+) -> ToolExecutionResult:
+    result = analyze_document_intelligence(
+        db,
+        document_id=payload.document_id,
+        query=payload.query,
+        related_entity_type=context.get("entity_type"),
+        related_entity_id=context.get("entity_id"),
+    )
+    return ToolExecutionResult(
+        tool_name="analyzeDocumentIntelligence",
+        title=f"Document analysis: {result.filename}",
+        description=result.summary,
+        status="completed",
+        result_payload=serialize_document_intelligence(result),
+    )
+
+
+def _handle_get_deal_timeline(
+    db: Session, payload: GetDealTimelineToolInput, context: dict[str, Any]
+) -> ToolExecutionResult:
+    lead_id = payload.lead_id
+    if lead_id is None and str(context.get("entity_type") or "") == "lead":
+        raw_context_id = context.get("entity_id")
+        if raw_context_id is not None:
+            lead_id = int(raw_context_id)
+    if lead_id is None:
+        return ToolExecutionResult(
+            tool_name="getDealTimeline",
+            title="Deal timeline unavailable",
+            description="I need an active lead or deal context to compute the timeline.",
+            status="failed",
+        )
+    bundle = compute_deal_timeline(db, lead_id=lead_id, team_id=context.get("team_id"))
+    payload_data = serialize_deal_timeline(bundle)
+    if not payload.include_completed:
+        payload_data["timeline"] = [
+            item for item in payload_data["timeline"] if item.get("status") != "completed"
+        ]
+    return ToolExecutionResult(
+        tool_name="getDealTimeline",
+        title=f"Deal timeline: {bundle.summary.lead_name}",
+        description=build_deal_timeline_answer(bundle, query="what is going on with this deal"),
+        status="completed",
+        route=f"/leads/{bundle.lead_id}",
+        entity_type="lead",
+        entity_id=str(bundle.lead_id),
+        result_payload=payload_data,
+    )
+
+
 def _handle_list_downloads(db: Session, payload: ListDownloadsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     rows = list_managed_downloads(
         db,
@@ -2038,6 +2172,19 @@ def _handle_attach_download_to_email(db: Session, payload: AttachDownloadToEmail
 
 TOOLS: dict[str, ToolDefinition] = {
     "getDocumentContent": ToolDefinition("getDocumentContent", GetDocumentContentToolInput, _handle_get_document_content, False),
+    "getDealTimeline": ToolDefinition("getDealTimeline", GetDealTimelineToolInput, _handle_get_deal_timeline, False),
+    "analyzeDocumentIntelligence": ToolDefinition(
+        "analyzeDocumentIntelligence",
+        AnalyzeDocumentIntelligenceToolInput,
+        _handle_analyze_document_intelligence,
+        False,
+    ),
+    "compareDocumentToKnowledgeBase": ToolDefinition(
+        "compareDocumentToKnowledgeBase",
+        CompareDocumentToKnowledgeBaseToolInput,
+        _handle_compare_document_to_knowledge_base,
+        False,
+    ),
     "listDownloads": ToolDefinition("listDownloads", ListDownloadsToolInput, _handle_list_downloads, False),
     "searchDownloads": ToolDefinition("searchDownloads", SearchDownloadsToolInput, _handle_search_downloads, False),
     "getLatestDownload": ToolDefinition("getLatestDownload", GetLatestDownloadToolInput, _handle_get_latest_download, False),
@@ -2075,6 +2222,12 @@ TOOLS: dict[str, ToolDefinition] = {
     "createLeadFollowup": ToolDefinition("createLeadFollowup", CreateLeadFollowupToolInput, _handle_create_lead_followup, False),
     "attachNoteToContact": ToolDefinition("attachNoteToContact", AttachNoteToContactToolInput, _handle_attach_note, True),
     "searchCRMIntelligence": ToolDefinition("searchCRMIntelligence", SearchCRMIntelligenceToolInput, _handle_search_crm_intelligence, False),
+    "searchCaliforniaRealEstateKnowledgeBase": ToolDefinition(
+        "searchCaliforniaRealEstateKnowledgeBase",
+        SearchCaliforniaRealEstateKnowledgeBaseToolInput,
+        _handle_search_california_real_estate_knowledge_base,
+        False,
+    ),
     "searchLeadNotes": ToolDefinition("searchLeadNotes", SearchLeadNotesToolInput, _handle_search_lead_notes, False),
     "searchProperties": ToolDefinition("searchProperties", SearchPropertiesToolInput, _handle_search_properties, False),
     "calculateMortgageScenario": ToolDefinition("calculateMortgageScenario", MortgageScenarioBatchToolInput, _handle_calculate_mortgage, False),
@@ -2215,6 +2368,7 @@ def tool_manifest() -> list[dict[str, Any]]:
         "createLeadFollowup": "Generate a follow-up draft for a lead.",
         "attachNoteToContact": "Attach a note to a lead record.",
         "searchContacts": "Search CRM contacts/leads.",
+        "searchCaliforniaRealEstateKnowledgeBase": "Search the California real estate starter knowledge base for grounded explanations on agency, disclosures, contracts, title, escrow, financing, licensing, ethics, and related topics.",
         "createListing": "Create a new property listing with address, price, and basic facts.",
         "searchProperties": "Search listings and properties.",
         "calculateMortgageScenario": "Calculate monthly mortgage payment details for a loan scenario.",
@@ -2225,6 +2379,9 @@ def tool_manifest() -> list[dict[str, Any]]:
         "sendProposalEmail": "Send a proposal email with the finance comparison sheet attached after confirmation.",
         "getDailyIntelligenceBrief": "Fetch the user's daily intelligence brief, including priority actions and queue counts.",
         "getDocumentContent": "Fetch the full text content or specific pages from an uploaded PDF or document using its document_id.",
+        "getDealTimeline": "Aggregate lead, task, calendar, document, and CRM signals into a unified deal timeline with risks, missing actions, milestones, and next-best actions.",
+        "analyzeDocumentIntelligence": "Classify an uploaded real estate document, run a specialized extractor, and return structured fields, deadlines, action items, and risks.",
+        "compareDocumentToKnowledgeBase": "Compare an uploaded document against relevant California real estate knowledge-base concepts and return grounded coverage findings with evidence snippets.",
         "listDownloads": "List recent files from the managed downloads shelf.",
         "searchDownloads": "Search managed downloads by filename, category, or source.",
         "getLatestDownload": "Resolve the newest managed file, optionally filtered by category, source, or related entity.",

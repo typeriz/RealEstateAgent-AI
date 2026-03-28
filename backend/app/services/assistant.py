@@ -67,6 +67,16 @@ from app.services.assistant_orchestrator import (
     build_tool_result_context,
     should_halt_on_step,
 )
+from app.services.california_real_estate_kb import build_grounded_ca_real_estate_answer, search_ca_real_estate_kb
+from app.services.document_intelligence import (
+    analyze_document_intelligence,
+    build_document_intelligence_answer,
+)
+from app.services.document_kb_comparison import (
+    analyze_document_against_ca_real_estate_kb,
+    build_document_kb_comparison_answer,
+)
+from app.services.deal_timeline import build_deal_timeline_answer, compute_deal_timeline
 
 
 logger = logging.getLogger(__name__)
@@ -610,6 +620,147 @@ def _message_references_document(message: str) -> bool:
     return any(phrase in normalized for phrase in document_phrases)
 
 
+def _is_document_intelligence_request(message: str, context: dict[str, Any]) -> bool:
+    normalized = message.lower().strip()
+    if not normalized or not _pdf_documents_from_context(context):
+        return False
+    if _is_finance_tool_request(message) or _is_download_tool_request(message) or _is_document_kb_comparison_request(message, context):
+        return False
+
+    document_prompts = (
+        "summarize this",
+        "summarise this",
+        "summarize this pdf",
+        "summary",
+        "what is this document",
+        "what kind of document",
+        "is this a",
+        "what are the key dates",
+        "key dates",
+        "deadline",
+        "deadlines",
+        "what matters",
+        "explain this",
+        "simple terms",
+        "what fees",
+        "what costs",
+        "what contingencies",
+        "what disclosures",
+        "what repairs",
+        "what issues",
+        "create tasks from this",
+        "create reminders from this",
+    )
+    focused_terms = (
+        "loan estimate",
+        "purchase agreement",
+        "inspection report",
+        "disclosure package",
+        "addendum",
+        "escrow",
+        "title",
+        "fees",
+        "contingenc",
+        "repair",
+        "issue",
+        "deadline",
+        "document type",
+    )
+    return any(term in normalized for term in document_prompts) or (
+        _message_references_document(message) and any(term in normalized for term in focused_terms)
+    )
+
+
+def _is_document_intelligence_without_document(message: str, context: dict[str, Any]) -> bool:
+    normalized = message.lower().strip()
+    if _pdf_documents_from_context(context):
+        return False
+    if not any(term in normalized for term in ("pdf", "document", "packet", "attachment", "file")):
+        return False
+    return any(
+        term in normalized
+        for term in (
+            "summarize",
+            "what is this",
+            "what kind of document",
+            "key dates",
+            "deadline",
+            "what matters",
+            "explain this",
+            "create tasks",
+            "fees",
+            "contingencies",
+            "disclosures",
+            "inspection",
+        )
+    )
+
+
+def _is_document_kb_comparison_request(message: str, context: dict[str, Any]) -> bool:
+    normalized = message.lower().strip()
+    if not normalized or not _pdf_documents_from_context(context):
+        return False
+    if _is_finance_tool_request(message) or _is_download_tool_request(message):
+        return False
+
+    summary_only = any(term in normalized for term in ("summarize this", "summarise this", "summary", "summarize the document"))
+    comparison_indicators = (
+        "compare",
+        "coverage",
+        "cover what",
+        "covers",
+        "present",
+        "missing",
+        "not found",
+        "mention",
+        "mentioned",
+        "pay attention",
+        "compare against",
+        "how does this compare",
+        "california usually requires",
+        "major disclosure topics",
+        "what should i look into",
+    )
+    concept_terms = (
+        "disclosure",
+        "disclosures",
+        "tds",
+        "nhd",
+        "spq",
+        "agency",
+        "fiduciary",
+        "dual agency",
+        "escrow",
+        "title",
+        "loan",
+        "apr",
+        "ltv",
+        "dti",
+        "mortgage",
+        "california",
+    )
+
+    comparison_like = any(term in normalized for term in comparison_indicators)
+    concept_like = any(term in normalized for term in concept_terms)
+    if summary_only and not comparison_like:
+        return False
+    return comparison_like and (concept_like or _message_references_document(message) or bool(context.get("attachments")))
+
+
+def _is_document_kb_comparison_without_document(message: str, context: dict[str, Any]) -> bool:
+    normalized = message.lower().strip()
+    if _pdf_documents_from_context(context):
+        return False
+    if not any(term in normalized for term in ("pdf", "document", "packet", "attachment", "file")):
+        return False
+    return any(term in normalized for term in ("compare", "coverage", "missing", "mention", "present", "california usually requires", "compare against"))
+
+
+def _comparison_task_requested(message: str) -> bool:
+    normalized = message.lower()
+    return any(phrase in normalized for phrase in ("create task", "create tasks", "reminder", "reminders", "follow-up task", "follow up task"))
+
+
 def _pdf_documents_from_context(context: dict[str, Any]) -> list[dict[str, str]]:
     candidates: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -633,6 +784,8 @@ def _pdf_documents_from_context(context: dict[str, Any]) -> list[dict[str, str]]
 
 def _ensure_document_tool_action(plan: dict[str, Any], *, message: str, context: dict[str, Any]) -> dict[str, Any]:
     existing_actions = [item for item in plan.get("actions", []) if isinstance(item, dict)]
+    if any(str(item.get("tool_name") or "") in {"getDocumentContent", "analyzeDocumentIntelligence", "compareDocumentToKnowledgeBase"} for item in existing_actions):
+        return plan
     already_in_plan = {
         str(item.get("arguments", {}).get("document_id"))
         for item in existing_actions
@@ -753,6 +906,143 @@ def _is_download_tool_request(message: str) -> bool:
     return False
 
 
+def _is_ca_real_estate_kb_request(message: str) -> bool:
+    normalized = message.lower().strip()
+    if not normalized:
+        return False
+    if _is_finance_tool_request(message) or _is_download_tool_request(message):
+        return False
+    if any(phrase in normalized for phrase in ("this pdf", "this document", "attached", "attachment", "summarize this")):
+        return False
+
+    starters = (
+        "what is",
+        "what are",
+        "why is",
+        "why are",
+        "why does",
+        "how does",
+        "how do",
+        "explain",
+        "define",
+        "tell me about",
+        "can a seller",
+        "can a buyer",
+        "when does",
+    )
+    domain_terms = (
+        "california real estate",
+        "agency",
+        "fiduciary",
+        "dual agency",
+        "agency disclosure",
+        "disclosure",
+        "disclosures",
+        "transfer disclosure",
+        "tds",
+        "spq",
+        "natural hazard",
+        "nhd",
+        "escrow",
+        "title insurance",
+        "deed",
+        "vesting",
+        "grant deed",
+        "quitclaim deed",
+        "trust fund",
+        "fair housing",
+        "redlining",
+        "steering",
+        "blockbusting",
+        "dre",
+        "listing agreement",
+        "buyer representation",
+        "contingency",
+        "liquidated damages",
+        "recording",
+        "recordation",
+        "transfer tax",
+        "apr",
+        "arm",
+        "ltv",
+        "dti",
+        "appraisal",
+        "home inspection",
+        "zoning",
+        "easement",
+        "mello-roos",
+        "property tax",
+        "fee simple",
+        "joint tenancy",
+        "tenancy in common",
+        "licensing",
+        "broker supervision",
+        "salesperson",
+    )
+
+    asks_for_explanation = normalized.endswith("?") or any(normalized.startswith(item) for item in starters)
+    if "simpl" in normalized or "plain english" in normalized or "client" in normalized or "exam" in normalized:
+        asks_for_explanation = True
+
+    return asks_for_explanation and any(term in normalized for term in domain_terms)
+
+
+def _is_deal_timeline_request(message: str, context: dict[str, Any]) -> bool:
+    normalized = message.lower().strip()
+    if not normalized:
+        return False
+    if _is_finance_tool_request(message) or _is_download_tool_request(message):
+        return False
+    if any(phrase in normalized for phrase in ("this pdf", "this document", "attachment", "summarize this pdf")):
+        return False
+    timeline_terms = (
+        "what's going on with this deal",
+        "what is going on with this deal",
+        "what's going on with the deal",
+        "what is the status of this deal",
+        "summarize this deal timeline",
+        "what's coming up next",
+        "what is coming up next",
+        "coming up next",
+        "what deadlines are approaching",
+        "what is at risk",
+        "what's at risk",
+        "at risk",
+        "what have i not done yet",
+        "what should i do next",
+        "what should we do next",
+        "deal timeline",
+        "deal status",
+    )
+    in_lead_context = str(context.get("entity_type") or "") == "lead" or str(context.get("route") or "").startswith("/leads/")
+    return in_lead_context and any(term in normalized for term in timeline_terms)
+
+
+def _kb_followup_plan_from_history(history: list[AssistantMessageResponse]) -> dict[str, Any] | None:
+    if not history:
+        return None
+    latest_message = history[-1]
+    if latest_message.role != "assistant":
+        return None
+    informational_action = next(
+        (
+            action
+            for action in latest_message.actions
+            if action.tool_name in {"searchCaliforniaRealEstateKnowledgeBase", "compareDocumentToKnowledgeBase", "analyzeDocumentIntelligence", "getDealTimeline"}
+            and action.status == "completed"
+        ),
+        None,
+    )
+    if informational_action is None:
+        return None
+    return {
+        "reply": "",
+        "suggested_prompts": [],
+        "actions": [],
+        "needs_continuation": False,
+    }
+
+
 def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> dict[str, Any]:
     normalized = message.lower()
     actions: list[dict[str, Any]] = []
@@ -773,6 +1063,75 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     if _is_crm_search_request(message, context):
         actions.append({"tool_name": "searchCRMIntelligence", "arguments": {"query": message}})
         reply = "I searched your CRM intelligence to find the strongest matching leads."
+    elif _is_deal_timeline_request(message, context):
+        lead_id = context.get("entity_id") if str(context.get("entity_type") or "") == "lead" else None
+        if lead_id is None:
+            reply = "I can summarize deal status, risks, deadlines, and next steps when I'm in a lead or deal context."
+        else:
+            timeline = compute_deal_timeline(db, lead_id=int(lead_id), team_id=context.get("team_id"))
+            actions.append({"tool_name": "getDealTimeline", "arguments": {"lead_id": int(lead_id)}})
+            reply = build_deal_timeline_answer(timeline, query=message)
+    elif _is_document_kb_comparison_without_document(message, context):
+        reply = "I can compare a document against the California real estate knowledge base, but I need a PDF or document attached to do that review."
+    elif _is_document_kb_comparison_request(message, context):
+        document = _pdf_documents_from_context(context)[0]
+        comparison = analyze_document_against_ca_real_estate_kb(
+            db,
+            document_id=document["document_id"],
+            query=message,
+            related_entity_type=context.get("entity_type"),
+            related_entity_id=context.get("entity_id"),
+        )
+        actions.append(
+            {
+                "tool_name": "compareDocumentToKnowledgeBase",
+                "arguments": {
+                    "document_id": document["document_id"],
+                    "query": message,
+                    "top_k": 8,
+                    "max_concepts": 6,
+                },
+            }
+        )
+        if _comparison_task_requested(message):
+            for action in comparison.recommended_actions[:2]:
+                actions.append(action)
+        reply = build_document_kb_comparison_answer(comparison)
+    elif _is_document_intelligence_without_document(message, context):
+        reply = "I can analyze the document type, key fields, deadlines, and action items, but I need a PDF or document attached first."
+    elif _is_document_intelligence_request(message, context):
+        document = _pdf_documents_from_context(context)[0]
+        analysis = analyze_document_intelligence(
+            db,
+            document_id=document["document_id"],
+            query=message,
+            related_entity_type=context.get("entity_type"),
+            related_entity_id=context.get("entity_id"),
+        )
+        actions.append(
+            {
+                "tool_name": "analyzeDocumentIntelligence",
+                "arguments": {
+                    "document_id": document["document_id"],
+                    "query": message,
+                },
+            }
+        )
+        tasks_staged = False
+        if _comparison_task_requested(message):
+            for action in analysis.recommended_actions[:3]:
+                actions.append(action)
+            tasks_staged = bool(analysis.recommended_actions)
+        reply = build_document_intelligence_answer(analysis, query=message, tasks_staged=tasks_staged)
+    elif _is_ca_real_estate_kb_request(message):
+        matches = search_ca_real_estate_kb(message, top_k=5)
+        actions.append(
+            {
+                "tool_name": "searchCaliforniaRealEstateKnowledgeBase",
+                "arguments": {"query": message, "top_k": 5},
+            }
+        )
+        reply = build_grounded_ca_real_estate_answer(message, matches)
     elif "show my tasks" in normalized or "tasks for today" in normalized:
         actions.append({"tool_name": "listTasks", "arguments": {"due_today": "today" in normalized}})
         reply = "I pulled the task list so you can review what needs attention next."
@@ -1160,10 +1519,20 @@ def _llm_prompt(
         "- You CAN read and analyze uploaded documents (PDFs, images) using available tools.\n"
         "- When a document is attached to a message or session, always use the `getDocumentContent` tool to retrieve its content before responding to questions about it.\n"
         "- If a user says 'this PDF', 'summarize this', or refers to an attachment, you MUST call `getDocumentContent` and then reason over the extracted text.\n"
+        "- For type-aware document review, use `analyzeDocumentIntelligence` to detect the likely document type, extract deadlines and action items, and summarize the right fields for that type.\n"
+        "- For document review questions like coverage, missing disclosures, or whether a concept is mentioned, use `compareDocumentToKnowledgeBase` after retrieving document text.\n"
         "\nDOWNLOADS & FILES:\n"
         "- Managed files live in the Downloads shelf and must be accessed through tools, never by inventing raw filesystem paths.\n"
         "- Use listDownloads, searchDownloads, getLatestDownload, and getDownloadMetadata when a user asks about generated files, reports, exports, spreadsheets, CSVs, or PDFs.\n"
         "- Use attachDownloadToEmail when the user asks to attach a generated file, report, spreadsheet, CSV, or PDF to an email draft.\n"
+        "\nDEAL TIMELINE INTELLIGENCE:\n"
+        "- Use `getDealTimeline` when the user asks what is happening with a lead or deal, what is coming up next, what is at risk, what may be missing, or what to do next.\n"
+        "- Treat deal timeline guidance as operational support grounded in CRM, tasks, calendar, document, and pipeline signals.\n"
+        "- For time-sensitive or contract-related conclusions, keep wording careful and remind the user to verify against the underlying documents.\n"
+        "\nCALIFORNIA REAL ESTATE KNOWLEDGE BASE:\n"
+        "- Use `searchCaliforniaRealEstateKnowledgeBase` for California real estate knowledge questions about agency, disclosures, escrow, title, contracts, financing basics, fair housing, licensing, trust funds, appraisal, inspections, taxes, and zoning.\n"
+        "- Prefer grounded knowledge-base answers over free-answering from model memory when the question is within that scope.\n"
+        "- When using the knowledge base, cite the matched topic/subtopic or question briefly and include 'This is informational, not legal advice.' for legal or regulatory topics.\n"
         "\n\nREACT ORCHESTRATION RULES:\n"
         "- You can chain multiple steps autonomously. After tools execute, results are fed back to you.\n"
         "- Set needs_continuation=true ONLY if you have run tools and the results require a MANDATORY follow-up action (e.g., you searched a lead and now need to create a task for them).\n"
@@ -1480,7 +1849,10 @@ def _finalize_assistant_turn(db: Session, session: AssistantSession, assistant_m
     db.refresh(session)
 
 def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | None, context_payload: dict[str, Any], preference: AssistantPreference, history: list[AssistantMessageResponse], selected_provider: str | None, selected_model: str | None) -> tuple[str, str, dict[str, Any]]:
-    if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message) or _is_finance_tool_request(message) or _is_download_tool_request(message):
+    kb_followup_plan = _kb_followup_plan_from_history(history)
+    if kb_followup_plan is not None:
+        return "fallback", "deterministic-fallback", kb_followup_plan
+    if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message) or _is_finance_tool_request(message) or _is_download_tool_request(message) or _is_ca_real_estate_kb_request(message) or _is_deal_timeline_request(message, context_payload) or _is_document_kb_comparison_request(message, context_payload) or _is_document_kb_comparison_without_document(message, context_payload) or _is_document_intelligence_request(message, context_payload) or _is_document_intelligence_without_document(message, context_payload):
         return "fallback", "deterministic-fallback", _deterministic_plan(db, message, context_payload)
     provider = _normalize_preferred_provider(selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
     model = selected_model or preference.preferred_model or model_for_provider(provider)
@@ -1673,7 +2045,12 @@ async def stream_session_message(
         used_model = selected_model
         
         # 1. Deterministic check (first step only — don't short-circuit follow-up reasoning)
-        if is_first_step and (is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content) or _is_finance_tool_request(request.content) or _is_download_tool_request(request.content)):
+        kb_followup_plan = _kb_followup_plan_from_history(current_history)
+        if kb_followup_plan is not None:
+            plan = kb_followup_plan
+            used_provider = "fallback"
+            used_model = "deterministic-fallback"
+        elif is_first_step and (is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content) or _is_finance_tool_request(request.content) or _is_download_tool_request(request.content) or _is_ca_real_estate_kb_request(request.content) or _is_document_kb_comparison_request(request.content, context_payload) or _is_document_kb_comparison_without_document(request.content, context_payload) or _is_document_intelligence_request(request.content, context_payload) or _is_document_intelligence_without_document(request.content, context_payload)):
              plan = _deterministic_plan(db, request.content, context_payload)
              used_provider = "fallback"
              used_model = "deterministic-fallback"
