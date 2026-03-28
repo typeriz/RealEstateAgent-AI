@@ -63,7 +63,7 @@ def test_mail_callback_redirects_after_token_exchange(monkeypatch):
     state = mail_integrations.sign_state({"provider": "gmail", "target": "http://127.0.0.1:3000/mail"})
 
     monkeypatch.setattr(integrations_route, "exchange_code_for_token", lambda provider, code: {"access_token": "abc", "refresh_token": "xyz"})
-    monkeypatch.setattr(integrations_route, "upsert_connection", lambda db, provider, token_payload: None)
+    monkeypatch.setattr(integrations_route, "upsert_connection", lambda db, provider, token_payload, user_id=None: None)
 
     response = client.get(f"/api/integrations/mail/gmail/callback?code=sample-code&state={state}", follow_redirects=False)
 

@@ -1,18 +1,32 @@
 from __future__ import annotations
 
 import imghdr
+import io
+import logging
 import mimetypes
 import re
 from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
-import fitz  # PyMuPDF
 from sqlalchemy.orm import Session
+
+try:
+    import fitz  # PyMuPDF
+except ImportError:  # pragma: no cover - exercised via fallback path
+    fitz = None
+
+try:
+    import pdfplumber
+except ImportError:  # pragma: no cover - optional fallback dependency
+    pdfplumber = None
 
 from app.models.assistant_attachment import AssistantAttachment
 from app.models.document import Document
 from app.services.listing_media import STATIC_DIR
+
+
+logger = logging.getLogger(__name__)
 
 
 ATTACHMENT_DIR = STATIC_DIR / "uploads" / "assistant"
@@ -52,18 +66,37 @@ def _detect_kind_and_extension(raw: bytes, upload: UploadFile) -> tuple[str, str
 
 
 def extract_pdf_text(raw: bytes) -> tuple[str, int]:
+    if fitz is not None:
+        try:
+            with fitz.open(stream=raw, filetype="pdf") as doc:
+                pages_text = []
+                total_pages = len(doc)
+                for i in range(total_pages):
+                    page = doc.load_page(i)
+                    text = page.get_text().strip()
+                    if text:
+                        pages_text.append(f"--- PAGE {i + 1} ---\n{text}")
+
+                return "\n\n".join(pages_text), total_pages
+        except Exception:
+            logger.warning("PyMuPDF extraction failed; attempting pdfplumber fallback", exc_info=True)
+    else:
+        logger.warning("PyMuPDF is not installed; attempting pdfplumber fallback for PDF extraction")
+
+    if pdfplumber is None:
+        return "", 0
+
     try:
-        with fitz.open(stream=raw, filetype="pdf") as doc:
+        with pdfplumber.open(io.BytesIO(raw)) as doc:
             pages_text = []
-            total_pages = len(doc)
-            for i in range(total_pages):
-                page = doc.load_page(i)
-                text = page.get_text().strip()
+            total_pages = len(doc.pages)
+            for i, page in enumerate(doc.pages):
+                text = (page.extract_text() or "").strip()
                 if text:
                     pages_text.append(f"--- PAGE {i + 1} ---\n{text}")
-
             return "\n\n".join(pages_text), total_pages
     except Exception:
+        logger.warning("Fallback PDF extraction failed", exc_info=True)
         return "", 0
 
 

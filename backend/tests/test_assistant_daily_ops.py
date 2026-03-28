@@ -47,6 +47,31 @@ def _create_session(client: TestClient, token: str, *, context: dict | None = No
     return response.json()["id"]
 
 
+def _reset_automation_preferences(client: TestClient, token: str) -> None:
+    response = client.put(
+        "/api/automation/preferences",
+        headers=_auth_headers(token),
+        json={
+            "quiet_hours_enabled": True,
+            "quiet_hours_start": "21:00",
+            "quiet_hours_end": "07:00",
+            "sla_enabled": True,
+            "allow_weekend_automation": True,
+            "automation_aggressiveness": "balanced",
+            "escalation_delay_hours": 24,
+            "recurring_task_generation_enabled": True,
+            "stage_sla_hours": {
+                "new": 4,
+                "contacted": 24,
+                "touring": 12,
+                "offer": 8,
+                "pending": 24,
+            },
+        },
+    )
+    assert response.status_code == 200
+
+
 def _send_message(client: TestClient, token: str, session_id: str, content: str, *, context: dict | None = None) -> dict:
     response = client.post(
         f"/api/assistant/sessions/{session_id}/messages",
@@ -66,8 +91,16 @@ def test_create_follow_up_task_from_chat():
         session_id = _create_session(client, token)
 
         payload = _send_message(client, token, session_id, f"Create a follow-up task for {name} tomorrow at 10am")
-        assert payload["actions"][0]["tool_name"] == "createTask"
-        assert payload["actions"][0]["status"] == "completed"
+        action = payload["actions"][0]
+        assert action["tool_name"] == "createTask"
+        assert action["status"] == "pending_confirmation"
+
+        confirm = client.post(
+            f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm",
+            headers=_auth_headers(token),
+        )
+        assert confirm.status_code == 200
+        assert confirm.json()["status"] == "completed"
 
         tasks = client.get(f"/api/tasks?related_entity_type=lead&related_entity_id={lead['id']}", headers=_auth_headers(token))
         assert tasks.status_code == 200
@@ -83,8 +116,16 @@ def test_schedule_calendar_event_from_chat():
         session_id = _create_session(client, token)
 
         payload = _send_message(client, token, session_id, f"Schedule a showing with {name} Friday at 3pm")
-        assert payload["actions"][0]["tool_name"] == "createCalendarEvent"
-        assert payload["actions"][0]["status"] == "completed"
+        action = payload["actions"][0]
+        assert action["tool_name"] == "createCalendarEvent"
+        assert action["status"] == "pending_confirmation"
+
+        confirm = client.post(
+            f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm",
+            headers=_auth_headers(token),
+        )
+        assert confirm.status_code == 200
+        assert confirm.json()["status"] == "completed"
 
         lead_detail = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
         assert lead_detail.status_code == 200
@@ -152,6 +193,7 @@ def test_post_create_workflow_generates_task_and_draft():
     with TestClient(app) as client:
         broker = _login(client, "riz@northstarrealty.ai", "Password123!")
         token = broker["access_token"]
+        _reset_automation_preferences(client, token)
         name = f"Workflow Lead {uuid4().hex[:4]}"
         lead = _create_lead(client, token, name, email="workflow@example.com")
 

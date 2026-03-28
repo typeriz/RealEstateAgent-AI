@@ -130,7 +130,14 @@ def test_schedule_call_creates_calendar_event():
         assert payload["actions"], "Expected at least one action"
         action = payload["actions"][0]
         assert action["tool_name"] == "createCalendarEvent"
-        assert action["status"] == "completed"
+        assert action["status"] == "pending_confirmation"
+        confirm = tc.post(
+            f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm",
+            headers=_auth_headers(token),
+            json={},
+        )
+        assert confirm.status_code == 200
+        assert confirm.json()["status"] == "completed"
 
 
 def test_schedule_meeting_creates_calendar_event():
@@ -151,7 +158,14 @@ def test_schedule_meeting_creates_calendar_event():
         assert response.status_code == 200
         action = response.json()["actions"][0]
         assert action["tool_name"] == "createCalendarEvent"
-        assert action["status"] == "completed"
+        assert action["status"] == "pending_confirmation"
+        confirm = tc.post(
+            f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm",
+            headers=_auth_headers(token),
+            json={},
+        )
+        assert confirm.status_code == 200
+        assert confirm.json()["status"] == "completed"
 
 
 # ---------------------------------------------------------------------------

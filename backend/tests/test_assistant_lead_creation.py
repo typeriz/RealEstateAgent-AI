@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -18,6 +19,10 @@ def _login(client: TestClient, email: str, password: str) -> dict:
     return response.json()
 
 
+def _random_phone() -> str:
+    return f"510-{random.randint(200, 899)}-{random.randint(1000, 9999)}"
+
+
 def test_extracts_lowercase_lead_details_from_natural_language():
     payload = extract_lead_payload("new lead john carpenter phone number is 510-344-1899 j.carpentar@gmail.com")
 
@@ -31,6 +36,7 @@ def test_assistant_creates_lead_from_chat_message():
         broker = _login(client, "riz@northstarrealty.ai", "Password123!")
         token = broker["access_token"]
         email = f"john.{uuid4().hex[:8]}@example.com"
+        phone = _random_phone()
 
         session_response = client.post(
             "/api/assistant/sessions",
@@ -44,7 +50,7 @@ def test_assistant_creates_lead_from_chat_message():
             f"/api/assistant/sessions/{session_id}/messages",
             headers=_auth_headers(token),
             json={
-                "content": f"New lead John Carpenter phone number is 510-344-1899 {email}",
+                "content": f"New lead John Carpenter phone number is {phone} {email}",
                 "context": {"route": "/command-center"},
             },
         )
@@ -59,7 +65,7 @@ def test_assistant_creates_lead_from_chat_message():
         assert action["route"].startswith("/leads/")
         assert action["result_payload"]["lead"]["name"] == "John Carpenter"
         assert action["result_payload"]["lead"]["email"] == email
-        assert action["result_payload"]["lead"]["phone"] == "(510) 344-1899"
+        assert action["result_payload"]["lead"]["phone"] == extract_lead_payload(f"lead phone {phone}").phone
 
         lead_response = client.get(f"/api{action['route']}", headers=_auth_headers(token))
         assert lead_response.status_code == 200
@@ -73,6 +79,7 @@ def test_assistant_handles_duplicate_email_by_opening_existing_lead():
         broker = _login(client, "riz@northstarrealty.ai", "Password123!")
         token = broker["access_token"]
         email = f"duplicate.{uuid4().hex[:8]}@example.com"
+        phone = _random_phone()
 
         create_response = client.post(
             "/api/leads",
@@ -83,6 +90,7 @@ def test_assistant_handles_duplicate_email_by_opening_existing_lead():
                 "property_address": "",
                 "agent_name": "Broker",
                 "email": email,
+                "phone": phone,
                 "stage": "new",
                 "source": "website",
             },
@@ -102,7 +110,7 @@ def test_assistant_handles_duplicate_email_by_opening_existing_lead():
             f"/api/assistant/sessions/{session_id}/messages",
             headers=_auth_headers(token),
             json={
-                "content": f"Create a new lead for John Carpenter, phone 510-344-1899, email {email}",
+                "content": f"Create a new lead for John Carpenter, phone {phone}, email {email}",
                 "context": {"route": "/command-center"},
             },
         )

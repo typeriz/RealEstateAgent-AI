@@ -63,6 +63,8 @@ def ensure_lead_sla_tasks(*, db: Session, leads, tasks) -> list:
         task = create_task(
             db,
             {
+                "team_id": getattr(lead, "team_id", None),
+                "owner_user_id": getattr(lead, "assigned_agent_id", None),
                 "title": str(rule["title"]).format(name=lead.lead_name),
                 "due_date": due_date,
                 "priority": rule["priority"],
@@ -120,6 +122,8 @@ def spawn_recurring_successor(*, db: Session, task):
     successor = create_task(
         db,
         {
+            "team_id": getattr(task, "team_id", None),
+            "owner_user_id": getattr(task, "owner_user_id", None),
             "title": task.title,
             "due_date": next_due,
             "priority": task.priority,

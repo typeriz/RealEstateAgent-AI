@@ -26,6 +26,13 @@ class ProactiveContext:
     attachment: AssistantAttachment | None = None
 
 
+def _lead_salutation_name(lead: Lead) -> str:
+    full_name = (lead.lead_name or "").strip()
+    if not full_name:
+        return "there"
+    return full_name.split()[0]
+
+
 def build_proactive_recommendations(
     db: Session,
     *,
@@ -87,7 +94,7 @@ def build_proactive_recommendations(
                     tool_name="sendLeadMessage",
                     tool_arguments={
                         "lead_reference": str(lead.id),
-                        "body": snapshot.appointment_intent.get("suggested_message") or f"Hi {lead.first_name or lead.lead_name}, I saw your message. How can I help?",
+                        "body": snapshot.appointment_intent.get("suggested_message") or f"Hi {_lead_salutation_name(lead)}, I saw your message. How can I help?",
                         "channel": latest_inbound.get("channel", "sms")
                     },
                     priority_score=98.0 if snapshot.score_category == "hot" else 90.0,
@@ -116,7 +123,7 @@ def build_proactive_recommendations(
                     tool_name="sendLeadMessage",
                     tool_arguments={
                         "lead_reference": str(lead.id),
-                        "body": f"Hi {lead.first_name or lead.lead_name}, just checking in on your search. Have you already started the pre-approval process, or would you like a recommendation for a lender?",
+                        "body": f"Hi {_lead_salutation_name(lead)}, just checking in on your search. Have you already started the pre-approval process, or would you like a recommendation for a lender?",
                         "channel": "sms"
                     },
                     priority_score=81.0,
@@ -145,7 +152,7 @@ def build_proactive_recommendations(
                     tool_name="sendLeadMessage",
                     tool_arguments={
                         "lead_reference": str(lead.id),
-                        "body": f"Hi {lead.first_name or lead.lead_name}, I was reviewing your preferences. Are you looking to move in the next 30-60 days, or is your timeline more flexible?",
+                        "body": f"Hi {_lead_salutation_name(lead)}, I was reviewing your preferences. Are you looking to move in the next 30-60 days, or is your timeline more flexible?",
                         "channel": "sms"
                     },
                     priority_score=70.0,
@@ -205,7 +212,7 @@ def build_proactive_recommendations(
                         "lead_reference": str(lead.id),
                         "appointment_type": "showing",
                         "num_slots": 3,
-                        "extra_instructions": snapshot.appointment_intent.get("suggested_message") or f"Hi {lead.first_name or lead.lead_name}, would you like to schedule a showing?"
+                        "extra_instructions": snapshot.appointment_intent.get("suggested_message") or f"Hi {_lead_salutation_name(lead)}, would you like to schedule a showing?"
                     },
                     priority_score=91.0,
                 )
@@ -231,10 +238,11 @@ def build_proactive_recommendations(
                         surface_targets=["dashboard", "leads", "command_center"],
                         source_signals=["financing question detected", latest_message.get("channel", "message")],
                         confidence=0.82,
-                        tool_name="sendMessage",
+                        tool_name="sendLeadMessage",
                         tool_arguments={
                             "lead_reference": str(lead.id),
-                            "content": f"Hi {lead.first_name or lead.lead_name}, I saw you had some questions about financing. Would you like a quick breakdown of current rates and estimated monthly payments for your price point?"
+                            "body": f"Hi {_lead_salutation_name(lead)}, I saw you had some questions about financing. Would you like a quick breakdown of current rates and estimated monthly payments for your price point?",
+                            "channel": "sms",
                         },
                         priority_score=76.0,
                     )
@@ -261,10 +269,11 @@ def build_proactive_recommendations(
                         surface_targets=["dashboard", "leads", "command_center"],
                         source_signals=["nurture stage", "stale conversation"],
                         confidence=0.72,
-                        tool_name="sendMessage",
+                        tool_name="sendLeadMessage",
                         tool_arguments={
                             "lead_reference": str(lead.id),
-                            "content": f"Hi {lead.first_name or lead.lead_name}, just checking in! I haven't heard from you in a bit and wanted to see if there's anything I can help with regarding your real estate search."
+                            "body": f"Hi {_lead_salutation_name(lead)}, just checking in! I haven't heard from you in a bit and wanted to see if there's anything I can help with regarding your real estate search.",
+                            "channel": "sms",
                         },
                         priority_score=54.0,
                     )
@@ -363,10 +372,11 @@ def build_proactive_recommendations(
                     surface_targets=["dashboard", "pipeline"],
                     source_signals=["showing stage", f"{days_in_stage} day in stage"],
                     confidence=0.83,
-                    tool_name="sendMessage",
+                    tool_name="sendLeadMessage",
                     tool_arguments={
                         "lead_reference": str(item.lead_id) if hasattr(item, 'lead_id') else None,
-                        "content": f"Hi {item.client_name or 'there'}, I hope the showing went well! Do you have any feedback or next steps you'd like to discuss?"
+                        "body": f"Hi {item.client_name or 'there'}, I hope the showing went well! Do you have any feedback or next steps you'd like to discuss?",
+                        "channel": "sms",
                     },
                     priority_score=73.0,
                 )

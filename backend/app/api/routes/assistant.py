@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
@@ -229,7 +229,7 @@ async def stream_assistant_session_message(
 def confirm_assistant_action(
     session_id: str,
     action_id: str,
-    request: AssistantActionConfirmRequest,
+    request: AssistantActionConfirmRequest = Body(default_factory=AssistantActionConfirmRequest),
     db: Session = Depends(get_db),
     current_user=Depends(require_current_user),
 ):

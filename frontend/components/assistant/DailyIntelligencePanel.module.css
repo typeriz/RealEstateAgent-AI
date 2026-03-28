@@ -69,6 +69,53 @@
   100% { opacity: 0.5; }
 }
 
+.notice,
+.emptyState {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.2);
+  color: rgba(255, 255, 255, 0.82);
+  margin-bottom: 24px;
+}
+
+.notice {
+  border-color: rgba(255, 159, 28, 0.35);
+  background: rgba(255, 159, 28, 0.08);
+}
+
+.noticeTitle {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ffb347;
+}
+
+.noticeBody,
+.emptyState {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.retryButton {
+  justify-self: start;
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 8px 14px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.retryButton:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
 .scrollArea {
   max-height: 400px;
   overflow-y: auto;

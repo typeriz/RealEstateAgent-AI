@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Literal
 
+from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -521,9 +522,16 @@ def _handle_list_tasks(db: Session, payload: ListTasksToolInput, context: dict[s
 def _handle_create_task(db: Session, payload: CreateTaskToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     related_entity_type, related_entity_id = _default_related_entity(context)
     if payload.lead_reference:
-        lead = resolve_lead_for_message(db, lead_reference=payload.lead_reference, context=context, fallback_message=payload.lead_reference)
-        related_entity_type = "lead"
-        related_entity_id = lead.id
+        try:
+            lead = resolve_lead_for_message(db, lead_reference=payload.lead_reference, context=context, fallback_message=payload.lead_reference)
+            related_entity_type = "lead"
+            related_entity_id = lead.id
+        except HTTPException:
+            # If there is no active lead context, treat unresolved names as generic task text
+            # instead of blocking simple reminders like "call John tomorrow".
+            if context.get("entity_type") == "lead" or str(payload.lead_reference).strip().lower() in {"__context__", "this lead", "current lead"}:
+                raise
+            related_entity_id = None
     resolved_related_type = payload.related_entity_type or related_entity_type
     resolved_related_id = payload.related_entity_id if payload.related_entity_id is not None else related_entity_id
     task = create_task(
@@ -1734,7 +1742,10 @@ def _handle_confirm_appointment(db: Session, payload: ConfirmAppointmentInput, c
 from app.db import create_listing
 
 def _handle_create_listing(db: Session, payload: CreateListingToolInput, context: dict[str, Any]) -> ToolExecutionResult:
-    listing = create_listing(db, payload.model_dump())
+    listing = create_listing(
+        db,
+        payload.model_dump(exclude={"related_entity_type", "related_entity_id"}, exclude_none=True),
+    )
     return ToolExecutionResult(
         tool_name="createListing",
         title="Listing Created",

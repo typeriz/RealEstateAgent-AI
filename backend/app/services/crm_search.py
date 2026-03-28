@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, List, Optional, Tuple
 
@@ -42,10 +43,77 @@ QUERY:
 JSON RESULT:
 """
 
+
+def _parse_numeric_amount(raw: str) -> int:
+    cleaned = raw.replace(",", "").replace("$", "").strip().lower()
+    multiplier = 1
+    if cleaned.endswith("k"):
+        multiplier = 1_000
+        cleaned = cleaned[:-1]
+    elif cleaned.endswith("m"):
+        multiplier = 1_000_000
+        cleaned = cleaned[:-1]
+    return int(float(cleaned) * multiplier)
+
+
+def _heuristic_search_intent(query: str) -> Optional[CRMSearchIntent]:
+    normalized = query.lower()
+    note_keywords: list[str] = []
+    constraints: list[CRMSearchConstraint] = []
+
+    keyword_aliases = {
+        "dog": {"dog", "dogs", "puppy", "puppies", "golden retriever"},
+        "pet": {"pet", "pets"},
+        "pool": {"pool", "spa"},
+        "garden": {"garden", "yard", "backyard"},
+    }
+    for canonical, terms in keyword_aliases.items():
+        if any(term in normalized for term in terms) and canonical not in note_keywords:
+            note_keywords.append(canonical)
+
+    budget_match = re.search(
+        r"(?:budget\s+)?(?:over|above|greater than|more than|at least)\s+\$?([\d,.]+(?:k|m)?)",
+        normalized,
+    )
+    if budget_match and "budget" in normalized:
+        constraints.append(
+            CRMSearchConstraint(
+                field="budget",
+                operator="gt",
+                value=_parse_numeric_amount(budget_match.group(1)),
+                reason="Budget threshold specified in query",
+            )
+        )
+
+    max_budget_match = re.search(
+        r"(?:budget\s+)?(?:under|below|less than|at most)\s+\$?([\d,.]+(?:k|m)?)",
+        normalized,
+    )
+    if max_budget_match and "budget" in normalized:
+        constraints.append(
+            CRMSearchConstraint(
+                field="budget",
+                operator="lt",
+                value=_parse_numeric_amount(max_budget_match.group(1)),
+                reason="Maximum budget specified in query",
+            )
+        )
+
+    if "no reply" in normalized or "not replied" in normalized:
+        note_keywords.append("reply")
+
+    if not note_keywords and not constraints:
+        return None
+
+    return CRMSearchIntent(query=query, note_keywords=note_keywords, constraints=constraints, limit=5)
+
 def parse_search_intent(query: str) -> Optional[CRMSearchIntent]:
     """
     Uses LLM to parse natural language query into a structured search intent.
     """
+    heuristic_intent = _heuristic_search_intent(query)
+    if heuristic_intent is not None:
+        return heuristic_intent
     try:
         provider = configured_provider_name()
         model = model_for_provider(provider)
@@ -72,9 +140,9 @@ def parse_search_intent(query: str) -> Optional[CRMSearchIntent]:
         return CRMSearchIntent(**data)
     except Exception as e:
         logger.error(f"Failed to parse search intent: {e}")
-        return None
+        return heuristic_intent
 
-def search_crm_intelligence(db: Session, query: str, team_id: int) -> List[CRMSearchResult]:
+def search_crm_intelligence(db: Session, query: str, team_id: int | None) -> List[CRMSearchResult]:
     """
     Main entry point for intelligent CRM search.
     """
@@ -89,11 +157,11 @@ def search_crm_intelligence(db: Session, query: str, team_id: int) -> List[CRMSe
     candidates = retrieve_candidates(db, intent, team_id)
     
     # 2. Multi-Signal Scoring and Reasoning
-    results: List[CRMSearchResult] = []
+    scored_results: List[tuple[float, datetime, CRMSearchResult]] = []
     for lead in candidates:
         score, reasons = score_lead(db, lead, intent)
         if score > 0:
-            results.append(CRMSearchResult(
+            result = CRMSearchResult(
                 lead_id=lead.id,
                 lead_name=lead.lead_name,
                 email=lead.email,
@@ -104,11 +172,15 @@ def search_crm_intelligence(db: Session, query: str, team_id: int) -> List[CRMSe
                 total_score=score,
                 explanation="; ".join([r.reason for r in reasons]),
                 route=f"/leads/{lead.id}"
-            ))
+            )
+            created_at = lead.created_at or datetime.min.replace(tzinfo=timezone.utc)
+            if created_at.tzinfo is None:
+                created_at = created_at.replace(tzinfo=timezone.utc)
+            scored_results.append((score, created_at, result))
             
     # 3. Final Ranking
-    results.sort(key=lambda x: x.total_score, reverse=True)
-    return results[:intent.limit]
+    scored_results.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [item[2] for item in scored_results[:intent.limit]]
 
 def retrieve_candidates(db: Session, intent: CRMSearchIntent, team_id: int) -> List[Lead]:
     """

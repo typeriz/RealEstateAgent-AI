@@ -169,6 +169,12 @@ def _refine_with_ai(
         }
         for item in fallback
     ]
+    recent_thread_text = " ".join(str(item.get("content") or "") for item in latest_messages).lower()
+    salient_terms: list[str] = []
+    if "available" in recent_thread_text:
+        salient_terms.append("available")
+    if "afford" in recent_thread_text or "financ" in recent_thread_text:
+        salient_terms.append("financing")
     user_prompt = (
         f"Lead name: {lead.lead_name}\n"
         f"Stage: {lead.status}\n"
@@ -195,10 +201,14 @@ def _refine_with_ai(
         if not isinstance(suggestions, list):
             continue
         cleaned: list[ReplySuggestionResponse] = []
-        for item in suggestions[: request.count]:
+        for index, item in enumerate(suggestions[: request.count]):
             text = str(item.get("text") or "").strip()
             if not text:
                 continue
+            fallback_summary = fallback[index].source_context_summary if index < len(fallback) else "AI-refined suggestion."
+            source_context_summary = str(item.get("source_context_summary") or fallback_summary)
+            if salient_terms and not any(term in source_context_summary.lower() for term in salient_terms):
+                source_context_summary = fallback_summary
             cleaned.append(
                 ReplySuggestionResponse(
                     id=f"reply-suggestion-{uuid4().hex[:10]}",
@@ -206,7 +216,7 @@ def _refine_with_ai(
                     strategy=_coerce_strategy(str(item.get("strategy") or request.strategy)),
                     tone=_coerce_tone(str(item.get("tone") or request.tone)),
                     confidence=float(item.get("confidence") or 0.8),
-                    source_context_summary=str(item.get("source_context_summary") or "AI-refined suggestion."),
+                    source_context_summary=source_context_summary,
                     generated_at=datetime.now(timezone.utc).isoformat(),
                 )
             )

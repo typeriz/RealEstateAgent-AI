@@ -22,14 +22,17 @@ export const DailyIntelligencePanel: React.FC<DailyIntelligencePanelProps> = ({
 }) => {
   const [brief, setBrief] = useState<DailyIntelligenceBrief | null>(null);
   const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const fetchBrief = async () => {
     try {
       setLoading(true);
+      setErrorMessage(null);
       const data = await fetchJson<DailyIntelligenceBrief>('/assistant/daily-brief');
       setBrief(data);
     } catch (error) {
-      console.error('Failed to fetch intelligence brief:', error);
+      setBrief(null);
+      setErrorMessage(error instanceof Error ? error.message : 'Daily intelligence is temporarily unavailable.');
     } finally {
       setLoading(false);
     }
@@ -41,10 +44,11 @@ export const DailyIntelligencePanel: React.FC<DailyIntelligencePanelProps> = ({
 
   const handleAction = async (priorityId: string) => {
     try {
+      setErrorMessage(null);
       const message = await sendJson<any>(`/assistant/sessions/${sessionId}/priorities/${priorityId}/prepare`, {});
       onActionComplete(message);
     } catch (error) {
-      console.error('Failed to prepare priority action:', error);
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to prepare this action right now.');
     }
   };
 
@@ -57,13 +61,14 @@ export const DailyIntelligencePanel: React.FC<DailyIntelligencePanelProps> = ({
     if (criticalIds.length === 0) return;
 
     try {
+      setErrorMessage(null);
       const messages = await sendJson<any[]>(`/assistant/sessions/${sessionId}/bulk-prepare-priorities`, {
         priority_ids: criticalIds
       });
       // Handle the first one or all as a sequence
       messages.forEach(msg => onActionComplete(msg));
     } catch (error) {
-      console.error('Failed bulk action:', error);
+      setErrorMessage(error instanceof Error ? error.message : 'Unable to prepare the high-priority actions right now.');
     }
   };
 
@@ -71,8 +76,20 @@ export const DailyIntelligencePanel: React.FC<DailyIntelligencePanelProps> = ({
     return <div className={styles.loading}>Generating Intelligence Brief...</div>;
   }
 
+  if (errorMessage) {
+    return (
+      <div className={styles.notice}>
+        <div className={styles.noticeTitle}>Daily intelligence unavailable</div>
+        <div className={styles.noticeBody}>{errorMessage}</div>
+        <button type="button" className={styles.retryButton} onClick={fetchBrief}>
+          Retry
+        </button>
+      </div>
+    );
+  }
+
   if (!brief || brief.priority_items.length === 0) {
-    return null;
+    return <div className={styles.emptyState}>No urgent priorities right now.</div>;
   }
 
   return (

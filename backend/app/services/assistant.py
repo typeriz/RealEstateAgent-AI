@@ -123,10 +123,11 @@ def _get_or_create_preferences(db: Session, team_id: int | None = None) -> Assis
         db.commit()
         db.refresh(preference)
     else:
-        # Force migration to ollama for the new configuration
-        if preference.preferred_provider != "ollama" or preference.preferred_model != settings.ollama_model:
-            preference.preferred_provider = "ollama"
-            preference.preferred_model = settings.ollama_model
+        preferred_provider = _normalize_preferred_provider(preference.preferred_provider) or configured_provider_name()
+        preferred_model = _normalize_preferred_model(preferred_provider, preference.preferred_model) or model_for_provider(preferred_provider)
+        if preference.preferred_provider != preferred_provider or preference.preferred_model != preferred_model:
+            preference.preferred_provider = preferred_provider
+            preference.preferred_model = preferred_model
             db.commit()
             db.refresh(preference)
     return preference
@@ -463,6 +464,20 @@ def _attachment_context_summary(db: Session, session_id: str) -> str | None:
     return "Session attachments:\n" + "\n".join(parts)
 
 
+def _hydrate_session_execution_context(db: Session, session: AssistantSession) -> dict[str, Any]:
+    context_payload = dict(session.entity_context or {})
+    context_payload["session_id"] = session.id
+    context_payload["team_id"] = session.team_id
+    context_payload["user_id"] = session.user_id
+    if session.user_id is not None:
+        actor = db.query(User).filter(User.id == session.user_id).first()
+        if actor is not None:
+            context_payload["user_email"] = actor.email
+            context_payload["user_name"] = actor.full_name or actor.username
+            context_payload["user_role"] = actor.role
+    return context_payload
+
+
 def _parse_relative_date(message: str) -> datetime | None:
     normalized = message.lower()
     now = datetime.now(timezone.utc)
@@ -499,6 +514,46 @@ def _extract_number(pattern: str, message: str) -> float | None:
 def _extract_email(message: str) -> str | None:
     match = re.search(r"([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})", message, flags=re.IGNORECASE)
     return match.group(1) if match else None
+
+
+def _extract_person_or_lead_reference(message: str) -> str | None:
+    match = re.search(
+        r"\b(?:with|for|to)\s+(.+?)(?:\s+(?:tomorrow|today|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|this|at|on)\b|[?.!,]|$)",
+        message,
+        flags=re.IGNORECASE,
+    )
+    if not match:
+        return None
+    candidate = re.sub(r"\s+", " ", match.group(1)).strip(" ,.")
+    if not candidate:
+        return None
+    if candidate.lower() in {"the client", "client", "the lead", "lead", "the contact", "contact"}:
+        return None
+    return candidate
+
+
+def _is_crm_search_request(message: str, context: dict[str, Any]) -> bool:
+    normalized = message.lower()
+    explicit_phrases = (
+        "which lead",
+        "which contact",
+        "show me leads",
+        "show me contacts",
+        "find leads",
+        "find contacts",
+        "search my crm",
+        "search crm",
+        "who has",
+        "who needs",
+        "who is looking",
+        "leads with",
+        "contacts with",
+    )
+    if any(phrase in normalized for phrase in explicit_phrases):
+        return True
+    return context.get("route") in {"/leads", "/address-book"} and ("lead" in normalized or "contact" in normalized) and any(
+        token in normalized for token in {"dog", "pet", "budget", "pool", "garden", "timeline", "reply", "replied", "inactive"}
+    )
 
 
 def _proposal_variant(message: str) -> str:
@@ -715,7 +770,10 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
         return daily_ops_plan
     if is_lead_creation_request(message):
         return build_lead_creation_plan(db, message=message, context=context)
-    if "show my tasks" in normalized or "tasks for today" in normalized:
+    if _is_crm_search_request(message, context):
+        actions.append({"tool_name": "searchCRMIntelligence", "arguments": {"query": message}})
+        reply = "I searched your CRM intelligence to find the strongest matching leads."
+    elif "show my tasks" in normalized or "tasks for today" in normalized:
         actions.append({"tool_name": "listTasks", "arguments": {"due_today": "today" in normalized}})
         reply = "I pulled the task list so you can review what needs attention next."
     elif _is_download_tool_request(message):
@@ -920,6 +978,8 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
         lead_reference = None
         if context.get("entity_type") == "lead" and context.get("entity_id"):
             lead_reference = "__context__"
+        else:
+            lead_reference = _extract_person_or_lead_reference(message)
         title_match = re.search(r"(?:reschedule|move|push|postpone)\s+(?:the\s+)?(?:([^\s]+(?:\s+[^\s]+){0,3}?)\s+)?(?:to|until|for)\s+", message, flags=re.IGNORECASE)
         event_title = title_match.group(1).strip() if title_match and title_match.group(1) else "showing"
         starts_at = _parse_relative_date(message) or (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
@@ -1013,8 +1073,13 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             }
         )
         reply = "I opened the lead note flow so you can capture it cleanly."
-    elif ("showing" in normalized and ("open" in normalized or "schedule" in normalized or "prep" in normalized)) and ("calendar" in normalized or "showing" in normalized) and "reschedule" not in normalized:
-        starts_at = _parse_relative_date(message) or (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
+    elif (
+        ("showing" in normalized and ("open" in normalized or "schedule" in normalized or "prep" in normalized))
+        and ("calendar" in normalized or "showing" in normalized)
+        and "reschedule" not in normalized
+        and _parse_relative_date(message) is None
+    ):
+        starts_at = (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
         actions.append(
             {
                 "tool_name": "navigateToRoute",
@@ -1038,6 +1103,8 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
         lead_reference = None
         if context.get("entity_type") == "lead":
             lead_reference = str(context.get("entity_id") or "")
+        else:
+            lead_reference = _extract_person_or_lead_reference(message)
         actions.append(
             {
                 "tool_name": "createCalendarEvent",
@@ -1789,9 +1856,17 @@ def confirm_action(
         raw_input.update(updates)
         action.input_payload = raw_input
 
-    context_payload = dict(session.entity_context or {})
-    context_payload["session_id"] = session.id
+    context_payload = _hydrate_session_execution_context(db, session)
     result = execute_tool(db, action.tool_name, raw_input, context_payload, confirmed=True)
+    if not db.is_active:
+        db.rollback()
+        action = (
+            db.query(AssistantAction)
+            .filter(AssistantAction.id == action_id, AssistantAction.session_id == session_id)
+            .first()
+        )
+        if action is None:
+            return None
     action.title = result.title
     action.description = result.description
     action.status = result.status
@@ -1876,8 +1951,7 @@ def confirm_appointment_slot_service(
     if action.tool_name != "proposeAppointmentSlots":
         return None
         
-    context_payload = dict(session.entity_context or {})
-    context_payload["session_id"] = session.id
+    context_payload = _hydrate_session_execution_context(db, session)
     
     # Extract original inputs
     orig_input = action.input_payload or {}
@@ -1890,6 +1964,15 @@ def confirm_appointment_slot_service(
     }
     
     result = execute_tool(db, "confirmAppointment", confirm_input, context_payload, confirmed=True)
+    if not db.is_active:
+        db.rollback()
+        action = (
+            db.query(AssistantAction)
+            .filter(AssistantAction.id == action_id, AssistantAction.session_id == session_id)
+            .first()
+        )
+        if action is None:
+            return None
     
     # Update the original action to reflect confirmation
     action.title = result.title

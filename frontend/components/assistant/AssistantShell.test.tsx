@@ -49,6 +49,13 @@ describe('AssistantShell', () => {
           confirm_high_risk_actions: true,
         });
       }
+      if (path === '/assistant/daily-brief') {
+        return Promise.resolve({
+          summary: 'No urgent priorities right now.',
+          priority_items: [],
+          priority_groups: [],
+        });
+      }
       return Promise.reject(new Error(`unexpected fetch ${path}`));
     });
 
@@ -145,6 +152,13 @@ describe('AssistantShell', () => {
           confirm_high_risk_actions: true,
         });
       }
+      if (path === '/assistant/daily-brief') {
+        return Promise.resolve({
+          summary: 'No urgent priorities right now.',
+          priority_items: [],
+          priority_groups: [],
+        });
+      }
       return Promise.reject(new Error(`unexpected fetch ${path}`));
     });
     window.localStorage.setItem('assistant-session-id', 'session-1');
@@ -155,7 +169,7 @@ describe('AssistantShell', () => {
     await user.click(screen.getByRole('button', { name: /assistant/i }));
     await user.click(await screen.findByRole('button', { name: 'Confirm' }));
 
-    await waitFor(() => expect(screen.getByText('Task created')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open Tasks' })).toBeInTheDocument());
     expect(screen.getByText('completed')).toBeInTheDocument();
   });
 });

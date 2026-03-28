@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import ToastStack from '@/components/ui/ToastStack';
@@ -28,7 +28,7 @@ describe('useToastStack', () => {
   });
 
   afterEach(() => {
-    jest.runOnlyPendingTimers();
+    jest.clearAllTimers();
     jest.useRealTimers();
   });
 
@@ -44,7 +44,9 @@ describe('useToastStack', () => {
     expect(screen.getByText('Saved')).toBeInTheDocument();
     expect(screen.getByText('Action failed')).toBeInTheDocument();
 
-    jest.advanceTimersByTime(1000);
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
 
     expect(screen.queryByText('Saved workspace view.')).not.toBeInTheDocument();
     expect(screen.queryByText('Unable to refresh watch.')).not.toBeInTheDocument();

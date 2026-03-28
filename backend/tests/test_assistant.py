@@ -201,7 +201,7 @@ def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
     response = client.post(
         f"/api/assistant/sessions/{session_id}/messages/stream",
         json={
-            "content": "Show my tasks for today",
+            "content": "Write a friendly one-sentence follow-up for an open house lead.",
             "context": {"route": "/workspace"},
             "selected_provider": "openrouter",
             "selected_model": "qwen/qwen3-next-80b-a3b-instruct:free",
@@ -291,7 +291,7 @@ def test_assistant_send_proposal_requires_confirmation(monkeypatch):
     monkeypatch.setattr(
         assistant_tools,
         "send_email_draft",
-        lambda db, draft_id: {
+        lambda db, draft_id, provider=None, user_id=None: {
             "draft": {"id": draft_id, "status": "sent"},
             "provider": "gmail",
             "account_email": "agent@example.com",

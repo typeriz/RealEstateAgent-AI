@@ -1,8 +1,10 @@
 from __future__ import annotations
 
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone, tzinfo
+from zoneinfo import ZoneInfo
 
 from app.db.automation_preferences import DEFAULT_AGENT_KEY, DEFAULT_STAGE_SLA_HOURS, get_automation_preferences
+from app.core.config import settings
 
 
 def load_preferences(agent_key: str = DEFAULT_AGENT_KEY) -> dict[str, object]:
@@ -31,12 +33,20 @@ def adjusted_escalation_delay(preferences: dict[str, object]) -> int:
     return max(base, 1)
 
 
+def _automation_timezone() -> tzinfo:
+    try:
+        return ZoneInfo(settings.app_timezone)
+    except Exception:
+        return datetime.now().astimezone().tzinfo or timezone.utc
+
+
 def within_quiet_hours(now: datetime, preferences: dict[str, object]) -> bool:
     if not preferences.get("quiet_hours_enabled", True):
         return False
     start = _parse_clock(str(preferences.get("quiet_hours_start") or "21:00"))
     end = _parse_clock(str(preferences.get("quiet_hours_end") or "07:00"))
-    current = now.timetz().replace(tzinfo=None)
+    local_now = now.astimezone(_automation_timezone()) if now.tzinfo else now.replace(tzinfo=timezone.utc).astimezone(_automation_timezone())
+    current = local_now.timetz().replace(tzinfo=None)
     if start <= end:
         return start <= current < end
     return current >= start or current < end
@@ -51,25 +61,26 @@ def automation_allowed_now(now: datetime, preferences: dict[str, object], *, ign
 
 
 def next_automation_window(now: datetime, preferences: dict[str, object]) -> datetime:
-    candidate = now
+    tz = _automation_timezone()
+    candidate = now.astimezone(tz) if now.tzinfo else now.replace(tzinfo=timezone.utc).astimezone(tz)
     if not preferences.get("allow_weekend_automation", True):
         while candidate.weekday() >= 5:
             candidate = (candidate + timedelta(days=1)).replace(hour=9, minute=0, second=0, microsecond=0)
     if not preferences.get("quiet_hours_enabled", True):
-        return candidate
+        return candidate.astimezone(timezone.utc)
     start = _parse_clock(str(preferences.get("quiet_hours_start") or "21:00"))
     end = _parse_clock(str(preferences.get("quiet_hours_end") or "07:00"))
     current = candidate.timetz().replace(tzinfo=None)
     if start <= end:
         if start <= current < end:
-            return candidate.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0)
-        return candidate
+            return candidate.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0).astimezone(timezone.utc)
+        return candidate.astimezone(timezone.utc)
     if current >= start:
         next_day = candidate + timedelta(days=1)
-        return next_day.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0)
+        return next_day.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0).astimezone(timezone.utc)
     if current < end:
-        return candidate.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0)
-    return candidate
+        return candidate.replace(hour=end.hour, minute=end.minute, second=0, microsecond=0).astimezone(timezone.utc)
+    return candidate.astimezone(timezone.utc)
 
 
 def _parse_clock(value: str) -> time:
