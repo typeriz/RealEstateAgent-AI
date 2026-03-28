@@ -78,16 +78,16 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(AuthContextMiddleware)
+app.add_middleware(RateLimitMiddleware, max_requests=400, window_seconds=60)
+app.add_middleware(CSRFMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.add_middleware(AuthContextMiddleware)
-app.add_middleware(RateLimitMiddleware, max_requests=400, window_seconds=60)
-app.add_middleware(CSRFMiddleware)
 app.mount("/uploads", StaticFiles(directory=STATIC_DIR / "uploads"), name="uploads")
 
 app.include_router(health.router, prefix="/api")
