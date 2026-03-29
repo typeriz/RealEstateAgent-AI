@@ -170,6 +170,7 @@ Backend:
 
 Local development is now configured to use PostgreSQL with pgvector instead of SQLite so dev behavior stays closer to UAT/production.
 
+- The backend now defaults to the local PostgreSQL database even when `backend/.env` is missing.
 - Local backend `DATABASE_URL`:
   - `postgresql+psycopg2://realestate:realestate@127.0.0.1:5432/realestate_ai`
 - The Postgres server runs in WSL Ubuntu on this workstation.
@@ -183,19 +184,22 @@ wsl -d Ubuntu -u root service postgresql start
 
 ### Backend
 
-```powershell
+```bash
 cd backend
-$env:PYTHONPATH="C:\path\to\realestateagent-ai\backend"
-python -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+./run-dev.sh
 ```
+
+`backend/run-dev.sh` now checks PostgreSQL connectivity before starting Uvicorn.
 
 ### Frontend
 
-```powershell
+```bash
 cd frontend
 npm install
-npm run dev
+./run-dev.sh
 ```
+
+`frontend/run-dev.sh` now checks PostgreSQL connectivity before launching Next.js.
 
 ### App URLs
 

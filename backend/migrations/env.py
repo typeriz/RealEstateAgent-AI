@@ -4,6 +4,7 @@ from sqlalchemy import engine_from_config
 from sqlalchemy import pool
 
 from alembic import context
+from app.core.config import DEFAULT_DATABASE_URL
 
 # this is the Alembic Config object, which provides access to the values within
 # the .ini file in use.
@@ -26,13 +27,9 @@ target_metadata = Base.metadata
 
 
 def get_url():
-    """Get database URL from environment or default to SQLite for testing."""
+    """Get database URL from environment or use the local Postgres default."""
     import os
-    database_url = os.getenv("DATABASE_URL", None)
-    if database_url is None:
-        # Default to SQLite for local development/testing
-        return "sqlite:///./realestate_ai.db"
-    return database_url
+    return os.getenv("DATABASE_URL") or DEFAULT_DATABASE_URL
 
 
 def run_migrations_offline() -> None:

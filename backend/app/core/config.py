@@ -2,6 +2,9 @@ from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+DEFAULT_DATABASE_URL = "postgresql+psycopg2://realestate:realestate@127.0.0.1:5432/realestate_ai"
+
+
 class Settings(BaseSettings):
     app_name: str = "RealEstateAgent AI"
     app_env: str = "development"
@@ -9,7 +12,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3001", "http://127.0.0.1:3001"]
 
     # Database configuration
-    database_url: str | None = None
+    database_url: str = DEFAULT_DATABASE_URL
 
     # Security configuration
     secret_key: str = "your-secret-key-here"  # In production, use environment variable
