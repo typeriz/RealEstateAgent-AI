@@ -45,6 +45,13 @@
   gap: 12px;
 }
 
+.headerNote {
+  margin: -4px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--text-3);
+}
+
 .headerActions {
   display: flex;
   gap: 8px;
@@ -262,6 +269,16 @@
   font-size: 0.78rem;
   color: var(--text-2);
   line-height: 1.4;
+}
+
+.priorityPreview {
+  font-size: 0.72rem;
+  line-height: 1.45;
+  color: var(--text-3);
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--surface-1) 75%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--accent-solid) 20%, var(--border-1));
 }
 
 .priorityActions {

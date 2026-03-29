@@ -13,6 +13,13 @@ from app.schemas.assistant_intelligence import AssistantOperationalContext
 
 logger = logging.getLogger(__name__)
 
+def _as_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
 def get_global_assistant_context(
     db: Session,
     user_id: int | None = None,
@@ -23,7 +30,7 @@ def get_global_assistant_context(
     Builds the 'System Brain' operational context, so the LLM is fully 
     aware of what is going on across the application without querying blindly.
     """
-    now = datetime.utcnow()  # naive UTC — matches naive DB datetimes
+    now = datetime.now(timezone.utc)
     eod = now + timedelta(days=1)
 
     # 1. Base User Context
@@ -44,7 +51,8 @@ def get_global_assistant_context(
     total_tasks_overdue = 0
     urgent_tasks = []
     for t in open_tasks:
-        if t.due_date and t.due_date <= now:
+        due_date = _as_utc(t.due_date)
+        if due_date and due_date <= now:
             total_tasks_overdue += 1
             if len(urgent_tasks) < 5:
                 urgent_tasks.append({
@@ -55,7 +63,7 @@ def get_global_assistant_context(
                     "related_entity_type": t.related_entity_type,
                     "related_entity_id": t.related_entity_id
                 })
-        elif t.due_date and t.due_date <= eod and len(urgent_tasks) < 5:
+        elif due_date and due_date <= eod and len(urgent_tasks) < 5:
             urgent_tasks.append({
                 "id": t.id,
                 "title": t.title,
@@ -100,10 +108,11 @@ def get_global_assistant_context(
     
     calendar_today = []
     for e in events_today:
+        starts_at = _as_utc(e.starts_at)
         calendar_today.append({
             "id": e.id,
             "title": e.title,
-            "starts_at": e.starts_at.isoformat() if e.starts_at else None,
+            "starts_at": starts_at.isoformat() if starts_at else None,
             "related_entity_id": e.related_entity_id,
             "related_entity_type": e.related_entity_type
         })
@@ -128,3 +137,4 @@ def get_global_assistant_context(
         active_deals=active_deals,
         system_insight=f"You have {total_tasks_overdue} overdue tasks and {len(events_today)} events coming up today."
     )
+

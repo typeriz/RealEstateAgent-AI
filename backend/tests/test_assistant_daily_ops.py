@@ -200,3 +200,39 @@ def test_post_create_workflow_generates_task_and_draft():
         tasks = client.get(f"/api/tasks?related_entity_type=lead&related_entity_id={lead['id']}", headers=_auth_headers(token))
         assert tasks.status_code == 200
         assert tasks.json()
+
+
+def test_prepare_priority_action_returns_explicit_review_preview(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.autopilot_service.compute_operational_priorities",
+        lambda db, user_id=None: [
+            SimpleNamespace(
+                id="priority-task-1",
+                tool_name="updateTask",
+                tool_arguments={"task_id": 99, "due_date": "2026-03-30T10:00:00Z"},
+                title="Task Overdue: Confirm twilight showing schedule",
+                reason="This task was due 14h ago.",
+                related_entity_type="task",
+                related_entity_id=99,
+                action_path="/tasks",
+            )
+        ],
+    )
+
+    with TestClient(app) as client:
+        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        session_id = _create_session(client, token)
+
+        response = client.post(
+            f"/api/assistant/sessions/{session_id}/priorities/priority-task-1/prepare",
+            headers=_auth_headers(token),
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert "Nothing has been updated or sent yet" in payload["content"]
+        action = payload["actions"][0]
+        assert action["status"] == "pending_confirmation"
+        assert action["result_payload"]["preview"]["due_date"] == "2026-03-30T10:00:00Z"
+        assert action["result_payload"]["execution"]["risk"] == "medium"
+        assert action["result_payload"]["execution"]["auto_executed"] is False

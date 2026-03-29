@@ -158,9 +158,28 @@ export default function AssistantShell() {
   const [loading, setLoading] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [intelligenceOpen, setIntelligenceOpen] = useState(false);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const visibleProviders = buildVisibleProviders(providerStatus, preferences?.preferred_provider);
+  const orderedMessages = useMemo(() => (messages.length ? [...messages].reverse() : messages), [messages]);
+
+  async function createFreshSession() {
+    const created = await sendJson<AssistantSession>('/assistant/sessions', {
+      route: pathname,
+      entity_context: deriveEntityContext(pathname),
+    });
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(STORAGE_KEY, created.id);
+    }
+    setSession(created);
+    setMessages(created.messages);
+    setInput('');
+    setStreamingMessageId(null);
+    setLoading(false);
+    setIntelligenceOpen(false);
+    return created;
+  }
 
   async function ensureSession() {
     const existingId = typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null;
@@ -174,11 +193,7 @@ export default function AssistantShell() {
         window.localStorage.removeItem(STORAGE_KEY);
       }
     }
-    const created = await sendJson<AssistantSession>('/assistant/sessions', { route: pathname, entity_context: deriveEntityContext(pathname) });
-    window.localStorage.setItem(STORAGE_KEY, created.id);
-    setSession(created);
-    setMessages(created.messages);
-    return created;
+    return createFreshSession();
   }
 
   async function refreshAssistantMeta() {
@@ -188,6 +203,15 @@ export default function AssistantShell() {
     ]);
     setProviderStatus(normalizeAssistantProviderStatus(status));
     setPreferences(normalizeAssistantPreferences(prefs));
+  }
+
+  async function startNewChat() {
+    try {
+      await createFreshSession();
+      notifySuccess('Started a fresh popup chat.');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to start a fresh popup chat.');
+    }
   }
 
   useEffect(() => {
@@ -201,7 +225,7 @@ export default function AssistantShell() {
 
   useEffect(() => {
     if (messagesRef.current) {
-      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+      messagesRef.current.scrollTop = 0;
     }
   }, [messages, open]);
 
@@ -553,6 +577,7 @@ export default function AssistantShell() {
             </div>
           </div>
           <div className={styles.headerActions}>
+            <button type="button" className={styles.iconButton} onClick={startNewChat}>New Chat</button>
             <button type="button" className={styles.iconButton} onClick={() => setSettingsOpen((current) => !current)}>Settings</button>
             <button type="button" className={styles.iconButton} onClick={() => setOpen(false)}>Close</button>
           </div>
@@ -598,40 +623,6 @@ export default function AssistantShell() {
           </section>
         ) : null}
 
-        <div className={styles.messages} ref={messagesRef}>
-          {session && (
-            <DailyIntelligencePanel 
-              sessionId={session.id} 
-              onActionComplete={(message: AssistantTranscriptMessage) => {
-                setMessages((current) => [...current, message]);
-              }}
-            />
-          )}
-          {messages.length === 0 ? (
-            <div className={styles.emptyState}>
-              Ask for tasks, reminders, routing, drafts, summaries, or follow-up help. The assistant uses your current route as context.
-            </div>
-          ) : (
-            messages.map((message) => (
-              <article key={message.id} className={message.role === 'user' ? styles.userBubble : styles.assistantBubble}>
-                <div className={styles.messageRole}>{message.role === 'user' ? 'You' : preferences?.assistant_name || 'Ziza'}</div>
-                <div className={styles.messageText}>{message.content}</div>
-                {message.actions.length ? (
-                  <div className={styles.actionList}>
-                    {message.actions.map((action) => renderActionCard(action))}
-                  </div>
-                ) : null}
-              </article>
-            ))
-          )}
-        </div>
-
-        <div className={styles.promptRow}>
-          {suggestedPrompts.map((prompt) => (
-            <button key={prompt} type="button" className={styles.promptChip} onClick={() => setInput(prompt)}>{prompt}</button>
-          ))}
-        </div>
-
         <div className={styles.composer}>
           <textarea
             className={styles.textarea}
@@ -647,6 +638,54 @@ export default function AssistantShell() {
               {loading || streamingMessageId ? 'Working...' : 'Send'}
             </button>
           </div>
+        </div>
+
+        <div className={styles.messages} ref={messagesRef}>
+          {orderedMessages.length === 0 ? (
+            <div className={styles.emptyState}>
+              Ask for tasks, reminders, routing, drafts, summaries, or follow-up help. The assistant uses your current route as context.
+            </div>
+          ) : (
+            orderedMessages.map((message) => (
+              <article key={message.id} className={message.role === 'user' ? styles.userBubble : styles.assistantBubble}>
+                <div className={styles.messageRole}>{message.role === 'user' ? 'You' : preferences?.assistant_name || 'Ziza'}</div>
+                <div className={styles.messageText}>{message.content}</div>
+                {message.actions.length ? (
+                  <div className={styles.actionList}>
+                    {message.actions.map((action) => renderActionCard(action))}
+                  </div>
+                ) : null}
+              </article>
+            ))
+          )}
+        </div>
+
+        {session ? (
+          <div className={styles.intelligenceSection}>
+            <button
+              type="button"
+              className={styles.intelligenceToggle}
+              onClick={() => setIntelligenceOpen((current) => !current)}
+              aria-expanded={intelligenceOpen}
+            >
+              <span>Daily Intelligence</span>
+              <span className={styles.intelligenceToggleMeta}>{intelligenceOpen ? 'Hide' : 'Show'}</span>
+            </button>
+            {intelligenceOpen ? (
+              <DailyIntelligencePanel
+                sessionId={session.id}
+                onActionComplete={(message: AssistantTranscriptMessage) => {
+                  setMessages((current) => [...current, message]);
+                }}
+              />
+            ) : null}
+          </div>
+        ) : null}
+
+        <div className={styles.promptRow}>
+          {suggestedPrompts.map((prompt) => (
+            <button key={prompt} type="button" className={styles.promptChip} onClick={() => setInput(prompt)}>{prompt}</button>
+          ))}
         </div>
       </aside>
     </>

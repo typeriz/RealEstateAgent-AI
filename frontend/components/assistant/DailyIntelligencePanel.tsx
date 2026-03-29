@@ -24,6 +24,9 @@ export const DailyIntelligencePanel: React.FC<DailyIntelligencePanelProps> = ({
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const visiblePriorityItems = brief?.priority_items.slice(0, 5) ?? [];
+  const visibleUrgentItems = visiblePriorityItems.filter((priority) => priority.urgency === 'critical' || priority.urgency === 'high');
+
   const fetchBrief = async () => {
     try {
       setLoading(true);
@@ -54,8 +57,7 @@ export const DailyIntelligencePanel: React.FC<DailyIntelligencePanelProps> = ({
 
   const handleHandleAll = async () => {
     if (!brief) return;
-    const criticalIds = brief.priority_items
-      .filter(p => p.urgency === 'critical' || p.urgency === 'high')
+    const criticalIds = visibleUrgentItems
       .map(p => p.id);
     
     if (criticalIds.length === 0) return;
@@ -98,17 +100,18 @@ export const DailyIntelligencePanel: React.FC<DailyIntelligencePanelProps> = ({
         <div className={styles.headerTitle}>
           <span className={styles.eyebrow}>DAILY INTELLIGENCE</span>
           <h2 className={styles.summary}>{brief.summary}</h2>
+          <div className={styles.helperText}>These actions stage review cards in chat. Nothing is updated or sent until you confirm it there.</div>
         </div>
         <div className={styles.headerActions}>
           <button className={styles.handleAllBtn} onClick={handleHandleAll}>
-            Handle All High Priority
+            {`Stage ${visibleUrgentItems.length} for review`}
           </button>
         </div>
       </header>
 
       <div className={styles.scrollArea}>
         <div className={styles.priorityGrid}>
-          {brief.priority_items.map((priority) => (
+          {visiblePriorityItems.map((priority) => (
             <PriorityCard
               key={priority.id}
               priority={priority}

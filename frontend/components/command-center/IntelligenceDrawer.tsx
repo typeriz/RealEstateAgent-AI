@@ -52,6 +52,43 @@ function MetricTile({ label, value, icon, accent }: { label: string; value: numb
   );
 }
 
+function previewActionLabel(item: IntelligenceItem) {
+  switch (item.tool_name) {
+    case 'sendLeadMessage':
+      return 'Stage message draft';
+    case 'createTask':
+    case 'createReminder':
+      return 'Stage task draft';
+    case 'updateTask':
+      return 'Review task update';
+    case 'proposeAppointmentSlots':
+      return 'Review time options';
+    case 'navigateToRoute':
+      return 'Review navigation';
+    default:
+      return 'Stage for review';
+  }
+}
+
+function previewActionSummary(item: IntelligenceItem) {
+  const args = item.tool_arguments || {};
+  switch (item.tool_name) {
+    case 'sendLeadMessage':
+      return `Next click stages a ${String(args.channel || 'message').toUpperCase()} draft in chat for your review. Nothing sends until you confirm.`;
+    case 'createTask':
+    case 'createReminder':
+      return `Next click stages a task draft${args.title ? `: ${String(args.title)}` : ''}. Nothing is added until you confirm.`;
+    case 'updateTask':
+      return `Next click stages a task update${args.due_date ? ` to ${String(args.due_date)}` : ''}. Nothing changes until you confirm.`;
+    case 'proposeAppointmentSlots':
+      return 'Next click stages appointment options in chat for review before anything is sent.';
+    case 'navigateToRoute':
+      return `Next click stages a navigation card${args.route ? ` for ${String(args.route)}` : ''}.`;
+    default:
+      return 'Next click stages a review card in chat. Nothing updates until you confirm.';
+  }
+}
+
 export default function IntelligenceDrawer({ 
   sessionId, 
   lead, 
@@ -63,6 +100,8 @@ export default function IntelligenceDrawer({
 }: Props) {
   const { brief, loading, error, refresh, preparePriorityAction, prepareBulkActions } = useDailyBrief(sessionId);
   const [processing, setProcessing] = useState(false);
+  const visiblePriorityItems = brief?.priority_items.slice(0, 5) ?? [];
+  const visibleUrgentItems = visiblePriorityItems.filter((item) => item.urgency === 'critical' || item.urgency === 'high');
 
   const handlePriority = async (id: string) => {
     try {
@@ -77,11 +116,12 @@ export default function IntelligenceDrawer({
 
   const handleBulk = async () => {
     if (!brief || processing) return;
-    console.log('[Autopilot] Starting bulk preparation for IDs:', brief.priority_items.map(i => i.id));
+    console.log('[Autopilot] Starting bulk preparation for IDs:', visibleUrgentItems.map(i => i.id));
     console.log('[Autopilot] Current sessionId:', sessionId);
     setProcessing(true);
     try {
-      const ids = brief.priority_items.map(i => i.id);
+      const ids = visibleUrgentItems.map(i => i.id);
+      if (!ids.length) return;
       const messages = await prepareBulkActions(ids);
       console.log('[Autopilot] Bulk preparation response:', messages);
       if (messages && messages.length > 0 && onBulkActionsPrepared) {
@@ -101,14 +141,14 @@ export default function IntelligenceDrawer({
         <div className={styles.briefHeader}>
           <span className={styles.sectionTitle}>System Brief</span>
           <div className={styles.headerActions}>
-            {brief && brief.priority_items.length > 0 && (
+            {visibleUrgentItems.length > 0 && (
               <button 
                 className={styles.bulkActionBtn} 
                 onClick={handleBulk} 
-                title="Handle All Priority Items"
+                title={`Stage ${visibleUrgentItems.length} visible urgent item${visibleUrgentItems.length === 1 ? '' : 's'} for review`}
                 disabled={processing}
               >
-                {processing ? '⏳ Processing...' : '🚀 Handle All'}
+                {processing ? 'Preparing...' : `Stage ${visibleUrgentItems.length} for review`}
               </button>
             )}
             <button className={styles.refreshBtn} onClick={refresh} title="Refresh brief" aria-label="Refresh daily brief">
@@ -116,6 +156,9 @@ export default function IntelligenceDrawer({
             </button>
           </div>
         </div>
+        <p className={styles.headerNote}>
+          These actions stage review cards in chat. Nothing is updated or sent until you confirm it there.
+        </p>
 
         {loading && !brief && (
           <div className={styles.loadingState}>
@@ -146,7 +189,7 @@ export default function IntelligenceDrawer({
             {brief.priority_items.length > 0 && (
               <div className={styles.priorityStack}>
                 <div className={styles.priorityHeader}>Priority Queue</div>
-                {brief.priority_items.slice(0, 5).map((item) => (
+                {visiblePriorityItems.map((item) => (
                   <div key={item.id} className={`${styles.priorityItem} ${styles[`urgency_border_${item.urgency}`]}`}>
                     <div className={styles.priorityTop}>
                       <span className={styles.priorityType}><TypeIcon type={item.type} /></span>
@@ -154,13 +197,16 @@ export default function IntelligenceDrawer({
                     </div>
                     <div className={styles.priorityLabel}>{item.title}</div>
                     <div className={styles.priorityReason}>{item.description}</div>
+                    {item.tool_name ? (
+                      <div className={styles.priorityPreview}>{previewActionSummary(item)}</div>
+                    ) : null}
                     <div className={styles.priorityActions}>
                       {item.tool_name && (
                         <button
                           className={`${styles.priorityActionBtn} ${styles.actionHandle}`}
                           onClick={() => handlePriority(item.id)}
                         >
-                          ⚡ Handle
+                          {previewActionLabel(item)}
                         </button>
                       )}
                       {item.action_prompt && (

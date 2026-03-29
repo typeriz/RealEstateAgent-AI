@@ -57,7 +57,7 @@ from app.services.assistant_attachments import (
 from app.services.assistant_crm_updates import build_crm_update_plan, is_crm_update_request
 from app.services.assistant_daily_ops import build_daily_ops_plan, is_daily_ops_request
 from app.services.assistant_lead_creation import build_lead_creation_plan, is_lead_creation_request
-from app.services.assistant_auto_mode import normalize_auto_mode
+from app.services.assistant_auto_mode import execution_label, get_action_policy, normalize_auto_mode
 from app.services.assistant_tools import execute_tool, tool_manifest
 from app.services.billing import METRIC_AI_MESSAGES, require_billing_feature_for_team, track_usage_and_enforce_limit
 from app.services.intelligence_service import sync_lead_intelligence, sync_document_intelligence
@@ -2493,9 +2493,16 @@ def prepare_action_from_priority_service(
     if not session:
          raise HTTPException(status_code=404, detail="Session not found.")
 
+    preferences = _get_or_create_preferences(db, team_id=team_id, user_id=user_id)
+    auto_mode = normalize_auto_mode(preferences.assistant_auto_mode)
+    policy = get_action_policy(priority.tool_name, priority.tool_arguments or {})
+
     # 2. Create Assistant Message
     # Provide a nice conversational intro
-    intro = f"I've prepared a {priority.title.lower()} for you. Here is the draft ready for your review:"
+    intro = (
+        f"I staged a draft for \"{priority.title}\" in chat. "
+        "Nothing has been updated or sent yet. Review the draft card below and confirm only if it looks right."
+    )
     
     assistant_message = _create_message(
         db,
@@ -2519,7 +2526,18 @@ def prepare_action_from_priority_service(
         requires_confirmation=True,
         entity_type=priority.related_entity_type,
         entity_id=str(priority.related_entity_id) if priority.related_entity_id else None,
-        route=priority.action_path
+        route=priority.action_path,
+        result_payload={
+            "preview": priority.tool_arguments or {},
+            "execution": {
+                "risk": policy.risk,
+                "auto_mode": auto_mode,
+                "auto_executed": False,
+                "label": execution_label(auto_mode=auto_mode, auto_executed=False, risk=policy.risk),
+            },
+            "source": "daily_intelligence_priority",
+            "priority_id": priority.id,
+        },
     )
     db.add(action)
     db.commit()
