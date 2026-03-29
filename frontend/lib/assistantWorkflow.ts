@@ -11,6 +11,13 @@ export type AssistantWorkflow =
       interaction_type?: 'note' | 'call' | 'email' | 'tour' | 'offer';
     }
   | {
+      type: 'lead.message';
+      lead_id?: number;
+      channel?: 'sms' | 'email';
+      subject?: string;
+      body?: string;
+    }
+  | {
       type: 'workspace.studio';
       listing_id?: number;
       address?: string;

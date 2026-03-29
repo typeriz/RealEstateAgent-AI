@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { fetchJson, sendFormData, sendJson, streamJsonEvents } from '@/lib/api';
 import { consumePendingAssistantContext, persistPendingAssistantContext } from '@/lib/assistantContext';
+import { normalizeAssistantPreferences, normalizeAssistantProviderStatus } from '@/lib/assistantProvider';
 import { createDraftAttachment, type DraftAttachment } from '@/lib/commandCenter';
 import type {
   AssistantActionCard,
@@ -81,9 +82,9 @@ export function useCommandCenter() {
         fetchJson<AssistantProviderStatus>('/assistant/providers/status'),
         fetchJson<AssistantSessionSummary[]>('/assistant/sessions'),
       ]);
-      setProviderStatus(status);
+      setProviderStatus(normalizeAssistantProviderStatus(status));
       setSessions(sessionList);
-      setPreferences(await fetchJson<AssistantPreferencePayload>('/assistant/preferences'));
+      setPreferences(normalizeAssistantPreferences(await fetchJson<AssistantPreferencePayload>('/assistant/preferences')));
       const pending = consumePendingAssistantContext();
       const loaded = pending?.context?.entity_type === 'lead' && pending.context.entity_id
         ? await createSession(
@@ -163,8 +164,8 @@ export function useCommandCenter() {
       fetchJson<AssistantProviderStatus>('/assistant/providers/status'),
       fetchJson<AssistantPreferencePayload>('/assistant/preferences'),
     ]);
-    setProviderStatus(status);
-    setPreferences(prefs);
+    setProviderStatus(normalizeAssistantProviderStatus(status));
+    setPreferences(normalizeAssistantPreferences(prefs));
   }
 
   async function refreshProactiveRecommendations(entityType?: string, entityId?: number) {

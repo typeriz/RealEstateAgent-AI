@@ -217,6 +217,19 @@ INVESTMENT_SEED = [
 ]
 
 
+def seed_core_data(db: Session) -> None:
+    team = ensure_team_control_seed(db)
+    if db.query(User).count() == 0:
+        db.add_all([
+            User(username="riz", full_name="Riz Broker", email="riz@northstarrealty.ai", team_id=team.id, role="broker", hashed_password=get_password_hash("Password123!"), is_active=True, is_superuser=True),
+            User(username="sarah", full_name="Sarah Chen", email="sarah@northstarrealty.ai", team_id=team.id, role="team_lead", hashed_password=get_password_hash("Password123!"), is_active=True),
+            User(username="marcus", full_name="Marcus Hill", email="marcus@northstarrealty.ai", team_id=team.id, role="agent", hashed_password=get_password_hash("Password123!"), is_active=True),
+            User(username="ava", full_name="Ava Patel", email="ava@northstarrealty.ai", team_id=team.id, role="agent", hashed_password=get_password_hash("Password123!"), is_active=True),
+        ])
+        db.commit()
+    initialize_team_billing(db, team.id, plan_type=PLAN_TEAM_BROKER)
+
+
 def seed_demo_data(db: Session) -> None:
     if db.query(Listing).count() == 0:
         db.add_all(Listing(**listing) for listing in LISTING_SEED)
@@ -247,14 +260,4 @@ def seed_demo_data(db: Session) -> None:
         if lead.preferences is None:
             lead.preferences = ""
     db.commit()
-    ensure_team_control_seed(db)
-    team = ensure_team_control_seed(db)
-    if db.query(User).count() == 0:
-        db.add_all([
-            User(username="riz", full_name="Riz Broker", email="riz@northstarrealty.ai", team_id=team.id, role="broker", hashed_password=get_password_hash("Password123!"), is_active=True, is_superuser=True),
-            User(username="sarah", full_name="Sarah Chen", email="sarah@northstarrealty.ai", team_id=team.id, role="team_lead", hashed_password=get_password_hash("Password123!"), is_active=True),
-            User(username="marcus", full_name="Marcus Hill", email="marcus@northstarrealty.ai", team_id=team.id, role="agent", hashed_password=get_password_hash("Password123!"), is_active=True),
-            User(username="ava", full_name="Ava Patel", email="ava@northstarrealty.ai", team_id=team.id, role="agent", hashed_password=get_password_hash("Password123!"), is_active=True),
-        ])
-        db.commit()
-    initialize_team_billing(db, team.id, plan_type=PLAN_TEAM_BROKER)
+    seed_core_data(db)

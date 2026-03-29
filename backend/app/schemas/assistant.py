@@ -211,6 +211,7 @@ class AssistantPreferenceResponse(BaseModel):
     assistant_name: str
     tone_style: str
     confirm_high_risk_actions: bool
+    assistant_auto_mode: Literal["manual", "assist", "auto"] = "assist"
 
 
 class AssistantPreferenceUpdateRequest(BaseModel):
@@ -220,6 +221,7 @@ class AssistantPreferenceUpdateRequest(BaseModel):
     assistant_name: str | None = Field(default=None, min_length=2, max_length=128)
     tone_style: str | None = Field(default=None, min_length=2, max_length=128)
     confirm_high_risk_actions: bool | None = None
+    assistant_auto_mode: Literal["manual", "assist", "auto"] | None = None
 
 
 class AssistantProviderStatusResponse(BaseModel):

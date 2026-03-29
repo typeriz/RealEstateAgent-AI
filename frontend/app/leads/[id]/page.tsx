@@ -9,6 +9,7 @@ import ScoreBadge from '@/components/ui/ScoreBadge';
 import TimelineItem from '@/components/ui/TimelineItem';
 import ToastStack from '@/components/ui/ToastStack';
 import DealTimelinePanel from '@/components/leads/DealTimelinePanel';
+import LeadQuickActions from '@/components/leads/LeadQuickActions';
 import { recordRecentAction } from '@/components/system/systemMemory';
 import { useToastStack } from '@/hooks/useToastStack';
 import { persistAssistantWorkflow } from '@/lib/assistantWorkflow';
@@ -235,6 +236,21 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       notifySuccess('Lead details saved.');
     } catch (saveError) {
       notifyError(saveError instanceof Error ? saveError.message : 'Unable to save lead.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function quickMoveStage(stage: LeadDetail['stage']) {
+    if (!lead) return;
+    setSaving(true);
+    try {
+      const updated = await updateJson<LeadDetail>(`/leads/${lead.id}`, { stage });
+      setLead(updated);
+      await refreshDealTimeline();
+      notifySuccess(`Moved ${updated.name} to ${stage.replace(/_/g, ' ')}.`);
+    } catch (saveError) {
+      notifyError(saveError instanceof Error ? saveError.message : 'Unable to update lead stage.');
     } finally {
       setSaving(false);
     }
@@ -603,6 +619,42 @@ export default function LeadDetailPage({ params }: { params: Params }) {
             <div className={styles.metaValue}>{pipelineItems.length > 0 ? `${pipelineItems.length} active deals` : 'No linked deal'}</div>
           </div>
         </div>
+      </section>
+
+      <section className={styles.quickActionBar}>
+        <div className={styles.quickActionHeader}>
+          <div>
+            <div className={styles.eyebrow}>Speed Layer</div>
+            <strong>Work this lead without dropping into full chat.</strong>
+          </div>
+          <div className={styles.quickActionTop}>
+            <button type="button" className={styles.primaryAction} onClick={generateFollowUp} disabled={saving}>
+              Generate Reply
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryAction}
+              onClick={() => openAssistant(`Summarize ${lead.name}, explain what is at risk, and tell me the next best move.`)}
+            >
+              Summarize Lead
+            </button>
+            <button
+              type="button"
+              className={styles.secondaryAction}
+              onClick={() => openAssistant(`Help me reassign ${lead.name} to the right owner and stage the change for approval.`)}
+            >
+              Assign
+            </button>
+            <select className={styles.quickStageSelect} value={lead.stage} onChange={(event) => quickMoveStage(event.target.value as LeadDetail['stage'])}>
+              <option value="new">new</option>
+              <option value="contacted">contacted</option>
+              <option value="touring">touring</option>
+              <option value="offer">offer</option>
+              <option value="closed">closed</option>
+            </select>
+          </div>
+        </div>
+        <LeadQuickActions lead={lead} variant="bar" onAssistantPrompt={openAssistant} />
       </section>
 
       <DealTimelinePanel

@@ -11,7 +11,10 @@ type ActionPreviewProps = {
   onUpdate: (payload: any) => void;
 };
 
-const getRiskInfo = (toolName: string) => {
+const getRiskInfo = (toolName: string, executionRisk?: string) => {
+  if (executionRisk === 'high') return { label: 'High Risk', class: styles.riskHigh, variant: styles.actionPreviewHigh };
+  if (executionRisk === 'medium') return { label: 'Medium', class: styles.riskMedium, variant: styles.actionPreviewMedium };
+  if (executionRisk === 'low') return { label: 'Low', class: styles.riskLow, variant: '' };
   const highRisk = ['sendEmail', 'sendSms', 'sendLeadMessage', 'sendProposalEmail'];
   const mediumRisk = ['updateLead', 'assignLeadOwner', 'updateLeadStage', 'updateTask', 'createTask', 'createCalendarEvent'];
   
@@ -47,7 +50,8 @@ export const ActionPreviewCard = ({ action, onConfirm, onCancel, onUpdate }: Act
   const [isEditing, setIsEditing] = useState(false);
   const payload = (action.result_payload?.preview || action.result_payload || {}) as Record<string, any>;
   const [editedPayload, setEditedPayload] = useState<Record<string, any>>(payload);
-  const risk = getRiskInfo(action.tool_name);
+  const execution = (action.result_payload?.execution || {}) as { risk?: string; label?: string };
+  const risk = getRiskInfo(action.tool_name, execution.risk);
   
   const handleSave = () => {
     onUpdate({ ...action.result_payload, preview: editedPayload });
@@ -115,6 +119,11 @@ export const ActionPreviewCard = ({ action, onConfirm, onCancel, onUpdate }: Act
         </span>
         <span className={`${styles.riskBadge} ${risk.class}`}>{risk.label}</span>
       </div>
+      {execution.label ? (
+        <div className={styles.previewReason}>
+          {execution.label}
+        </div>
+      ) : null}
 
       <h4 className={styles.previewTitle}>{action.title}</h4>
       

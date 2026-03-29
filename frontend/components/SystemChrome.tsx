@@ -20,6 +20,7 @@ import {
   shellMemoryFallbackRecent,
   togglePinnedRecord,
 } from './system/systemMemory';
+import { dispatchAssistantWorkflow } from '@/lib/assistantWorkflow';
 import styles from './SystemChrome.module.css';
 import logo from '../public/logo.png';
 
@@ -29,6 +30,11 @@ function formatDateParts(value: Date) {
     date: value.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
     time: value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
   };
+}
+
+function leadIdFromPathname(pathname: string | null) {
+  const match = pathname?.match(/^\/leads\/(\d+)/);
+  return match ? Number(match[1]) : null;
 }
 
 export default function SystemChrome() {
@@ -66,10 +72,53 @@ export default function SystemChrome() {
     function onKeyDown(event: KeyboardEvent) {
       const target = event.target as HTMLElement | null;
       const editable = target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeMenus();
+        return;
+      }
       if (editable) return;
+      const activeLeadId = leadIdFromPathname(pathname);
       const mod = event.metaKey || event.ctrlKey;
-      if (!mod) return;
       const key = event.key.toLowerCase();
+      if (!mod) {
+        if (event.altKey || event.shiftKey) return;
+        if (key === 'n') {
+          event.preventDefault();
+          dispatchAssistantWorkflow({ type: 'lead.note', lead_id: activeLeadId ?? undefined, interaction_type: 'note' });
+          return;
+        }
+        if (key === 't') {
+          event.preventDefault();
+          dispatchAssistantWorkflow({
+            type: 'task.create',
+            related_entity_type: activeLeadId ? 'lead' : 'listing',
+            related_entity_id: activeLeadId ?? undefined,
+            title: activeLeadId ? 'Follow up with this lead' : undefined,
+          });
+          return;
+        }
+        if (key === 'e') {
+          event.preventDefault();
+          dispatchAssistantWorkflow(activeLeadId ? { type: 'lead.message', lead_id: activeLeadId, channel: 'email' } : { type: 'mail.compose' });
+          return;
+        }
+        if (key === 's') {
+          event.preventDefault();
+          dispatchAssistantWorkflow(activeLeadId ? { type: 'calendar.compose', title: 'Lead follow-up' } : { type: 'calendar.compose' });
+          return;
+        }
+        if (key === 'r') {
+          event.preventDefault();
+          if (activeLeadId) {
+            window.dispatchEvent(new CustomEvent('assistant:set-context', { detail: { open: true, prompt: 'Generate a reply for this lead.', context: { route: pathname, entity_type: 'lead', entity_id: activeLeadId } } }));
+          } else {
+            openAssistant();
+          }
+          return;
+        }
+        return;
+      }
       if (key === 'k') {
         event.preventDefault();
         openPaletteMenu();
@@ -94,10 +143,6 @@ export default function SystemChrome() {
         event.preventDefault();
         openAssistant();
         return;
-      }
-      if (key === 'escape') {
-        event.preventDefault();
-        closeMenus();
       }
     }
 

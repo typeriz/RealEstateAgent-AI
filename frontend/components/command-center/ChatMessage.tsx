@@ -149,6 +149,40 @@ function actionMetadata(action: AssistantActionCard) {
   return items;
 }
 
+type ActionExecutionMeta = {
+  risk?: 'low' | 'medium' | 'high';
+  auto_mode?: 'manual' | 'assist' | 'auto';
+  auto_executed?: boolean;
+  label?: string;
+};
+
+function actionExecution(action: AssistantActionCard): ActionExecutionMeta | null {
+  const execution = (action.result_payload || {}).execution;
+  if (!execution || typeof execution !== 'object') return null;
+  return execution as ActionExecutionMeta;
+}
+
+function renderActionExecution(action: AssistantActionCard) {
+  const execution = actionExecution(action);
+  if (!execution) return null;
+  return (
+    <div className={styles.actionMetaRow}>
+      {execution.auto_executed ? (
+        <span className={styles.inlineMetaChip}>Auto-executed</span>
+      ) : null}
+      {execution.auto_mode ? (
+        <span className={styles.inlineMetaChip}>{execution.auto_mode.replace(/^./, (value) => value.toUpperCase())} Mode</span>
+      ) : null}
+      {execution.risk ? (
+        <span className={styles.inlineMetaChip}>{execution.risk.replace(/^./, (value) => value.toUpperCase())} risk</span>
+      ) : null}
+      {execution.label ? (
+        <span className={styles.inlineMetaChip}>{execution.label}</span>
+      ) : null}
+    </div>
+  );
+}
+
 function isModalWorkflow(workflow?: AssistantWorkflow) {
   return workflow?.type === 'task.create'
     || workflow?.type === 'mail.compose'
@@ -679,54 +713,66 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
   if (action.tool_name === 'createLead' || action.tool_name === 'updateLead') {
     const lead = (payload.lead as any) || {};
     return (
-      <LeadCard 
-        name={lead.name || 'New Lead'} 
-        email={lead.email} 
-        phone={lead.phone} 
-        stage={lead.stage || 'new'} 
-        onOpen={handleOpen}
-        onAction={(a) => console.log('Lead action', a)}
-      />
+      <div>
+        <LeadCard 
+          name={lead.name || 'New Lead'} 
+          email={lead.email} 
+          phone={lead.phone} 
+          stage={lead.stage || 'new'} 
+          onOpen={handleOpen}
+          onAction={(a) => console.log('Lead action', a)}
+        />
+        {renderActionExecution(action)}
+      </div>
     );
   }
 
   if (action.tool_name === 'createTask' || action.tool_name === 'completeLeadTask' || action.tool_name === 'updateTask') {
     return (
-      <TaskCard 
-        title={String(payload.title || action.title)} 
-        dueDate={String(payload.due_date || '')} 
-        priority={String(payload.priority || 'medium')} 
-        status={action.status === 'completed' ? 'completed' : 'open'}
-        onOpen={handleOpen}
-        onComplete={handleConfirm}
-      />
+      <div>
+        <TaskCard 
+          title={String(payload.title || action.title)} 
+          dueDate={String(payload.due_date || '')} 
+          priority={String(payload.priority || 'medium')} 
+          status={action.status === 'completed' ? 'completed' : 'open'}
+          onOpen={handleOpen}
+          onComplete={handleConfirm}
+        />
+        {renderActionExecution(action)}
+      </div>
     );
   }
 
   if (action.tool_name === 'createCalendarEvent' || action.tool_name === 'updateCalendarEvent' || action.tool_name === 'rescheduleLeadEvent') {
     return (
-      <EventCard 
-        title={String(payload.title || action.title)} 
-        time={String(payload.starts_at || '')} 
-        location={String(payload.location || '')}
-        type={String(payload.appointment_type || 'Showing')}
-        onOpen={handleOpen}
-        onReschedule={handleOpen}
-      />
+      <div>
+        <EventCard 
+          title={String(payload.title || action.title)} 
+          time={String(payload.starts_at || '')} 
+          location={String(payload.location || '')}
+          type={String(payload.appointment_type || 'Showing')}
+          onOpen={handleOpen}
+          onReschedule={handleOpen}
+        />
+        {renderActionExecution(action)}
+      </div>
     );
   }
 
   if (action.tool_name === 'draftEmail' || action.tool_name === 'replyToEmail' || action.tool_name === 'sendSms' || action.tool_name === 'sendLeadMessage') {
     const isSms = action.tool_name === 'sendSms' || payload.channel === 'sms';
     return (
-      <DraftCard 
-        type={isSms ? 'SMS' : 'Email'} 
-        subject={String(payload.subject || '')} 
-        body={String(payload.body || '')}
-        onEdit={handleOpen}
-        onSend={handleConfirm}
-        onApprove={handleConfirm}
-      />
+      <div>
+        <DraftCard 
+          type={isSms ? 'SMS' : 'Email'} 
+          subject={String(payload.subject || '')} 
+          body={String(payload.body || '')}
+          onEdit={handleOpen}
+          onSend={handleConfirm}
+          onApprove={handleConfirm}
+        />
+        {renderActionExecution(action)}
+      </div>
     );
   }
 
@@ -741,6 +787,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
           </div>
           <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
         </div>
+        {renderActionExecution(action)}
         {action.description ? <div className={styles.actionSummary}>{action.description}</div> : null}
         {scenarios.length ? (
           <div className={styles.mortgageScenarioList}>
@@ -795,6 +842,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
           </div>
           <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
         </div>
+        {renderActionExecution(action)}
         {knowledge.answer ? <div className={styles.messageText}>{knowledge.answer}</div> : null}
         <div className={styles.comparisonStatusRow}>
           {knowledge.query ? <span className={styles.inlineMetaChip}>Query: {knowledge.query}</span> : null}
@@ -883,6 +931,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
           </div>
           <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
         </div>
+        {renderActionExecution(action)}
         {timeline.summary.headline ? <div className={styles.actionSummary}>{timeline.summary.headline}</div> : null}
         <div className={styles.comparisonStatusRow}>
           {timeline.summary.stage ? <span className={styles.inlineMetaChip}>{timeline.summary.stage.replaceAll('_', ' ')}</span> : null}
@@ -978,6 +1027,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
           </div>
           <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
         </div>
+        {renderActionExecution(action)}
         {analysis.summary ? <div className={styles.actionSummary}>{analysis.summary}</div> : null}
         <div className={styles.comparisonStatusRow}>
           <span className={styles.inlineMetaChip}>{analysis.document_type_label || 'General Document'}</span>
@@ -1072,6 +1122,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
           </div>
           <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
         </div>
+        {renderActionExecution(action)}
         {comparison.summary ? <div className={styles.actionSummary}>{comparison.summary}</div> : null}
         <div className={styles.comparisonStatusRow}>
           {(['found', 'likely_found', 'unclear', 'not_found'] as const).map((status) => {
@@ -1137,6 +1188,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
         </div>
         <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
       </div>
+      {renderActionExecution(action)}
       {summary ? <div className={styles.actionSummary}>{summary}</div> : null}
       {metadata.length ? (
         <div className={styles.actionMetaRow}>

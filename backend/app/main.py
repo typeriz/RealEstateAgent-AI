@@ -10,7 +10,7 @@ from app.api.routes import assistant, auth, automation, billing, dashboard, down
 from app.core.config import settings
 from app.core.database import Base, SessionLocal, engine
 from app.core.schema_migrations import ensure_sqlite_legacy_columns
-from app.db.seed import seed_demo_data
+from app.db.seed import seed_core_data, seed_demo_data
 from app.middleware.csrf import CSRFMiddleware
 from app.middleware.auth_context import AuthContextMiddleware
 from app.middleware.security import RateLimitMiddleware
@@ -66,7 +66,10 @@ initialize_schema()
 async def lifespan(_: FastAPI):
     initialize_schema()
     with SessionLocal() as db:
-        seed_demo_data(db)
+        if settings.seed_demo_data:
+            seed_demo_data(db)
+        else:
+            seed_core_data(db)
     start_automation_worker()
     yield
     stop_automation_worker()

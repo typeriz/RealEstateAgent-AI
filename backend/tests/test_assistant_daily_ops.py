@@ -93,14 +93,8 @@ def test_create_follow_up_task_from_chat():
         payload = _send_message(client, token, session_id, f"Create a follow-up task for {name} tomorrow at 10am")
         action = payload["actions"][0]
         assert action["tool_name"] == "createTask"
-        assert action["status"] == "pending_confirmation"
-
-        confirm = client.post(
-            f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm",
-            headers=_auth_headers(token),
-        )
-        assert confirm.status_code == 200
-        assert confirm.json()["status"] == "completed"
+        assert action["status"] == "completed"
+        assert action["result_payload"]["execution"]["auto_executed"] is True
 
         tasks = client.get(f"/api/tasks?related_entity_type=lead&related_entity_id={lead['id']}", headers=_auth_headers(token))
         assert tasks.status_code == 200

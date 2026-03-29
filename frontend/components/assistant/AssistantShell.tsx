@@ -6,6 +6,12 @@ import { usePathname, useRouter } from 'next/navigation';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, streamJsonEvents, updateJson } from '@/lib/api';
+import {
+  ASSISTANT_DEFAULT_MODEL,
+  ASSISTANT_DISPLAY_NAME,
+  normalizeAssistantPreferences,
+  normalizeAssistantProviderStatus,
+} from '@/lib/assistantProvider';
 import { dispatchAssistantWorkflow, persistAssistantWorkflow, type AssistantWorkflow } from '@/lib/assistantWorkflow';
 import { recordRecentAction } from '@/components/system/systemMemory';
 import type {
@@ -23,11 +29,18 @@ import styles from './AssistantShell.module.css';
 
 const STORAGE_KEY = 'assistant-session-id';
 const ALLOWED_PROVIDER_IDS = new Set(['ollama']);
-const OLLAMA_DEFAULT_MODEL = 'qwen3.5:9b';
+const OLLAMA_DEFAULT_MODEL = ASSISTANT_DEFAULT_MODEL;
 
 function buildVisibleProviders(providerStatus: AssistantProviderStatus | null, preferredProvider?: string | null) {
   if (!providerStatus) return [];
   return providerStatus.providers.filter((provider) => ALLOWED_PROVIDER_IDS.has(provider.id));
+}
+
+function providerDisplayLabel(providerStatus: AssistantProviderStatus | null) {
+  if (!providerStatus) return ASSISTANT_DISPLAY_NAME;
+  const active = providerStatus.providers.find((provider) => provider.selected);
+  if (active?.label) return active.label;
+  return providerStatus.selected_provider === 'ollama' ? ASSISTANT_DISPLAY_NAME : 'Assistant';
 }
 
 function formatCurrency(value: unknown) {
@@ -173,8 +186,8 @@ export default function AssistantShell() {
       fetchJson<AssistantProviderStatus>('/assistant/providers/status'),
       fetchJson<AssistantPreferencePayload>('/assistant/preferences'),
     ]);
-    setProviderStatus(status);
-    setPreferences(prefs);
+    setProviderStatus(normalizeAssistantProviderStatus(status));
+    setPreferences(normalizeAssistantPreferences(prefs));
   }
 
   useEffect(() => {
@@ -348,9 +361,9 @@ export default function AssistantShell() {
     if (!preferences) return;
     try {
       const updated = await updateJson<AssistantPreferencePayload>('/assistant/preferences', preferences);
-      setPreferences(updated);
+      setPreferences(normalizeAssistantPreferences(updated));
       const status = await fetchJson<AssistantProviderStatus>('/assistant/providers/status');
-      setProviderStatus(status);
+      setProviderStatus(normalizeAssistantProviderStatus(status));
       notifySuccess('Assistant settings saved.');
     } catch (error) {
       notifyError(error instanceof Error ? error.message : 'Unable to save assistant settings.');
@@ -524,7 +537,7 @@ export default function AssistantShell() {
 
       <button type="button" className={styles.launcher} onClick={() => setOpen((current) => !current)}>
         <span className={styles.launcherLabel}>Assistant</span>
-        <span className={styles.launcherMeta}>{providerStatus?.selected_provider || 'ready'}</span>
+        <span className={styles.launcherMeta}>{providerDisplayLabel(providerStatus)}</span>
       </button>
 
       <aside className={`${styles.panel} ${open ? styles.panelOpen : ''}`}>
@@ -533,7 +546,7 @@ export default function AssistantShell() {
             <div className={styles.eyebrow}>{preferences?.assistant_name || 'Ziza'}</div>
             <h2 className={styles.title}>Operations Copilot</h2>
             <div className={styles.subtitle}>
-              {providerStatus ? `${providerStatus.selected_provider} | ${providerStatus.selected_model}` : 'Loading provider status...'}
+              {providerStatus ? `${providerDisplayLabel(providerStatus)} | ${providerStatus.selected_model}` : 'Loading provider status...'}
             </div>
             <div className={styles.subtitle}>
               Context: {activeContext.entity_type && activeContext.entity_id ? `${activeContext.entity_type} ${activeContext.entity_id}` : activeContext.route}

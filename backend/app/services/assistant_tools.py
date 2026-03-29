@@ -24,6 +24,12 @@ from app.services.assistant_crm_updates import (
     update_lead_stage_from_chat,
     update_lead_tags_from_chat,
 )
+from app.services.assistant_auto_mode import (
+    execution_label,
+    get_action_policy,
+    normalize_auto_mode,
+    should_auto_execute,
+)
 from app.services.assistant_lead_creation import create_lead_from_assistant_action
 from app.services.california_real_estate_kb import (
     serialize_ca_real_estate_kb_match,
@@ -2253,7 +2259,39 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
     if definition is None:
         return ToolExecutionResult(tool_name=tool_name, title="Unknown action", description=f"Tool {tool_name} is not registered.", status="failed")
     payload = definition.input_model(**raw_input)
-    if definition.requires_confirmation and not confirmed:
+    policy = get_action_policy(tool_name, raw_input)
+    auto_mode = normalize_auto_mode(context.get("assistant_auto_mode"))
+    if not confirmed and should_auto_execute(tool_name, raw_input, auto_mode=auto_mode):
+        try:
+            result = definition.handler(db, payload, context)
+        except Exception as e:
+            error_detail = getattr(e, "detail", str(e))
+            return ToolExecutionResult(
+                tool_name=tool_name,
+                title=f"{tool_name} failed",
+                description=str(error_detail),
+                status="failed",
+                result_payload={
+                    "error": str(error_detail),
+                    "execution": {
+                        "risk": policy.risk,
+                        "auto_mode": auto_mode,
+                        "auto_executed": False,
+                        "label": execution_label(auto_mode=auto_mode, auto_executed=False, risk=policy.risk),
+                    },
+                },
+            )
+        result.result_payload = {
+            **(result.result_payload or {}),
+            "execution": {
+                "risk": policy.risk,
+                "auto_mode": auto_mode,
+                "auto_executed": policy.is_mutation,
+                "label": execution_label(auto_mode=auto_mode, auto_executed=policy.is_mutation, risk=policy.risk),
+            },
+        }
+        return result
+    if policy.is_mutation and not confirmed:
         preview_title = str(raw_input.get("title") or raw_input.get("subject") or tool_name)
         return ToolExecutionResult(
             tool_name=tool_name,
@@ -2262,7 +2300,12 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
             status="pending_confirmation",
             requires_confirmation=True,
             route=normalize_route(str(raw_input.get("route"))) if raw_input.get("route") else ("/tasks" if tool_name in {"createTask", "updateTask", "createReminder"} else "/mail" if tool_name in {"sendEmail", "sendProposalEmail"} else "/calendar" if tool_name == "createCalendarEvent" else "/leads" if tool_name == "attachNoteToContact" else None),
-            result_payload={"preview": raw_input, **({
+            result_payload={"preview": raw_input, "execution": {
+                "risk": policy.risk,
+                "auto_mode": auto_mode,
+                "auto_executed": False,
+                "label": execution_label(auto_mode=auto_mode, auto_executed=False, risk=policy.risk),
+            }, **({
                 "workflow": {
                     "type": "task.create",
                     "title": raw_input.get("title"),
@@ -2333,7 +2376,17 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
             } if tool_name == "cancelCalendarEvent" else {})},
         )
     try:
-        return definition.handler(db, payload, context)
+        result = definition.handler(db, payload, context)
+        result.result_payload = {
+            **(result.result_payload or {}),
+            "execution": {
+                "risk": policy.risk,
+                "auto_mode": auto_mode,
+                "auto_executed": False,
+                "label": execution_label(auto_mode=auto_mode, auto_executed=False, risk=policy.risk),
+            },
+        }
+        return result
     except Exception as e:
         error_detail = getattr(e, "detail", str(e))
         return ToolExecutionResult(
@@ -2341,7 +2394,15 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
             title=f"{tool_name} failed",
             description=str(error_detail),
             status="failed",
-            result_payload={"error": str(error_detail)},
+            result_payload={
+                "error": str(error_detail),
+                "execution": {
+                    "risk": policy.risk,
+                    "auto_mode": auto_mode,
+                    "auto_executed": False,
+                    "label": execution_label(auto_mode=auto_mode, auto_executed=False, risk=policy.risk),
+                },
+            },
         )
 
 

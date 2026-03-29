@@ -37,7 +37,10 @@ jest.mock('@/components/leads/DealTimelinePanel', () => ({ data }: { data: { sum
   <div data-testid="deal-timeline-panel">{data?.summary?.headline || 'timeline'}</div>
 ));
 jest.mock('@/components/system/systemMemory', () => ({ recordRecentAction: jest.fn() }));
-jest.mock('@/lib/assistantWorkflow', () => ({ persistAssistantWorkflow: jest.fn() }));
+jest.mock('@/lib/assistantWorkflow', () => ({
+  persistAssistantWorkflow: jest.fn(),
+  dispatchAssistantWorkflow: jest.fn(),
+}));
 
 const leadPayload = {
   id: 1,

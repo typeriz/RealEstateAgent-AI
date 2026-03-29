@@ -666,6 +666,7 @@ export interface AssistantPreferencePayload {
   assistant_name: string;
   tone_style: string;
   confirm_high_risk_actions: boolean;
+  assistant_auto_mode: 'manual' | 'assist' | 'auto';
 }
 
 export interface AssistantProviderStatus {

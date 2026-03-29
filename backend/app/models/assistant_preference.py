@@ -18,5 +18,6 @@ class AssistantPreference(Base):
     assistant_name = Column(String(128), nullable=False, default="Ziza")
     tone_style = Column(String(128), nullable=False, default="executive, warm, concise")
     confirm_high_risk_actions = Column(Boolean, nullable=False, default=True)
+    assistant_auto_mode = Column(String(16), nullable=False, default="assist")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

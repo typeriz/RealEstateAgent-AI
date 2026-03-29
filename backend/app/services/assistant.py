@@ -57,6 +57,7 @@ from app.services.assistant_attachments import (
 from app.services.assistant_crm_updates import build_crm_update_plan, is_crm_update_request
 from app.services.assistant_daily_ops import build_daily_ops_plan, is_daily_ops_request
 from app.services.assistant_lead_creation import build_lead_creation_plan, is_lead_creation_request
+from app.services.assistant_auto_mode import normalize_auto_mode
 from app.services.assistant_tools import execute_tool, tool_manifest
 from app.services.billing import METRIC_AI_MESSAGES, require_billing_feature_for_team, track_usage_and_enforce_limit
 from app.services.intelligence_service import sync_lead_intelligence, sync_document_intelligence
@@ -100,10 +101,12 @@ def _iso(value) -> str:
 def _normalize_preferred_provider(provider: str | None) -> str | None:
     if provider is None:
         return None
-    normalized = provider.lower()
-    if normalized in {"openai", "moonshot"}:
-        return "openrouter"
-    return normalized
+    normalized = provider.lower().strip()
+    if not normalized:
+        return None
+    if normalized == "ollama":
+        return "ollama"
+    return configured_provider_name()
 
 
 def _normalize_preferred_model(provider: str | None, model: str | None) -> str | None:
@@ -113,25 +116,54 @@ def _normalize_preferred_model(provider: str | None, model: str | None) -> str |
     normalized_model = model.strip()
     if not normalized_model:
         return None
-    if normalized_provider == "openrouter" and normalized_model == "deterministic-fallback":
-        return settings.openrouter_model
-    if normalized_provider == "fallback" and normalized_model == settings.openrouter_model:
+    if normalized_provider == "ollama" and normalized_model == "deterministic-fallback":
+        return settings.assistant_model or settings.llm_default_model
+    if normalized_provider == "fallback" and normalized_model in {
+        settings.assistant_model or settings.llm_default_model,
+        settings.llm_default_model,
+        settings.ollama_model,
+    }:
         return "deterministic-fallback"
     return normalized_model
 
 
-def _get_or_create_preferences(db: Session, team_id: int | None = None) -> AssistantPreference:
-    query = db.query(AssistantPreference)
+def _get_or_create_preferences(
+    db: Session,
+    team_id: int | None = None,
+    user_id: int | None = None,
+    *,
+    prefer_user_scope: bool = False,
+) -> AssistantPreference:
+    preference = None
+    team_preference = None
+    if user_id is not None:
+        preference = (
+            db.query(AssistantPreference)
+            .filter(AssistantPreference.user_id == user_id)
+            .order_by(AssistantPreference.id.asc())
+            .first()
+        )
     if team_id is not None:
-        query = query.filter(AssistantPreference.team_id == team_id)
-    preference = query.order_by(AssistantPreference.id.asc()).first()
+        team_preference = (
+            db.query(AssistantPreference)
+            .filter(AssistantPreference.team_id == team_id, AssistantPreference.user_id.is_(None))
+            .order_by(AssistantPreference.id.asc())
+            .first()
+        )
+    if preference is None and not prefer_user_scope:
+        preference = team_preference
     if preference is None:
+        seed = team_preference if user_id is not None else None
         preference = AssistantPreference(
+            user_id=user_id,
             team_id=team_id,
-            preferred_provider=configured_provider_name(),
-            assistant_name=settings.assistant_default_name,
-            tone_style=settings.assistant_default_tone,
-            confirm_high_risk_actions=True,
+            preferred_provider=seed.preferred_provider if seed else configured_provider_name(),
+            preferred_model=seed.preferred_model if seed else None,
+            preferred_ollama_model=seed.preferred_ollama_model if seed else None,
+            assistant_name=seed.assistant_name if seed else settings.assistant_default_name,
+            tone_style=seed.tone_style if seed else settings.assistant_default_tone,
+            confirm_high_risk_actions=seed.confirm_high_risk_actions if seed else True,
+            assistant_auto_mode=normalize_auto_mode(seed.assistant_auto_mode if seed else "assist"),
         )
         db.add(preference)
         db.commit()
@@ -139,9 +171,15 @@ def _get_or_create_preferences(db: Session, team_id: int | None = None) -> Assis
     else:
         preferred_provider = _normalize_preferred_provider(preference.preferred_provider) or configured_provider_name()
         preferred_model = _normalize_preferred_model(preferred_provider, preference.preferred_model) or model_for_provider(preferred_provider)
-        if preference.preferred_provider != preferred_provider or preference.preferred_model != preferred_model:
+        normalized_auto_mode = normalize_auto_mode(preference.assistant_auto_mode)
+        if (
+            preference.preferred_provider != preferred_provider
+            or preference.preferred_model != preferred_model
+            or preference.assistant_auto_mode != normalized_auto_mode
+        ):
             preference.preferred_provider = preferred_provider
             preference.preferred_model = preferred_model
+            preference.assistant_auto_mode = normalized_auto_mode
             db.commit()
             db.refresh(preference)
     return preference
@@ -316,8 +354,8 @@ def list_session_messages(db: Session, session_id: str, *, user_id: int | None =
     return [_serialize_message(db, row) for row in rows]
 
 
-def get_preferences(db: Session, team_id: int | None = None) -> AssistantPreferenceResponse:
-    preference = _get_or_create_preferences(db, team_id)
+def get_preferences(db: Session, team_id: int | None = None, user_id: int | None = None) -> AssistantPreferenceResponse:
+    preference = _get_or_create_preferences(db, team_id, user_id)
     preferred_provider = _normalize_preferred_provider(preference.preferred_provider) or configured_provider_name()
     preferred_model = _normalize_preferred_model(preferred_provider, preference.preferred_model) or model_for_provider(preferred_provider)
     return AssistantPreferenceResponse(
@@ -327,28 +365,39 @@ def get_preferences(db: Session, team_id: int | None = None) -> AssistantPrefere
         assistant_name=preference.assistant_name,
         tone_style=preference.tone_style,
         confirm_high_risk_actions=preference.confirm_high_risk_actions,
+        assistant_auto_mode=normalize_auto_mode(preference.assistant_auto_mode),
     )
 
 
-def update_preferences(db: Session, request: AssistantPreferenceUpdateRequest, team_id: int | None = None) -> AssistantPreferenceResponse:
-    preference = _get_or_create_preferences(db, team_id)
+def update_preferences(
+    db: Session,
+    request: AssistantPreferenceUpdateRequest,
+    team_id: int | None = None,
+    user_id: int | None = None,
+) -> AssistantPreferenceResponse:
+    preference = _get_or_create_preferences(db, team_id, user_id, prefer_user_scope=True)
+    requested_provider = (request.preferred_provider or "").strip().lower() if request.preferred_provider is not None else None
     pending_provider = _normalize_preferred_provider(request.preferred_provider) if request.preferred_provider is not None else _normalize_preferred_provider(preference.preferred_provider)
+    provider_was_normalized = requested_provider is not None and requested_provider != (pending_provider or "")
     for key, value in request.model_dump(exclude_none=True).items():
         if key == "preferred_provider":
             value = _normalize_preferred_provider(value)
             pending_provider = value
         if key == "preferred_model":
-            value = _normalize_preferred_model(pending_provider, value)
+            value = model_for_provider(pending_provider or configured_provider_name()) if provider_was_normalized else _normalize_preferred_model(pending_provider, value)
+        if key == "assistant_auto_mode":
+            value = normalize_auto_mode(str(value))
         setattr(preference, key, value)
     if request.preferred_provider is not None and request.preferred_model is None:
         preference.preferred_model = model_for_provider(pending_provider or configured_provider_name())
+    preference.assistant_auto_mode = normalize_auto_mode(preference.assistant_auto_mode)
     db.commit()
     db.refresh(preference)
-    return get_preferences(db, team_id)
+    return get_preferences(db, team_id, user_id)
 
 
-def get_provider_status(db: Session, team_id: int | None = None) -> AssistantProviderStatusResponse:
-    preference = _get_or_create_preferences(db, team_id)
+def get_provider_status(db: Session, team_id: int | None = None, user_id: int | None = None) -> AssistantProviderStatusResponse:
+    preference = _get_or_create_preferences(db, team_id, user_id)
     selected_provider = _normalize_preferred_provider(preference.preferred_provider) or configured_provider_name()
     selected_model = _normalize_preferred_model(selected_provider, preference.preferred_model) or model_for_provider(selected_provider)
     snapshot = provider_status_snapshot(
@@ -483,6 +532,8 @@ def _hydrate_session_execution_context(db: Session, session: AssistantSession) -
     context_payload["session_id"] = session.id
     context_payload["team_id"] = session.team_id
     context_payload["user_id"] = session.user_id
+    preference = _get_or_create_preferences(db, session.team_id, session.user_id)
+    context_payload["assistant_auto_mode"] = normalize_auto_mode(preference.assistant_auto_mode)
     if session.user_id is not None:
         actor = db.query(User).filter(User.id == session.user_id).first()
         if actor is not None:
@@ -1431,6 +1482,7 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
         title = re.sub(r"^.*?(create a task to|reminder to|remind me to)\s*", "", message, flags=re.IGNORECASE).strip() or "Follow up task"
         due_date = _parse_relative_date(message)
         tool_name = "createReminder" if "reminder" in normalized or "remind" in normalized else "createTask"
+        auto_mode = normalize_auto_mode(str(context.get("assistant_auto_mode")))
         actions.append(
             {
                 "tool_name": tool_name,
@@ -1441,7 +1493,11 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
                 },
             }
         )
-        reply = "I prepared that item and left it ready for confirmation."
+        reply = (
+            "I prepared that item and left it ready for confirmation."
+            if auto_mode == "manual"
+            else "I created that internal follow-up and logged it for you."
+        )
     elif "draft" in normalized and "email" in normalized:
         actions.append(
             {
@@ -1682,7 +1738,7 @@ def _prepare_message_context(
     session: AssistantSession,
     request: AssistantMessageCreateRequest,
 ) -> tuple[AssistantPreference, str | None, dict[str, Any], AssistantMessage]:
-    preference = _get_or_create_preferences(db, session.team_id)
+    preference = _get_or_create_preferences(db, session.team_id, session.user_id)
     context_summary, context_payload = _build_context_summary(db, request.context)
     
     ops_context = get_global_assistant_context(
@@ -1710,6 +1766,7 @@ def _prepare_message_context(
     context_payload["session_id"] = session.id
     context_payload["team_id"] = session.team_id
     context_payload["user_id"] = session.user_id
+    context_payload["assistant_auto_mode"] = normalize_auto_mode(preference.assistant_auto_mode)
     if session.user_id is not None:
         actor = db.query(User).filter(User.id == session.user_id).first()
         if actor is not None:
@@ -1893,8 +1950,11 @@ def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | No
         return "fallback", "deterministic-fallback", kb_followup_plan
     if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message) or _is_finance_tool_request(message) or _is_download_tool_request(message) or _is_ca_real_estate_kb_request(message) or _is_deal_timeline_request(message, context_payload) or _is_document_kb_comparison_request(message, context_payload) or _is_document_kb_comparison_without_document(message, context_payload) or _is_document_intelligence_request(message, context_payload) or _is_document_intelligence_without_document(message, context_payload):
         return "fallback", "deterministic-fallback", _deterministic_plan(db, message, context_payload)
+    requested_provider = selected_provider.strip().lower() if isinstance(selected_provider, str) and selected_provider.strip() else None
     provider = _normalize_preferred_provider(selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
-    model = selected_model or preference.preferred_model or model_for_provider(provider)
+    normalized_request_provider = requested_provider is not None and requested_provider != provider
+    requested_model = None if normalized_request_provider else selected_model
+    model = _normalize_preferred_model(provider, requested_model or preference.preferred_model) or model_for_provider(provider)
     
     # Query pending actions for context
     pending_actions = (
@@ -2050,8 +2110,13 @@ async def stream_session_message(
         request=request,
     )
     
+    requested_provider = request.selected_provider.strip().lower() if isinstance(request.selected_provider, str) and request.selected_provider.strip() else None
     selected_provider = _normalize_preferred_provider(request.selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
-    selected_model = request.selected_model or preference.preferred_model or model_for_provider(selected_provider)
+    normalized_request_provider = requested_provider is not None and requested_provider != selected_provider
+    selected_model = _normalize_preferred_model(
+        selected_provider,
+        None if normalized_request_provider else (request.selected_model or preference.preferred_model),
+    ) or model_for_provider(selected_provider)
     
     yield {"event": "start", "payload": {"session_id": session_id}}
     

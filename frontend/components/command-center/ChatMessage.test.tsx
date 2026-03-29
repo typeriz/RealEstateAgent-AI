@@ -321,4 +321,35 @@ describe('ChatMessage mortgage rendering', () => {
     expect(screen.getByText('Confirm contingency timeline')).toBeInTheDocument();
     expect(screen.getByText('Track Inspection Contingency')).toBeInTheDocument();
   });
+
+  it('shows auto-execution metadata for low-risk internal actions', () => {
+    const message = baseMessage([
+      {
+        id: 'task1',
+        tool_name: 'createTask',
+        title: 'Task created',
+        description: 'Follow-up task created for the lead.',
+        status: 'completed',
+        requires_confirmation: false,
+        route: '/tasks',
+        result_payload: {
+          title: 'Follow up with Jamie Buyer',
+          due_date: '2026-04-01T17:00:00Z',
+          priority: 'medium',
+          execution: {
+            risk: 'low',
+            auto_mode: 'assist',
+            auto_executed: true,
+            label: 'Auto-executed in Assist Mode (low risk)',
+          },
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
+
+    expect(screen.getByText('Auto-executed')).toBeInTheDocument();
+    expect(screen.getByText('Assist Mode')).toBeInTheDocument();
+    expect(screen.getByText('Low risk')).toBeInTheDocument();
+  });
 });

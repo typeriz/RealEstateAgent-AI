@@ -2,6 +2,9 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+
+import LeadQuickActions from '@/components/leads/LeadQuickActions';
 import { fetchJson } from '@/lib/api';
 import type { LeadStage, LeadSummary } from '@/types/dashboard';
 
@@ -22,6 +25,7 @@ function capitalize(value: string) {
 }
 
 export default function AddressBookPage() {
+  const router = useRouter();
   const [leads, setLeads] = useState<LeadSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -128,11 +132,11 @@ export default function AddressBookPage() {
         ) : (
           <div className={styles.contactGrid}>
             {visibleLeads.map((contact) => (
-              <Link href={`/leads/${contact.id}`} key={contact.id} className={styles.contactRow}>
+              <article key={contact.id} className={styles.contactRow} onClick={() => router.push(`/leads/${contact.id}`)}>
                 <div className={styles.cell + ' ' + styles.nameCell}>
                   <div className={styles.avatar}>{getInitials(contact.name)}</div>
                   <div className={styles.nameBlock}>
-                    <span className={styles.name}>{contact.name}</span>
+                    <Link href={`/leads/${contact.id}`} className={styles.name} onClick={(event) => event.stopPropagation()}>{contact.name}</Link>
                     <span className={styles.meta}>{contact.stage === 'new' ? 'New Lead' : contact.property_address || 'No property linked'}</span>
                   </div>
                 </div>
@@ -157,7 +161,10 @@ export default function AddressBookPage() {
                     {contact.tags.length > 2 && <span className={styles.tag}>+{contact.tags.length - 2}</span>}
                   </div>
                 </div>
-              </Link>
+                <div className={styles.cell}>
+                  <LeadQuickActions lead={contact} />
+                </div>
+              </article>
             ))}
           </div>
         )}

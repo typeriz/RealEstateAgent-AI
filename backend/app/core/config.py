@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     backend_base_url: str = "http://127.0.0.1:8000"
     downloads_dir: str | None = None
     app_timezone: str = "America/Los_Angeles"
+    seed_demo_data: bool = True
 
     # LLM configuration
     ai_provider: str = "ollama"
@@ -33,8 +34,6 @@ class Settings(BaseSettings):
     
     openai_api_key: str | None = None
     openai_model: str | None = None
-    openrouter_api_key: str | None = None
-    openrouter_model: str = "qwen/qwen3-next-80b-a3b-instruct:free"
     moonshot_api_key: str | None = None
     moonshot_model: str = "kimi-k2-0711-preview"
     moonshot_base_url: str = "https://api.moonshot.ai/v1"

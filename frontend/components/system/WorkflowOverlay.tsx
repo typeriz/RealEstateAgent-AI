@@ -51,6 +51,12 @@ export default function WorkflowOverlay() {
     title: 'Lead note',
     note: '',
   });
+  const [leadMessageForm, setLeadMessageForm] = useState({
+    lead_id: '',
+    channel: 'sms' as 'sms' | 'email',
+    subject: '',
+    body: '',
+  });
   const [proposalForm, setProposalForm] = useState({
     client_name: '',
     to_email: '',
@@ -113,6 +119,14 @@ export default function WorkflowOverlay() {
           note: workflow.note || '',
         });
       }
+      if (workflow.type === 'lead.message') {
+        setLeadMessageForm({
+          lead_id: workflow.lead_id ? String(workflow.lead_id) : '',
+          channel: workflow.channel || 'sms',
+          subject: workflow.subject || '',
+          body: workflow.body || '',
+        });
+      }
       if (workflow.type === 'proposal.compose') {
         setProposalForm({
           client_name: workflow.client_name || '',
@@ -147,6 +161,7 @@ export default function WorkflowOverlay() {
     if (overlay.workflow.type === 'mail.compose') return 'Quick Mail Draft';
     if (overlay.workflow.type === 'calendar.compose') return 'Quick Calendar Event';
     if (overlay.workflow.type === 'lead.note') return 'Lead Note';
+    if (overlay.workflow.type === 'lead.message') return 'Lead Message';
     if (overlay.workflow.type === 'proposal.compose') return 'Proposal Composer';
     if (overlay.workflow.type === 'workspace.studio') return 'Listing Draft Handoff';
     return 'Quick Flow';
@@ -237,6 +252,38 @@ export default function WorkflowOverlay() {
       router.push(`/leads/${leadId}`);
     } catch (noteError) {
       setError(noteError instanceof Error ? noteError.message : 'Unable to save lead note.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendLeadMessage() {
+    setBusy('send');
+    setError(null);
+    try {
+      const leadId = Number(leadMessageForm.lead_id);
+      await sendJson(`/leads/${leadId}/messages/send`, {
+        channel: leadMessageForm.channel,
+        subject: leadMessageForm.channel === 'email' ? (leadMessageForm.subject || null) : null,
+        body: leadMessageForm.body,
+      });
+      recordRecentAction(
+        {
+          label: leadMessageForm.channel === 'sms' ? 'Lead Text Sent' : 'Lead Email Sent',
+          description: leadMessageForm.body.slice(0, 80),
+          route: `/leads/${leadId}`,
+          workflow: {
+            type: 'lead.message',
+            lead_id: leadId,
+            channel: leadMessageForm.channel,
+          },
+        },
+        'action',
+      );
+      closeOverlay();
+      router.push(`/leads/${leadId}`);
+    } catch (messageError) {
+      setError(messageError instanceof Error ? messageError.message : 'Unable to send lead message.');
     } finally {
       setBusy(null);
     }
@@ -396,6 +443,37 @@ export default function WorkflowOverlay() {
             </label>
             <div className={styles.actions}>
               <button type="button" className={styles.primaryButton} disabled={busy !== null} onClick={saveLeadNote}>Save Note</button>
+            </div>
+          </div>
+        ) : null}
+
+        {overlay.workflow.type === 'lead.message' ? (
+          <div className={styles.formGrid}>
+            <label className={styles.field}>
+              <span>Lead ID</span>
+              <input value={leadMessageForm.lead_id} onChange={(event) => setLeadMessageForm((current) => ({ ...current, lead_id: event.target.value }))} />
+            </label>
+            <label className={styles.field}>
+              <span>Channel</span>
+              <select value={leadMessageForm.channel} onChange={(event) => setLeadMessageForm((current) => ({ ...current, channel: event.target.value as 'sms' | 'email' }))}>
+                <option value="sms">sms</option>
+                <option value="email">email</option>
+              </select>
+            </label>
+            {leadMessageForm.channel === 'email' ? (
+              <label className={`${styles.field} ${styles.spanTwo}`}>
+                <span>Subject</span>
+                <input value={leadMessageForm.subject} onChange={(event) => setLeadMessageForm((current) => ({ ...current, subject: event.target.value }))} />
+              </label>
+            ) : null}
+            <label className={`${styles.field} ${styles.spanTwo}`}>
+              <span>Message</span>
+              <textarea value={leadMessageForm.body} onChange={(event) => setLeadMessageForm((current) => ({ ...current, body: event.target.value }))} />
+            </label>
+            <div className={styles.actions}>
+              <button type="button" className={styles.primaryButton} disabled={busy !== null || !leadMessageForm.lead_id || !leadMessageForm.body.trim()} onClick={sendLeadMessage}>
+                Send {leadMessageForm.channel === 'sms' ? 'Text' : 'Email'}
+              </button>
             </div>
           </div>
         ) : null}

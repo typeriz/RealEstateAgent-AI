@@ -296,13 +296,13 @@ def prepare_priority_action(
 @router.get("/providers/status", response_model=AssistantProviderStatusResponse)
 def get_assistant_provider_status(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     require_billing_feature(db, current_user, "ai_assistant")
-    return get_provider_status(db, current_user.team_id)
+    return get_provider_status(db, current_user.team_id, current_user.id)
 
 
 @router.get("/preferences", response_model=AssistantPreferenceResponse)
 def get_assistant_preferences(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     require_billing_feature(db, current_user, "ai_assistant")
-    return get_preferences(db, current_user.team_id)
+    return get_preferences(db, current_user.team_id, current_user.id)
 
 
 @router.put("/preferences", response_model=AssistantPreferenceResponse)
@@ -312,4 +312,4 @@ def update_assistant_preferences(
     current_user=Depends(require_current_user),
 ):
     require_billing_feature(db, current_user, "ai_assistant")
-    return update_preferences(db, request, current_user.team_id)
+    return update_preferences(db, request, current_user.team_id, current_user.id)

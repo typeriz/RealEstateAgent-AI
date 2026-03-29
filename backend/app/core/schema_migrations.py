@@ -90,6 +90,7 @@ def ensure_sqlite_legacy_columns(engine) -> None:
         },
         "assistant_preferences": {
             "team_id": "ALTER TABLE assistant_preferences ADD COLUMN team_id INTEGER",
+            "assistant_auto_mode": "ALTER TABLE assistant_preferences ADD COLUMN assistant_auto_mode VARCHAR(16) DEFAULT 'assist'",
         },
         "assistant_email_drafts": {
             "team_id": "ALTER TABLE assistant_email_drafts ADD COLUMN team_id INTEGER",

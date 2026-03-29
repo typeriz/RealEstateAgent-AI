@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import LeadQuickActions from '@/components/leads/LeadQuickActions';
 import ReplySuggestions from '@/components/leads/ReplySuggestions';
 import ScoreBadge from '@/components/ui/ScoreBadge';
 import ToastStack from '@/components/ui/ToastStack';
@@ -520,6 +521,65 @@ export default function LeadsPage() {
     }
   }
 
+  async function bulkCreateFollowUpTasks() {
+    if (!selectedLeadIds.length) return;
+    setWorking(true);
+    try {
+      await Promise.all(
+        selectedLeadIds.map((leadId) => {
+          const lead = leads.find((item) => item.id === leadId);
+          return sendJson('/tasks', {
+            title: `Follow up with ${lead?.name || 'lead'}`,
+            due_date: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+            priority: lead?.heat_score === 'hot' ? 'high' : 'medium',
+            status: 'open',
+            related_entity_type: 'lead',
+            related_entity_id: leadId,
+            notes: lead?.next_best_action || 'Quick follow-up created from bulk mode.',
+          });
+        }),
+      );
+      notifySuccess(`Created ${selectedLeadIds.length} follow-up task${selectedLeadIds.length === 1 ? '' : 's'}.`);
+      setSelectedLeadIds([]);
+      await loadLeads(selected?.id);
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to create bulk follow-up tasks.');
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  function bulkDraftGroupedFollowUps() {
+    if (!selectedLeadIds.length) return;
+    const selectedLeads = leads.filter((lead) => selectedLeadIds.includes(lead.id)).slice(0, 8);
+    const names = selectedLeads.map((lead) => lead.name).join(', ');
+    const prompt = `Draft grouped follow-up outreach for these leads: ${names}. Prioritize the hottest leads first, and keep each draft concise and agent-ready.`;
+    window.dispatchEvent(
+      new CustomEvent('assistant:set-context', {
+        detail: {
+          open: true,
+          prompt,
+          context: { route: '/leads' },
+        },
+      }),
+    );
+    persistPendingAssistantContext({ prompt, context: { route: '/leads' } });
+    router.push('/command-center');
+  }
+
+  async function quickUpdateLeadStage(leadId: number, stage: LeadStage) {
+    try {
+      const updated = await updateJson<LeadDetail>(`/leads/${leadId}`, { stage });
+      setLeads((current) => current.map((lead) => (lead.id === updated.id ? updated : lead)));
+      if (selected?.id === leadId) {
+        setSelected(updated);
+      }
+      notifySuccess(`Moved ${updated.name} to ${humanizeStage(stage)}.`);
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to update lead stage.');
+    }
+  }
+
   function toggleLeadSelection(leadId: number) {
     setSelectedLeadIds((current) => current.includes(leadId) ? current.filter((id) => id !== leadId) : [...current, leadId]);
   }
@@ -634,6 +694,12 @@ export default function LeadsPage() {
           {selectedLeadIds.length ? (
             <div className={styles.bulkBar}>
               <span className={styles.bulkLabel}>{selectedLeadIds.length} selected</span>
+              <button type="button" className={styles.buttonSecondary} onClick={bulkCreateFollowUpTasks} disabled={working}>
+                Create Follow-Up Tasks
+              </button>
+              <button type="button" className={styles.buttonSecondary} onClick={bulkDraftGroupedFollowUps}>
+                Draft Group Follow-Ups
+              </button>
               {(['contacted', 'qualified', 'nurturing', 'appointment_set'] as LeadStage[]).map((stage) => (
                 <button key={stage} type="button" className={styles.filter} onClick={() => bulkUpdateStage(stage)}>
                   Move to {humanizeStage(stage)}
@@ -669,8 +735,21 @@ export default function LeadsPage() {
                   {lead.tags.slice(0, 3).map((tag) => <span key={tag} className={styles.tag}>{tag}</span>)}
                 </div>
                 <div className={styles.rowActions}>
-                  <button type="button" className={styles.buttonSecondary} onClick={(event) => { event.stopPropagation(); openLeadAssistant(lead); }}>Ask AI</button>
-                  <Link href={`/leads/${lead.id}`} className={styles.linkQuiet} onClick={(event) => event.stopPropagation()}>Full Record</Link>
+                  <select
+                    className={styles.inlineSelect}
+                    value={lead.stage}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => {
+                      event.stopPropagation();
+                      void quickUpdateLeadStage(lead.id, event.target.value as LeadStage);
+                    }}
+                  >
+                    {stages.map((stage) => <option key={stage} value={stage}>{humanizeStage(stage)}</option>)}
+                  </select>
+                  <LeadQuickActions
+                    lead={lead}
+                    onAssistantPrompt={(prompt) => openLeadAssistant(lead, prompt)}
+                  />
                 </div>
               </article>
             ))}

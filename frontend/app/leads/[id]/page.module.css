@@ -190,6 +190,42 @@
   gap: 20px;
 }
 
+.quickActionBar {
+  position: sticky;
+  top: 16px;
+  z-index: 4;
+  padding: 18px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--surface) 92%, #0d1730 8%);
+  box-shadow: var(--shadow-soft);
+  display: grid;
+  gap: 14px;
+}
+
+.quickActionHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+}
+
+.quickActionTop {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.quickStageSelect {
+  min-width: 170px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: #fff;
+  padding: 12px 14px;
+}
+
 .section,
 .panel {
   padding: 22px;
@@ -291,6 +327,11 @@
   .commandStrip {
     grid-template-columns: 1fr;
   }
+
+  .quickActionHeader {
+    grid-template-columns: 1fr;
+    display: grid;
+  }
 }
 
 @media (max-width: 720px) {
@@ -302,6 +343,15 @@
   .linkedPropertyCard {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .quickActionBar {
+    padding: 16px;
+    top: 12px;
+  }
+
+  .quickStageSelect {
+    width: 100%;
   }
 }
 

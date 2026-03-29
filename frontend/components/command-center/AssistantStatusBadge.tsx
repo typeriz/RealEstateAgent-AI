@@ -1,4 +1,5 @@
 import type { AssistantProviderStatus } from '@/types/dashboard';
+import { ASSISTANT_DISPLAY_NAME } from '@/lib/assistantProvider';
 
 import styles from './CommandCenter.module.css';
 
@@ -12,9 +13,10 @@ export default function AssistantStatusBadge({ status }: Props) {
   }
 
   const active = status.providers.find((provider) => provider.selected);
+  const label = active?.label || (status.selected_provider === 'ollama' ? ASSISTANT_DISPLAY_NAME : 'Assistant');
   return (
     <div className={styles.statusBadge}>
-      {active?.label || status.selected_provider} · {status.selected_model}
+      {label} · {status.selected_model}
     </div>
   );
 }

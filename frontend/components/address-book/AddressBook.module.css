@@ -111,7 +111,7 @@
 
 .contactRow {
   display: grid;
-  grid-template-columns: 2.5fr 2fr 1.5fr 1fr 1fr;
+  grid-template-columns: 2.3fr 1.8fr 1.3fr 0.9fr 1fr 1.9fr;
   align-items: center;
   gap: 16px;
   padding: 16px 20px;
@@ -170,6 +170,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  text-decoration: none;
 }
 
 .meta {

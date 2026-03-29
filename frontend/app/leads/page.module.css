@@ -168,6 +168,10 @@
   align-items: center;
 }
 
+.rowActions {
+  flex-wrap: wrap;
+}
+
 .panelHeader,
 .threadHeader,
 .rowTop,
@@ -224,6 +228,15 @@
   background: var(--surface-2);
   color: var(--text-1);
   padding: 0 14px;
+}
+
+.inlineSelect {
+  min-height: 38px;
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-1);
+  padding: 0 12px;
 }
 
 .textarea,

@@ -52,7 +52,7 @@ services:
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
       LLM_API_KEY: ${LLM_API_KEY}
-      LLM_PROVIDER: ${LLM_PROVIDER:-openai}
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
       DEBUG: ${DEBUG:-false}
     ports:
       - "8000:8000"

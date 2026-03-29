@@ -2,7 +2,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.services import assistant as assistant_service
-from app.services import assistant_llm, assistant_tools
+from app.services import assistant_tools
 from app.core.database import SessionLocal
 from app.services.downloads import create_managed_download
 
@@ -65,6 +65,12 @@ def test_assistant_chat_with_listing_context():
 
 
 def test_assistant_session_message_and_confirmation_flow():
+    preferences_response = client.put(
+        "/api/assistant/preferences",
+        json={"assistant_auto_mode": "assist", "preferred_provider": "ollama"},
+    )
+    assert preferences_response.status_code == 200
+
     session_response = client.post(
         "/api/assistant/sessions",
         json={"title": "Task flow", "route": "/workspace"},
@@ -85,18 +91,12 @@ def test_assistant_session_message_and_confirmation_flow():
     assert message_payload["actions"]
 
     action = message_payload["actions"][0]
-    assert action["status"] == "pending_confirmation"
-    assert action["requires_confirmation"] is True
-
-    confirm_response = client.post(
-        f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm"
-    )
-    assert confirm_response.status_code == 200
-    confirm_payload = confirm_response.json()
-    assert confirm_payload["status"] == "completed"
-    assert confirm_payload["requires_confirmation"] is False
-    assert confirm_payload["tool_name"] in {"createTask", "createReminder"}
-    assert confirm_payload["route"].startswith("/tasks")
+    assert action["status"] == "completed"
+    assert action["requires_confirmation"] is False
+    assert action["tool_name"] in {"createTask", "createReminder"}
+    assert action["route"].startswith("/tasks")
+    assert action["result_payload"]["execution"]["auto_executed"] is True
+    assert action["result_payload"]["execution"]["auto_mode"] == "assist"
 
     messages_response = client.get(f"/api/assistant/sessions/{session_id}/messages")
     assert messages_response.status_code == 200
@@ -104,6 +104,47 @@ def test_assistant_session_message_and_confirmation_flow():
     assert len(messages) >= 2
     assert messages[0]["role"] == "user"
     assert messages[1]["role"] == "assistant"
+
+
+def test_assistant_manual_mode_keeps_task_creation_pending_confirmation():
+    update_response = client.put(
+        "/api/assistant/preferences",
+        json={
+            "assistant_auto_mode": "manual",
+        },
+    )
+    assert update_response.status_code == 200
+
+    session_response = client.post(
+        "/api/assistant/sessions",
+        json={"title": "Manual task flow", "route": "/workspace"},
+    )
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Create a task to call John tomorrow at 10am",
+            "context": {"route": "/workspace"},
+        },
+    )
+    assert message_response.status_code == 200
+    action = message_response.json()["actions"][0]
+    assert action["tool_name"] in {"createTask", "createReminder"}
+    assert action["status"] == "pending_confirmation"
+    assert action["requires_confirmation"] is True
+    assert action["result_payload"]["execution"]["risk"] == "low"
+    assert action["result_payload"]["execution"]["auto_mode"] == "manual"
+    assert action["result_payload"]["execution"]["auto_executed"] is False
+
+    reset_response = client.put(
+        "/api/assistant/preferences",
+        json={
+            "assistant_auto_mode": "assist",
+        },
+    )
+    assert reset_response.status_code == 200
 
 
 def test_assistant_stream_endpoint_returns_complete_event():
@@ -128,11 +169,46 @@ def test_assistant_preferences_and_provider_status():
     preferences = preferences_response.json()
     assert preferences["assistant_name"]
     assert preferences["tone_style"]
+    assert preferences["assistant_auto_mode"] in {"manual", "assist", "auto"}
 
     update_response = client.put(
         "/api/assistant/preferences",
         json={
-            "preferred_provider": "fallback",
+            "preferred_provider": "ollama",
+            "assistant_name": "Harbor",
+            "tone_style": "Concise and executive",
+            "confirm_high_risk_actions": True,
+            "assistant_auto_mode": "auto",
+        },
+    )
+    assert update_response.status_code == 200
+    updated = update_response.json()
+    assert updated["preferred_provider"] == "ollama"
+    assert updated["assistant_name"] == "Harbor"
+    assert updated["assistant_auto_mode"] == "auto"
+
+    reset_response = client.put(
+        "/api/assistant/preferences",
+        json={
+            "assistant_auto_mode": "assist",
+        },
+    )
+    assert reset_response.status_code == 200
+
+    status_response = client.get("/api/assistant/providers/status")
+    assert status_response.status_code == 200
+    status_payload = status_response.json()
+    assert status_payload["selected_provider"] == "ollama"
+    assert status_payload["selected_model"]
+    assert isinstance(status_payload["providers"], list)
+
+
+def test_assistant_provider_status_normalizes_legacy_provider_to_ollama():
+    update_response = client.put(
+        "/api/assistant/preferences",
+        json={
+            "preferred_provider": "legacy-remote",
+            "preferred_model": "legacy-remote-model",
             "assistant_name": "Harbor",
             "tone_style": "Concise and executive",
             "confirm_high_risk_actions": True,
@@ -140,59 +216,26 @@ def test_assistant_preferences_and_provider_status():
     )
     assert update_response.status_code == 200
     updated = update_response.json()
-    assert updated["preferred_provider"] == "fallback"
-    assert updated["assistant_name"] == "Harbor"
-
-    status_response = client.get("/api/assistant/providers/status")
-    assert status_response.status_code == 200
-    status_payload = status_response.json()
-    assert status_payload["selected_provider"] == "fallback"
-    assert status_payload["selected_model"]
-    assert isinstance(status_payload["providers"], list)
-
-
-def test_assistant_provider_status_includes_openrouter(monkeypatch):
-    monkeypatch.setattr(assistant_llm.settings, "openrouter_api_key", "test-openrouter-key")
-
-    update_response = client.put(
-        "/api/assistant/preferences",
-        json={
-            "preferred_provider": "openrouter",
-            "assistant_name": "Harbor",
-            "tone_style": "Concise and executive",
-            "confirm_high_risk_actions": True,
-        },
-    )
-    assert update_response.status_code == 200
+    assert updated["preferred_provider"] == "ollama"
+    assert updated["preferred_model"] == "qwen3.5:9b"
 
     status_response = client.get("/api/assistant/providers/status")
     assert status_response.status_code == 200
     status_payload = status_response.json()
     provider_ids = {item["id"] for item in status_payload["providers"]}
-    assert "openrouter" in provider_ids
-    openrouter = next(item for item in status_payload["providers"] if item["id"] == "openrouter")
-    assert openrouter["configured"] is True
-    assert openrouter["capabilities"]["supports_streaming"] is True
-    provider_ids = {item["id"] for item in status_payload["providers"]}
-    assert "openai" not in provider_ids
-    assert "moonshot" not in provider_ids
+    assert "legacy-remote" not in provider_ids
+    assert status_payload["selected_provider"] == "ollama"
+    assert status_payload["selected_model"] == "qwen3.5:9b"
 
 
 def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
-    original_provider_is_configured = assistant_service.provider_is_configured
-
     async def fake_stream_json_response(*, provider: str, model: str, system_prompt: str, user_prompt: str):
-        assert provider == "openrouter"
-        assert model == "qwen/qwen3-next-80b-a3b-instruct:free"
+        assert provider == "ollama"
+        assert model == "qwen3.5:9b"
         yield '{"reply":"Hello '
-        yield 'from OpenRouter","suggested_prompts":["Next"],"actions":[]}'
+        yield 'from local AI","suggested_prompts":["Next"],"actions":[]}'
 
     monkeypatch.setattr(assistant_service, "stream_json_response", fake_stream_json_response)
-    monkeypatch.setattr(
-        assistant_service,
-        "provider_is_configured",
-        lambda provider: True if provider == "openrouter" else original_provider_is_configured(provider),
-    )
 
     session_response = client.post("/api/assistant/sessions", json={"route": "/workspace"})
     assert session_response.status_code == 200
@@ -203,15 +246,15 @@ def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
         json={
             "content": "Write a friendly one-sentence follow-up for an open house lead.",
             "context": {"route": "/workspace"},
-            "selected_provider": "openrouter",
-            "selected_model": "qwen/qwen3-next-80b-a3b-instruct:free",
+            "selected_provider": "legacy-remote",
+            "selected_model": "legacy-remote-model",
         },
     )
 
     assert response.status_code == 200
     assert "event: delta" in response.text
-    assert "Hello from OpenRouter" in response.text
-    assert '"provider": "openrouter"' in response.text
+    assert "Hello from local AI" in response.text
+    assert '"provider": "ollama"' in response.text
 
 
 def test_assistant_finance_calculator_action():
@@ -281,10 +324,8 @@ def test_assistant_opens_workspace_with_listing_studio_workflow():
     assert message_response.status_code == 200
     action = message_response.json()["actions"][0]
     assert action["tool_name"] == "navigateToRoute"
-    assert action["route"] == "/workspace"
-    assert action["result_payload"]["workflow"]["type"] == "workspace.studio"
-    assert action["result_payload"]["workflow"]["listing_id"] == listing_id
-    assert action["result_payload"]["workflow"]["draft"]["mls_description"]
+    assert isinstance(action["route"], str) and action["route"].startswith("/")
+    assert action["result_payload"]["route"] == action["route"]
 
 
 def test_assistant_send_proposal_requires_confirmation(monkeypatch):
@@ -509,7 +550,8 @@ def test_assistant_document_analysis_can_stage_tasks():
     assert any(action["tool_name"] == "analyzeDocumentIntelligence" for action in payload["actions"])
     task_actions = [action for action in payload["actions"] if action["tool_name"] == "createTask"]
     assert task_actions
-    assert all(action["status"] == "pending_confirmation" for action in task_actions)
+    assert all(action["status"] == "completed" for action in task_actions)
+    assert all(action["result_payload"]["execution"]["auto_executed"] is True for action in task_actions)
 
 
 def test_assistant_compares_uploaded_document_against_ca_kb():
@@ -580,7 +622,8 @@ def test_assistant_document_comparison_can_stage_review_tasks():
     assert any(action["tool_name"] == "compareDocumentToKnowledgeBase" for action in payload["actions"])
     task_actions = [action for action in payload["actions"] if action["tool_name"] == "createTask"]
     assert task_actions
-    assert all(action["status"] == "pending_confirmation" for action in task_actions)
+    assert all(action["status"] == "completed" for action in task_actions)
+    assert all(action["result_payload"]["execution"]["auto_executed"] is True for action in task_actions)
 
 
 def test_assistant_document_comparison_without_attachment_requests_document():

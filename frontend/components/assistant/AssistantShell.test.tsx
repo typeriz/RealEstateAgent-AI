@@ -33,16 +33,16 @@ describe('AssistantShell', () => {
     fetchJson.mockImplementation((path: string) => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
-          selected_provider: 'fallback',
-          selected_model: 'deterministic-fallback',
+          selected_provider: 'ollama',
+          selected_model: 'qwen3.5:9b',
           fallback_provider: 'fallback',
-          providers: [{ id: 'fallback', label: 'Fallback', configured: true }],
+          providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
       }
       if (path === '/assistant/preferences') {
         return Promise.resolve({
-          preferred_provider: 'fallback',
-          preferred_model: 'deterministic-fallback',
+          preferred_provider: 'ollama',
+          preferred_model: 'qwen3.5:9b',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
@@ -136,16 +136,16 @@ describe('AssistantShell', () => {
       }
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
-          selected_provider: 'fallback',
-          selected_model: 'deterministic-fallback',
+          selected_provider: 'ollama',
+          selected_model: 'qwen3.5:9b',
           fallback_provider: 'fallback',
-          providers: [{ id: 'fallback', label: 'Fallback', configured: true }],
+          providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
       }
       if (path === '/assistant/preferences') {
         return Promise.resolve({
-          preferred_provider: 'fallback',
-          preferred_model: 'deterministic-fallback',
+          preferred_provider: 'ollama',
+          preferred_model: 'qwen3.5:9b',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
