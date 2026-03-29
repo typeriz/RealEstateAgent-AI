@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 
 import UserProfile from './system/UserProfile';
 import CommandPalette from './system/CommandPalette';
@@ -21,6 +21,7 @@ import {
   togglePinnedRecord,
 } from './system/systemMemory';
 import { dispatchAssistantWorkflow } from '@/lib/assistantWorkflow';
+import { useDailyBrief, type DailyBrief, type IntelligenceItem } from '@/hooks/useDailyBrief';
 import styles from './SystemChrome.module.css';
 import logo from '../public/logo.png';
 
@@ -37,8 +38,46 @@ function leadIdFromPathname(pathname: string | null) {
   return match ? Number(match[1]) : null;
 }
 
+function statusRouteForPriority(priority: IntelligenceItem | null | undefined) {
+  if (!priority) return '/tasks';
+  if (priority.action_route) return priority.action_route;
+  switch (priority.type) {
+    case 'task':
+    case 'workflow':
+      return '/tasks';
+    case 'calendar':
+    case 'appointment':
+      return '/calendar';
+    case 'mail':
+    case 'reply':
+      return '/mail';
+    case 'doc':
+      return '/downloads';
+    case 'deal':
+    case 'pipeline':
+      return '/leads';
+    case 'lead':
+    case 'crm':
+      return '/leads';
+    default:
+      return '/tasks';
+  }
+}
+
+function statusMetricItems(brief: DailyBrief | null) {
+  if (!brief) return [];
+  const items = [
+    { id: 'overdue', label: `${brief.overdue_tasks_count} overdue`, route: '/tasks', tone: brief.overdue_tasks_count > 0 ? 'danger' : 'neutral', active: brief.overdue_tasks_count > 0 },
+    { id: 'hot', label: `${brief.hot_leads_count} hot leads`, route: '/leads', tone: brief.hot_leads_count > 0 ? 'warn' : 'neutral', active: brief.hot_leads_count > 0 },
+    { id: 'events', label: `${brief.upcoming_events_count} events`, route: '/calendar', tone: brief.upcoming_events_count > 0 ? 'info' : 'neutral', active: brief.upcoming_events_count > 0 },
+    { id: 'risk', label: `${brief.deals_at_risk_count} at risk`, route: '/leads', tone: brief.deals_at_risk_count > 0 ? 'danger' : 'neutral', active: brief.deals_at_risk_count > 0 },
+  ];
+  return items.filter((item) => item.active);
+}
+
 export default function SystemChrome() {
   const pathname = usePathname();
+  const router = useRouter();
   const closeLockRef = useRef(0);
   const [now, setNow] = useState<Date | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -48,6 +87,7 @@ export default function SystemChrome() {
   const [recentActions, setRecentActions] = useState<SystemRouteItem[]>([]);
   const [pinnedRecords, setPinnedRecords] = useState<SystemRouteItem[]>([]);
   const [currentRoute, setCurrentRoute] = useState<SystemRouteItem | null>(null);
+  const { brief, loading: briefLoading, error: briefError } = useDailyBrief();
 
   useEffect(() => {
     setNow(new Date());
@@ -154,6 +194,30 @@ export default function SystemChrome() {
   const recentItems = useMemo(() => recentActions.length ? recentActions : shellMemoryFallbackRecent(), [recentActions]);
   const pinnedItems = useMemo(() => pinnedRecords.length ? pinnedRecords : [], [pinnedRecords]);
   const currentPinned = useMemo(() => (currentRoute ? pinnedRecords.some((item) => item.route === currentRoute.route) : false), [currentRoute, pinnedRecords]);
+  const primaryPriority = brief?.priority_items?.[0] ?? null;
+  const metricItems = useMemo(() => statusMetricItems(brief), [brief]);
+  const primaryStatus = useMemo(() => {
+    if (briefLoading) {
+      return { label: 'Checking live status...', route: '/tasks', tone: 'neutral' as const };
+    }
+    if (briefError) {
+      return { label: 'Status unavailable. Open tasks.', route: '/tasks', tone: 'neutral' as const };
+    }
+    if (brief) {
+      return {
+        label: brief.summary || 'All clear',
+        route: statusRouteForPriority(primaryPriority),
+        tone: primaryPriority?.urgency === 'critical' ? 'danger' as const : primaryPriority?.urgency === 'high' ? 'warn' as const : 'neutral' as const,
+      };
+    }
+    return { label: 'Open tasks', route: '/tasks', tone: 'neutral' as const };
+  }, [brief, briefError, briefLoading, primaryPriority]);
+
+  function openStatusRoute(route: string, label: string, meta: string) {
+    recordRecentAction({ label, description: meta, route, meta: 'Status' }, 'action');
+    setRecentActions(loadRecentActions());
+    router.push(route);
+  }
 
   function markClosed() {
     closeLockRef.current = Date.now();
@@ -277,6 +341,42 @@ export default function SystemChrome() {
       <div className={styles.pill}>
         <img src={logo.src} alt="Ziza AI" style={{ height: '46px', width: 'auto', objectFit: 'contain', display: 'block' }} />
       </div>
+
+      {primaryStatus ? (
+        <div className={styles.statusBar}>
+          <button
+            type="button"
+            className={`${styles.statusPrimary} ${styles[`statusTone_${primaryStatus.tone}`] ?? ''}`}
+            onClick={() => openStatusRoute(primaryStatus.route, primaryStatus.label, 'Open primary live status')}
+            title={primaryStatus.label}
+          >
+            <span className={styles.statusPrimaryLabel}>Live Status</span>
+            <strong>{primaryStatus.label}</strong>
+          </button>
+          <div className={styles.statusMetrics}>
+            {metricItems.length > 0 ? metricItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className={`${styles.statusMetric} ${styles[`statusTone_${item.tone}`] ?? ''}`}
+                onClick={() => openStatusRoute(item.route, item.label, 'Open related live alert')}
+              >
+                {item.label}
+              </button>
+            )) : (
+              <button
+                type="button"
+                className={styles.statusMetric}
+                onClick={() => openStatusRoute('/tasks', 'All clear', 'Open tasks from the live status bar')}
+              >
+                All clear
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className={styles.chromeSpacer} />
+      )}
 
       <div className={styles.clockControls}>
         <ThemeToggle />

@@ -1,5 +1,7 @@
 .page {
   display: grid;
+  min-width: 0;
+  align-content: start;
   gap: 20px;
 }
 
@@ -259,3 +261,4 @@
     align-items: stretch;
   }
 }
+

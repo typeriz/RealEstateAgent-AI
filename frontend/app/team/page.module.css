@@ -1,5 +1,7 @@
 .page {
   display: grid;
+  min-width: 0;
+  align-content: start;
   gap: 18px;
 }
 
@@ -206,3 +208,4 @@
     grid-template-columns: 1fr;
   }
 }
+

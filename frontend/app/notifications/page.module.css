@@ -1,5 +1,7 @@
 .page {
   display: grid;
+  min-width: 0;
+  align-content: start;
   gap: 14px;
 }
 
@@ -41,6 +43,8 @@
 
 .grid {
   display: grid;
+  min-width: 0;
+  align-items: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
 }
@@ -93,3 +97,5 @@
     align-items: flex-start;
   }
 }
+
+

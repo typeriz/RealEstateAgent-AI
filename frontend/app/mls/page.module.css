@@ -1,5 +1,7 @@
 .page {
   display: grid;
+  min-width: 0;
+  align-content: start;
   gap: 12px;
 }
 
@@ -260,3 +262,4 @@
   line-height: 1.5;
   background: var(--surface-2);
 }
+

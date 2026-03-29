@@ -28,7 +28,7 @@ export type DailyBrief = {
   generated_at: string;
 };
 
-export function useDailyBrief(sessionId?: string | null) {
+export function useDailyBrief(sessionId?: string | null, enabled = true) {
   const [brief, setBrief] = useState<DailyBrief | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,8 +62,9 @@ export function useDailyBrief(sessionId?: string | null) {
   }, [sessionId]);
 
   useEffect(() => {
+    if (!enabled) return;
     refresh();
-  }, [refresh]);
+  }, [enabled, refresh]);
 
   return { brief, loading, error, refresh, preparePriorityAction, prepareBulkActions };
 }

@@ -116,6 +116,8 @@
 
 .topGrid {
   display: grid;
+  min-width: 0;
+  align-items: start;
   grid-template-columns: minmax(0, 1.5fr) minmax(320px, 0.92fr);
   gap: 18px;
 }
@@ -252,6 +254,8 @@
 .sideColumn,
 .bottomGrid {
   display: grid;
+  min-width: 0;
+  align-items: start;
   gap: 18px;
 }
 
@@ -392,3 +396,4 @@
     justify-items: stretch;
   }
 }
+

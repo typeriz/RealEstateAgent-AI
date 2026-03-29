@@ -6,12 +6,12 @@
   z-index: 18;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 10px;
   pointer-events: none;
 }
 
 .pill,
+.statusBar,
 .clockControls,
 .clock {
   pointer-events: auto;
@@ -29,6 +29,91 @@
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.chromeSpacer,
+.statusBar {
+  flex: 1;
+  min-width: 0;
+}
+
+.statusBar {
+  min-height: 78px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow: hidden;
+}
+
+.statusPrimary,
+.statusMetric {
+  min-height: 46px;
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  padding: 0 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 700;
+  transition: transform 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.statusPrimary:hover,
+.statusMetric:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent-solid) 30%, var(--border-1));
+}
+
+.statusPrimary {
+  flex: 1.2;
+  min-width: 0;
+  justify-content: space-between;
+  text-align: left;
+}
+
+.statusPrimary strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusPrimaryLabel {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-3);
+}
+
+.statusMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.statusMetric {
+  flex: 0 0 auto;
+  font-size: 0.82rem;
+}
+
+.statusTone_danger {
+  background: color-mix(in srgb, var(--accent-danger) 10%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent-danger) 30%, var(--border-1));
+}
+
+.statusTone_warn {
+  background: color-mix(in srgb, var(--accent-solid) 12%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent-solid) 34%, var(--border-1));
+}
+
+.statusTone_info {
+  background: color-mix(in srgb, #3ea7ff 12%, var(--surface-2));
+  border-color: color-mix(in srgb, #3ea7ff 32%, var(--border-1));
 }
 
 .clockControls {
@@ -94,11 +179,30 @@
     top: 82px;
     left: var(--frame-padding, 18px);
     right: var(--frame-padding, 18px);
+    flex-wrap: wrap;
     justify-content: flex-end;
   }
 
   .clock {
     text-align: left;
+  }
+
+  .statusBar,
+  .chromeSpacer {
+    flex-basis: 100%;
+    order: 3;
+  }
+
+  .statusBar {
+    min-height: auto;
+  }
+
+  .statusPrimary {
+    flex: 1 1 100%;
+  }
+
+  .statusMetrics {
+    justify-content: flex-start;
   }
 }
 
@@ -112,5 +216,9 @@
 
   .clock {
     text-align: left;
+  }
+
+  .statusBar {
+    width: 100%;
   }
 }

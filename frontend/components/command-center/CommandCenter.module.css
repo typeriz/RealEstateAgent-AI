@@ -219,7 +219,7 @@
 
 .chatLayoutBody {
   display: grid;
-  grid-template-columns: 1.6fr 0.8fr;
+  grid-template-columns: 1fr;
   gap: 16px;
   padding: 0 16px 16px;
   height: calc(100vh - 80px);
@@ -238,17 +238,7 @@
 }
 
 .intelligenceAside {
-  height: 100%;
-  overflow: hidden;
-}
-
-@media (max-width: 1200px) {
-  .chatLayoutBody {
-    grid-template-columns: 1fr;
-  }
-  .intelligenceAside {
-    display: none;
-  }
+  display: none;
 }
 
 .transcriptPanel {

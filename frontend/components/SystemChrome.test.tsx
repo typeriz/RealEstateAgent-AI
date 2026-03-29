@@ -1,0 +1,99 @@
+import '@testing-library/jest-dom';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import SystemChrome from './SystemChrome';
+
+const push = jest.fn();
+let mockPathname = '/command-center';
+
+jest.mock('next/navigation', () => ({
+  usePathname: () => mockPathname,
+  useRouter: () => ({ push }),
+}));
+
+jest.mock('./ThemeToggle', () => () => <div>Theme Toggle</div>);
+jest.mock('./system/UserProfile', () => () => <div>User Profile</div>);
+jest.mock('./system/CommandPalette', () => () => null);
+jest.mock('./system/QuickMenu', () => () => null);
+jest.mock('../public/logo.png', () => ({ src: '/logo.png' }));
+
+jest.mock('./system/systemRoutes', () => ({
+  createRouteItems: [],
+  systemRoutes: [],
+}));
+
+jest.mock('./system/systemMemory', () => ({
+  loadPinnedRecords: () => [],
+  loadRecentActions: () => [],
+  recordRecentAction: jest.fn(),
+  routeItemForPathname: () => ({ label: 'Command Center', description: 'Assistant home', route: '/command-center' }),
+  shellMemoryFallbackRecent: () => [],
+  togglePinnedRecord: () => true,
+}));
+
+jest.mock('@/lib/assistantWorkflow', () => ({
+  dispatchAssistantWorkflow: jest.fn(),
+}));
+
+jest.mock('@/hooks/useDailyBrief', () => ({
+  useDailyBrief: () => ({
+    brief: {
+      summary: '3 tasks overdue',
+      hot_leads_count: 1,
+      overdue_tasks_count: 3,
+      upcoming_events_count: 0,
+      deals_at_risk_count: 1,
+      unread_messages_count: 0,
+      pending_documents_count: 0,
+      priority_items: [
+        {
+          id: 'priority-1',
+          type: 'task',
+          title: 'Task overdue',
+          urgency: 'critical',
+          description: 'Review overdue tasks',
+          action_route: '/tasks',
+        },
+      ],
+      generated_at: '2026-03-29T20:00:00Z',
+    },
+    loading: false,
+    error: null,
+    refresh: jest.fn(),
+    preparePriorityAction: jest.fn(),
+    prepareBulkActions: jest.fn(),
+  }),
+}));
+
+describe('SystemChrome', () => {
+  beforeEach(() => {
+    push.mockReset();
+    mockPathname = '/command-center';
+  });
+
+  it('shows command-center status in the top bar and routes clicks to the related page', async () => {
+    const user = userEvent.setup();
+    render(<SystemChrome />);
+
+    expect(screen.getByText('3 tasks overdue')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /3 overdue/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /3 overdue/i }));
+
+    expect(push).toHaveBeenCalledWith('/tasks');
+  });
+
+  it('shows the same live status bar on non-command-center pages', async () => {
+    const user = userEvent.setup();
+    mockPathname = '/dashboard';
+
+    render(<SystemChrome />);
+
+    expect(screen.getByText('3 tasks overdue')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /1 hot leads/i }));
+
+    expect(push).toHaveBeenCalledWith('/leads');
+  });
+});

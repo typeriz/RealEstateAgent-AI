@@ -1,5 +1,7 @@
 .page {
   display: grid;
+  min-width: 0;
+  align-content: start;
   gap: 16px;
 }
 
@@ -23,6 +25,8 @@
 
 .statusStrip {
   display: grid;
+  min-width: 0;
+  align-items: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
@@ -103,6 +107,8 @@
 
 .shell {
   display: grid;
+  min-width: 0;
+  align-items: start;
   grid-template-columns: minmax(0, 1.5fr) minmax(300px, 0.75fr);
   gap: 14px;
 }
@@ -160,6 +166,8 @@
 .weekdays,
 .grid {
   display: grid;
+  min-width: 0;
+  align-items: start;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 8px;
 }
@@ -269,6 +277,8 @@
 .sidebar,
 .agendaList {
   display: grid;
+  min-width: 0;
+  align-items: start;
   gap: 14px;
 }
 
@@ -398,3 +408,5 @@
     flex-direction: column;
   }
 }
+
+

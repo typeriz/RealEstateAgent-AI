@@ -1,5 +1,7 @@
 .page {
   display: grid;
+  min-width: 0;
+  align-content: start;
   gap: 18px;
 }
 
@@ -24,6 +26,8 @@
 
 .hero {
   display: grid;
+  min-width: 0;
+  align-items: start;
   grid-template-columns: minmax(0, 1.5fr) minmax(320px, 0.95fr);
   gap: 18px;
   padding: 22px;
@@ -72,6 +76,8 @@
 
 .heroStats {
   display: grid;
+  min-width: 0;
+  align-items: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
@@ -127,12 +133,16 @@
 
 .formGrid {
   display: grid;
+  min-width: 0;
+  align-items: start;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
 .shell {
   display: grid;
+  min-width: 0;
+  align-items: start;
   grid-template-columns: minmax(260px, 0.8fr) minmax(0, 1.5fr) minmax(260px, 0.74fr);
   gap: 18px;
   align-items: start;
@@ -189,6 +199,8 @@
 .summaryGrid,
 .directoryGrid {
   display: grid;
+  min-width: 0;
+  align-items: start;
   gap: 10px;
 }
 
@@ -812,3 +824,5 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
+
+

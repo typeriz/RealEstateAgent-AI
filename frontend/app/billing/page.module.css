@@ -1,5 +1,7 @@
 .page {
   display: grid;
+  min-width: 0;
+  align-content: start;
   gap: 24px;
 }
 
@@ -85,6 +87,8 @@
 .grid,
 .planGrid {
   display: grid;
+  min-width: 0;
+  align-items: start;
   gap: 18px;
 }
 
@@ -226,3 +230,5 @@
     grid-template-columns: 1fr;
   }
 }
+
+

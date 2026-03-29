@@ -94,17 +94,17 @@
 [data-theme='light'] {
   /* ── Page background — 20% darker slate-blue for better widget pop ── */
   --bg-base:
-    radial-gradient(circle at 20% 0%,  rgba(59, 130, 246, 0.12), transparent 40%),
-    radial-gradient(circle at 80% 10%, rgba(11, 115, 185, 0.10), transparent 36%),
-    linear-gradient(180deg, #e2e8f0 0%, #cbd5e1 60%, #94a3b8 100%);
+    radial-gradient(circle at 20% 0%,  rgba(59, 130, 246, 0.10), transparent 40%),
+    radial-gradient(circle at 80% 10%, rgba(11, 115, 185, 0.08), transparent 36%),
+    linear-gradient(180deg, #dde4ec 0%, #c7d0db 60%, #95a4b7 100%);
 
   /* ── Surfaces — kept clean white for maximum pop ── */
-  --surface-1:       #ffffff;
-  --surface-2:       #f1f5f9;
-  --surface-3:       #e2e8f0;
-  --surface-panel:   #ffffff;
-  --surface-card:    #ffffff;
-  --surface-elevated: #ffffff;
+  --surface-1:       #f7f4ee;
+  --surface-2:       #efeae1;
+  --surface-3:       #e4ddd2;
+  --surface-panel:   rgba(247, 244, 238, 0.94);
+  --surface-card:    #fbf8f2;
+  --surface-elevated: #fcf9f4;
 
   /* ── Borders — visible but not heavy ── */
   --border-1:     rgba(51, 65, 85, 0.12);
@@ -140,21 +140,21 @@
   --radius-card:  22px;
 
   /* ── Shadows — subtle, cool-toned ── */
-  --shadow-soft:    0 1px 0 rgba(51, 65, 85, 0.06);
-  --shadow-medium:  0 4px 24px rgba(51, 65, 85, 0.10);
-  --shadow-panel:   0 20px 60px rgba(51, 65, 85, 0.12);
-  --shadow-card:    0 1px 3px rgba(51, 65, 85, 0.08), 0 4px 16px rgba(51, 65, 85, 0.06);
-  --shadow-premium: 0 16px 60px rgba(51, 65, 85, 0.14), 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-soft:    0 1px 0 rgba(51, 65, 85, 0.05);
+  --shadow-medium:  0 4px 24px rgba(51, 65, 85, 0.09);
+  --shadow-panel:   0 18px 52px rgba(51, 65, 85, 0.11);
+  --shadow-card:    0 1px 3px rgba(51, 65, 85, 0.07), 0 4px 16px rgba(51, 65, 85, 0.05);
+  --shadow-premium: 0 14px 48px rgba(51, 65, 85, 0.12), 0 1px 0 rgba(255, 255, 255, 0.7);
 
   /* ── Aliases ── */
   --surface: var(--surface-1);
   --border:  var(--border-1);
 
   /* ── Navigation — clean white with cool-slate tint ── */
-  --nav-rail-bg:             linear-gradient(180deg, #f1f5f9, #e2e8f0);
+  --nav-rail-bg:             linear-gradient(180deg, #ece7dd, #e1d9cd);
   --nav-border:              rgba(51, 65, 85, 0.10);
   --nav-shadow:              4px 0 24px rgba(51, 65, 85, 0.08);
-  --nav-brand-bg:            #ffffff;
+  --nav-brand-bg:            #f8f4ec;
   --nav-button-bg:           transparent;
   --nav-button-hover-bg:     rgba(234, 107, 5, 0.07);
   --nav-button-hover-border: rgba(234, 107, 5, 0.16);
@@ -162,17 +162,17 @@
   --nav-button-active-border: rgba(234, 107, 5, 0.22);
   --nav-text:                #64748b;
   --nav-text-strong:         #0f172a;
-  --nav-flyout-bg:           #ffffff;
+  --nav-flyout-bg:           #f8f4ec;
   --nav-flyout-text:         #475569;
 
   /* ── Form elements ── */
-  --button-secondary-bg:     #ffffff;
+  --button-secondary-bg:     #f8f4ec;
   --button-secondary-border: rgba(51, 65, 85, 0.16);
   --button-secondary-text:   #0f172a;
-  --field-bg:     #ffffff;
+  --field-bg:     #faf6ef;
   --field-border: rgba(51, 65, 85, 0.18);
   --field-text:   #0f172a;
-  --card-soft-bg:     #f1f5f9;
+  --card-soft-bg:     #f1ece3;
   --card-soft-border: rgba(51, 65, 85, 0.10);
 }
 

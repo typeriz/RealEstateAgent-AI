@@ -10,10 +10,7 @@ import ChatMessageList from './ChatMessageList';
 import CommandCenterHeader from './CommandCenterHeader';
 import ThreadList from './ThreadList';
 import styles from './CommandCenter.module.css';
-import { updateJson } from '@/lib/api';
-import type { Recommendation } from '@/types/dashboard';
 import ContextBar from './ContextBar';
-import IntelligenceDrawer from './IntelligenceDrawer';
 
 export default function CommandCenterPage() {
   const [threadsOpen, setThreadsOpen] = useState(false);
@@ -44,10 +41,6 @@ export default function CommandCenterPage() {
     runAttachmentAction,
     promptTemplates,
     leadMemory,
-    proactiveRecommendations,
-    refreshProactiveRecommendations,
-    pushMessage,
-    pushMessages,
   } = useCommandCenter();
 
   useEffect(() => {
@@ -58,23 +51,6 @@ export default function CommandCenterPage() {
   function toggleCurrentPin() {
     if (!session?.id) return;
     setPinnedIds(togglePinnedThread(session.id));
-  }
-
-  async function updateRecommendationState(recommendation: Recommendation, status: 'snoozed' | 'not_relevant' | 'done') {
-    await updateJson(`/recommendations/${recommendation.id}/state`, {
-      status,
-      snooze_hours: status === 'snoozed' ? 6 : undefined,
-      recommendation_type: recommendation.recommendation_type,
-      title: recommendation.title,
-      reason: recommendation.reason,
-      related_entity_type: recommendation.related_entity_type,
-      related_entity_id: recommendation.related_entity_id,
-      entity_label: recommendation.entity_label,
-      action_path: recommendation.action_path,
-      suggested_prompt: recommendation.suggested_prompt,
-      source_signals: recommendation.source_signals,
-    });
-    await refreshProactiveRecommendations(leadMemory ? 'lead' : undefined, leadMemory?.id);
   }
 
   return (
@@ -125,17 +101,6 @@ export default function CommandCenterPage() {
                 onAttachmentPrompt={runAttachmentAction}
               />
             </section>
-            <aside className={styles.intelligenceAside}>
-              <IntelligenceDrawer 
-                sessionId={session?.id}
-                lead={leadMemory}
-                recommendations={proactiveRecommendations}
-                onApplyPrompt={setComposerValue}
-                onUpdateRecommendation={updateRecommendationState}
-                onActionPrepared={pushMessage}
-                onBulkActionsPrepared={pushMessages}
-              />
-            </aside>
           </div>
           <ContextBar
             pills={[

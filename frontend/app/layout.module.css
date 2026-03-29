@@ -3,6 +3,7 @@
   --nav-width: 88px;
   --nav-gap: 20px;
   --frame-padding: 28px;
+  --chrome-height: 96px;
   min-height: 100vh;
   overflow-x: hidden;
   background:
@@ -14,18 +15,26 @@
 
 .frame {
   min-height: 100vh;
+  display: grid;
+  align-content: start;
   padding: var(--frame-padding);
-  padding-top: calc(var(--frame-padding) + 84px);
+  padding-top: calc(var(--frame-padding) + var(--chrome-height));
   padding-left: calc(var(--nav-left) + var(--nav-width) + var(--nav-gap));
+}
+
+.frame > * {
+  min-width: 0;
+  width: 100%;
 }
 
 @media (max-width: 900px) {
   .body {
     --frame-padding: 18px;
+    --chrome-height: 146px;
   }
 
   .frame {
     padding-left: var(--frame-padding);
-    padding-top: 146px;
+    padding-top: calc(var(--frame-padding) + var(--chrome-height));
   }
 }
