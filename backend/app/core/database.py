@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.core.config import settings
+
+BASE_DIR = Path(__file__).resolve().parents[2]
 
 database_url = settings.database_url
 
