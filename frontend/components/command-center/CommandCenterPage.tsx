@@ -79,17 +79,6 @@ export default function CommandCenterPage() {
 
   return (
     <main className={styles.page}>
-      <CommandCenterHeader
-        status={providerStatus}
-        preferences={preferences}
-        session={session}
-        onNewChat={startNewChat}
-        onSavePreferences={savePreferences}
-        onOpenThreads={() => setThreadsOpen(true)}
-        threadCount={sessions.length}
-        activePinned={session ? pinnedIds.includes(session.id) : false}
-        onTogglePinCurrent={toggleCurrentPin}
-      />
       <section className={styles.shell}>
         <ThreadList
           open={threadsOpen}
@@ -113,22 +102,8 @@ export default function CommandCenterPage() {
         />
 
         <div className={styles.chatContainer}>
-          <ContextBar 
-            pills={[
-              ...(leadMemory ? [{ id: 'lead', label: 'Lead', value: leadMemory.name, type: 'lead' as const, active: true }] : []),
-              { id: 'mode', label: 'Mode', value: 'Command Console', type: 'mode' as const, active: true },
-              { id: 'ollama', label: 'AI Status', value: `Local Ready (${providerStatus?.selected_model || 'Ollama'})`, type: 'status' as const, active: true },
-            ]} 
-          />
           <div className={styles.chatLayoutBody}>
             <section className={`${styles.panel} ${styles.chatPanel}`}>
-              <ChatMessageList
-                messages={messages}
-                messagesRef={messagesRef}
-                onPromptSelect={setComposerValue}
-                onConfirmAction={confirmAction}
-                onAttachmentPrompt={runAttachmentAction}
-              />
               <ChatComposer
                 value={composerValue}
                 onChange={setComposerValue}
@@ -141,6 +116,13 @@ export default function CommandCenterPage() {
                 error={error}
                 templates={promptTemplates}
                 onApplyTemplate={setComposerValue}
+              />
+              <ChatMessageList
+                messages={messages}
+                messagesRef={messagesRef}
+                onPromptSelect={setComposerValue}
+                onConfirmAction={confirmAction}
+                onAttachmentPrompt={runAttachmentAction}
               />
             </section>
             <aside className={styles.intelligenceAside}>
@@ -155,8 +137,27 @@ export default function CommandCenterPage() {
               />
             </aside>
           </div>
+          <ContextBar
+            pills={[
+              ...(leadMemory ? [{ id: 'lead', label: 'Lead', value: leadMemory.name, type: 'lead' as const, active: true }] : []),
+              { id: 'mode', label: 'Mode', value: 'Command Console', type: 'mode' as const, active: true },
+              { id: 'ollama', label: 'AI Status', value: `Local Ready (${providerStatus?.selected_model || 'Ollama'})`, type: 'status' as const, active: true },
+            ]}
+          />
         </div>
       </section>
+      <CommandCenterHeader
+        compact
+        status={providerStatus}
+        preferences={preferences}
+        session={session}
+        onNewChat={startNewChat}
+        onSavePreferences={savePreferences}
+        onOpenThreads={() => setThreadsOpen(true)}
+        threadCount={sessions.length}
+        activePinned={session ? pinnedIds.includes(session.id) : false}
+        onTogglePinCurrent={toggleCurrentPin}
+      />
     </main>
   );
 }

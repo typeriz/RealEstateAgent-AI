@@ -27,6 +27,7 @@ type Props = {
   status: AssistantProviderStatus | null;
   preferences: AssistantPreferencePayload | null;
   session: AssistantSession | null;
+  compact?: boolean;
   onNewChat: () => void;
   onSavePreferences: (next: AssistantPreferencePayload) => Promise<void>;
   onOpenThreads: () => void;
@@ -39,6 +40,7 @@ export default function CommandCenterHeader({
   status,
   preferences,
   session,
+  compact = false,
   onNewChat,
   onSavePreferences,
   onOpenThreads,
@@ -61,13 +63,21 @@ export default function CommandCenterHeader({
   }
 
   return (
-    <header className={styles.header}>
-      <div>
+    <header className={`${styles.header} ${compact ? styles.headerCompact : ''}`}>
+      <div className={styles.headerCopy}>
         <div className={styles.eyebrow}>Agent Command Center</div>
-        <h1 className={styles.title}>Your primary workspace with Ziza.</h1>
-        <p className={styles.subtitle}>
-          Chat, upload listing packets, capture photos, and turn messy real-estate work into clean next actions from one premium AI surface.
-        </p>
+        {compact ? (
+          <p className={styles.headerCompactText}>
+            Keep thread controls, provider settings, and automation mode close by without pushing chat below the fold.
+          </p>
+        ) : (
+          <>
+            <h1 className={styles.title}>Your primary workspace with Ziza.</h1>
+            <p className={styles.subtitle}>
+              Chat, upload listing packets, capture photos, and turn messy real-estate work into clean next actions from one premium AI surface.
+            </p>
+          </>
+        )}
       </div>
       <div className={styles.headerActions}>
         <button type="button" className={styles.secondaryButton} onClick={onOpenThreads}>

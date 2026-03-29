@@ -14,9 +14,11 @@ type Props = {
 };
 
 export default function ChatMessageList({ messages, messagesRef, onPromptSelect, onConfirmAction, onAttachmentPrompt }: Props) {
+  const orderedMessages = messages.length ? [...messages].reverse() : messages;
+
   return (
     <div className={styles.messageScroller} ref={messagesRef}>
-      {messages.length ? messages.map((message) => (
+      {orderedMessages.length ? orderedMessages.map((message) => (
         <ChatMessage key={message.id} message={message} onConfirmAction={onConfirmAction} onAttachmentPrompt={onAttachmentPrompt} />
       )) : (
         <div className={styles.emptyState}>

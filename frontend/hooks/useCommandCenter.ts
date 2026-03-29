@@ -125,7 +125,7 @@ export function useCommandCenter() {
 
   useEffect(() => {
     if (messagesRef.current) {
-      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+      messagesRef.current.scrollTop = 0;
     }
   }, [messages]);
 
