@@ -47,7 +47,7 @@ Frontend:
 
 Backend:
 - FastAPI
-- SQLAlchemy (SQLite-first)
+- SQLAlchemy (PostgreSQL + pgvector local dev)
 - Pydantic v2
 - ReAct orchestration framework
 - PyMuPDF for PDF text extraction
@@ -163,6 +163,23 @@ Backend:
 
 - Node.js 18+
 - Python 3.10+
+- PostgreSQL 16 + pgvector
+- WSL Ubuntu (for the local Postgres service on this workstation)
+
+### Local Database
+
+Local development is now configured to use PostgreSQL with pgvector instead of SQLite so dev behavior stays closer to UAT/production.
+
+- Local backend `DATABASE_URL`:
+  - `postgresql+psycopg2://realestate:realestate@127.0.0.1:5432/realestate_ai`
+- The Postgres server runs in WSL Ubuntu on this workstation.
+- The `vector` extension is enabled in the app database and inherited by temporary Postgres test databases.
+
+If you reboot the machine or the WSL service stops, start Postgres before launching the backend:
+
+```powershell
+wsl -d Ubuntu -u root service postgresql start
+```
 
 ### Backend
 
@@ -194,6 +211,7 @@ The local backend now supports a clean-slate mode for testing without reseeding 
 - When disabled:
   - core team and local users still bootstrap
   - demo leads, listings, tasks, pipeline items, and sample investments do not get reseeded
+- Backend tests now use isolated temporary databases, so test runs do not pollute the live local app database.
 - Default examples:
   - `backend/.env.example`
   - `.env.example`

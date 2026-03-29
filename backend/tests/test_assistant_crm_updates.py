@@ -55,6 +55,18 @@ def _send_message(client: TestClient, token: str, session_id: str, content: str,
     return response.json()
 
 
+def _maybe_confirm_action(client: TestClient, token: str, session_id: str, action: dict) -> dict:
+    if action.get("status") != "pending_confirmation":
+        return action
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm",
+        headers=_auth_headers(token),
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
 def test_update_lead_email_from_chat():
     with TestClient(app) as client:
         broker = _login(client, "riz@northstarrealty.ai", "Password123!")
@@ -64,8 +76,9 @@ def test_update_lead_email_from_chat():
         session_id = _create_session(client, token)
 
         payload = _send_message(client, token, session_id, f"Update {unique_name}'s email to johnc@example.com")
-        assert payload["actions"][0]["tool_name"] == "updateLead"
-        assert f"updated {unique_name}'s email" in payload["actions"][0]["description"]
+        action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
+        assert action["tool_name"] == "updateLead"
+        assert f"updated {unique_name}'s email" in action["description"]
 
         lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
         assert lead_response.status_code == 200
@@ -81,7 +94,8 @@ def test_append_note_to_lead_from_chat():
         session_id = _create_session(client, token)
 
         payload = _send_message(client, token, session_id, f"Add a note to {unique_name}: wants to buy in Fremont in 3-6 months")
-        assert payload["actions"][0]["tool_name"] == "appendLeadNote"
+        action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
+        assert action["tool_name"] == "appendLeadNote"
 
         lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
         assert "wants to buy in Fremont in 3-6 months" in (lead_response.json()["notes"] or "")
@@ -102,8 +116,9 @@ def test_add_in_memory_routes_to_lead_note_in_context():
             f"add in memory {unique_name} has a bald head and is tall",
             context={"route": f"/leads/{lead['id']}", "entity_type": "lead", "entity_id": lead["id"]},
         )
-        assert payload["actions"][0]["tool_name"] == "appendLeadNote"
-        assert payload["actions"][0]["status"] == "completed"
+        action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
+        assert action["tool_name"] == "appendLeadNote"
+        assert action["status"] == "completed"
 
         lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
         assert lead_response.status_code == 200
@@ -120,8 +135,9 @@ def test_assign_lead_owner_from_chat():
         session_id = _create_session(client, token)
 
         payload = _send_message(client, token, session_id, f"Assign {unique_name} to Marcus")
-        assert payload["actions"][0]["tool_name"] == "assignLeadOwner"
-        assert "assigned to Marcus" in payload["actions"][0]["description"]
+        action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
+        assert action["tool_name"] == "assignLeadOwner"
+        assert "assigned to Marcus" in action["description"]
 
         lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
         assert lead_response.json()["assigned_agent_email"] == "marcus@northstarrealty.ai"
@@ -136,14 +152,16 @@ def test_add_and_remove_tags_from_chat():
         session_id = _create_session(client, token)
 
         add_payload = _send_message(client, token, session_id, f"Tag {unique_name} as hot lead and buyer")
-        assert add_payload["actions"][0]["tool_name"] == "addLeadTags"
+        add_action = _maybe_confirm_action(client, token, session_id, add_payload["actions"][0])
+        assert add_action["tool_name"] == "addLeadTags"
 
         lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
         tags = set(lead_response.json()["tags"])
         assert {"hot-lead", "buyer"}.issubset(tags)
 
         remove_payload = _send_message(client, token, session_id, f"Remove buyer tag from {unique_name}")
-        assert remove_payload["actions"][0]["tool_name"] == "removeLeadTags"
+        remove_action = _maybe_confirm_action(client, token, session_id, remove_payload["actions"][0])
+        assert remove_action["tool_name"] == "removeLeadTags"
 
         lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
         tags = set(lead_response.json()["tags"])
@@ -159,7 +177,8 @@ def test_move_lead_stage_from_chat():
         session_id = _create_session(client, token)
 
         payload = _send_message(client, token, session_id, f"Move {unique_name} to Qualified")
-        assert payload["actions"][0]["tool_name"] == "updateLeadStage"
+        action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
+        assert action["tool_name"] == "updateLeadStage"
 
         lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
         assert lead_response.json()["stage"] == "qualified"
@@ -174,7 +193,8 @@ def test_ambiguous_lead_match_is_blocked():
         session_id = _create_session(client, token)
 
         payload = _send_message(client, token, session_id, "Move John to Qualified")
-        assert "multiple leads matching" in payload["actions"][0]["description"].lower()
+        action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
+        assert "multiple leads matching" in action["description"].lower()
 
 
 def test_invalid_email_update_is_rejected():
@@ -186,7 +206,8 @@ def test_invalid_email_update_is_rejected():
         session_id = _create_session(client, token)
 
         payload = _send_message(client, token, session_id, f"Update {unique_name}'s email to not-an-email")
-        assert "invalid" in payload["actions"][0]["description"].lower()
+        action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
+        assert "invalid" in action["description"].lower()
 
 
 def test_invalid_owner_assignment_is_rejected():
@@ -198,7 +219,8 @@ def test_invalid_owner_assignment_is_rejected():
         session_id = _create_session(client, token)
 
         payload = _send_message(client, token, session_id, f"Assign {unique_name} to Nobody")
-        assert "not part of your team" in payload["actions"][0]["description"]
+        action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
+        assert "not part of your team" in action["description"]
 
 
 def test_agent_cannot_reassign_lead_owner():
@@ -210,7 +232,8 @@ def test_agent_cannot_reassign_lead_owner():
         session_id = _create_session(client, token)
 
         payload = _send_message(client, token, session_id, f"Assign {unique_name} to Sarah")
-        assert "only brokers or team leads" in payload["actions"][0]["description"].lower()
+        action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
+        assert "only brokers or team leads" in action["description"].lower()
 
 
 def test_multi_action_assignment_and_stage_update():
@@ -225,6 +248,8 @@ def test_multi_action_assignment_and_stage_update():
         tool_names = [action["tool_name"] for action in payload["actions"]]
         assert "assignLeadOwner" in tool_names
         assert "updateLeadStage" in tool_names
+        for action in payload["actions"]:
+            _maybe_confirm_action(client, token, session_id, action)
 
         lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
         updated = lead_response.json()
