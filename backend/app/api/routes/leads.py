@@ -59,7 +59,7 @@ from app.services.lead_scoring import compute_next_best_action, normalize_prefer
 from app.services.lead_sequences import list_sequence_templates, serialize_sequence_template, update_sequence_template
 from app.services.lead_communications import send_lead_message
 from app.services.post_lead_create_workflow import run_post_lead_create_workflow
-from app.services.deal_timeline import compute_deal_timeline, serialize_deal_timeline
+from app.services.deal_timeline import compute_deal_timeline, invalidate_deal_timeline_cache, serialize_deal_timeline
 from app.services.webhook_security import validate_facebook_signature, validate_shared_webhook_secret
 from app.services.billing import (
     METRIC_AI_MESSAGES,
@@ -426,6 +426,7 @@ def update_lead_route(lead_id: int, request: LeadUpdateRequest, db: Session = De
     persist_conversion_snapshot(lead, snapshot)
     db.commit()
     db.refresh(lead)
+    invalidate_deal_timeline_cache(lead_id=lead_id, team_id=current_user.team_id)
     return _serialize_lead(lead, get_interactions_for_lead(db, lead_id), get_notes_for_lead(db, lead_id))
 
 
@@ -453,6 +454,7 @@ def add_lead_interaction_route(lead_id: int, request: LeadInteractionCreateReque
         snapshot = build_conversion_snapshot(updated_lead, get_interactions_for_lead(db, lead_id))
         persist_conversion_snapshot(updated_lead, snapshot)
         db.commit()
+    invalidate_deal_timeline_cache(lead_id=lead_id, team_id=current_user.team_id)
     return _serialize_interaction(interaction)
 
 
@@ -469,6 +471,7 @@ def add_lead_note_route(lead_id: int, content: str = Body(..., embed=True), db: 
     lead = get_lead_by_id(db, lead_id)
     _ensure_lead_access(lead, current_user)
     note = create_lead_note(db, lead_id=lead_id, team_id=current_user.team_id, author_id=current_user.id, content=content, source="manual")
+    invalidate_deal_timeline_cache(lead_id=lead_id, team_id=current_user.team_id)
     return _serialize_note(note)
 
 
@@ -479,6 +482,7 @@ def update_lead_note_route(lead_id: int, note_id: int, content: str = Body(..., 
     note = update_lead_note(db, note_id=note_id, team_id=current_user.team_id, updates={"content": content})
     if note is None:
         raise HTTPException(status_code=404, detail="Note not found")
+    invalidate_deal_timeline_cache(lead_id=lead_id, team_id=current_user.team_id)
     return _serialize_note(note)
 
 
@@ -489,6 +493,7 @@ def delete_lead_note_route(lead_id: int, note_id: int, db: Session = Depends(get
     success = delete_lead_note(db, note_id=note_id, team_id=current_user.team_id)
     if not success:
         raise HTTPException(status_code=404, detail="Note not found")
+    invalidate_deal_timeline_cache(lead_id=lead_id, team_id=current_user.team_id)
     return {"status": "ok"}
 
 

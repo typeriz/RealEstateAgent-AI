@@ -12,6 +12,7 @@ from app.db.notification_state import dismiss_notification, mark_notification_re
 from app.db.recommendation_state import update_recommendation_state
 from app.models.lead import Lead
 from app.schemas.tasks import TaskBatchUpdateRequest, TaskCreateRequest, TaskResponse, TaskUpdateRequest
+from app.services.deal_timeline import invalidate_deal_timeline_cache_for_related_entity
 from app.services.task_automation import ensure_lead_sla_tasks, spawn_recurring_successor
 
 
@@ -131,6 +132,12 @@ def create_task_route(request: TaskCreateRequest, db: Session = Depends(get_db),
     payload["team_id"] = current_user.team_id
     payload["owner_user_id"] = payload.get("owner_user_id") or current_user.id
     task = create_task(db, payload)
+    invalidate_deal_timeline_cache_for_related_entity(
+        db,
+        related_entity_type=task.related_entity_type,
+        related_entity_id=task.related_entity_id,
+        team_id=current_user.team_id,
+    )
     return _serialize_task(task)
 
 
@@ -162,6 +169,12 @@ def update_task_route(task_id: int, request: TaskUpdateRequest, db: Session = De
     _sync_task_origin_state(task, reopen=previous_status == "completed" and task.status != "completed")
     if previous_status != "completed" and task.status == "completed":
         spawn_recurring_successor(db=db, task=task)
+    invalidate_deal_timeline_cache_for_related_entity(
+        db,
+        related_entity_type=task.related_entity_type,
+        related_entity_id=task.related_entity_id,
+        team_id=current_user.team_id,
+    )
     return _serialize_task(task)
 
 
@@ -191,6 +204,12 @@ def batch_update_tasks_route(request: TaskBatchUpdateRequest, db: Session = Depe
         _sync_task_origin_state(task, reopen=previous_status == "completed" and task.status != "completed")
         if previous_status != "completed" and task.status == "completed":
             spawn_recurring_successor(db=db, task=task)
+        invalidate_deal_timeline_cache_for_related_entity(
+            db,
+            related_entity_type=task.related_entity_type,
+            related_entity_id=task.related_entity_id,
+            team_id=current_user.team_id,
+        )
         updated.append(_serialize_task(task))
     return updated
 
@@ -202,6 +221,14 @@ def delete_task_route(task_id: int, db: Session = Depends(get_db), current_user=
         raise HTTPException(status_code=404, detail="Task not found")
     if current_user.role == "agent" and task.owner_user_id not in {None, current_user.id}:
         raise HTTPException(status_code=403, detail="Task not found")
+    related_entity_type = task.related_entity_type
+    related_entity_id = task.related_entity_id
     if not delete_task(db, task_id):
         raise HTTPException(status_code=404, detail="Task not found")
+    invalidate_deal_timeline_cache_for_related_entity(
+        db,
+        related_entity_type=related_entity_type,
+        related_entity_id=related_entity_id,
+        team_id=current_user.team_id,
+    )
     return {"ok": True}

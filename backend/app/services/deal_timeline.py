@@ -1,6 +1,7 @@
 ﻿
 from __future__ import annotations
 
+import hashlib
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Literal
@@ -195,6 +196,10 @@ def _stage_label(stage: str | None) -> str:
     return (stage or "new").replace("_", " ").title()
 
 
+def _stage_rank(stage: str | None) -> int:
+    return _PIPELINE_STAGE_ORDER.get(stage or "lead", 0)
+
+
 def _timeline_sort_key(item: DealTimelineItem) -> tuple[datetime, int, str]:
     parsed = _ensure_datetime(item.date) or datetime(1970, 1, 1, tzinfo=timezone.utc)
     status_rank = {"overdue": 0, "upcoming": 1, "completed": 2, "missing": 3}
@@ -242,10 +247,38 @@ def _dedupe_by_id(items: list[Any], get_id) -> list[Any]:
     return deduped
 
 
+def invalidate_deal_timeline_cache(*, lead_id: int, team_id: int | None = None) -> None:
+    if team_id is None:
+        cache_keys = [key for key in _TIMELINE_CACHE if key[1] == lead_id]
+    else:
+        cache_keys = [key for key in _TIMELINE_CACHE if key[1] == lead_id and key[0] in {team_id, None}]
+    for key in cache_keys:
+        _TIMELINE_CACHE.pop(key, None)
+
+
+def invalidate_deal_timeline_cache_for_related_entity(
+    db: Session,
+    *,
+    related_entity_type: str | None,
+    related_entity_id: int | None,
+    team_id: int | None = None,
+) -> None:
+    if related_entity_id is None:
+        return
+    normalized = str(related_entity_type or "").lower()
+    if normalized == "lead":
+        invalidate_deal_timeline_cache(lead_id=related_entity_id, team_id=team_id)
+        return
+    if normalized == "pipeline":
+        pipeline_item = db.query(PipelineItem).filter(PipelineItem.id == related_entity_id).first()
+        if pipeline_item and pipeline_item.lead_id:
+            invalidate_deal_timeline_cache(lead_id=pipeline_item.lead_id, team_id=team_id)
+
+
 def _lead_stage(lead: Lead, pipeline_items: list[PipelineItem]) -> str:
     if not pipeline_items:
         return lead.status or "new"
-    best_pipeline = max(pipeline_items, key=lambda item: _PIPELINE_STAGE_ORDER.get(item.stage or "lead", 0))
+    best_pipeline = max(pipeline_items, key=lambda item: _stage_rank(item.stage))
     return best_pipeline.stage or lead.status or "new"
 
 
@@ -266,7 +299,88 @@ def _lead_sessions_for_context(db: Session, lead_id: int, team_id: int | None) -
     return matched
 
 
-def _lead_document_records(db: Session, lead: Lead) -> list[tuple[str, str, datetime | None]]:
+def _document_fingerprint(text: str | None) -> str:
+    normalized = (text or "").strip()
+    if not normalized:
+        return "empty"
+    digest = hashlib.sha1(normalized.encode("utf-8", errors="ignore")).hexdigest()
+    return f"{len(normalized)}:{digest[:12]}"
+
+
+def _deadline_milestone_key(title: str | None) -> str | None:
+    normalized = _normalize_text(title)
+    if "inspection" in normalized:
+        return "inspection_contingency"
+    if "loan contingency" in normalized or "loan approval" in normalized:
+        return "loan_contingency"
+    if "appraisal contingency" in normalized:
+        return "appraisal_contingency"
+    if "close of escrow" in normalized or "closing" in normalized:
+        return "closing_date"
+    if "possession" in normalized:
+        return "possession_date"
+    return None
+
+
+def _deadline_milestone_label(title: str | None) -> str | None:
+    key = _deadline_milestone_key(title)
+    labels = {
+        "inspection_contingency": "Inspection contingency deadline",
+        "loan_contingency": "Loan contingency deadline",
+        "appraisal_contingency": "Appraisal contingency deadline",
+        "closing_date": "Closing date",
+        "possession_date": "Possession date",
+    }
+    return labels.get(key)
+
+
+def _deadline_match_terms(title: str) -> tuple[str, ...]:
+    normalized = _normalize_text(title)
+    terms = [title, f"track {title}", f"review {title}"]
+    if "escrow" in normalized:
+        terms.append("close of escrow")
+    if "closing" in normalized or "escrow" in normalized:
+        terms.append("closing date")
+    if "inspection" in normalized:
+        terms.append("inspection contingency")
+    if "loan" in normalized:
+        terms.append("loan contingency")
+    if "appraisal" in normalized:
+        terms.append("appraisal contingency")
+    return tuple(term for term in terms if term)
+
+
+def _document_deadline_priority(item: DealTimelineItem) -> tuple[int, datetime, datetime]:
+    document_type = str(item.metadata.get("document_type") or "")
+    type_rank = {"addendum": 4, "purchase_agreement": 3, "escrow_title_document": 2}.get(document_type, 1)
+    uploaded_at = _ensure_datetime(item.metadata.get("uploaded_at")) or datetime(1970, 1, 1, tzinfo=timezone.utc)
+    deadline_date = _ensure_datetime(item.date) or datetime(1970, 1, 1, tzinfo=timezone.utc)
+    return type_rank, uploaded_at, deadline_date
+
+
+def _collapse_superseded_document_deadlines(items: list[DealTimelineItem]) -> list[DealTimelineItem]:
+    winners: dict[str, DealTimelineItem] = {}
+    for item in items:
+        if item.type != "deadline" or item.source != "document":
+            continue
+        milestone_key = _deadline_milestone_key(item.title)
+        if milestone_key is None:
+            continue
+        current = winners.get(milestone_key)
+        if current is None or _document_deadline_priority(item) >= _document_deadline_priority(current):
+            winners[milestone_key] = item
+
+    collapsed: list[DealTimelineItem] = []
+    for item in items:
+        if item.type == "deadline" and item.source == "document":
+            milestone_key = _deadline_milestone_key(item.title)
+            if milestone_key is not None and winners.get(milestone_key) is not item:
+                continue
+        collapsed.append(item)
+    return collapsed
+
+
+def _lead_document_records(db: Session, lead: Lead) -> list[tuple[str, str, datetime | None, str]]:
     documents = db.query(Document).filter(Document.lead_id == lead.id).order_by(Document.created_at.asc()).all()
     docs_by_id = {str(doc.id): doc for doc in documents}
     session_ids = [session.id for session in _lead_sessions_for_context(db, lead.id, lead.team_id)]
@@ -280,10 +394,10 @@ def _lead_document_records(db: Session, lead: Lead) -> list[tuple[str, str, date
         )
 
     seen: set[str] = set()
-    records: list[tuple[str, str, datetime | None]] = []
+    records: list[tuple[str, str, datetime | None, str]] = []
     for document in documents:
         identifier = str(document.id)
-        records.append((identifier, document.filename, _ensure_datetime(document.created_at)))
+        records.append((identifier, document.filename, _ensure_datetime(document.created_at), _document_fingerprint(document.extracted_text)))
         seen.add(identifier)
     for attachment in attachments:
         if attachment.document_id:
@@ -293,13 +407,14 @@ def _lead_document_records(db: Session, lead: Lead) -> list[tuple[str, str, date
                 continue
             filename = document.filename if document else attachment.original_filename
             created_at = _ensure_datetime(document.created_at if document else attachment.created_at)
-            records.append((identifier, str(filename), created_at))
+            extracted_text = document.extracted_text if document else attachment.extracted_text
+            records.append((identifier, str(filename), created_at, _document_fingerprint(extracted_text)))
             seen.add(identifier)
         elif attachment.file_kind == "pdf":
             identifier = str(attachment.id)
             if identifier in seen:
                 continue
-            records.append((identifier, attachment.original_filename, _ensure_datetime(attachment.created_at)))
+            records.append((identifier, attachment.original_filename, _ensure_datetime(attachment.created_at), _document_fingerprint(attachment.extracted_text)))
             seen.add(identifier)
     return records
 
@@ -325,7 +440,7 @@ def _analysis_signature(
     notes: list[LeadNote],
     interactions: list[LeadInteraction],
     pipeline_items: list[PipelineItem],
-    documents: list[tuple[str, str, datetime | None]],
+    documents: list[tuple[str, str, datetime | None, str]],
 ) -> str:
     return "|".join(
         [
@@ -343,7 +458,7 @@ def _analysis_signature(
             str(len(pipeline_items)),
             max((_iso(item.updated_at) or _iso(item.stage_updated_at) or _iso(item.created_at) or "") for item in pipeline_items) if pipeline_items else "",
             str(len(documents)),
-            ",".join(f"{doc_id}:{_iso(created_at) or ''}" for doc_id, _, created_at in documents),
+            ",".join(f"{doc_id}:{filename}:{_iso(created_at) or ''}:{fingerprint}" for doc_id, filename, created_at, fingerprint in documents),
         ]
     )
 
@@ -506,7 +621,7 @@ def _build_timeline_items(
                 related_entity_id=snapshot.document_id,
                 importance=_importance_for_document(snapshot.document_type),
                 description=snapshot.summary,
-                metadata={"filename": snapshot.filename, "document_type": snapshot.document_type},
+                metadata={"filename": snapshot.filename, "document_type": snapshot.document_type, "uploaded_at": snapshot.uploaded_at},
             )
         )
         for deadline in snapshot.deadlines:
@@ -522,10 +637,10 @@ def _build_timeline_items(
                     related_entity_id=snapshot.document_id,
                     importance="high",
                     description=deadline["description"] or f"Extracted from {snapshot.filename}.",
-                    metadata={"filename": snapshot.filename, "document_type": snapshot.document_type},
+                    metadata={"filename": snapshot.filename, "document_type": snapshot.document_type, "uploaded_at": snapshot.uploaded_at},
                 )
             )
-    return _dedupe_by_id(items, lambda item: item.id)
+    return _dedupe_by_id(_collapse_superseded_document_deadlines(items), lambda item: item.id)
 
 
 def _build_milestones(
@@ -534,16 +649,37 @@ def _build_milestones(
     document_analyses: list[tuple[DealDocumentSnapshot, datetime | None]],
     timeline: list[DealTimelineItem],
 ) -> list[DealMilestone]:
+    current_stage = _lead_stage(lead, pipeline_items)
     milestones: list[DealMilestone] = [
         DealMilestone(
             id=f"milestone-stage-{lead.id}",
-            label=f"Current stage: {_stage_label(_lead_stage(lead, pipeline_items))}",
+            label=f"Current stage: {_stage_label(current_stage)}",
             status="completed",
             date=_iso(lead.updated_at or lead.created_at),
             source="crm",
             details="Current lead/deal stage from CRM and pipeline signals.",
         )
     ]
+    stage_milestones = {
+        "offer": "Offer stage reached",
+        "pending": "Under contract / pending",
+        "closed": "Closed transaction",
+    }
+    for stage_name, label in stage_milestones.items():
+        matching = [item for item in pipeline_items if (item.stage or "") == stage_name]
+        if not matching:
+            continue
+        latest = max(matching, key=lambda item: _ensure_datetime(item.stage_updated_at or item.updated_at or item.created_at) or datetime(1970, 1, 1, tzinfo=timezone.utc))
+        milestones.append(
+            DealMilestone(
+                id=f"milestone-stage-{stage_name}-{latest.id}",
+                label=label,
+                status="completed",
+                date=_iso(latest.stage_updated_at or latest.updated_at or latest.created_at),
+                source="pipeline",
+                details=latest.next_action or f"Pipeline indicates the deal reached the {_stage_label(stage_name)} stage.",
+            )
+        )
     for snapshot, _ in document_analyses:
         if snapshot.document_type == "purchase_agreement":
             milestones.append(
@@ -567,10 +703,55 @@ def _build_milestones(
                     details=snapshot.summary,
                 )
             )
+        elif snapshot.document_type == "loan_estimate":
+            milestones.append(
+                DealMilestone(
+                    id=f"milestone-loan-estimate-{snapshot.document_id}",
+                    label="Loan estimate received",
+                    status="completed",
+                    date=snapshot.uploaded_at,
+                    source="document",
+                    details=snapshot.summary,
+                )
+            )
+        elif snapshot.document_type == "disclosure_package":
+            milestones.append(
+                DealMilestone(
+                    id=f"milestone-disclosure-{snapshot.document_id}",
+                    label="Disclosure package uploaded",
+                    status="completed",
+                    date=snapshot.uploaded_at,
+                    source="document",
+                    details=snapshot.summary,
+                )
+            )
+        elif snapshot.document_type == "addendum":
+            milestones.append(
+                DealMilestone(
+                    id=f"milestone-addendum-{snapshot.document_id}",
+                    label="Addendum on file",
+                    status="completed",
+                    date=snapshot.uploaded_at,
+                    source="document",
+                    details=snapshot.summary,
+                )
+            )
+        elif snapshot.document_type == "escrow_title_document":
+            milestones.append(
+                DealMilestone(
+                    id=f"milestone-escrow-title-{snapshot.document_id}",
+                    label="Escrow / title packet received",
+                    status="completed",
+                    date=snapshot.uploaded_at,
+                    source="document",
+                    details=snapshot.summary,
+                )
+            )
     for item in timeline:
         if item.type != "deadline":
             continue
-        if not any(term in item.title.lower() for term in ("inspection", "loan contingency", "appraisal contingency", "close of escrow", "possession")):
+        milestone_label = _deadline_milestone_label(item.title)
+        if milestone_label is None:
             continue
         status: MilestoneStatus = "upcoming"
         if item.status == "overdue":
@@ -580,14 +761,14 @@ def _build_milestones(
         milestones.append(
             DealMilestone(
                 id=f"milestone-{item.id}",
-                label=item.title,
+                label=milestone_label,
                 status=status,
                 date=item.date,
                 source=item.source,
                 details=item.description,
             )
         )
-    return _dedupe_by_id(milestones, lambda item: item.id)
+    return _dedupe_by_id(milestones, lambda item: f"{_normalize_text(item.label)}|{item.date or ''}")
 
 
 def detect_missing_actions(
@@ -595,16 +776,18 @@ def detect_missing_actions(
     tasks: list[Task],
     events: list[AssistantCalendarEvent],
     interactions: list[LeadInteraction],
+    pipeline_items: list[PipelineItem],
     document_analyses: list[tuple[DealDocumentSnapshot, datetime | None]],
     timeline: list[DealTimelineItem],
     now: datetime,
 ) -> tuple[MissingAction, ...]:
     items: list[MissingAction] = []
+    stage = _lead_stage(lead, pipeline_items)
     for item in timeline:
         if item.type != "deadline" or item.source != "document":
             continue
         deadline_dt = _ensure_datetime(item.date)
-        if deadline_dt is None or _task_matches(tasks, (item.title, "deadline", "contingency", "escrow"), include_completed=False):
+        if deadline_dt is None or _task_matches(tasks, _deadline_match_terms(item.title), include_completed=False):
             continue
         within_days = (deadline_dt - now).total_seconds() / 86400
         if within_days > 7 and item.status != "overdue":
@@ -626,7 +809,14 @@ def detect_missing_actions(
         )
     for snapshot, uploaded_at in document_analyses:
         threshold = uploaded_at or _utcnow()
-        if snapshot.document_type == "inspection_report" and not _task_matches(tasks, ("inspection", "repair", "contractor", "follow up"), created_after=threshold):
+        if snapshot.document_type == "inspection_report":
+            has_followup = _task_matches(tasks, ("inspection", "repair", "contractor", "follow up"), created_after=threshold) or _interaction_after(
+                interactions,
+                after=threshold,
+                keywords=("inspection", "repair", "contractor", "report"),
+            )
+            if has_followup:
+                continue
             items.append(
                 MissingAction(
                     id=f"missing-inspection-review-{snapshot.document_id}",
@@ -640,7 +830,14 @@ def detect_missing_actions(
                     related_entity_id=lead.id,
                 )
             )
-        elif snapshot.document_type == "disclosure_package" and not _task_matches(tasks, ("disclosure", "tds", "spq", "nhd", "review"), created_after=threshold):
+        elif snapshot.document_type == "disclosure_package":
+            has_followup = _task_matches(tasks, ("disclosure", "tds", "spq", "nhd", "review"), created_after=threshold) or _interaction_after(
+                interactions,
+                after=threshold,
+                keywords=("disclosure", "tds", "spq", "nhd", "seller property", "natural hazard"),
+            )
+            if has_followup:
+                continue
             items.append(
                 MissingAction(
                     id=f"missing-disclosure-review-{snapshot.document_id}",
@@ -675,6 +872,49 @@ def detect_missing_actions(
                             if kind == "message"
                             else f"Create a task to review the recent loan estimate with {lead.lead_name}."
                         ),
+                        related_entity_type="lead",
+                        related_entity_id=lead.id,
+                    )
+                )
+        elif snapshot.document_type == "addendum":
+            has_followup = _task_matches(tasks, ("addendum", "amendment", "updated terms", "revised close", "revised price"), created_after=threshold) or _interaction_after(
+                interactions,
+                after=threshold,
+                keywords=("addendum", "amendment", "changed terms", "revised"),
+            )
+            if has_followup:
+                continue
+            primary_deadline = next((str(item.get("date")) for item in snapshot.deadlines if item.get("date")), None)
+            items.append(
+                MissingAction(
+                    id=f"missing-addendum-review-{snapshot.document_id}",
+                    title="Review addendum changes",
+                    description="An addendum is on file, but there is no clear task or note confirming the changed terms were reviewed.",
+                    reason=f"{snapshot.filename} appears to revise transaction terms or timing.",
+                    severity="medium",
+                    preferred_action_kind="task",
+                    suggested_prompt=f"Create a task to review the addendum changes in {snapshot.filename} for {lead.lead_name}.",
+                    due_date=primary_deadline,
+                    related_entity_type="lead",
+                    related_entity_id=lead.id,
+                )
+            )
+        elif snapshot.document_type == "purchase_agreement":
+            has_contingency_dates = any("contingency" in _normalize_text(item.get("title") or "") for item in snapshot.deadlines)
+            if stage in {"offer", "pending"} and not has_contingency_dates and not _task_matches(
+                tasks,
+                ("inspection contingency", "loan contingency", "appraisal contingency", "contingency removal", "track contingency", "review contingency"),
+                include_completed=False,
+            ):
+                items.append(
+                    MissingAction(
+                        id=f"missing-contingency-review-{snapshot.document_id}",
+                        title="Confirm contingency timeline",
+                        description="A purchase agreement is on file, but the contingency schedule is not clearly tracked yet.",
+                        reason=f"{snapshot.filename} does not appear to expose clear contingency dates in the current timeline signals.",
+                        severity="medium",
+                        preferred_action_kind="task",
+                        suggested_prompt=f"Create a task to confirm and track the contingency deadlines in {snapshot.filename} for {lead.lead_name}.",
                         related_entity_type="lead",
                         related_entity_id=lead.id,
                     )
@@ -724,7 +964,7 @@ def detect_missing_actions(
                     related_entity_id=lead.id,
                 )
             )
-    if _lead_stage(lead, []) in {"offer", "pending"} and not any(snapshot.document_type == "purchase_agreement" for snapshot, _ in document_analyses):
+    if stage in {"offer", "pending"} and not any(snapshot.document_type == "purchase_agreement" for snapshot, _ in document_analyses):
         items.append(
             MissingAction(
                 id=f"missing-contract-{lead.id}",
@@ -744,12 +984,14 @@ def detect_missing_actions(
 def compute_deal_risks(
     lead: Lead,
     tasks: list[Task],
+    pipeline_items: list[PipelineItem],
     timeline: list[DealTimelineItem],
     missing_actions: tuple[MissingAction, ...],
     document_analyses: list[tuple[DealDocumentSnapshot, datetime | None]],
     now: datetime,
 ) -> tuple[DealRisk, ...]:
     risks: list[DealRisk] = []
+    stage = _lead_stage(lead, pipeline_items)
     for task in tasks:
         if task.status == "completed":
             continue
@@ -789,7 +1031,7 @@ def compute_deal_risks(
                     related_entity_id=item.related_entity_id,
                 )
             )
-        elif deadline_dt - now <= timedelta(days=2) and not _task_matches(tasks, (item.title, "deadline", "contingency", "escrow"), include_completed=False):
+        elif deadline_dt - now <= timedelta(days=2) and not _task_matches(tasks, _deadline_match_terms(item.title), include_completed=False):
             risks.append(
                 DealRisk(
                     id=f"risk-near-deadline-{item.id}",
@@ -804,6 +1046,10 @@ def compute_deal_risks(
                 )
             )
     for missing in missing_actions:
+        missing_due = _ensure_datetime(missing.due_date)
+        should_escalate = missing.severity == "high" or (missing_due is not None and missing_due - now <= timedelta(days=2))
+        if not should_escalate:
+            continue
         risks.append(
             DealRisk(
                 id=f"risk-{missing.id}",
@@ -817,6 +1063,58 @@ def compute_deal_risks(
                 related_entity_id=missing.related_entity_id,
             )
         )
+    if stage in {"offer", "pending"} and not any(snapshot.document_type == "purchase_agreement" for snapshot, _ in document_analyses):
+        risks.append(
+            DealRisk(
+                id=f"risk-contract-packet-{lead.id}",
+                severity="high" if stage == "pending" else "medium",
+                title="Contract packet not linked",
+                description="The deal has reached an active contract stage, but no purchase agreement is linked to the record.",
+                reason="Without the agreement on file, contingency dates and closing commitments are harder to track reliably.",
+                suggested_action="Link the purchase agreement or create a task to verify the contract packet immediately.",
+                suggested_prompt=f"Create a task to verify and link the purchase agreement for {lead.lead_name}.",
+                related_entity_type="lead",
+                related_entity_id=lead.id,
+            )
+        )
+    purchase_agreements = [snapshot for snapshot, _ in document_analyses if snapshot.document_type == "purchase_agreement"]
+    if purchase_agreements and stage in {"offer", "pending"}:
+        has_contingency_dates = any("contingency" in _normalize_text(item.get("title") or "") for snapshot in purchase_agreements for item in snapshot.deadlines)
+        if not has_contingency_dates:
+            risks.append(
+                DealRisk(
+                    id=f"risk-contingency-coverage-{lead.id}",
+                    severity="medium",
+                    title="Contingency dates are unclear",
+                    description="The purchase agreement is linked, but the contingency timeline is not clearly represented in the extracted deal signals.",
+                    reason="That makes it easier to miss inspection, appraisal, or loan milestones without a manual follow-up.",
+                    suggested_action="Verify the agreement dates and create dedicated contingency tracking tasks.",
+                    suggested_prompt=f"Create a task to confirm the contingency deadlines in the purchase agreement for {lead.lead_name}.",
+                    related_entity_type="lead",
+                    related_entity_id=lead.id,
+                )
+            )
+    if stage in {"offer", "pending"}:
+        recent_activity = [
+            _ensure_datetime(item.date)
+            for item in timeline
+            if item.status == "completed" and item.id != f"deal-created-{lead.id}" and item.source in {"crm", "pipeline", "task", "calendar", "document", "memory"}
+        ]
+        last_activity = max((item for item in recent_activity if item is not None), default=None)
+        if last_activity is None or now - last_activity >= timedelta(days=7):
+            risks.append(
+                DealRisk(
+                    id=f"risk-stale-deal-{lead.id}",
+                    severity="medium",
+                    title="Deal activity looks stale",
+                    description="The active deal does not show much recent movement across tasks, notes, calendar, or document work.",
+                    reason="Active contract stages usually benefit from a visible recent touchpoint or progress signal.",
+                    suggested_action="Confirm the current owner, next step, and any blocked items so the deal does not drift.",
+                    suggested_prompt=f"Create a task to review the current deal status and next owner for {lead.lead_name}.",
+                    related_entity_type="lead",
+                    related_entity_id=lead.id,
+                )
+            )
     for snapshot, _ in document_analyses:
         if snapshot.ocr_required:
             risks.append(
@@ -844,7 +1142,29 @@ def compute_next_best_actions(
     timeline: list[DealTimelineItem],
 ) -> tuple[NextBestAction, ...]:
     actions: list[NextBestAction] = []
+    seen: set[str] = set()
+
+    def _action_identity(title: str, prompt: str) -> str:
+        normalized_title = _normalize_text(
+            title.replace("Overdue task:", "").replace("Deadline passed:", "").replace("Deadline approaching:", "").strip()
+        )
+        return f"{normalized_title}|{_normalize_text(prompt)}"
+
+    def _kind_from_prompt(prompt: str) -> ActionKind:
+        normalized = prompt.lower()
+        if "draft" in normalized and any(term in normalized for term in ("message", "email", "text", "sms")):
+            return "message"
+        if "schedule" in normalized or "calendar" in normalized:
+            return "calendar"
+        if "note" in normalized:
+            return "note"
+        return "task"
+
     for missing in missing_actions:
+        identity = _action_identity(missing.title, missing.suggested_prompt)
+        if identity in seen:
+            continue
+        seen.add(identity)
         actions.append(
             NextBestAction(
                 id=f"next-{missing.id}",
@@ -854,6 +1174,7 @@ def compute_next_best_actions(
                 kind=missing.preferred_action_kind,
                 suggested_prompt=missing.suggested_prompt,
                 due_date=missing.due_date,
+                source="missing_action",
                 related_entity_type=missing.related_entity_type,
                 related_entity_id=missing.related_entity_id,
             )
@@ -861,15 +1182,19 @@ def compute_next_best_actions(
     for risk in risks:
         if not risk.suggested_prompt:
             continue
-        kind: ActionKind = "message" if "draft" in risk.suggested_prompt.lower() and "message" in risk.suggested_prompt.lower() else "task"
+        identity = _action_identity(risk.title, risk.suggested_prompt)
+        if identity in seen:
+            continue
+        seen.add(identity)
         actions.append(
             NextBestAction(
                 id=f"next-{risk.id}",
                 title=risk.title,
                 rationale=risk.description,
                 priority=risk.severity,
-                kind=kind,
+                kind=_kind_from_prompt(risk.suggested_prompt),
                 suggested_prompt=risk.suggested_prompt,
+                source="risk",
                 related_entity_type=risk.related_entity_type,
                 related_entity_id=risk.related_entity_id,
             )
@@ -971,7 +1296,7 @@ def compute_deal_timeline(db: Session, *, lead_id: int, team_id: int | None = No
         return cached[2]
 
     document_analyses: list[tuple[DealDocumentSnapshot, datetime | None]] = []
-    for document_id, _, uploaded_at in document_records:
+    for document_id, _, uploaded_at, _ in document_records:
         try:
             analysis = analyze_document_intelligence(
                 db,
@@ -985,8 +1310,8 @@ def compute_deal_timeline(db: Session, *, lead_id: int, team_id: int | None = No
         document_analyses.append((_document_snapshot(analysis, uploaded_at), uploaded_at))
 
     timeline = sorted(_build_timeline_items(lead, tasks, events, notes, interactions, pipeline_items, document_analyses, now), key=_timeline_sort_key)
-    missing_actions = detect_missing_actions(lead, tasks, events, interactions, document_analyses, timeline, now)
-    risks = compute_deal_risks(lead, tasks, timeline, missing_actions, document_analyses, now)
+    missing_actions = detect_missing_actions(lead, tasks, events, interactions, pipeline_items, document_analyses, timeline, now)
+    risks = compute_deal_risks(lead, tasks, pipeline_items, timeline, missing_actions, document_analyses, now)
     next_best_actions = compute_next_best_actions(lead, risks, missing_actions, timeline)
     milestones = tuple(_build_milestones(lead, pipeline_items, document_analyses, timeline))
     documents = tuple(snapshot for snapshot, _ in document_analyses)
@@ -1114,21 +1439,78 @@ def serialize_deal_timeline(bundle: DealTimelineBundle) -> dict[str, Any]:
 
 
 def build_deal_timeline_answer(bundle: DealTimelineBundle, *, query: str) -> str:
+    normalized = query.lower()
+    asks_risk = any(term in normalized for term in ("risk", "at risk", "blocked", "problem", "issue"))
+    asks_missing = any(term in normalized for term in ("what is missing", "what's missing", "what have i not done yet", "not done yet", "what is untracked"))
+    asks_next = any(term in normalized for term in ("what should i do next", "what should we do next", "next step", "next move")) and not asks_missing
+    asks_deadlines = any(term in normalized for term in ("coming up", "deadline", "deadlines", "closing", "contingenc", "key dates"))
     lines = [bundle.summary.headline]
-    if bundle.summary.next_up_title:
-        lines.append(f"Coming up next: {bundle.summary.next_up_title}{f' on {bundle.summary.next_up_date}' if bundle.summary.next_up_date else ''}.")
-    if bundle.risks:
-        lines.append("What is at risk:")
-        for risk in bundle.risks[:3]:
-            lines.append(f"- {risk.title}: {risk.description}")
-    if bundle.missing_actions:
-        lines.append("What appears to be missing:")
-        for item in bundle.missing_actions[:3]:
-            lines.append(f"- {item.title}: {item.description}")
-    if bundle.next_best_actions:
-        lines.append("Recommended next moves:")
-        for action in bundle.next_best_actions[:3]:
-            lines.append(f"- {action.title}: {action.rationale}")
-    if any(term in query.lower() for term in ("deadline", "contract", "contingenc", "closing")) or bundle.documents:
+    upcoming_deadlines = [
+        item for item in bundle.timeline if item.type == "deadline" and item.status in {"upcoming", "overdue"}
+    ]
+    if asks_risk:
+        if bundle.risks:
+            lines.append("Top risks right now:")
+            for risk in bundle.risks[:3]:
+                lines.append(f"- {risk.title}: {risk.description}")
+        else:
+            lines.append("I do not see a high-signal risk alert right now.")
+        if bundle.missing_actions:
+            lines.append("Coverage gaps to close:")
+            for item in bundle.missing_actions[:3]:
+                lines.append(f"- {item.title}: {item.description}")
+        if bundle.next_best_actions:
+            lines.append("Best next moves:")
+            for action in bundle.next_best_actions[:2]:
+                lines.append(f"- {action.title}: {action.rationale}")
+    elif asks_missing:
+        if bundle.missing_actions:
+            lines.append("What still looks untracked:")
+            for item in bundle.missing_actions[:4]:
+                lines.append(f"- {item.title}: {item.description}")
+        else:
+            lines.append("I do not see an obvious missing action right now.")
+        if bundle.next_best_actions:
+            lines.append("Best next moves:")
+            for action in bundle.next_best_actions[:2]:
+                lines.append(f"- {action.title}: {action.rationale}")
+    elif asks_next:
+        if bundle.summary.next_up_title:
+            lines.append(f"Coming up next: {bundle.summary.next_up_title}{f' on {bundle.summary.next_up_date}' if bundle.summary.next_up_date else ''}.")
+        if bundle.next_best_actions:
+            lines.append("Recommended next moves:")
+            for action in bundle.next_best_actions[:3]:
+                lines.append(f"- {action.title}: {action.rationale}")
+        elif bundle.missing_actions:
+            lines.append("What still looks untracked:")
+            for item in bundle.missing_actions[:3]:
+                lines.append(f"- {item.title}: {item.description}")
+    elif asks_deadlines:
+        if upcoming_deadlines:
+            lines.append("Key upcoming dates:")
+            for item in upcoming_deadlines[:4]:
+                lines.append(f"- {item.title}: {item.date or 'Date not clear yet'}")
+        else:
+            lines.append("I do not see a near-term document-backed deadline in the current record.")
+        if bundle.milestones:
+            lines.append("Milestones in motion:")
+            for item in bundle.milestones[:3]:
+                lines.append(f"- {item.label}{f' on {item.date}' if item.date else ''}")
+    else:
+        if bundle.summary.next_up_title:
+            lines.append(f"Coming up next: {bundle.summary.next_up_title}{f' on {bundle.summary.next_up_date}' if bundle.summary.next_up_date else ''}.")
+        if bundle.risks:
+            lines.append("What is at risk:")
+            for risk in bundle.risks[:2]:
+                lines.append(f"- {risk.title}: {risk.description}")
+        if bundle.missing_actions:
+            lines.append("What appears to be missing:")
+            for item in bundle.missing_actions[:2]:
+                lines.append(f"- {item.title}: {item.description}")
+        if bundle.next_best_actions:
+            lines.append("Recommended next moves:")
+            for action in bundle.next_best_actions[:2]:
+                lines.append(f"- {action.title}: {action.rationale}")
+    if any(term in normalized for term in ("deadline", "contract", "contingenc", "closing")) or bundle.documents:
         lines.append("Verify time-sensitive and contract-related items against the underlying documents. This is operational guidance, not legal advice.")
     return "\n".join(lines)

@@ -42,6 +42,7 @@
 .footerHint,
 .cardTop small,
 .riskCard small,
+.missingActionCard small,
 .timelineItem small,
 .documentCard small {
   color: var(--text-muted);
@@ -56,6 +57,7 @@
 
 .signalCard,
 .riskCard,
+.missingActionCard,
 .nextActionCard,
 .timelineItem,
 .documentCard {

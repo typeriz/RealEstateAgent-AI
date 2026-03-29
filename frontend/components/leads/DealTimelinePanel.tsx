@@ -1,6 +1,7 @@
 import type {
   DealDocumentSnapshot,
   DealMilestone,
+  MissingDealAction,
   DealNextBestAction,
   DealRisk,
   DealTimelineItem,
@@ -56,14 +57,14 @@ function statusClass(status: DealTimelineItem['status']) {
   return styles.itemCompleted;
 }
 
-function actionLabel(kind: DealNextBestAction['kind']) {
+function actionLabel(kind: DealNextBestAction['kind'] | MissingDealAction['preferred_action_kind']) {
   if (kind === 'message') return 'Draft Message';
   if (kind === 'calendar') return 'Schedule Event';
   if (kind === 'note') return 'Add Note';
   return 'Create Task';
 }
 
-function actionMeta(item: DealNextBestAction | DealRisk) {
+function actionMeta(item: DealNextBestAction | DealRisk | MissingDealAction) {
   if ('due_date' in item && item.due_date) return formatDate(item.due_date);
   return null;
 }
@@ -167,6 +168,29 @@ export default function DealTimelinePanel({ data, loading = false, error, onActi
                   ) : null}
                 </article>
               )) : <div className={styles.empty}>No active risk alerts right now.</div>}
+            </div>
+          </div>
+
+          <div className={styles.section}>
+            <div className={styles.sectionHeader}>
+              <h3>Missing Actions</h3>
+              <span>{data.missing_actions.length}</span>
+            </div>
+            <div className={styles.cardList}>
+              {data.missing_actions.length ? data.missing_actions.map((item) => (
+                <article key={item.id} className={styles.missingActionCard}>
+                  <div className={styles.cardTop}>
+                    <span className={`${styles.severityBadge} ${severityClass(item.severity)}`}>{item.severity}</span>
+                    {actionMeta(item) ? <small>{actionMeta(item)}</small> : null}
+                  </div>
+                  <strong>{item.title}</strong>
+                  <p>{item.description}</p>
+                  <small>{item.reason}</small>
+                  <button type="button" className={styles.actionButton} onClick={() => onActionPrompt(item.suggested_prompt)}>
+                    {actionLabel(item.preferred_action_kind)}
+                  </button>
+                </article>
+              )) : <div className={styles.empty}>No obvious missing follow-ups were detected.</div>}
             </div>
           </div>
 

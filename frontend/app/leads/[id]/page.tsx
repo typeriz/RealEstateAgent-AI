@@ -110,8 +110,21 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     router.push('/calendar');
   }
 
-  async function loadLead() {
+  async function refreshDealTimeline() {
     setTimelineLoading(true);
+    try {
+      const timeline = await fetchJson<DealTimelineResponse>(`/leads/${leadId}/deal-timeline`);
+      setDealTimeline(timeline);
+      setTimelineError(null);
+    } catch (timelineLoadError) {
+      setDealTimeline(null);
+      setTimelineError(timelineLoadError instanceof Error ? timelineLoadError.message : 'Unable to load deal timeline.');
+    } finally {
+      setTimelineLoading(false);
+    }
+  }
+
+  async function loadLead() {
     const [leadDetail, relatedTasks, relatedPipeline, listings, trackedMls, leadMatches, leadActivity, recommendationHistoryData] = await Promise.all([
       fetchJson<LeadDetail>(`/leads/${leadId}`),
       fetchJson<TaskItem[]>(`/tasks?related_entity_type=lead&related_entity_id=${leadId}`),
@@ -142,17 +155,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     setLeadTaskNotes(leadDetail.next_best_action || 'Reach out and confirm the next step.');
     setMessageSubject(`Follow-up for ${leadDetail.name}`);
     setMessageBody(`Hi ${leadDetail.name},\n\nI wanted to follow up and share the next step.\n`);
-
-    try {
-      const timeline = await fetchJson<DealTimelineResponse>(`/leads/${leadId}/deal-timeline`);
-      setDealTimeline(timeline);
-      setTimelineError(null);
-    } catch (timelineLoadError) {
-      setDealTimeline(null);
-      setTimelineError(timelineLoadError instanceof Error ? timelineLoadError.message : 'Unable to load deal timeline.');
-    } finally {
-      setTimelineLoading(false);
-    }
+    await refreshDealTimeline();
   }
 
   useEffect(() => {
@@ -228,6 +231,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
         next_follow_up_at: nextFollowUp ? new Date(nextFollowUp).toISOString() : null,
       });
       setLead(updated);
+      await refreshDealTimeline();
       notifySuccess('Lead details saved.');
     } catch (saveError) {
       notifyError(saveError instanceof Error ? saveError.message : 'Unable to save lead.');
@@ -263,6 +267,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       });
       setLead(current => current ? { ...current, crm_notes: [newNote, ...(current.crm_notes || [])] } as LeadDetail : null);
       setCrmNoteContent('');
+      await refreshDealTimeline();
       notifySuccess('Intelligence note saved.');
     } catch (noteError) {
       notifyError(noteError instanceof Error ? noteError.message : 'Unable to save note.');
@@ -277,6 +282,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     try {
       await fetchJson(`/leads/${lead.id}/notes/${noteId}`, { method: 'DELETE' });
       setLead(current => current ? { ...current, crm_notes: current.crm_notes.filter(n => n.id !== noteId) } : null);
+      await refreshDealTimeline();
       notifySuccess('Note deleted.');
     } catch (noteError) {
       notifyError(noteError instanceof Error ? noteError.message : 'Unable to delete note.');
@@ -310,6 +316,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       });
       const relatedTasks = await fetchJson<TaskItem[]>(`/tasks?related_entity_type=lead&related_entity_id=${lead.id}`);
       setTasks(relatedTasks);
+      await refreshDealTimeline();
       notifySuccess(recommendation ? `Task created from recommendation: ${title}` : `Task created: ${title}`);
     } catch (taskError) {
       notifyError(taskError instanceof Error ? taskError.message : 'Unable to create task.');

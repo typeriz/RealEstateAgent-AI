@@ -116,7 +116,8 @@ describe('DealTimelinePanel', () => {
     expect(screen.getByText('Where the deal stands')).toBeInTheDocument();
     expect(screen.getByText('Purchase agreement on file')).toBeInTheDocument();
     expect(screen.getByText('Overdue task: Collect preapproval letter')).toBeInTheDocument();
-    expect(screen.getByText('Track Inspection Contingency')).toBeInTheDocument();
+    expect(screen.getAllByText('Track Inspection Contingency').length).toBeGreaterThan(0);
+    expect(screen.getByText('Missing Actions')).toBeInTheDocument();
     expect(screen.getAllByText('Purchase Agreement').length).toBeGreaterThan(0);
   });
 
@@ -124,7 +125,7 @@ describe('DealTimelinePanel', () => {
     const onActionPrompt = jest.fn();
     render(<DealTimelinePanel data={payload} onActionPrompt={onActionPrompt} />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Create Task' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Create Task' })[0]);
     expect(onActionPrompt).toHaveBeenCalledWith('Create a task to track the inspection contingency.');
   });
 });

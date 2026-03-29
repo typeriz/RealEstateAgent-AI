@@ -273,6 +273,7 @@ describe('ChatMessage mortgage rendering', () => {
             headline: 'Timeline Buyer is currently in Offer. Next up: Inspection Contingency on 2026-04-12.',
             upcoming_count: 3,
             risk_count: 2,
+            missing_action_count: 1,
             document_count: 1,
           },
           milestones: [
@@ -285,6 +286,16 @@ describe('ChatMessage mortgage rendering', () => {
               title: 'Overdue task: Collect preapproval letter',
               description: 'This task is overdue and may block financing progress.',
               suggested_prompt: 'Update the overdue task.',
+            },
+          ],
+          missing_actions: [
+            {
+              id: 'mga1',
+              title: 'Confirm contingency timeline',
+              description: 'The purchase agreement is linked, but the contingency schedule is not clearly tracked yet.',
+              severity: 'medium',
+              preferred_action_kind: 'task',
+              suggested_prompt: 'Create a task to confirm the contingency deadlines.',
             },
           ],
           next_best_actions: [
@@ -307,6 +318,7 @@ describe('ChatMessage mortgage rendering', () => {
     expect(screen.getByText(/Timeline Buyer is currently in Offer/)).toBeInTheDocument();
     expect(screen.getByText(/Purchase agreement on file/)).toBeInTheDocument();
     expect(screen.getByText('Overdue task: Collect preapproval letter')).toBeInTheDocument();
+    expect(screen.getByText('Confirm contingency timeline')).toBeInTheDocument();
     expect(screen.getByText('Track Inspection Contingency')).toBeInTheDocument();
   });
 });

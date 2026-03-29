@@ -343,6 +343,15 @@ type DealTimelineNextActionView = {
   suggested_prompt: string;
 };
 
+type DealTimelineMissingActionView = {
+  id: string;
+  title: string;
+  description: string;
+  severity: 'high' | 'medium' | 'low';
+  preferred_action_kind: 'task' | 'calendar' | 'message' | 'note';
+  suggested_prompt: string;
+};
+
 type DealTimelineCardPayload = {
   type: 'deal_timeline';
   summary: {
@@ -356,6 +365,7 @@ type DealTimelineCardPayload = {
     document_count?: number;
   };
   risks: DealTimelineRiskView[];
+  missing_actions: DealTimelineMissingActionView[];
   next_best_actions: DealTimelineNextActionView[];
   milestones: Array<{ id: string; label: string; status: 'completed' | 'upcoming' | 'at_risk'; date?: string }>;
 };
@@ -529,6 +539,21 @@ function dealTimelinePayload(payload: Record<string, any>): DealTimelineCardPayl
             suggested_prompt: typeof item.suggested_prompt === 'string' ? item.suggested_prompt : undefined,
           }))
       : [],
+    missing_actions: Array.isArray(payload.missing_actions)
+      ? payload.missing_actions
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => ({
+            id: String(item.id || ''),
+            title: String(item.title || 'Missing action'),
+            description: String(item.description || ''),
+            severity: item.severity === 'high' || item.severity === 'low' ? item.severity : 'medium',
+            preferred_action_kind: item.preferred_action_kind === 'calendar' || item.preferred_action_kind === 'message' || item.preferred_action_kind === 'note'
+              ? item.preferred_action_kind
+              : 'task',
+            suggested_prompt: String(item.suggested_prompt || ''),
+          }))
+          .filter((item) => item.suggested_prompt)
+      : [],
     next_best_actions: Array.isArray(payload.next_best_actions)
       ? payload.next_best_actions
           .filter((item) => item && typeof item === 'object')
@@ -587,8 +612,8 @@ function knowledgeBaseSearchPayload(payload: Record<string, any>): KnowledgeBase
             answer: String(item.answer || item.snippet || ''),
             practical_note: typeof item.practical_note === 'string' ? item.practical_note : undefined,
             snippet: typeof item.snippet === 'string' ? item.snippet : undefined,
-            match_reasons: Array.isArray(item.match_reasons) ? item.match_reasons.map((reason) => String(reason)) : [],
-            tags: Array.isArray(item.tags) ? item.tags.map((tag) => String(tag)) : [],
+            match_reasons: Array.isArray(item.match_reasons) ? item.match_reasons.map((reason: unknown) => String(reason)) : [],
+            tags: Array.isArray(item.tags) ? item.tags.map((tag: unknown) => String(tag)) : [],
           }))
           .filter((item) => item.answer)
       : [],
@@ -757,6 +782,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
     const knowledge = knowledgeBaseSearch || {
       type: 'knowledge_base_search',
       items: [],
+      sources: [],
       no_results: false,
     } as KnowledgeBaseSearchPayload;
     const visibleItems = knowledge.items.slice(0, 4);
@@ -833,9 +859,21 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
       type: 'deal_timeline',
       summary: {},
       risks: [],
+      missing_actions: [],
       next_best_actions: [],
       milestones: [],
     } as DealTimelineCardPayload;
+    const timelineButtons = timeline.next_best_actions.length
+      ? timeline.next_best_actions.slice(0, 2).map((item) => ({
+          id: item.id,
+          suggested_prompt: item.suggested_prompt,
+          kind: item.kind,
+        }))
+      : timeline.missing_actions.slice(0, 2).map((item) => ({
+          id: item.id,
+          suggested_prompt: item.suggested_prompt,
+          kind: item.preferred_action_kind,
+        }));
     return (
       <div className={`${styles.actionCard} ${styles.actionDefault}`}>
         <div className={styles.actionRow}>
@@ -850,6 +888,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
           {timeline.summary.stage ? <span className={styles.inlineMetaChip}>{timeline.summary.stage.replaceAll('_', ' ')}</span> : null}
           <span className={styles.inlineMetaChip}>Upcoming: {timeline.summary.upcoming_count || 0}</span>
           <span className={styles.inlineMetaChip}>Risks: {timeline.summary.risk_count || 0}</span>
+          <span className={styles.inlineMetaChip}>Missing: {timeline.summary.missing_action_count || 0}</span>
           <span className={styles.inlineMetaChip}>Docs: {timeline.summary.document_count || 0}</span>
         </div>
         {timeline.milestones.length ? (
@@ -874,6 +913,16 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
             ))}
           </div>
         ) : null}
+        {timeline.missing_actions.length ? (
+          <div className={styles.comparisonFollowups}>
+            <strong>Missing Actions</strong>
+            {timeline.missing_actions.slice(0, 3).map((item) => (
+              <div key={item.id} className={styles.comparisonEvidence}>
+                <strong>{item.title}</strong> - {item.description}
+              </div>
+            ))}
+          </div>
+        ) : null}
         {timeline.next_best_actions.length ? (
           <div className={styles.comparisonFollowups}>
             <strong>Next Actions</strong>
@@ -885,7 +934,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
           </div>
         ) : null}
         <div className={styles.actionButtons}>
-          {timeline.next_best_actions.slice(0, 2).map((item) => (
+          {timelineButtons.map((item) => (
             <button
               key={item.id}
               type="button"
