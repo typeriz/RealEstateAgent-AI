@@ -184,13 +184,22 @@ def _split_name(full_name: str) -> tuple[str | None, str | None]:
 
 
 def _extract_budget(message: str) -> int | None:
-    match = re.search(r"\$?\s*([\d,]+)\s*(?:budget|max)", message, flags=re.IGNORECASE)
-    if not match:
-        return None
-    try:
-        return int(match.group(1).replace(",", ""))
-    except ValueError:
-        return None
+    patterns = (
+        r"\$?\s*([\d,.]+)\s*(million|m)?\s*(?:budget|max)",
+        r"(?:budget|max)\s*(?:is|of|around|about|to)?\s*\$?\s*([\d,.]+)\s*(million|m)?",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, message, flags=re.IGNORECASE)
+        if not match:
+            continue
+        try:
+            value = float(match.group(1).replace(",", ""))
+        except ValueError:
+            continue
+        if match.group(2):
+            value *= 1_000_000
+        return int(value)
+    return None
 
 
 def _extract_timeline(message: str) -> str | None:

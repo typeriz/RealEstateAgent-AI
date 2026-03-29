@@ -87,6 +87,30 @@ def test_append_note_to_lead_from_chat():
         assert "wants to buy in Fremont in 3-6 months" in (lead_response.json()["notes"] or "")
 
 
+def test_add_in_memory_routes_to_lead_note_in_context():
+    with TestClient(app) as client:
+        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        unique_name = f"Rzwan Aziz {uuid4().hex[:4]}"
+        lead = _create_lead(client, token, unique_name)
+        session_id = _create_session(client, token, context={"entity_type": "lead", "entity_id": lead["id"]})
+
+        payload = _send_message(
+            client,
+            token,
+            session_id,
+            f"add in memory {unique_name} has a bald head and is tall",
+            context={"route": f"/leads/{lead['id']}", "entity_type": "lead", "entity_id": lead["id"]},
+        )
+        assert payload["actions"][0]["tool_name"] == "appendLeadNote"
+        assert payload["actions"][0]["status"] == "completed"
+
+        lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
+        assert lead_response.status_code == 200
+        notes = lead_response.json()["crm_notes"]
+        assert any("bald head and is tall" in note["content"] for note in notes)
+
+
 def test_assign_lead_owner_from_chat():
     with TestClient(app) as client:
         broker = _login(client, "riz@northstarrealty.ai", "Password123!")

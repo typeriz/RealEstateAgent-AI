@@ -1139,14 +1139,14 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
         "Compare affordability with $14,500 income, $850 debt, and $4,200 housing",
         "Create a proposal spreadsheet for a client and email it",
     ]
+    if is_lead_creation_request(message):
+        return build_lead_creation_plan(db, message=message, context=context)
     crm_plan = build_crm_update_plan(db, message=message, context=context) if is_crm_update_request(message) else None
     if crm_plan:
         return crm_plan
     daily_ops_plan = build_daily_ops_plan(message, context) if is_daily_ops_request(message) else None
     if daily_ops_plan:
         return daily_ops_plan
-    if is_lead_creation_request(message):
-        return build_lead_creation_plan(db, message=message, context=context)
     if _is_crm_search_request(message, context):
         actions.append({"tool_name": "searchCRMIntelligence", "arguments": {"query": message}})
         reply = "I searched your CRM intelligence to find the strongest matching leads."
@@ -1643,6 +1643,7 @@ def _llm_prompt(
         "4. LEAD CONTEXT: If the user says 'this lead' or refers to the active contact, leave lead_reference empty or use the lead's name from context. The backend will resolve it.\n"
         "5. DATES: Interpret relative dates (tomorrow, Friday morning) based on TODAY's DATE. Use ISO format for all timestamps.\n"
         "6. CRM INTELLIGENCE SEARCH: Use searchCRMIntelligence for any natural language queries about leads, contacts, status, or business memory (e.g., 'Who had a dog?', 'Who is ready to buy soon?'). It returns ranked results with reasoning.\n"
+        "6b. LEAD MEMORY NOTES: If the user explicitly asks you to remember something about a lead, store it in memory, add it to intelligence, or add a note for recall, use appendLeadNote. User-provided recall details are allowed when the user explicitly asks to store them; do not invent or infer personal traits on your own.\n"
         "7. NEGOTIATION: Be proactive. If a lead expresses interest in a showing or consultation, don't wait — propose two slots that might work.\n"
         "8. PENDING ACTIONS & CONFIRMATION: Critical! Many tools now require human confirmation. If an action is pending, it stays in a draft state until confirmed.\n"
         "   - To confirm: Use confirmPendingAction with the action_id.\n"

@@ -1,11 +1,12 @@
 # RealEstateAgent AI
 
-RealEstateAgent AI is a premium real estate agent productivity app built on Next.js and FastAPI. It helps agents manage listings, leads, tasks, pipeline activity, calendar work, email drafts, managed files, and an advanced AI assistant/copilot from one operating-system-style dashboard.
+RealEstateAgent AI is a premium real estate agent productivity app built on Next.js and FastAPI. It helps agents manage listings, leads, tasks, pipeline activity, calendar work, email drafts, managed files, document intelligence, deal timelines, and an advanced AI assistant/copilot from one operating-system-style dashboard.
 
 ## Current Product Surface
 
 Active routes:
-- `/` AI Command Center (Unified Intelligence Layer)
+- `/` Dashboard entry
+- `/command-center` AI Command Center (Unified Intelligence Layer)
 - `/dashboard` Daily operating dashboard
 - `/workspace` Listings workspace + AI listing studio
 - `/address-book` CRM & Contacts management
@@ -31,6 +32,10 @@ Active backend API groups:
 - `/api/downloads`
 - `/api/integrations`
 - `/api/investments`
+- `/api/recommendations`
+- `/api/proactive`
+- `/api/automation`
+- `/api/team`
 
 ## Stack
 
@@ -50,12 +55,107 @@ Backend:
 ## Core Features
 
 - **AI Command Center**: A stateful operating layer with ReAct-style orchestration for multi-step workflows, approvals, and tool-driven follow-through.
+- **Speed Layer**: Quick actions, sticky lead/thread controls, keyboard-first command launching, bulk actions, and faster operator workflows layered on top of the AI command center.
+- **Low-Risk Auto Mode**: Manual, Assist, and Auto modes with centralized action-risk classification so low-risk internal actions can auto-execute while risky external actions still route through approvals.
 - **PDF Intelligence Pipeline**: Uploaded PDFs are ingested with PyMuPDF, stored as managed documents, and made available to the assistant for summaries, Q&A, and downstream actions.
+- **Type-Aware Document Intelligence**: The assistant can detect likely document types such as loan estimates, purchase agreements, disclosure packages, inspection reports, addenda, title/escrow documents, and general property packets, then run specialized extraction logic.
+- **Knowledge-Aware Document Comparison**: Uploaded documents can be compared against the California real estate knowledge base with grounded findings like `found`, `likely_found`, `unclear`, and `not_found`.
+- **California Real Estate Knowledge Base**: A 500-entry California real estate starter knowledge base powers grounded exam-style and practical agent answers, with web fallback when KB coverage is weak.
 - **Managed Downloads Shelf**: Generated spreadsheets, PDFs, CSV exports, and workflow artifacts are stored in a first-class downloads system with metadata, search, open/download actions, and assistant access.
 - **Finance Scenario Comparisons**: Mortgage tooling supports multi-scenario comparisons, including fixed-rate and ARM variants, with structured result cards in the Command Center.
+- **Deal Timeline Intelligence**: Lead pages and assistant responses can unify documents, deadlines, notes, tasks, calendar events, and risks into a single timeline with milestones, missing actions, and next-best-action guidance.
 - **Lead CRM**: Full lifecycle lead management with interaction history, follow-up drafting, stage tracking, and assistant-aware context.
 - **AI Listing Studio**: Draft high-converting property descriptions for MLS, Zillow, or Redfin from uploaded photos.
 - **Premium UI**: Glassmorphic, high-contrast UI built with reusable tokens and focused on fast operational workflows.
+
+## Assistant Intelligence Layers
+
+- **Grounded KB Answers**: California real estate knowledge questions route into the internal KB first, then can fall back to web-backed synthesis when the KB does not fully cover the question.
+- **Document + KB Reasoning**: Disclosure packets, contracts, and financing documents can be analyzed against domain concepts from the California real estate KB.
+- **Approval-Aware Actions**: The assistant can propose or execute actions based on risk classification, with approvals preserved for higher-risk changes and all external communication.
+- **Lead-Aware Guidance**: Active lead context, deal timeline status, missing actions, and risk alerts can shape assistant replies in `/command-center` and lead detail pages.
+- **Downloads-Aware Workflows**: The assistant can find generated files, reference them in chat, and attach eligible files into draft email flows.
+
+## Document Intelligence
+
+- **Supported document classes**:
+  - `loan_estimate`
+  - `purchase_agreement`
+  - `inspection_report`
+  - `disclosure_package`
+  - `addendum`
+  - `listing_packet`
+  - `escrow_title_document`
+  - `unknown`
+- **Specialized extraction outputs**:
+  - key dates and deadlines
+  - rates, APR, cash-to-close, and payment breakdowns
+  - contingencies, closing dates, and obligations
+  - inspection issues and suggested follow-up items
+  - disclosure concepts present or unclear
+  - revised dates and terms from addenda
+- **Safety position**:
+  - informational only
+  - not legal advice
+  - comparison and extraction logic stays grounded in retrieved text and KB entries
+
+## Deal Intelligence
+
+- **Unified deal timeline** for leads using:
+  - extracted document deadlines
+  - tasks and reminders
+  - calendar events
+  - CRM stage and activity signals
+  - notes/memory
+  - document uploads and analysis output
+- **Risk engine** for:
+  - overdue tasks
+  - missing follow-ups
+  - contingency gaps
+  - contract/document gaps
+  - stale activity on active deals
+- **Next-best-action engine** for:
+  - follow-up tasks
+  - review reminders
+  - schedule prompts
+  - draft-message prompts
+- **Regression hardening**:
+  - stage mismatch handling
+  - smarter addendum supersession for revised dates
+  - stronger cache invalidation on lead/task/document changes
+
+## Speed Layer
+
+- **Quick actions** on lead and contact surfaces:
+  - call
+  - text
+  - email
+  - note
+  - task
+  - schedule
+  - open lead
+- **Sticky lead/thread action bars** for faster structured actions.
+- **Command palette + slash actions** for keyboard-first workflows.
+- **Bulk action flows** for operational follow-up work.
+- **Inline AI shortcuts** to summarize, generate replies, create tasks, and open workflows faster.
+
+## Auto Mode
+
+- **Manual Mode**: nothing auto-executes.
+- **Assist Mode**: low-risk internal actions can auto-execute; risky actions still require approval.
+- **Auto Mode**: more aggressive internal automation, still without auto-sending email/SMS.
+- **Low-risk actions**:
+  - create task
+  - create reminder
+  - add note
+  - append intelligence/memory
+  - tag or prioritize leads
+- **High-risk actions**:
+  - send SMS
+  - send email
+  - bulk external communication
+  - ownership changes
+  - destructive updates
 
 ## Local Development
 
@@ -86,6 +186,18 @@ npm run dev
 - Backend API: `http://localhost:8000`
 - Swagger docs: `http://localhost:8000/docs`
 
+### Clean-Slate Local Startup
+
+The local backend now supports a clean-slate mode for testing without reseeding demo CRM records on every restart.
+
+- Local toggle: `SEED_DEMO_DATA=false` in `backend/.env`
+- When disabled:
+  - core team and local users still bootstrap
+  - demo leads, listings, tasks, pipeline items, and sample investments do not get reseeded
+- Default examples:
+  - `backend/.env.example`
+  - `.env.example`
+
 ## AI Assistant (ReAct Orchestration)
 
 The assistant uses a ReAct (Reasoning and Acting) workflow that allows it to:
@@ -97,9 +209,14 @@ The assistant uses a ReAct (Reasoning and Acting) workflow that allows it to:
 ### Advanced Features
 
 - **Document-Aware Reasoning**: Retrieves uploaded document content before responding so the assistant can summarize, answer questions, and create follow-up work from attached PDFs.
+- **Type-Aware Document Extraction**: Detects likely document type and returns type-specific fields, deadlines, uncertainties, and suggested action items.
+- **Knowledge Base Grounding**: Routes California real estate knowledge questions into the internal KB and returns grounded answers with lightweight citations/snippets.
+- **KB + Web Fallback**: If the internal KB does not fully answer a California real estate question, the assistant can fall back to web-backed synthesis instead of stopping at vague retrieval matches.
+- **Deal Timeline Responses**: Can answer `What’s at risk?`, `What’s missing?`, `What should I do next?`, and timeline/deadline questions from unified deal intelligence.
 - **Managed File Access**: The assistant can list recent downloads, find generated artifacts, reference the latest file, and attach managed files into email workflows.
 - **Finance Workflow Support**: Structured finance actions can return scenario arrays so users can compare multiple mortgage options in one response.
-- **Operational Context**: The assistant stays grounded in active app entities such as leads, tasks, files, and conversations to support multi-step work.
+- **Operational Context**: The assistant stays grounded in active app entities such as leads, tasks, files, timelines, and conversations to support multi-step work.
+- **Auto-Execution for Safe Actions**: In Assist/Auto modes, low-risk internal actions can complete automatically while approvals remain in place for risky actions.
 
 ### Capabilities
 
@@ -107,12 +224,16 @@ The assistant uses a ReAct (Reasoning and Acting) workflow that allows it to:
 - **Contextual Awareness**: Maintains state across interactions and uses tool outputs to plan the next best step.
 - **Safety Rails**: Implements validation and approval checks for higher-risk tool executions.
 - **Direct Navigation**: Can trigger UI navigation and open specific modules based on conversation.
+- **Structured Actionability**: Can turn extracted deadlines, missing disclosures, inspection findings, and deal risks into tasks or follow-up prompts.
 
 ### Supported Providers
 
-- **OpenAI** (OpenAI-compatible models)
-- **Moonshot / Kimi** (OpenAI-compatible)
-- **Ollama** (local execution)
+- **Ollama** (default local execution)
+
+The current local-first setup defaults to:
+- provider: `ollama`
+- model: `qwen3.5:9b`
+- assistant identity: `Ziza`
 
 ## Project Structure
 
@@ -126,9 +247,10 @@ backend/
     schemas/
     services/
 frontend/
-  app/ (includes address-book/ and downloads/)
+  app/ (includes command-center/, address-book/, downloads/, leads/, finance/, mail/)
   components/
     command-center/ (advanced AI chat components)
+    leads/ (deal timeline and quick-action components)
     downloads/ (managed file shelf components)
     system/ (UserProfile, Navigation, etc.)
   lib/

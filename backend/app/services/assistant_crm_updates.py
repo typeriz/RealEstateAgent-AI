@@ -40,7 +40,7 @@ VALID_STAGES = {
 }
 
 CRM_ACTION_PATTERN = re.compile(
-    r"\b(update|change|set|add a note|add note|note on|assign|reassign|tag|remove tag|remove tags|move|mark)\b",
+    r"\b(update|change|set|add a note|add note|note on|add in memory|store in memory|remember that|remember this about|remember|assign|reassign|tag|remove tag|remove tags|move|mark)\b",
     flags=re.IGNORECASE,
 )
 EMAIL_PATTERN = re.compile(r"([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})", flags=re.IGNORECASE)
@@ -65,6 +65,24 @@ def _extract_lead_reference(message: str, context: dict[str, Any]) -> str | None
         if context.get("entity_type") == "lead" and context.get("entity_id") is not None:
             return "__context__"
         return None
+    if (
+        context.get("entity_type") == "lead"
+        and context.get("entity_id") is not None
+        and any(
+            phrase in normalized
+            for phrase in (
+                "add in memory",
+                "put in memory",
+                "store in memory",
+                "save in memory",
+                "add to memory",
+                "remember that",
+                "remember this about",
+                "add to intelligence",
+            )
+        )
+    ):
+        return "__context__"
 
     patterns = [
         r"(?:add a note to|add note to|note on)\s+(.+?)(?:\s*:\s*|$)",
@@ -319,7 +337,21 @@ def _extract_note_text(message: str) -> str | None:
     if match:
         return match.group(1).strip()
     match = re.search(r"(?:add note:|add a note:)\s*(.+)$", message, flags=re.IGNORECASE)
-    return match.group(1).strip() if match else None
+    if match:
+        return match.group(1).strip()
+
+    memory_patterns = (
+        r"(?:add (?:this )?in memory|put (?:this )?in memory|store (?:this|that)?\s*in memory|save (?:this|that)?\s*in memory)\s*:?\s*(.+)$",
+        r"(?:remember this about|remember that)\s+(.+)$",
+        r"(?:add (?:this )?to (?:memory|intelligence)|save (?:this )?to (?:memory|intelligence))\s*:?\s*(.+)$",
+    )
+    for pattern in memory_patterns:
+        match = re.search(pattern, message, flags=re.IGNORECASE)
+        if match:
+            note = next((group.strip() for group in match.groups() if group and group.strip()), None)
+            if note:
+                return note
+    return None
 
 
 def _extract_owner_name(message: str) -> str | None:

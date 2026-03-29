@@ -61,17 +61,76 @@ def test_assistant_creates_lead_from_chat_message():
         assert payload["actions"]
         action = payload["actions"][0]
         assert action["tool_name"] == "createLead"
-        assert action["status"] == "completed"
-        assert action["route"].startswith("/leads/")
-        assert action["result_payload"]["lead"]["name"] == "John Carpenter"
-        assert action["result_payload"]["lead"]["email"] == email
-        assert action["result_payload"]["lead"]["phone"] == extract_lead_payload(f"lead phone {phone}").phone
+        assert action["status"] == "pending_confirmation"
+        assert action["result_payload"]["execution"]["risk"] == "medium"
 
-        lead_response = client.get(f"/api{action['route']}", headers=_auth_headers(token))
+        confirm_response = client.post(
+            f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm",
+            headers=_auth_headers(token),
+        )
+        assert confirm_response.status_code == 200
+        confirmed_action = confirm_response.json()
+        assert confirmed_action["status"] == "completed"
+        assert confirmed_action["result_payload"]["lead"]["name"] == "John Carpenter"
+        assert confirmed_action["result_payload"]["lead"]["email"] == email
+        assert confirmed_action["result_payload"]["lead"]["phone"] == extract_lead_payload(f"lead phone {phone}").phone
+
+        lead_response = client.get(f"/api{confirmed_action['route']}", headers=_auth_headers(token))
         assert lead_response.status_code == 200
         lead = lead_response.json()
         assert lead["name"] == "John Carpenter"
         assert lead["email"] == email
+
+
+def test_assistant_prioritizes_lead_creation_when_message_also_mentions_memory():
+    with TestClient(app) as client:
+        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        email = f"rzwan.{uuid4().hex[:8]}@example.com"
+        phone = _random_phone()
+
+        session_response = client.post(
+            "/api/assistant/sessions",
+            headers=_auth_headers(token),
+            json={"title": "Lead creation with memory", "route": "/command-center"},
+        )
+        assert session_response.status_code == 200
+        session_id = session_response.json()["id"]
+
+        message_response = client.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": (
+                    f"add lead Rzwan Aziz phone {phone} email {email} "
+                    "add in memory had a bald head from the open house budget is 1.6 million"
+                ),
+                "context": {"route": "/command-center"},
+            },
+        )
+
+        assert message_response.status_code == 200
+        payload = message_response.json()
+        assert payload["actions"]
+        action = payload["actions"][0]
+        assert action["tool_name"] == "createLead"
+        assert action["status"] == "pending_confirmation"
+
+        confirm_response = client.post(
+            f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm",
+            headers=_auth_headers(token),
+        )
+        assert confirm_response.status_code == 200
+        confirmed_action = confirm_response.json()
+        assert confirmed_action["status"] == "completed"
+
+        lead_response = client.get(f"/api{confirmed_action['route']}", headers=_auth_headers(token))
+        assert lead_response.status_code == 200
+        lead = lead_response.json()
+        assert lead["name"] == "Rzwan Aziz"
+        assert lead["email"] == email
+        assert lead["budget"] == 1600000
+        assert any("bald head" in note["content"].lower() for note in (lead.get("crm_notes") or []))
 
 
 def test_assistant_handles_duplicate_email_by_opening_existing_lead():
