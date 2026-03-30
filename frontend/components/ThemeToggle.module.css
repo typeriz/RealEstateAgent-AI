@@ -1,73 +1,94 @@
 .toggle {
   width: auto;
-  min-width: 110px;
-  min-height: 46px;
-  padding: 0 14px;
-  border-radius: 16px;
+  min-height: 52px;
+  padding: 6px;
+  border-radius: 18px;
   border: 1px solid var(--nav-border);
-  background: var(--nav-button-bg);
+  background: color-mix(in srgb, var(--nav-button-bg) 55%, var(--surface-1));
+  color: var(--nav-text);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  box-shadow: var(--shadow-card);
+}
+
+.modeButton {
+  min-height: 38px;
+  min-width: 74px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
   color: var(--nav-text);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   cursor: pointer;
-  transition: transform 120ms ease, background 140ms ease, border-color 140ms ease, color 140ms ease;
+  transition: transform 120ms ease, background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
-.toggle:hover {
-  transform: translateX(1px);
+.modeButton:hover {
   background: var(--nav-button-hover-bg);
   border-color: var(--nav-button-hover-border);
+  color: var(--nav-text-strong);
 }
 
-.track {
-  width: 34px;
-  height: 20px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.12);
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
+.modeButtonActive {
+  color: var(--nav-text-strong);
+  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+  border-color: color-mix(in srgb, var(--accent-solid) 20%, var(--border-1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
-.thumb {
-  width: 16px;
-  height: 16px;
+.modeButton_dark {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(17, 24, 39, 0.86));
+}
+
+.modeButton_chrome {
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.16), rgba(9, 11, 16, 0.96));
+  border-color: color-mix(in srgb, var(--accent-solid) 34%, var(--border-1));
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.modeButton_light {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.14), rgba(255, 248, 236, 0.96));
+}
+
+.modeDot {
+  width: 9px;
+  height: 9px;
   border-radius: 999px;
+  background: currentColor;
+  opacity: 0.72;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.modeButton_chrome .modeDot {
   background: linear-gradient(135deg, #f59e0b, #f97316);
-  transform: translateX(0);
-  transition: transform 180ms cubic-bezier(0.4, 0, 0.2, 1), background 180ms ease;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 2px;
-  color: #fff;
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.45);
 }
 
-.thumbLight {
-  transform: translateX(14px);
-  background: linear-gradient(135deg, #6366f1, #3b82f6);
-}
-
-.icon {
-  width: 100%;
-  height: 100%;
-  stroke-width: 2.5;
-}
-
-.label {
+.modeLabel {
   font-size: 0.72rem;
   font-weight: 800;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   user-select: none;
-  opacity: 0.8;
 }
 
 @media (max-width: 900px) {
   .toggle {
-    min-width: 90px;
+    min-height: 46px;
+    padding: 4px;
+  }
+
+  .modeButton {
+    min-width: 64px;
+    padding: 0 10px;
+  }
+
+  .modeLabel {
+    font-size: 0.68rem;
   }
 }

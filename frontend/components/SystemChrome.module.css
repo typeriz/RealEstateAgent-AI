@@ -31,6 +31,24 @@
   justify-content: center;
 }
 
+.pillChrome {
+  border-color: color-mix(in srgb, var(--accent-solid) 34%, var(--border-1));
+  background:
+    linear-gradient(135deg, rgba(255, 249, 236, 0.95), rgba(242, 228, 204, 0.82)),
+    color-mix(in srgb, var(--surface-1) 90%, transparent);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 18px 40px rgba(0, 0, 0, 0.28),
+    0 0 0 1px rgba(249, 115, 22, 0.08);
+}
+
+.logoMark {
+  height: 46px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
 .chromeSpacer,
 .statusBar {
   flex: 1;
@@ -112,8 +130,8 @@
 }
 
 .statusTone_info {
-  background: color-mix(in srgb, #3ea7ff 12%, var(--surface-2));
-  border-color: color-mix(in srgb, #3ea7ff 32%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-info) 12%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent-info) 32%, var(--border-1));
 }
 
 .clockControls {

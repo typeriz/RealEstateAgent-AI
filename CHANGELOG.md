@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file.
 
+## beta 0.53 - 2026-03-29
+
+### Added
+- Premium `Black Chrome` theme mode with a dedicated Chrome-only Ziza logo treatment.
+- Universal live status bar across the main app so users can see overdue tasks, hot leads, upcoming events, and deal-risk alerts from any primary screen.
+- Theme toggle regression coverage for the new three-mode theme system (`Dark`, `Chrome`, `Light`).
+
+### Changed
+- Replaced the old Command Center right-side `System Brief` rail with a cleaner top status-bar model that is easier to scan and routes directly to the relevant operational page.
+- Made `Black Chrome` the premium dark variant with warmer graphite, copper, and bronze surfaces instead of the legacy blue-heavy dark styling.
+- Updated the shared top chrome branding so Chrome mode uses a warmer plaque-style logo presentation while other themes keep the standard logo treatment.
+- Smoothed alignment across the global shell and main app pages so cards and widgets sit on a more consistent top baseline.
+- Softened light mode surfaces so bright white panels are easier on the eyes.
+
+### Fixed
+- Removed leftover hardcoded blue accents from Chrome-mode status treatments and top-frame glow behavior.
+- Fixed theme-state defaults so fresh sessions initialize into the intended Chrome experience instead of falling back to the older dark presentation.
+
 ## beta 0.50 - 2026-03-29
 
 ### Added

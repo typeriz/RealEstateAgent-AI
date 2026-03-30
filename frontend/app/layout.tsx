@@ -17,7 +17,7 @@ export const metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" data-theme="dark" suppressHydrationWarning>
+    <html lang="en" data-theme="chrome" suppressHydrationWarning>
       <body className={styles.body} style={{ fontFamily: manrope.style.fontFamily }}>
         <ThemeProvider>
           <AuthProvider>

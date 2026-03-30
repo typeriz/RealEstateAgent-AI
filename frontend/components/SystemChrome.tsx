@@ -7,6 +7,7 @@ import UserProfile from './system/UserProfile';
 import CommandPalette from './system/CommandPalette';
 import QuickMenu from './system/QuickMenu';
 import ThemeToggle from './ThemeToggle';
+import { useThemeMode } from './ThemeProvider';
 import {
   createRouteItems,
   systemRoutes,
@@ -24,6 +25,7 @@ import { dispatchAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { useDailyBrief, type DailyBrief, type IntelligenceItem } from '@/hooks/useDailyBrief';
 import styles from './SystemChrome.module.css';
 import logo from '../public/logo.png';
+import logoChrome from '../public/logo-chrome.png';
 
 function formatDateParts(value: Date) {
   return {
@@ -78,6 +80,7 @@ function statusMetricItems(brief: DailyBrief | null) {
 export default function SystemChrome() {
   const pathname = usePathname();
   const router = useRouter();
+  const { theme } = useThemeMode();
   const closeLockRef = useRef(0);
   const [now, setNow] = useState<Date | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -196,6 +199,7 @@ export default function SystemChrome() {
   const currentPinned = useMemo(() => (currentRoute ? pinnedRecords.some((item) => item.route === currentRoute.route) : false), [currentRoute, pinnedRecords]);
   const primaryPriority = brief?.priority_items?.[0] ?? null;
   const metricItems = useMemo(() => statusMetricItems(brief), [brief]);
+  const chromeLogo = theme === 'chrome' ? logoChrome : logo;
   const primaryStatus = useMemo(() => {
     if (briefLoading) {
       return { label: 'Checking live status...', route: '/tasks', tone: 'neutral' as const };
@@ -338,8 +342,8 @@ export default function SystemChrome() {
 
   return (
     <div className={styles.chrome}>
-      <div className={styles.pill}>
-        <img src={logo.src} alt="Ziza AI" style={{ height: '46px', width: 'auto', objectFit: 'contain', display: 'block' }} />
+      <div className={`${styles.pill} ${theme === 'chrome' ? styles.pillChrome : ''}`}>
+        <img src={chromeLogo.src} alt="Ziza AI" className={styles.logoMark} />
       </div>
 
       {primaryStatus ? (

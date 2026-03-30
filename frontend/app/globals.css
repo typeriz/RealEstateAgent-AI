@@ -6,7 +6,85 @@
 
 @import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400..900;1,14..32,400..900&display=swap');
 
+[data-theme='chrome'] {
+  --frame-glow-left: rgba(249, 115, 22, 0.13);
+  --frame-glow-right: rgba(214, 161, 92, 0.09);
+  --bg-base:
+    radial-gradient(circle at 16% 0%, rgba(249, 115, 22, 0.10), transparent 28%),
+    radial-gradient(circle at 88% 12%, rgba(214, 161, 92, 0.09), transparent 24%),
+    linear-gradient(165deg, #030406 0%, #06080d 40%, #020304 100%);
+
+  --surface-1:        #07090d;
+  --surface-2:        #0d1117;
+  --surface-3:        #141923;
+  --surface-panel:    rgba(7, 9, 13, 0.94);
+  --surface-card:     #090c12;
+  --surface-elevated: #121821;
+
+  --border-1:      rgba(255, 255, 255, 0.10);
+  --border-soft:   rgba(255, 255, 255, 0.05);
+  --border-accent: rgba(249, 115, 22, 0.30);
+
+  --text-1: #f5f0e8;
+  --text-2: rgba(245, 240, 232, 0.72);
+  --text-3: rgba(245, 240, 232, 0.42);
+  --text-primary:   var(--text-1);
+  --text-secondary: var(--text-2);
+  --text-muted:     var(--text-3);
+
+  --accent-gradient: linear-gradient(135deg, #f59e0b 0%, #f97316 58%, #fb923c 100%);
+  --accent-solid:    #f97316;
+  --accent-muted:    rgba(249, 115, 22, 0.14);
+  --accent-dot:      #f59e0b;
+
+  --accent-info:    #d6a15c;
+  --accent-warning: #f59e0b;
+  --accent-success: #22c55e;
+  --accent-danger:  #ef4444;
+
+  --radius-sm:    10px;
+  --radius-md:    16px;
+  --radius-lg:    22px;
+  --radius-xl:    28px;
+  --radius-panel: 28px;
+  --radius-card:  22px;
+
+  --shadow-soft:    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  --shadow-medium:  0 12px 34px rgba(0, 0, 0, 0.48);
+  --shadow-panel:   0 40px 120px rgba(0, 0, 0, 0.64);
+  --shadow-card:    inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 12px 28px rgba(0, 0, 0, 0.34);
+  --shadow-premium: 0 50px 140px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+
+  --surface: var(--surface-1);
+  --border:  var(--border-1);
+
+  --nav-rail-bg:              linear-gradient(180deg, rgba(2, 3, 5, 0.98), rgba(7, 10, 15, 0.98));
+  --nav-border:               rgba(255, 255, 255, 0.07);
+  --nav-shadow:               0 30px 80px rgba(0, 0, 0, 0.62);
+  --nav-brand-bg:             linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.01));
+  --nav-button-bg:            rgba(255, 255, 255, 0.01);
+  --nav-button-hover-bg:      rgba(249, 115, 22, 0.09);
+  --nav-button-hover-border:  rgba(249, 115, 22, 0.18);
+  --nav-button-active-bg:     linear-gradient(180deg, rgba(249, 115, 22, 0.18), rgba(249, 115, 22, 0.05));
+  --nav-button-active-border: rgba(249, 115, 22, 0.30);
+  --nav-text:                 rgba(245, 240, 232, 0.74);
+  --nav-text-strong:          #fff;
+  --nav-flyout-bg:            rgba(6, 8, 11, 0.96);
+  --nav-flyout-text:          rgba(245, 240, 232, 0.6);
+
+  --button-secondary-bg:     rgba(255, 255, 255, 0.04);
+  --button-secondary-border: rgba(255, 255, 255, 0.09);
+  --button-secondary-text:   #fff;
+  --field-bg:                rgba(255, 255, 255, 0.03);
+  --field-border:            rgba(255, 255, 255, 0.08);
+  --field-text:              #fff;
+  --card-soft-bg:            rgba(255, 255, 255, 0.03);
+  --card-soft-border:        rgba(255, 255, 255, 0.06);
+}
+
 [data-theme='dark'] {
+  --frame-glow-left: rgba(245, 158, 11, 0.12);
+  --frame-glow-right: rgba(59, 130, 246, 0.08);
   /* ── Page background ── */
   --bg-base:
     radial-gradient(circle at top left,  rgba(249, 115, 22, 0.07), transparent 28%),
@@ -92,6 +170,8 @@
 }
 
 [data-theme='light'] {
+  --frame-glow-left: rgba(59, 130, 246, 0.10);
+  --frame-glow-right: rgba(11, 115, 185, 0.08);
   /* ── Page background — 20% darker slate-blue for better widget pop ── */
   --bg-base:
     radial-gradient(circle at 20% 0%,  rgba(59, 130, 246, 0.10), transparent 40%),

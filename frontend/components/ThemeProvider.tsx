@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
-type ThemeMode = 'dark' | 'light';
+export type ThemeMode = 'dark' | 'chrome' | 'light';
 
 type ThemeContextValue = {
   theme: ThemeMode;
@@ -13,28 +13,28 @@ type ThemeContextValue = {
 const STORAGE_KEY = 'realestateagent-theme';
 
 const ThemeContext = createContext<ThemeContextValue>({
-  theme: 'dark',
+  theme: 'chrome',
   setTheme: () => undefined,
   toggleTheme: () => undefined,
 });
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<ThemeMode>('dark');
+  const [theme, setThemeState] = useState<ThemeMode>('chrome');
 
   useEffect(() => {
     const stored = window.localStorage.getItem(STORAGE_KEY);
     const initialTheme: ThemeMode =
-      stored === 'light' || stored === 'dark'
+      stored === 'light' || stored === 'dark' || stored === 'chrome'
         ? stored
         : window.matchMedia('(prefers-color-scheme: light)').matches
           ? 'light'
-          : 'dark';
+          : 'chrome';
     setThemeState(initialTheme);
   }, []);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
-    document.documentElement.style.colorScheme = theme;
+    document.documentElement.style.colorScheme = theme === 'light' ? 'light' : 'dark';
     window.localStorage.setItem(STORAGE_KEY, theme);
   }, [theme]);
 
@@ -42,7 +42,11 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     () => ({
       theme,
       setTheme: setThemeState,
-      toggleTheme: () => setThemeState((current) => (current === 'dark' ? 'light' : 'dark')),
+      toggleTheme: () => setThemeState((current) => {
+        if (current === 'chrome') return 'dark';
+        if (current === 'dark') return 'light';
+        return 'chrome';
+      }),
     }),
     [theme],
   );

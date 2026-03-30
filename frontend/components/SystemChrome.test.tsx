@@ -12,11 +12,20 @@ jest.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
 }));
 
+jest.mock('./ThemeProvider', () => ({
+  useThemeMode: () => ({
+    theme: 'chrome',
+    setTheme: jest.fn(),
+    toggleTheme: jest.fn(),
+  }),
+}));
+
 jest.mock('./ThemeToggle', () => () => <div>Theme Toggle</div>);
 jest.mock('./system/UserProfile', () => () => <div>User Profile</div>);
 jest.mock('./system/CommandPalette', () => () => null);
 jest.mock('./system/QuickMenu', () => () => null);
 jest.mock('../public/logo.png', () => ({ src: '/logo.png' }));
+jest.mock('../public/logo-chrome.png', () => ({ src: '/logo-chrome.png' }));
 
 jest.mock('./system/systemRoutes', () => ({
   createRouteItems: [],
