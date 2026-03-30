@@ -28,6 +28,7 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 const TOKEN_KEY = 'reauth-token';
 const PUBLIC_PATHS = new Set(['/login']);
+const SESSION_BOOTSTRAP_TIMEOUT_MS = 8000;
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -41,13 +42,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
-    fetchJson<{ authenticated: boolean; user: AuthUser | null }>('/auth/me')
-      .then((payload) => setUser(payload.user))
-      .catch(() => {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), SESSION_BOOTSTRAP_TIMEOUT_MS);
+    let active = true;
+    fetchJson<{ authenticated: boolean; user: AuthUser | null }>('/auth/me', { signal: controller.signal })
+      .then((payload) => {
+        if (!active) return;
+        if (payload.authenticated && payload.user) {
+          setUser(payload.user);
+          return;
+        }
         window.localStorage.removeItem(TOKEN_KEY);
         setUser(null);
       })
-      .finally(() => setLoading(false));
+      .catch(() => {
+        if (!active) return;
+        window.localStorage.removeItem(TOKEN_KEY);
+        setUser(null);
+      })
+      .finally(() => {
+        window.clearTimeout(timeoutId);
+        if (!active) return;
+        setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
   }, []);
 
   useEffect(() => {

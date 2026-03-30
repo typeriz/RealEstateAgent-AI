@@ -1,0 +1,68 @@
+import '@testing-library/jest-dom';
+import { act, render, screen, waitFor } from '@testing-library/react';
+
+import AuthShell from './AuthShell';
+import { AuthProvider } from './AuthProvider';
+
+const replaceMock = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  usePathname: () => '/dashboard',
+  useRouter: () => ({
+    replace: replaceMock,
+  }),
+}));
+
+jest.mock('@/app/layout.module.css', () => ({ frame: 'frame' }));
+jest.mock('../Navigation', () => () => <nav>Navigation</nav>);
+jest.mock('../assistant/AssistantShell', () => () => <div>AssistantShell</div>);
+jest.mock('../SystemChrome', () => () => <div>SystemChrome</div>);
+jest.mock('../system/WorkflowOverlay', () => () => <div>WorkflowOverlay</div>);
+
+describe('AuthShell', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    replaceMock.mockReset();
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('recovers from a hanging auth bootstrap instead of getting stuck on loading session', async () => {
+    window.localStorage.setItem('reauth-token', 'stale-token');
+    const fetchMock = jest.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        reject(new DOMException('Aborted', 'AbortError'));
+      });
+    }));
+    Object.defineProperty(global, 'fetch', {
+      writable: true,
+      value: fetchMock,
+    });
+
+    render(
+      <AuthProvider>
+        <AuthShell>
+          <div>App</div>
+        </AuthShell>
+      </AuthProvider>,
+    );
+
+    expect(screen.getByText('Loading session...')).toBeInTheDocument();
+
+    await act(async () => {
+      jest.advanceTimersByTime(8000);
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText('Redirecting to login...')).toBeInTheDocument();
+    });
+
+    expect(window.localStorage.getItem('reauth-token')).toBeNull();
+    expect(replaceMock).toHaveBeenCalledWith('/login');
+  });
+});

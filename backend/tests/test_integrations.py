@@ -59,6 +59,19 @@ def test_mail_integrations_reports_connected_provider():
         db.commit()
 
 
+def test_mail_integrations_treats_mock_oauth_as_unconfigured(monkeypatch):
+    monkeypatch.setattr(settings, "google_oauth_client_id", "mock")
+    monkeypatch.setattr(settings, "google_oauth_client_secret", None)
+    monkeypatch.setattr(settings, "google_oauth_redirect_uri", "mock")
+    assert mail_integrations.provider_configured("gmail") is False
+
+    try:
+        mail_integrations.build_authorize_url("gmail", user_id=123)
+        raise AssertionError("Expected Gmail OAuth config check to fail for mock credentials")
+    except Exception as exc:
+        assert getattr(exc, "status_code", None) == 409
+
+
 def test_mail_callback_redirects_after_token_exchange(monkeypatch):
     state = mail_integrations.sign_state({"provider": "gmail", "target": "http://127.0.0.1:3000/mail"})
 
@@ -111,6 +124,31 @@ def test_mail_draft_save_and_send(monkeypatch):
     payload = send_response.json()
     assert payload["provider"] == "gmail"
     assert payload["draft"]["status"] == "sent"
+
+
+def test_mail_draft_attachment_upload_links_manual_file():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
+    saved_response = client.post(
+        "/api/integrations/mail/drafts",
+        headers=headers,
+        json={"to_email": "client@example.com", "subject": "Attached contract", "body": "Please see attached."},
+    )
+    assert saved_response.status_code == 200
+    draft_id = saved_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/integrations/mail/drafts/{draft_id}/attachments",
+        headers=headers,
+        files={"file": ("contract.pdf", b"sample-pdf", "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    payload = upload_response.json()
+    assert payload["id"] == draft_id
+    assert len(payload["download_attachments"]) == 1
+    assert payload["download_attachments"][0]["filename"] == "contract.pdf"
+    assert payload["download_attachments"][0]["source_label"] == "mail_upload"
 
 
 def test_calendar_event_create(monkeypatch):

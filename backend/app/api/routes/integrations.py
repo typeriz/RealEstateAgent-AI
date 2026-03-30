@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
@@ -31,6 +31,7 @@ from app.schemas.integrations import (
 )
 from app.services.finance_workspace import create_proposal_sheet, link_proposal_sheet_to_draft
 from app.services.downloads import attach_download_to_draft
+from app.services.downloads import create_managed_download
 from app.services.mail_integrations import (
     build_authorize_url,
     create_calendar_event,
@@ -154,6 +155,45 @@ def upsert_mail_draft(request: MailDraftRequest, db: Session = Depends(get_db), 
         related_entity_id=request.related_entity_id,
     )
     return MailDraftResponse(**payload)
+
+
+@router.post("/mail/drafts/{draft_id}/attachments", response_model=MailDraftResponse)
+async def upload_mail_draft_attachment(
+    draft_id: str,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    draft = get_email_draft(db, draft_id, user_id=current_user.id)
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Draft not found")
+
+    file_name = (file.filename or "attachment").strip() or "attachment"
+    content = await file.read()
+    if not content:
+        raise HTTPException(status_code=400, detail="Attachment file is empty")
+
+    download = create_managed_download(
+        db,
+        filename=file_name,
+        original_filename=file.filename,
+        content=content,
+        mime_type=file.content_type or "application/octet-stream",
+        source_label="mail_upload",
+        created_by="manual_upload",
+        category=None,
+        team_id=current_user.team_id,
+        user_id=current_user.id,
+        assistant_accessible=True,
+    )
+    linked_draft, _ = attach_download_to_draft(
+        db,
+        draft_id=draft_id,
+        download_id=download.id,
+        team_id=current_user.team_id,
+        user_id=current_user.id,
+    )
+    return MailDraftResponse(**serialize_email_draft(linked_draft))
 
 
 @router.post("/mail/drafts/{draft_id}/send", response_model=MailSendResponse)

@@ -69,6 +69,8 @@ def provider_credentials(provider: ProviderName) -> tuple[str | None, str | None
 
 def provider_configured(provider: ProviderName) -> bool:
     client_id, _, redirect_uri = provider_credentials(provider)
+    if client_id == "mock" or redirect_uri == "mock":
+        return False
     return bool(client_id and redirect_uri)
 
 
@@ -97,14 +99,10 @@ def verify_state(token: str) -> dict[str, str]:
 def build_authorize_url(provider: ProviderName, user_id: int) -> str:
     config = MAIL_PROVIDER_CONFIG[provider]
     client_id, _, redirect_uri = provider_credentials(provider)
-    if not client_id or not redirect_uri:
+    if not provider_configured(provider) or not client_id or not redirect_uri:
         raise HTTPException(status_code=409, detail=f"{provider} OAuth is not configured")
 
     state = sign_state({"provider": provider, "user_id": str(user_id), "target": f"{settings.frontend_base_url}/mail"})
-    
-    # Testing bypass: If fake credentials are used, skip asking the real provider
-    if client_id == "mock":
-        return f"{settings.backend_base_url}/api/integrations/mail/{provider}/callback?code=mock&state={state}"
 
     params = {
         "client_id": client_id,
@@ -132,11 +130,8 @@ def _serialize_expiry(value: Any) -> datetime | None:
 def exchange_code_for_token(provider: ProviderName, code: str) -> dict[str, Any]:
     config = MAIL_PROVIDER_CONFIG[provider]
     client_id, client_secret, redirect_uri = provider_credentials(provider)
-    if not client_id or not redirect_uri:
+    if not provider_configured(provider) or not client_id or not redirect_uri:
         raise HTTPException(status_code=409, detail=f"{provider} OAuth is not configured")
-
-    if code == "mock":
-        return {"access_token": "mock-token", "refresh_token": "mock-refresh", "expires_in": 3600}
 
     payload = {
         "client_id": client_id,
@@ -241,12 +236,6 @@ def _provider_request(
 
 
 def _get_provider_identity(provider: ProviderName, access_token: str) -> dict[str, str | None]:
-    if access_token == "mock-token":
-        return {
-            "provider_account_id": "mock-id-123",
-            "account_email": "riz@northstarrealty.ai" if provider == "gmail" else "agent@outlook.com",
-        }
-
     config = MAIL_PROVIDER_CONFIG[provider]
     response = httpx.get(
         str(config["userinfo_url"]),

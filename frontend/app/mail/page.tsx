@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
-import { downloadBlobFile, fetchJson, openBlobFile, sendJson } from '@/lib/api';
+import { downloadBlobFile, fetchJson, openBlobFile, sendFormData, sendJson } from '@/lib/api';
 import type { DashboardStats } from '@/types/dashboard';
 
 import styles from './page.module.css';
@@ -30,12 +30,26 @@ type MailIntegrationSummary = {
 type MailMessage = {
   id: string;
   from: string;
+  senderName: string;
+  senderEmail?: string | null;
   subject: string;
   preview: string;
   receivedAt: string;
+  receivedLabel: string;
   folder: 'priority' | 'pipeline' | 'followups';
   webLink?: string | null;
 };
+
+function summarizeScopes(scopes: string[]): string {
+  const labels: string[] = [];
+  if (scopes.some((scope) => scope.includes('gmail'))) labels.push('mail');
+  if (scopes.some((scope) => scope.includes('calendar'))) labels.push('calendar');
+  if (scopes.some((scope) => scope.includes('Mail.'))) labels.push('mail');
+  if (scopes.some((scope) => scope.includes('Calendars.'))) labels.push('calendar');
+  if (scopes.some((scope) => scope === 'openid' || scope === 'email' || scope === 'profile')) labels.push('identity');
+  const deduped = [...new Set(labels)];
+  return deduped.length ? `${deduped.join(' + ')} permissions` : `${scopes.length} scopes`;
+}
 
 type ExternalMailMessage = {
   id?: string | null;
@@ -100,6 +114,73 @@ const EMPTY_COMPOSER = {
   tone: 'professional and warm',
 };
 
+function decodeHtmlEntities(value: string): string {
+  if (!value) return '';
+  if (typeof document === 'undefined') {
+    return value
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&#39;/g, "'")
+      .replace(/&quot;/g, '"')
+      .replace(/&amp;/g, '&');
+  }
+  const textarea = document.createElement('textarea');
+  textarea.innerHTML = value;
+  return textarea.value;
+}
+
+function normalizeMailText(value: string | null | undefined): string {
+  return decodeHtmlEntities(value || '')
+    .replace(/\u00a0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripQuotedReply(value: string): string {
+  return value
+    .replace(/\s*On .+? wrote:\s*.*/i, '')
+    .replace(/\s*From:\s*.*/i, '')
+    .trim();
+}
+
+function parseSender(value: string | null | undefined): { senderName: string; senderEmail?: string | null; from: string } {
+  const normalized = normalizeMailText(value);
+  const match = normalized.match(/^(?:"?([^"<]+?)"?\s*)?<([^>]+)>$/);
+  if (match) {
+    const senderName = (match[1] || match[2] || 'Unknown sender').trim();
+    const senderEmail = match[2].trim();
+    return {
+      senderName,
+      senderEmail,
+      from: `${senderName} <${senderEmail}>`,
+    };
+  }
+  return {
+    senderName: normalized || 'Unknown sender',
+    senderEmail: normalized.includes('@') ? normalized : null,
+    from: normalized || 'Unknown sender',
+  };
+}
+
+function formatMailTimestamp(value: string | null | undefined, mode: 'compact' | 'full'): string {
+  if (!value) return '';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return value;
+  }
+  if (mode === 'compact') {
+    return parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  }
+  return parsed.toLocaleString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 function openAssistantContext(prompt: string, context?: Record<string, unknown>) {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('assistant:set-context', { detail: { open: true, prompt, context: context || { route: '/mail' } } }));
@@ -113,9 +194,10 @@ export default function MailPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [composer, setComposer] = useState(EMPTY_COMPOSER);
   const [composerOpen, setComposerOpen] = useState(false);
-  const [busy, setBusy] = useState<'save' | 'send' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'send' | 'attach' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
+  const attachmentInputRef = useRef<HTMLInputElement | null>(null);
 
   async function loadMailData() {
     const [integrationData, dashboardData, externalMailData, draftData] = await Promise.all([
@@ -163,11 +245,21 @@ export default function MailPage() {
   const messages = useMemo<MailMessage[]>(() => {
     if (externalMail?.messages?.length) {
       return externalMail.messages.map((message, index) => ({
-        id: message.id || `external-${index}`,
-        from: message.from_ || externalMail.account_email || 'Connected inbox',
-        subject: message.subject || 'No subject',
-        preview: message.preview || 'No preview available.',
-        receivedAt: message.received_at || new Date().toISOString(),
+        ...(() => {
+          const sender = parseSender(message.from_ || externalMail.account_email || 'Connected inbox');
+          const cleanedPreview = stripQuotedReply(normalizeMailText(message.preview || 'No preview available.')) || 'No preview available.';
+          const receivedAt = message.received_at || new Date().toISOString();
+          return {
+            id: message.id || `external-${index}`,
+            from: sender.from,
+            senderName: sender.senderName,
+            senderEmail: sender.senderEmail,
+            subject: normalizeMailText(message.subject || 'No subject'),
+            preview: cleanedPreview,
+            receivedAt,
+            receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
+          };
+        })(),
         folder: 'priority',
         webLink: message.web_link,
       }));
@@ -175,32 +267,50 @@ export default function MailPage() {
 
     if (!stats) return [];
 
-    const priority = stats.recommendations.slice(0, 3).map((item) => ({
-      id: `rec-${item.id}`,
-      from: 'Command Center',
-      subject: item.title,
-      preview: item.reason,
-      receivedAt: item.acknowledged_at || new Date().toISOString(),
-      folder: 'priority' as const,
-    }));
+    const priority = stats.recommendations.slice(0, 3).map((item) => {
+      const receivedAt = item.acknowledged_at || new Date().toISOString();
+      return {
+        id: `rec-${item.id}`,
+        from: 'Command Center',
+        senderName: 'Command Center',
+        senderEmail: null,
+        subject: normalizeMailText(item.title),
+        preview: stripQuotedReply(normalizeMailText(item.reason)),
+        receivedAt,
+        receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
+        folder: 'priority' as const,
+      };
+    });
 
-    const followups = stats.hot_leads.slice(0, 3).map((lead) => ({
-      id: `lead-${lead.id}`,
-      from: lead.name,
-      subject: lead.next_best_action || `Follow up with ${lead.name}`,
-      preview: lead.property_address || lead.notes || 'Lead conversation ready for reply.',
-      receivedAt: lead.last_contacted_at || lead.created_at,
-      folder: 'followups' as const,
-    }));
+    const followups = stats.hot_leads.slice(0, 3).map((lead) => {
+      const receivedAt = lead.last_contacted_at || lead.created_at;
+      return {
+        id: `lead-${lead.id}`,
+        from: lead.name,
+        senderName: lead.name,
+        senderEmail: null,
+        subject: normalizeMailText(lead.next_best_action || `Follow up with ${lead.name}`),
+        preview: stripQuotedReply(normalizeMailText(lead.property_address || lead.notes || 'Lead conversation ready for reply.')),
+        receivedAt,
+        receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
+        folder: 'followups' as const,
+      };
+    });
 
-    const pipeline = stats.at_risk_deals.slice(0, 3).map((deal) => ({
-      id: `deal-${deal.id}`,
-      from: deal.client_name || deal.title,
-      subject: deal.next_action || 'Pipeline recovery required',
-      preview: `${deal.confidence_label || 'Watch this deal closely'} | ${deal.days_in_stage} days in stage`,
-      receivedAt: deal.updated_at || deal.created_at,
-      folder: 'pipeline' as const,
-    }));
+    const pipeline = stats.at_risk_deals.slice(0, 3).map((deal) => {
+      const receivedAt = deal.updated_at || deal.created_at;
+      return {
+        id: `deal-${deal.id}`,
+        from: deal.client_name || deal.title,
+        senderName: deal.client_name || deal.title,
+        senderEmail: null,
+        subject: normalizeMailText(deal.next_action || 'Pipeline recovery required'),
+        preview: stripQuotedReply(normalizeMailText(`${deal.confidence_label || 'Watch this deal closely'} | ${deal.days_in_stage} days in stage`)),
+        receivedAt,
+        receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
+        folder: 'pipeline' as const,
+      };
+    });
 
     return [...priority, ...followups, ...pipeline].sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
   }, [externalMail, stats]);
@@ -263,6 +373,25 @@ export default function MailPage() {
     }
   }
 
+  async function ensureComposerDraft() {
+    if (composer.draft_id) return composer.draft_id;
+    const saved = await sendJson<MailDraft>('/integrations/mail/drafts', {
+      draft_id: undefined,
+      to_email: composer.to_email || null,
+      subject: composer.subject.trim() || 'Attachment draft',
+      body: composer.body.trim() || 'Please see attached.',
+      tone: composer.tone,
+    });
+    setComposer((current) => ({
+      ...current,
+      draft_id: saved.id,
+      subject: current.subject || saved.subject,
+      body: current.body || saved.body,
+    }));
+    await loadMailData();
+    return saved.id;
+  }
+
   async function sendDraft() {
     setBusy('send');
     try {
@@ -272,6 +401,15 @@ export default function MailPage() {
         body: composer.body,
         tone: composer.tone,
       })).id;
+      if (composer.draft_id) {
+        await sendJson<MailDraft>('/integrations/mail/drafts', {
+          draft_id: composer.draft_id,
+          to_email: composer.to_email || null,
+          subject: composer.subject,
+          body: composer.body,
+          tone: composer.tone,
+        });
+      }
       const sent = await sendJson<MailSendResponse>(`/integrations/mail/drafts/${draftId}/send`, {});
       setComposer((current) => ({ ...current, draft_id: sent.draft.id }));
       await loadMailData();
@@ -279,6 +417,33 @@ export default function MailPage() {
     } catch (sendError) {
       notifyError(sendError instanceof Error ? sendError.message : 'Unable to send email.');
     } finally {
+      setBusy(null);
+    }
+  }
+
+  async function handleAttachmentSelection(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files || []);
+    if (!files.length) return;
+    setBusy('attach');
+    try {
+      const draftId = await ensureComposerDraft();
+      let latestDraft: MailDraft | null = null;
+      for (const file of files) {
+        const body = new FormData();
+        body.append('file', file);
+        latestDraft = await sendFormData<MailDraft>(`/integrations/mail/drafts/${draftId}/attachments`, body);
+      }
+      if (latestDraft) {
+        setComposer((current) => ({ ...current, draft_id: latestDraft!.id }));
+      }
+      await loadMailData();
+      notifySuccess(files.length === 1 ? `${files[0].name} attached.` : `${files.length} files attached.`);
+    } catch (attachError) {
+      notifyError(attachError instanceof Error ? attachError.message : 'Unable to attach file.');
+    } finally {
+      if (attachmentInputRef.current) {
+        attachmentInputRef.current.value = '';
+      }
       setBusy(null);
     }
   }
@@ -363,7 +528,7 @@ export default function MailPage() {
                     <span>{provider.connected ? 'Live' : provider.configured ? 'Ready' : 'Not configured'}</span>
                   </div>
                   {provider.account_email ? <div className={styles.accountText}>{provider.account_email}</div> : null}
-                  <div className={styles.scopeText}>{provider.scopes.join(', ')}</div>
+                  <div className={styles.scopeText}>{summarizeScopes(provider.scopes)}</div>
                 </div>
               ))}
               {error ? <div className={styles.empty}>Mail integration warning: {error}</div> : null}
@@ -410,11 +575,14 @@ export default function MailPage() {
             </div>
           </div>
           <div className={styles.messages}>
-            {messages.length ? messages.map((message) => (
+              {messages.length ? messages.map((message) => (
               <button key={message.id} type="button" className={`${styles.messageRow} ${selectedId === message.id ? styles.messageRowActive : ''}`} onClick={() => setSelectedId(message.id)}>
                 <div className={styles.messageHeader}>
-                  <strong>{message.from}</strong>
-                  <span>{new Date(message.receivedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</span>
+                  <div className={styles.senderBlock}>
+                    <strong>{message.senderName}</strong>
+                    {message.senderEmail ? <span className={styles.senderEmail}>{message.senderEmail}</span> : null}
+                  </div>
+                  <span>{message.receivedLabel}</span>
                 </div>
                 <div className={styles.messageSubject}>{message.subject}</div>
                 <div className={styles.messageMeta}>
@@ -430,7 +598,15 @@ export default function MailPage() {
           <div className={styles.panelHeader}>
             <div>
               <h2>{composerOpen ? 'Compose' : selected?.subject || 'Select a thread'}</h2>
-              <span>{composerOpen ? 'Provider-backed draft and send flow' : selected?.from || 'Mail reader'}</span>
+              <span>
+                {composerOpen
+                  ? 'Provider-backed draft and send flow'
+                  : selected
+                    ? selected.senderEmail
+                      ? `${selected.senderName} <${selected.senderEmail}>`
+                      : selected.senderName
+                    : 'Mail reader'}
+              </span>
             </div>
           </div>
 
@@ -441,6 +617,14 @@ export default function MailPage() {
                 <input className={styles.input} value={composer.to_email} onChange={(event) => setComposer((current) => ({ ...current, to_email: event.target.value }))} placeholder="recipient@example.com" />
                 <input className={styles.input} value={composer.subject} onChange={(event) => setComposer((current) => ({ ...current, subject: event.target.value }))} placeholder="Subject" />
                 <textarea className={styles.textarea} value={composer.body} onChange={(event) => setComposer((current) => ({ ...current, body: event.target.value }))} placeholder="Write the email body..." />
+                <input
+                  ref={attachmentInputRef}
+                  type="file"
+                  className={styles.hiddenInput}
+                  onChange={handleAttachmentSelection}
+                  multiple
+                  accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt"
+                />
                 {activeDraft?.proposal_sheets?.length ? (
                   <div className={styles.attachmentPanel}>
                     <div className={styles.composerLabel}>Proposal sheet attachments</div>
@@ -468,7 +652,7 @@ export default function MailPage() {
                 ) : null}
                 {activeDraft?.download_attachments?.length ? (
                   <div className={styles.attachmentPanel}>
-                    <div className={styles.composerLabel}>Downloads attachments</div>
+                    <div className={styles.composerLabel}>Attached files</div>
                     <div className={styles.attachmentList}>
                       {activeDraft.download_attachments.map((attachment) => (
                         <div key={attachment.id} className={styles.attachmentCard}>
@@ -492,6 +676,9 @@ export default function MailPage() {
                   </div>
                 ) : null}
                 <div className={styles.actions}>
+                  <button type="button" className={styles.secondaryButton} onClick={() => attachmentInputRef.current?.click()} disabled={busy !== null}>
+                    {busy === 'attach' ? 'Attaching...' : 'Attach Files'}
+                  </button>
                   <button type="button" className={styles.primaryButton} onClick={sendDraft} disabled={busy !== null || !composer.subject.trim() || !composer.body.trim() || !composer.to_email.trim()}>
                     {busy === 'send' ? 'Sending...' : 'Send Email'}
                   </button>
@@ -504,10 +691,13 @@ export default function MailPage() {
           ) : selected ? (
             <div className={styles.readerBody}>
               <div className={styles.readerMeta}>
-                <span>{selected.from}</span>
-                <strong>{new Date(selected.receivedAt).toLocaleString()}</strong>
+                <div className={styles.senderBlock}>
+                  <strong>{selected.senderName}</strong>
+                  {selected.senderEmail ? <span className={styles.senderEmail}>{selected.senderEmail}</span> : null}
+                </div>
+                <strong>{formatMailTimestamp(selected.receivedAt, 'full')}</strong>
               </div>
-              <p>{selected.preview}</p>
+              <p className={styles.readerCopy}>{selected.preview}</p>
               {selected.webLink ? <a href={selected.webLink} target="_blank" rel="noreferrer" className={styles.openLink}>Open in provider</a> : null}
               <div className={styles.actions}>
                 <button
