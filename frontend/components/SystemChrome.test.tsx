@@ -87,12 +87,12 @@ describe('SystemChrome', () => {
     render(<SystemChrome />);
 
     expect(screen.getByText('3 tasks overdue')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /3 overdue/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /open command center voice input/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/live status red/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /3 overdue/i }));
+    await user.click(screen.getByRole('button', { name: /open command center voice input/i }));
 
-    expect(push).toHaveBeenCalledWith('/tasks');
+    expect(push).toHaveBeenCalledWith('/command-center');
   });
 
   it('shows the same live status bar on non-command-center pages', async () => {
@@ -114,7 +114,7 @@ describe('SystemChrome', () => {
 
     render(<SystemChrome />);
 
-    await user.click(screen.getByRole('button', { name: /open command center/i }));
+    await user.click(screen.getByRole('button', { name: /^open command center$/i }));
 
     expect(push).toHaveBeenCalledWith('/command-center');
   });

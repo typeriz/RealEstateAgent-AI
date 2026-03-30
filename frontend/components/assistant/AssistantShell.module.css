@@ -112,6 +112,31 @@
   border: 1px solid var(--border-1);
   background: var(--surface-2);
   color: var(--text-1);
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
+}
+
+.iconButton:hover,
+.secondaryButton:hover {
+  border-color: color-mix(in srgb, var(--accent-solid) 52%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 12%, var(--surface-2));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent-solid) 18%, transparent),
+    0 12px 24px rgba(0, 0, 0, 0.16);
+  transform: translateY(-1px);
+}
+
+.iconButton:focus-visible,
+.secondaryButton:focus-visible {
+  outline: none;
+  border-color: color-mix(in srgb, var(--accent-solid) 58%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 14%, var(--surface-2));
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent-solid) 20%, transparent),
+    0 12px 24px rgba(0, 0, 0, 0.18);
 }
 
 .settings {

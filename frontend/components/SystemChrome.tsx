@@ -70,7 +70,6 @@ function statusRouteForPriority(priority: IntelligenceItem | null | undefined) {
 function statusMetricItems(brief: DailyBrief | null) {
   if (!brief) return [];
   const items = [
-    { id: 'overdue', label: `${brief.overdue_tasks_count} overdue`, route: '/tasks', tone: brief.overdue_tasks_count > 0 ? 'danger' : 'neutral', active: brief.overdue_tasks_count > 0 },
     { id: 'hot', label: `${brief.hot_leads_count} hot leads`, route: '/leads', tone: brief.hot_leads_count > 0 ? 'warn' : 'neutral', active: brief.hot_leads_count > 0 },
     { id: 'events', label: `${brief.upcoming_events_count} events`, route: '/calendar', tone: brief.upcoming_events_count > 0 ? 'info' : 'neutral', active: brief.upcoming_events_count > 0 },
     { id: 'risk', label: `${brief.deals_at_risk_count} at risk`, route: '/leads', tone: brief.deals_at_risk_count > 0 ? 'danger' : 'neutral', active: brief.deals_at_risk_count > 0 },
@@ -272,6 +271,21 @@ export default function SystemChrome() {
     router.push('/command-center');
   }
 
+  function openCommandCenterMic() {
+    recordRecentAction(
+      { label: 'Command Center Mic', description: 'Open the Command Center voice input', route: 'action://command-center-mic', meta: 'Voice' },
+      'action',
+    );
+    setRecentActions(loadRecentActions());
+    if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem('command-center:voice-autostart', 'true');
+    }
+    router.push('/command-center');
+    window.setTimeout(() => {
+      window.dispatchEvent(new CustomEvent('command-center:start-voice'));
+    }, 140);
+  }
+
   function markClosed() {
     closeLockRef.current = Date.now();
   }
@@ -420,6 +434,20 @@ export default function SystemChrome() {
             <strong>{primaryStatus.label}</strong>
           </button>
           <div className={styles.statusMetrics}>
+            <button
+              type="button"
+              className={`${styles.statusMetric} ${styles.statusMicButton}`}
+              onClick={openCommandCenterMic}
+              aria-label="Open Command Center voice input"
+              title="Open Command Center voice input"
+            >
+              <svg className={styles.statusMicIcon} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M18 11a6 6 0 0 1-12 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M12 17v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M9 21h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
             {metricItems.length > 0 ? metricItems.map((item) => (
               <button
                 key={item.id}
@@ -429,15 +457,7 @@ export default function SystemChrome() {
               >
                 {item.label}
               </button>
-            )) : (
-              <button
-                type="button"
-                className={styles.statusMetric}
-                onClick={() => openStatusRoute('/tasks', 'All clear', 'Open tasks from the live status bar')}
-              >
-                All clear
-              </button>
-            )}
+            )) : null}
           </div>
         </div>
       ) : (

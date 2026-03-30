@@ -49,6 +49,36 @@ export default function ChatComposer({
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<any>(null);
 
+  const consumeVoiceAutostart = () => {
+    if (typeof window === 'undefined') return false;
+    if (window.sessionStorage.getItem('command-center:voice-autostart') !== 'true') {
+      return false;
+    }
+    window.sessionStorage.removeItem('command-center:voice-autostart');
+    return true;
+  };
+
+  const startListening = () => {
+    if (!recognitionRef.current) {
+      alert('Speech recognition is not supported in this browser.');
+      return;
+    }
+    if (listening) return;
+    try {
+      recognitionRef.current.start();
+      setListening(true);
+      textareaRef.current?.focus();
+    } catch (err) {
+      console.error('Failed to start listening:', err);
+    }
+  };
+
+  const stopListening = () => {
+    if (!recognitionRef.current || !listening) return;
+    recognitionRef.current.stop();
+    setListening(false);
+  };
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -78,28 +108,32 @@ export default function ChatComposer({
         };
 
         recognitionRef.current = recognition;
+        if (consumeVoiceAutostart()) {
+          window.setTimeout(() => {
+            startListening();
+          }, 80);
+        }
       }
     }
   }, [value, onChange]);
 
   const toggleListening = () => {
-    if (!recognitionRef.current) {
-      alert('Speech recognition is not supported in this browser.');
-      return;
-    }
-
     if (listening) {
-      recognitionRef.current.stop();
-      setListening(false);
+      stopListening();
     } else {
-      try {
-        recognitionRef.current.start();
-        setListening(true);
-      } catch (err) {
-        console.error('Failed to start listening:', err);
-      }
+      startListening();
     }
   };
+
+  useEffect(() => {
+    const handleVoiceStart = () => {
+      startListening();
+    };
+    window.addEventListener('command-center:start-voice', handleVoiceStart as EventListener);
+    return () => {
+      window.removeEventListener('command-center:start-voice', handleVoiceStart as EventListener);
+    };
+  }, [listening]);
 
   const cameraAvailable = useMemo(() => typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia, []);
 
@@ -155,7 +189,7 @@ export default function ChatComposer({
                 onClose={() => setShowPalette(false)} 
               />
             )}
-            <div style={{ position: 'relative' }}>
+            <div className={styles.compactInputShell}>
               <textarea
                 ref={textareaRef}
                 className={styles.compactTextarea}

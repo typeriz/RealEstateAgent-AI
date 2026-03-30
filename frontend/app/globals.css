@@ -368,3 +368,56 @@ select {
     box-shadow 140ms ease,
     transform 140ms ease;
 }
+
+:where(
+  button,
+  [role='button'],
+  summary,
+  a[href][class]
+):not(:disabled):not([aria-disabled='true']):hover {
+  border-color: color-mix(in srgb, var(--accent-solid) 48%, var(--border-1));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent-solid) 14%, transparent),
+    0 12px 28px color-mix(in srgb, var(--accent-solid) 10%, transparent);
+}
+
+:where(
+  button,
+  [role='button'],
+  summary,
+  a[href][class]
+):not(:disabled):not([aria-disabled='true']):focus-visible {
+  border-color: color-mix(in srgb, var(--accent-solid) 56%, var(--border-1));
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent-solid) 18%, transparent),
+    0 14px 32px color-mix(in srgb, var(--accent-solid) 12%, transparent);
+}
+
+:where(
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='submit']):not([type='button']):not([type='reset']),
+  textarea,
+  select
+):not(:disabled):hover {
+  border-color: color-mix(in srgb, var(--accent-solid) 42%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 6%, var(--field-bg, var(--surface-2)));
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--accent-solid) 10%, transparent),
+    0 10px 24px color-mix(in srgb, var(--accent-solid) 8%, transparent);
+}
+
+:where(
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='submit']):not([type='button']):not([type='reset']),
+  textarea,
+  select
+):not(:disabled):focus,
+:where(
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='submit']):not([type='button']):not([type='reset']),
+  textarea,
+  select
+):not(:disabled):focus-visible {
+  border-color: color-mix(in srgb, var(--accent-solid) 58%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 7%, var(--field-bg, var(--surface-2)));
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent-solid) 16%, transparent),
+    0 14px 30px color-mix(in srgb, var(--accent-solid) 10%, transparent);
+}

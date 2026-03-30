@@ -232,6 +232,16 @@
   font-size: 0.82rem;
 }
 
+.statusMicButton {
+  min-width: 46px;
+  padding: 0;
+}
+
+.statusMicIcon {
+  width: 18px;
+  height: 18px;
+}
+
 .statusTone_danger {
   background: color-mix(in srgb, var(--accent-danger) 10%, var(--surface-2));
   border-color: color-mix(in srgb, var(--accent-danger) 30%, var(--border-1));
