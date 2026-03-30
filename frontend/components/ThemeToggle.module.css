@@ -1,7 +1,7 @@
 .toggle {
   width: auto;
   min-height: 52px;
-  padding: 6px;
+  padding: 6px 4px;
   border-radius: 18px;
   border: 1px solid var(--nav-border);
   background:
@@ -32,6 +32,18 @@
   transition: transform 120ms ease, background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
 }
 
+.modeButton:first-child {
+  border-top-left-radius: 999px;
+  border-bottom-left-radius: 999px;
+  padding-left: 16px;
+}
+
+.modeButton:last-child {
+  border-top-right-radius: 999px;
+  border-bottom-right-radius: 999px;
+  padding-right: 16px;
+}
+
 .modeButton:hover {
   background: var(--nav-button-hover-bg);
   border-color: var(--nav-button-hover-border);
@@ -59,6 +71,35 @@
   background: linear-gradient(135deg, rgba(59, 130, 246, 0.14), rgba(255, 248, 236, 0.96));
 }
 
+[data-theme='light'] .toggle {
+  border-color: rgba(51, 65, 85, 0.16);
+  background:
+    linear-gradient(135deg, rgba(247, 244, 238, 0.72), rgba(232, 238, 247, 0.54)),
+    color-mix(in srgb, var(--surface-1) 34%, transparent);
+}
+
+[data-theme='light'] .modeButton {
+  color: #44556e;
+}
+
+[data-theme='light'] .modeButton:hover {
+  color: #0f172a;
+}
+
+[data-theme='light'] .modeButtonActive {
+  color: #0f172a;
+  background: rgba(255, 251, 245, 0.72);
+  border-color: rgba(234, 107, 5, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 6px 18px rgba(51, 65, 85, 0.08);
+}
+
+[data-theme='light'] .modeButton .modeDot {
+  opacity: 0.86;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.12);
+}
+
 .modeDot {
   width: 9px;
   height: 9px;
@@ -84,7 +125,7 @@
 @media (max-width: 900px) {
   .toggle {
     min-height: 46px;
-    padding: 4px;
+    padding: 4px 3px;
   }
 
   .modeButton {
