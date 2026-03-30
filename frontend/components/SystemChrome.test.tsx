@@ -88,6 +88,7 @@ describe('SystemChrome', () => {
 
     expect(screen.getByText('3 tasks overdue')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /3 overdue/i })).toBeInTheDocument();
+    expect(screen.getByLabelText(/live status red/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /3 overdue/i }));
 

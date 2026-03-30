@@ -78,6 +78,32 @@ function statusMetricItems(brief: DailyBrief | null) {
   return items.filter((item) => item.active);
 }
 
+function statusSignalState(
+  brief: DailyBrief | null,
+  primaryPriority: IntelligenceItem | null | undefined,
+  loading: boolean,
+  error: string | null,
+) {
+  if (loading || error || !brief) return 'yellow' as const;
+  if (
+    brief.overdue_tasks_count > 0 ||
+    brief.deals_at_risk_count > 0 ||
+    primaryPriority?.urgency === 'critical'
+  ) {
+    return 'red' as const;
+  }
+  if (
+    primaryPriority?.urgency === 'high' ||
+    primaryPriority?.urgency === 'medium' ||
+    brief.hot_leads_count > 0 ||
+    brief.upcoming_events_count > 0 ||
+    brief.pending_documents_count > 0
+  ) {
+    return 'yellow' as const;
+  }
+  return 'green' as const;
+}
+
 export default function SystemChrome() {
   const pathname = usePathname();
   const router = useRouter();
@@ -210,6 +236,10 @@ export default function SystemChrome() {
     : theme === 'light'
       ? styles.pillLight
       : styles.pillDark;
+  const liveSignal = useMemo(
+    () => statusSignalState(brief, primaryPriority, briefLoading, briefError),
+    [brief, primaryPriority, briefLoading, briefError],
+  );
   const primaryStatus = useMemo(() => {
     if (briefLoading) {
       return { label: 'Checking live status...', route: '/tasks', tone: 'neutral' as const };
@@ -379,7 +409,14 @@ export default function SystemChrome() {
             onClick={() => openStatusRoute(primaryStatus.route, primaryStatus.label, 'Open primary live status')}
             title={primaryStatus.label}
           >
-            <span className={styles.statusPrimaryLabel}>Live Status</span>
+            <span className={styles.statusPrimaryMeta}>
+              <span className={styles.statusPrimaryLabel}>Live Status</span>
+              <span className={styles.statusSignal} aria-label={`Live status ${liveSignal}`}>
+                <span className={`${styles.statusLight} ${liveSignal === 'green' ? styles.statusLightActive : ''} ${styles.statusLightGreen}`} />
+                <span className={`${styles.statusLight} ${liveSignal === 'yellow' ? styles.statusLightActive : ''} ${styles.statusLightYellow}`} />
+                <span className={`${styles.statusLight} ${liveSignal === 'red' ? styles.statusLightActive : ''} ${styles.statusLightRed}`} />
+              </span>
+            </span>
             <strong>{primaryStatus.label}</strong>
           </button>
           <div className={styles.statusMetrics}>
