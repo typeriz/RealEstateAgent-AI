@@ -16,26 +16,78 @@
 .clock {
   pointer-events: auto;
   border: 1px solid var(--border-1);
-  background: color-mix(in srgb, var(--surface-1) 90%, transparent);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: color-mix(in srgb, var(--surface-1) 58%, transparent);
+  backdrop-filter: blur(14px) saturate(118%);
+  -webkit-backdrop-filter: blur(14px) saturate(118%);
   box-shadow: var(--shadow-card);
 }
 
 .pill {
-  min-width: 176px;
-  padding: 6px 16px;
-  border-radius: 16px;
+  min-width: 208px;
+  min-height: 76px;
+  padding: 8px 18px;
+  border-radius: 22px;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow: hidden;
+}
+
+.logoButton {
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.logoButton:hover {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent-solid) 72%, var(--border-1));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px color-mix(in srgb, var(--accent-solid) 18%, transparent),
+    0 18px 40px rgba(0, 0, 0, 0.22);
+}
+
+.logoButton:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-solid) 78%, white 8%);
+  outline-offset: 2px;
+}
+
+.pillDark {
+  border-color: var(--border-1);
+  background:
+    radial-gradient(circle at 50% 22%, rgba(78, 178, 205, 0.10), transparent 52%),
+    linear-gradient(135deg, rgba(30, 47, 74, 0.42), rgba(17, 29, 48, 0.26)),
+    color-mix(in srgb, var(--surface-1) 68%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 18px 40px rgba(0, 0, 0, 0.24);
+}
+
+.pillLight {
+  border-color: rgba(76, 105, 145, 0.18);
+  background:
+    radial-gradient(circle at 50% 50%, rgba(95, 153, 227, 0.10), transparent 54%),
+    linear-gradient(135deg, rgba(230, 237, 247, 0.38), rgba(217, 227, 239, 0.24)),
+    color-mix(in srgb, var(--surface-1) 26%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.82),
+    0 12px 28px rgba(79, 102, 136, 0.12);
 }
 
 .pillChrome {
   border-color: color-mix(in srgb, var(--accent-solid) 34%, var(--border-1));
   background:
-    linear-gradient(135deg, rgba(255, 249, 236, 0.95), rgba(242, 228, 204, 0.82)),
-    color-mix(in srgb, var(--surface-1) 90%, transparent);
+    radial-gradient(circle at 50% 50%, rgba(255, 204, 128, 0.14), transparent 56%),
+    linear-gradient(135deg, rgba(245, 236, 220, 0.34), rgba(229, 212, 183, 0.20)),
+    color-mix(in srgb, var(--surface-1) 22%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.72),
     0 18px 40px rgba(0, 0, 0, 0.28),
@@ -43,10 +95,11 @@
 }
 
 .logoMark {
-  height: 46px;
+  height: 60px;
   width: auto;
   object-fit: contain;
   display: block;
+  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.12));
 }
 
 .chromeSpacer,
@@ -63,6 +116,9 @@
   align-items: center;
   gap: 10px;
   overflow: hidden;
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--surface-1) 56%, transparent), color-mix(in srgb, var(--surface-2) 42%, transparent)),
+    color-mix(in srgb, var(--surface-1) 46%, transparent);
 }
 
 .statusPrimary,
@@ -144,12 +200,14 @@
 .clock {
   padding: 8px 14px 10px;
   border-radius: 20px;
-  background: var(--nav-brand-bg);
+  background: color-mix(in srgb, var(--surface-1) 52%, transparent);
   border: 1px solid var(--nav-border);
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.2);
   text-align: right;
   min-width: 140px;
   transition: transform 140ms ease, background 140ms ease;
+  backdrop-filter: blur(14px) saturate(118%);
+  -webkit-backdrop-filter: blur(14px) saturate(118%);
 }
 
 .label {

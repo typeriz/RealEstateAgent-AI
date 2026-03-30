@@ -4,7 +4,11 @@
   padding: 6px;
   border-radius: 18px;
   border: 1px solid var(--nav-border);
-  background: color-mix(in srgb, var(--nav-button-bg) 55%, var(--surface-1));
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--surface-1) 52%, transparent), color-mix(in srgb, var(--surface-2) 34%, transparent)),
+    color-mix(in srgb, var(--nav-button-bg) 42%, transparent);
+  backdrop-filter: blur(14px) saturate(118%);
+  -webkit-backdrop-filter: blur(14px) saturate(118%);
   color: var(--nav-text);
   display: flex;
   align-items: center;

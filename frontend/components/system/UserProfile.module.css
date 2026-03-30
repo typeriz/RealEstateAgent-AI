@@ -10,7 +10,11 @@
   height: 42px;
   border-radius: 14px;
   border: 1px solid var(--nav-border);
-  background: var(--nav-brand-bg);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--surface-1) 54%, transparent), color-mix(in srgb, var(--surface-2) 32%, transparent)),
+    color-mix(in srgb, var(--nav-brand-bg) 46%, transparent);
+  backdrop-filter: blur(14px) saturate(118%);
+  -webkit-backdrop-filter: blur(14px) saturate(118%);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
   color: var(--nav-text-strong);
   display: grid;

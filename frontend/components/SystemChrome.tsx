@@ -24,8 +24,9 @@ import {
 import { dispatchAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { useDailyBrief, type DailyBrief, type IntelligenceItem } from '@/hooks/useDailyBrief';
 import styles from './SystemChrome.module.css';
-import logo from '../public/logo.png';
-import logoChrome from '../public/logo-chrome.png';
+import logoMark from '../public/logo-mark.png';
+import logoMarkOrangeAmber from '../public/logo-mark-orange-amber.png';
+import logoMarkChrome from '../public/logo-mark-chrome.png';
 
 function formatDateParts(value: Date) {
   return {
@@ -199,7 +200,16 @@ export default function SystemChrome() {
   const currentPinned = useMemo(() => (currentRoute ? pinnedRecords.some((item) => item.route === currentRoute.route) : false), [currentRoute, pinnedRecords]);
   const primaryPriority = brief?.priority_items?.[0] ?? null;
   const metricItems = useMemo(() => statusMetricItems(brief), [brief]);
-  const chromeLogo = theme === 'chrome' ? logoChrome : logo;
+  const chromeLogo = theme === 'chrome'
+    ? logoMarkChrome
+    : theme === 'light'
+      ? logoMark
+      : logoMarkOrangeAmber;
+  const pillThemeClass = theme === 'chrome'
+    ? styles.pillChrome
+    : theme === 'light'
+      ? styles.pillLight
+      : styles.pillDark;
   const primaryStatus = useMemo(() => {
     if (briefLoading) {
       return { label: 'Checking live status...', route: '/tasks', tone: 'neutral' as const };
@@ -221,6 +231,15 @@ export default function SystemChrome() {
     recordRecentAction({ label, description: meta, route, meta: 'Status' }, 'action');
     setRecentActions(loadRecentActions());
     router.push(route);
+  }
+
+  function openCommandCenterHome() {
+    recordRecentAction(
+      { label: 'Command Center', description: 'Return to the Ziza command center', route: '/command-center', meta: 'Home' },
+      'route',
+    );
+    setRecentActions(loadRecentActions());
+    router.push('/command-center');
   }
 
   function markClosed() {
@@ -342,9 +361,15 @@ export default function SystemChrome() {
 
   return (
     <div className={styles.chrome}>
-      <div className={`${styles.pill} ${theme === 'chrome' ? styles.pillChrome : ''}`}>
+      <button
+        type="button"
+        className={`${styles.pill} ${pillThemeClass} ${styles.logoButton}`}
+        onClick={openCommandCenterHome}
+        aria-label="Open Command Center"
+        title="Open Command Center"
+      >
         <img src={chromeLogo.src} alt="Ziza AI" className={styles.logoMark} />
-      </div>
+      </button>
 
       {primaryStatus ? (
         <div className={styles.statusBar}>

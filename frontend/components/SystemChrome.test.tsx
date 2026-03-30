@@ -24,8 +24,9 @@ jest.mock('./ThemeToggle', () => () => <div>Theme Toggle</div>);
 jest.mock('./system/UserProfile', () => () => <div>User Profile</div>);
 jest.mock('./system/CommandPalette', () => () => null);
 jest.mock('./system/QuickMenu', () => () => null);
-jest.mock('../public/logo.png', () => ({ src: '/logo.png' }));
-jest.mock('../public/logo-chrome.png', () => ({ src: '/logo-chrome.png' }));
+jest.mock('../public/logo-mark.png', () => ({ src: '/logo-mark.png' }));
+jest.mock('../public/logo-mark-orange-amber.png', () => ({ src: '/logo-mark-orange-amber.png' }));
+jest.mock('../public/logo-mark-chrome.png', () => ({ src: '/logo-mark-chrome.png' }));
 
 jest.mock('./system/systemRoutes', () => ({
   createRouteItems: [],
@@ -104,5 +105,16 @@ describe('SystemChrome', () => {
     await user.click(screen.getByRole('button', { name: /1 hot leads/i }));
 
     expect(push).toHaveBeenCalledWith('/leads');
+  });
+
+  it('routes back to the command center when the logo pill is clicked', async () => {
+    const user = userEvent.setup();
+    mockPathname = '/dashboard';
+
+    render(<SystemChrome />);
+
+    await user.click(screen.getByRole('button', { name: /open command center/i }));
+
+    expect(push).toHaveBeenCalledWith('/command-center');
   });
 });
