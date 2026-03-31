@@ -25,9 +25,9 @@
 .badge {
   padding: 8px 12px;
   border-radius: 999px;
-  background: rgba(249, 115, 22, 0.12);
-  border: 1px solid rgba(249, 115, 22, 0.22);
-  color: #fbbf24;
+  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 22%, transparent);
+  color: var(--accent-solid);
   font-size: 0.74rem;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -77,8 +77,8 @@
 }
 
 .messageUser {
-  background: rgba(249, 115, 22, 0.14);
-  border: 1px solid rgba(249, 115, 22, 0.22);
+  background: color-mix(in srgb, var(--accent-solid) 14%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 22%, transparent);
 }
 
 .messageRole {
@@ -140,7 +140,7 @@
   padding: 0 18px;
   border: none;
   border-radius: 16px;
-  background: linear-gradient(135deg, #f59e0b, #f97316);
+  background: var(--accent-gradient);
   color: #fff;
   font-weight: 700;
   cursor: pointer;

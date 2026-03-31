@@ -6,6 +6,7 @@ import SystemChrome from './SystemChrome';
 
 const push = jest.fn();
 let mockPathname = '/command-center';
+let mockTheme = 'chrome';
 
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
@@ -14,7 +15,7 @@ jest.mock('next/navigation', () => ({
 
 jest.mock('./ThemeProvider', () => ({
   useThemeMode: () => ({
-    theme: 'chrome',
+    theme: mockTheme,
     setTheme: jest.fn(),
     toggleTheme: jest.fn(),
   }),
@@ -80,6 +81,7 @@ describe('SystemChrome', () => {
   beforeEach(() => {
     push.mockReset();
     mockPathname = '/command-center';
+    mockTheme = 'chrome';
   });
 
   it('shows command-center status in the top bar and routes clicks to the related page', async () => {
@@ -117,5 +119,14 @@ describe('SystemChrome', () => {
     await user.click(screen.getByRole('button', { name: /^open command center$/i }));
 
     expect(push).toHaveBeenCalledWith('/command-center');
+  });
+
+  it('uses the wine Ziza logo asset when the Intero theme is active', () => {
+    mockTheme = 'intero';
+
+    render(<SystemChrome />);
+
+    const logo = screen.getByRole('img', { name: /ziza ai/i });
+    expect(logo).toHaveAttribute('src', '/logo-mark-wine.png');
   });
 });

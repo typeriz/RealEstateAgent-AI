@@ -19,7 +19,7 @@
 }
 
 .critical .dot {
-  background: #f97316;
+  background: var(--accent-danger);
 }
 
 .hot .dot,

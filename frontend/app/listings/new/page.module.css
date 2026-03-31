@@ -95,7 +95,7 @@
 
 .input:focus, .select:focus, .textarea:focus {
   border-color: var(--accent-solid);
-  box-shadow: 0 0 0 3px rgba(249, 115, 22, 0.1);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-solid) 10%, transparent);
 }
 
 .textarea {
@@ -177,7 +177,7 @@
 }
 
 .primaryButton {
-  background: linear-gradient(135deg, #f59e0b, #f97316);
+  background: var(--accent-gradient);
   color: #fff;
 }
 

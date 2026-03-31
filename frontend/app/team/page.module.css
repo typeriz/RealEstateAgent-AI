@@ -116,8 +116,8 @@
   min-height: 30px;
   padding: 0 12px;
   border-radius: 999px;
-  border: 1px solid rgba(249, 115, 22, 0.28);
-  background: rgba(249, 115, 22, 0.12);
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 28%, transparent);
+  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
   color: var(--accent-solid);
 }
 

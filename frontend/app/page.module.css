@@ -89,7 +89,7 @@
 
 .primaryAction {
   border: none;
-  background: linear-gradient(135deg, #f59e0b, #f97316);
+  background: var(--accent-gradient);
   color: #fff;
 }
 
@@ -231,7 +231,7 @@
   gap: 14px;
   padding: 18px 20px;
   border-radius: 26px;
-  background: linear-gradient(90deg, rgba(205, 199, 216, 0.28), rgba(244, 123, 29, 0.5) 58%, rgba(91, 43, 19, 0.36));
+  background: linear-gradient(90deg, rgba(205, 199, 216, 0.28), color-mix(in srgb, var(--accent-solid) 48%, transparent) 58%, color-mix(in srgb, var(--accent-solid) 18%, black 82%));
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
 }
@@ -298,7 +298,7 @@
   border-radius: 18px;
   background:
     linear-gradient(180deg, rgba(255,255,255,0.08), transparent 30%),
-    linear-gradient(135deg, #111827, #374151 58%, #f59e0b);
+    linear-gradient(135deg, #111827, #374151 58%, var(--accent-solid));
   background-position: center;
   background-size: cover;
   flex: 0 0 78px;
@@ -341,13 +341,13 @@
 }
 
 .urgencyHigh {
-  border-color: rgba(249, 115, 22, 0.24);
-  background: linear-gradient(135deg, rgba(249, 115, 22, 0.16), rgba(255, 255, 255, 0.05));
+  border-color: color-mix(in srgb, var(--accent-solid) 24%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-solid) 16%, transparent), rgba(255, 255, 255, 0.05));
 }
 
 .urgencyMedium {
-  border-color: rgba(245, 158, 11, 0.18);
-  background: linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(255, 255, 255, 0.05));
+  border-color: color-mix(in srgb, var(--accent-warning) 18%, transparent);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-warning) 10%, transparent), rgba(255, 255, 255, 0.05));
 }
 
 .urgencyLow {

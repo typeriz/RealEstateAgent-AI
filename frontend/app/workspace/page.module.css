@@ -87,8 +87,8 @@
 }
 
 .modeTabActive {
-  border-color: rgba(249, 115, 22, 0.28);
-  background: rgba(249, 115, 22, 0.12);
+  border-color: color-mix(in srgb, var(--accent-solid) 28%, transparent);
+  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
   color: var(--text-1);
 }
 
@@ -213,9 +213,9 @@
 }
 
 .navButtonActive {
-  border-color: rgba(249, 115, 22, 0.34);
-  background: rgba(249, 115, 22, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(249, 115, 22, 0.08);
+  border-color: color-mix(in srgb, var(--accent-solid) 34%, transparent);
+  background: color-mix(in srgb, var(--accent-solid) 10%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-solid) 8%, transparent);
 }
 
 .navCopy {
@@ -309,7 +309,7 @@
 .primaryButton,
 .inlineButton {
   border: none;
-  background: linear-gradient(135deg, #f59e0b, #f97316);
+  background: var(--accent-gradient);
   color: #fff;
 }
 
@@ -328,8 +328,8 @@
 }
 
 .filterActive {
-  border: 1px solid rgba(249, 115, 22, 0.28);
-  background: rgba(249, 115, 22, 0.12);
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 28%, transparent);
+  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
   color: var(--text-1);
 }
 
@@ -389,8 +389,8 @@
 }
 
 .queueRowActive {
-  border-color: rgba(249, 115, 22, 0.34);
-  box-shadow: inset 0 0 0 1px rgba(249, 115, 22, 0.08);
+  border-color: color-mix(in srgb, var(--accent-solid) 34%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-solid) 8%, transparent);
 }
 
 .rowShell {
@@ -504,7 +504,7 @@
 .historyKind {
   padding: 6px 10px;
   border-radius: 999px;
-  background: rgba(249, 115, 22, 0.12);
+  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
   color: var(--accent-solid);
   font-size: 0.72rem;
   text-transform: uppercase;
@@ -595,8 +595,8 @@
 }
 
 .checkItem {
-  border: 1px solid rgba(249, 115, 22, 0.2);
-  background: rgba(249, 115, 22, 0.1);
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 20%, transparent);
+  background: color-mix(in srgb, var(--accent-solid) 10%, transparent);
   color: var(--text-1);
 }
 

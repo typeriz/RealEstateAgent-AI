@@ -12,9 +12,9 @@
   color: var(--text-2);
 }
 
-.hero,
-.metricCard,
-.panel {
+.workspaceBar,
+.summaryCard,
+.surfaceCard {
   border: 1px solid var(--border-1);
   border-radius: 28px;
   background: var(--surface-1);
@@ -23,307 +23,380 @@
   box-shadow: var(--shadow-card);
 }
 
-.hero {
-  padding: 24px;
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
+.workspaceBar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 14px;
+  align-items: center;
+  padding: 18px;
 }
 
-.disclosureSummary {
-  list-style: none;
-  cursor: pointer;
-  font-weight: 700;
+.titleBlock {
+  display: grid;
+  gap: 4px;
 }
 
-.disclosureSummary::-webkit-details-marker {
-  display: none;
-}
-
-.eyebrow {
+.eyebrow,
+.panelEyebrow,
+.fieldLabel,
+.summaryLabel {
   color: var(--accent-solid);
   text-transform: uppercase;
-  letter-spacing: 0.16em;
-  font-size: 0.76rem;
-  margin-bottom: 12px;
+  letter-spacing: 0.14em;
+  font-size: 0.72rem;
+}
+
+.title,
+.panelTitle,
+.queueTitle {
+  margin: 0;
+  line-height: 1.05;
 }
 
 .title {
+  font-size: clamp(1.7rem, 3vw, 2.5rem);
+  letter-spacing: -0.05em;
+}
+
+.subtitle,
+.panelDescription,
+.emptyState,
+.queueHint,
+.historyMeta,
+.queueSupporting,
+.queuePreview,
+.summaryDetail,
+.metaLine,
+.contextLabel,
+.queueCount,
+.panelCount,
+.queueMeta {
+  color: var(--text-2);
+}
+
+.subtitle,
+.panelDescription,
+.queuePreview,
+.emptyState {
   margin: 0;
-  font-size: clamp(2.2rem, 4vw, 3.6rem);
-  line-height: 0.95;
-  letter-spacing: -0.06em;
+  line-height: 1.5;
 }
 
-.subtitle {
-  margin: 12px 0 0;
-  max-width: 680px;
-  color: var(--text-2);
-  line-height: 1.55;
+.contextLabel {
+  font-size: 0.92rem;
+  font-weight: 700;
+  justify-self: end;
 }
 
-.helperText {
-  margin-top: 10px;
-  color: var(--text-2);
-}
-
-.heroActions {
+.workspaceActions,
+.detailActions,
+.panelHeaderCompact {
   display: flex;
   gap: 10px;
-  align-items: flex-start;
   flex-wrap: wrap;
 }
 
-.primaryAction,
-.secondaryAction {
+.workspaceActions {
+  justify-content: flex-end;
+}
+
+.buttonPrimary,
+.buttonSecondary,
+.input,
+.select,
+.textarea,
+.queueButton,
+.queueButtonActive {
   min-height: 42px;
-  padding: 0 16px;
+  border-radius: 14px;
+}
+
+.buttonPrimary,
+.buttonSecondary {
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-decoration: none;
   display: inline-flex;
   align-items: center;
-  border-radius: 16px;
-  text-decoration: none;
+  justify-content: center;
+  padding: 0 16px;
+}
+
+.buttonPrimary {
+  border: none;
+  color: #fff;
+  background: var(--accent-gradient);
+}
+
+.buttonSecondary {
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+.summaryRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.summaryCard {
+  display: grid;
+  gap: 8px;
+  padding: 16px 18px;
+}
+
+.summaryValue {
+  font-size: clamp(1.35rem, 2vw, 1.9rem);
+  letter-spacing: -0.04em;
+}
+
+.workspaceLayout {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.7fr) minmax(0, 1.35fr) minmax(320px, 0.95fr);
+  gap: 14px;
+  align-items: start;
+}
+
+.navigationRail,
+.queuePanel,
+.detailRail {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+  align-content: start;
+}
+
+.navigationRail,
+.detailRail {
+  max-height: min(76vh, 920px);
+  overflow: auto;
+  padding-right: 2px;
+}
+
+.surfaceCard {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+}
+
+.panelHeaderCompact {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.panelTitle {
+  font-size: 1.08rem;
+}
+
+.queueList,
+.historyList,
+.detailMetaStack,
+.formStack {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.queueButton,
+.queueButtonActive {
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  padding: 12px 14px;
+  text-align: left;
+  align-items: center;
+}
+
+.queueButtonActive {
+  border-color: color-mix(in srgb, var(--accent-solid) 36%, transparent);
+  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
+}
+
+.queueButtonCopy {
+  display: grid;
+  gap: 2px;
+}
+
+.queueLabel {
   font-weight: 700;
 }
 
-.primaryAction {
-  background: linear-gradient(135deg, #f59e0b, #f97316);
-  color: #fff;
+.queueHint {
+  font-size: 0.76rem;
 }
 
-.secondaryAction {
-  color: var(--text-1);
-  border: 1px solid var(--border-1);
-  background: var(--surface-2);
-}
-
-.metricGrid {
-  display: grid;
-  min-width: 0;
-  align-items: start;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.actionGrid {
-  display: grid;
-  min-width: 0;
-  align-items: start;
-  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.9fr);
-  gap: 14px;
-}
-
-.metricCard {
-  padding: 18px;
-}
-
-.metricLabel {
-  color: var(--text-2);
-  font-size: 0.9rem;
-}
-
-.metricValue {
-  margin-top: 8px;
-  font-size: clamp(1.7rem, 3vw, 2.3rem);
-  font-weight: 800;
-  letter-spacing: -0.06em;
-}
-
-.metricDetail {
-  margin-top: 8px;
-  color: var(--text-2);
-  font-size: 0.9rem;
-}
-
-.contentGrid {
-  display: grid;
-  min-width: 0;
-  align-items: start;
-  grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.9fr);
-  gap: 14px;
-}
-
-.panel {
-  padding: 18px;
-}
-
-.panelHeader {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.panelHeader h2 {
-  margin: 0;
-  font-size: 1.15rem;
-}
-
-.panelHeader span {
-  color: var(--text-3);
+.queueCount,
+.panelCount {
   font-size: 0.82rem;
+  font-weight: 700;
 }
 
-.listingGrid {
-  display: grid;
-  gap: 12px;
-}
-
-.recommendationList {
-  display: grid;
-  gap: 12px;
-}
-
-.linkReset {
-  text-decoration: none;
-}
-
-.sideStack {
-  display: grid;
-  min-width: 0;
-  align-items: start;
-  gap: 14px;
-}
-
-.leadList {
-  display: grid;
-  min-width: 0;
-  align-items: start;
-  gap: 10px;
-}
-
-.taskRowAction {
+.queueRow {
   display: grid;
   gap: 8px;
-}
-
-.inlineTaskEditor {
-  display: grid;
-  gap: 8px;
-}
-
-.inlineInput,
-.inlineSelect {
-  min-height: 36px;
-  border-radius: 12px;
-  border: 1px solid var(--border-1);
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
   background: var(--surface-2);
-  color: var(--text-1);
-  padding: 0 10px;
+  padding: 16px;
+  cursor: pointer;
 }
 
-.taskActions {
+.queueRowActive {
+  border-color: color-mix(in srgb, var(--accent-solid) 28%, transparent);
+  background: color-mix(in srgb, var(--accent-solid) 8%, transparent);
+}
+
+.queueRowHeader,
+.queueHeadline {
   display: flex;
-  gap: 6px;
+  gap: 10px;
   flex-wrap: wrap;
 }
 
-.inlineLink {
-  min-height: 34px;
-  padding: 0 12px;
-  display: inline-flex;
-  align-items: center;
-  border-radius: 12px;
-  text-decoration: none;
-  color: var(--text-1);
-  border: 1px solid var(--border-1);
-  background: var(--surface-2);
-  font-weight: 700;
+.queueRowHeader {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.queueHeadline {
+  min-width: 0;
+  flex: 1;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.queueTitle {
+  font-size: 1rem;
+}
+
+.queueMeta {
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.queueSupporting {
   font-size: 0.84rem;
 }
 
-.leadRow {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+.queuePreview {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.chip {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  font-size: 0.76rem;
+  font-weight: 700;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-1);
+}
+
+.historyRow {
+  display: grid;
+  gap: 4px;
   padding: 12px 0;
   border-top: 1px solid var(--border-1);
 }
 
-.leadRow:first-child {
+.historyRow:first-child {
   border-top: none;
   padding-top: 0;
 }
 
-.leadName {
+.historyTitle {
   font-weight: 700;
 }
 
-.leadMeta {
-  color: var(--text-3);
-  font-size: 0.8rem;
-  margin-top: 4px;
+.metaLine {
+  line-height: 1.45;
 }
 
-.leadRight {
-  text-align: right;
-}
-
-.leadStatus {
-  text-transform: capitalize;
-  color: var(--accent-solid);
-  font-weight: 700;
-}
-
-.activityChart {
-  height: 190px;
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-}
-
-.activityBarWrap {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  color: var(--text-3);
-  font-size: 0.78rem;
-}
-
-.activityBar {
-  width: 100%;
-  min-height: 10px;
-  border-radius: 16px 16px 8px 8px;
-  background: linear-gradient(180deg, #fbbf24, #f97316);
-}
-
-.investmentSummary {
+.fieldGroup {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 16px;
+  gap: 6px;
 }
 
-.investmentSummary strong {
-  display: block;
-  font-size: 1.15rem;
+.input,
+.select,
+.textarea {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-1);
 }
 
-.investmentSummary span {
-  display: block;
-  margin-top: 6px;
-  color: var(--text-3);
-  font-size: 0.82rem;
+.input,
+.select {
+  padding: 0 14px;
 }
 
-@media (max-width: 1024px) {
-  .metricGrid,
-  .actionGrid,
-  .contentGrid {
-    grid-template-columns: 1fr;
+.textarea {
+  min-height: 120px;
+  padding: 14px;
+  resize: vertical;
+}
+
+.emptyDetailState {
+  display: grid;
+  gap: 12px;
+}
+
+@media (max-width: 1280px) {
+  .workspaceLayout {
+    grid-template-columns: minmax(220px, 0.75fr) minmax(0, 1fr);
+  }
+
+  .detailRail {
+    grid-column: 1 / -1;
+    max-height: none;
+    overflow: visible;
   }
 }
 
-@media (max-width: 720px) {
-  .hero {
+@media (max-width: 960px) {
+  .workspaceBar {
+    grid-template-columns: 1fr;
+  }
+
+  .summaryRow,
+  .workspaceLayout {
+    grid-template-columns: 1fr;
+  }
+
+  .navigationRail,
+  .detailRail {
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 640px) {
+  .surfaceCard,
+  .workspaceBar,
+  .summaryCard {
+    padding: 16px;
+  }
+
+  .panelHeaderCompact,
+  .workspaceActions,
+  .queueRowHeader,
+  .queueHeadline,
+  .detailActions {
     flex-direction: column;
-  }
-
-  .investmentSummary {
-    grid-template-columns: 1fr;
+    align-items: flex-start;
   }
 }
-
-

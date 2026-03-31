@@ -9,7 +9,7 @@ export interface GradientButtonProps extends ButtonHTMLAttributes<HTMLButtonElem
 
 export default function GradientButton({ children, variant = 'primary', style, ...props }: GradientButtonProps) {
   const backgrounds = {
-    primary: 'linear-gradient(135deg, #f59e0b, #f97316)',
+    primary: 'var(--accent-gradient)',
     secondary: 'rgba(255,255,255,0.06)',
     ghost: 'transparent',
   } as const;

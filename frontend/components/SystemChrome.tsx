@@ -225,16 +225,21 @@ export default function SystemChrome() {
   const currentPinned = useMemo(() => (currentRoute ? pinnedRecords.some((item) => item.route === currentRoute.route) : false), [currentRoute, pinnedRecords]);
   const primaryPriority = brief?.priority_items?.[0] ?? null;
   const metricItems = useMemo(() => statusMetricItems(brief), [brief]);
-  const chromeLogo = theme === 'chrome'
-    ? logoMarkChrome
-    : theme === 'light'
-      ? logoMark
-      : logoMarkOrangeAmber;
+  const chromeLogoSrc = theme === 'chrome'
+    ? logoMarkChrome.src
+    : theme === 'intero'
+      ? '/logo-mark-wine.png'
+      : theme === 'light'
+        ? logoMark.src
+        : logoMarkOrangeAmber.src;
+  const chromeLogoAlt = 'Ziza AI';
   const pillThemeClass = theme === 'chrome'
     ? styles.pillChrome
-    : theme === 'light'
-      ? styles.pillLight
-      : styles.pillDark;
+    : theme === 'intero'
+      ? styles.pillIntero
+      : theme === 'light'
+        ? styles.pillLight
+        : styles.pillDark;
   const liveSignal = useMemo(
     () => statusSignalState(brief, primaryPriority, briefLoading, briefError),
     [brief, primaryPriority, briefLoading, briefError],
@@ -412,7 +417,7 @@ export default function SystemChrome() {
         aria-label="Open Command Center"
         title="Open Command Center"
       >
-        <img src={chromeLogo.src} alt="Ziza AI" className={styles.logoMark} />
+        <img src={chromeLogoSrc} alt={chromeLogoAlt} className={styles.logoMark} />
       </button>
 
       {primaryStatus ? (

@@ -61,7 +61,7 @@
 
 .primaryButton {
   border: none;
-  background: linear-gradient(135deg, #f59e0b, #f97316);
+  background: var(--accent-gradient);
   color: #fff;
 }
 

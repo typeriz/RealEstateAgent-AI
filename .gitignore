@@ -46,5 +46,6 @@ backend/venv_win/
 tmp/
 *.webp
 *.png
+!frontend/public/logo-mark-wine.png
 *.mp4
 *.bak

@@ -94,6 +94,20 @@
     0 0 0 1px rgba(249, 115, 22, 0.08);
 }
 
+.pillIntero {
+  border-color: color-mix(in srgb, var(--accent-solid) 30%, var(--border-1));
+  background:
+    radial-gradient(circle at 50% 50%, rgba(138, 20, 38, 0.08), transparent 54%),
+    linear-gradient(135deg, rgba(138, 20, 38, 0.12), rgba(5, 5, 6, 0.95)),
+    color-mix(in srgb, var(--surface-1) 66%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 18px 40px rgba(0, 0, 0, 0.30),
+    0 0 0 1px rgba(138, 20, 38, 0.08);
+}
+
 .logoMark {
   height: 60px;
   width: auto;
@@ -106,6 +120,15 @@
   filter:
     drop-shadow(0 0 10px rgba(214, 161, 92, 0.18))
     drop-shadow(0 4px 12px rgba(0, 0, 0, 0.18));
+}
+
+.pillIntero .logoMark {
+  filter:
+    brightness(1.06)
+    saturate(0.92)
+    drop-shadow(0 0 16px rgba(247, 228, 220, 0.12))
+    drop-shadow(0 0 12px rgba(138, 20, 38, 0.26))
+    drop-shadow(0 6px 16px rgba(0, 0, 0, 0.24));
 }
 
 .chromeSpacer,
@@ -290,6 +313,41 @@
 
 [data-theme='chrome'] .statusTone_info {
   border-color: rgba(214, 161, 92, 0.28);
+}
+
+[data-theme='intero'] .statusBar {
+  background:
+    linear-gradient(135deg, rgba(138, 20, 38, 0.08), color-mix(in srgb, var(--surface-2) 36%, transparent)),
+    color-mix(in srgb, var(--surface-1) 44%, transparent);
+}
+
+[data-theme='intero'] .statusPrimary,
+[data-theme='intero'] .statusMetric {
+  background:
+    linear-gradient(135deg, rgba(138, 20, 38, 0.10), rgba(7, 7, 8, 0.94)),
+    color-mix(in srgb, var(--surface-1) 72%, transparent);
+  border-color: rgba(138, 20, 38, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+[data-theme='intero'] .statusTone_danger,
+[data-theme='intero'] .statusTone_warn,
+[data-theme='intero'] .statusTone_info {
+  background:
+    linear-gradient(135deg, rgba(138, 20, 38, 0.10), rgba(7, 7, 8, 0.94)),
+    color-mix(in srgb, var(--surface-1) 72%, transparent);
+}
+
+[data-theme='intero'] .statusTone_danger {
+  border-color: rgba(207, 49, 77, 0.36);
+}
+
+[data-theme='intero'] .statusTone_warn {
+  border-color: rgba(216, 165, 65, 0.30);
+}
+
+[data-theme='intero'] .statusTone_info {
+  border-color: rgba(215, 215, 215, 0.24);
 }
 
 [data-theme='dark'] .statusBar {

@@ -22,7 +22,7 @@
   right: 0;
   width: 400px;
   height: 400px;
-  background: radial-gradient(circle at top right, rgba(234, 107, 5, 0.08), transparent 70%);
+  background: radial-gradient(circle at top right, color-mix(in srgb, var(--accent-solid) 8%, transparent), transparent 70%);
   pointer-events: none;
 }
 
@@ -120,7 +120,7 @@
 .toggleRow input {
   width: 18px;
   height: 18px;
-  accent-color: #f59e0b;
+  accent-color: var(--accent-solid);
 }
 
 .label {
@@ -190,7 +190,7 @@
 
 .buttonPrimary {
   background: var(--accent-gradient);
-  color: #160f07;
+  color: #fff;
 }
 
 .buttonSecondary {
