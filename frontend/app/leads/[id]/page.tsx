@@ -2,19 +2,27 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import GeneratedMessageCard from '@/components/ui/GeneratedMessageCard';
 import RecommendationCard from '@/components/ui/RecommendationCard';
 import ScoreBadge from '@/components/ui/ScoreBadge';
-import TimelineItem from '@/components/ui/TimelineItem';
 import ToastStack from '@/components/ui/ToastStack';
-import DealTimelinePanel from '@/components/leads/DealTimelinePanel';
-import LeadQuickActions from '@/components/leads/LeadQuickActions';
 import { recordRecentAction } from '@/components/system/systemMemory';
 import { useToastStack } from '@/hooks/useToastStack';
 import { persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
-import type { DealTimelineResponse, GeneratedMessage, LeadDetail, LeadNote, ListingCard, MlsBuyerMatch, MlsWatchEvent, PipelineItem, RecommendationHistoryItem, TaskItem } from '@/types/dashboard';
+import type {
+  DealTimelineResponse,
+  GeneratedMessage,
+  LeadDetail,
+  LeadNote,
+  ListingCard,
+  MlsBuyerMatch,
+  MlsWatchEvent,
+  PipelineItem,
+  RecommendationHistoryItem,
+  TaskItem,
+} from '@/types/dashboard';
 import type { MlsTrackedOpportunity } from '@/types/mls';
 
 import styles from './page.module.css';
@@ -22,6 +30,8 @@ import styles from './page.module.css';
 type Params = { id: string };
 type Tone = 'confident' | 'warm' | 'urgent';
 type LeadTemplate = { title: string; notes: string; priority: 'low' | 'medium' | 'high' };
+type LeadWorkspaceTab = 'activity' | 'message' | 'task' | 'log' | 'drafts';
+type LeadContextTab = 'deal' | 'recommendations' | 'intelligence' | 'mls';
 
 const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
@@ -47,6 +57,8 @@ export default function LeadDetailPage({ params }: { params: Params }) {
   const [messageSubject, setMessageSubject] = useState('');
   const [messageBody, setMessageBody] = useState('');
   const [tone, setTone] = useState<Tone>('warm');
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<LeadWorkspaceTab>('activity');
+  const [activeContextTab, setActiveContextTab] = useState<LeadContextTab>('deal');
   const [error, setError] = useState<string | null>(null);
   const [timelineError, setTimelineError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -56,15 +68,17 @@ export default function LeadDetailPage({ params }: { params: Params }) {
 
   function openAssistant(prompt: string) {
     recordRecentAction({ label: 'Lead Assistant', description: prompt, route: `/leads/${leadId}`, meta: 'Copilot' }, 'action');
-    window.dispatchEvent(new CustomEvent('assistant:set-context', {
-      detail: {
-        open: true,
-        prompt,
-        context: lead
-          ? { route: `/leads/${lead.id}`, entity_type: 'lead', entity_id: lead.id }
-          : { route: `/leads/${leadId}` },
-      },
-    }));
+    window.dispatchEvent(
+      new CustomEvent('assistant:set-context', {
+        detail: {
+          open: true,
+          prompt,
+          context: lead
+            ? { route: `/leads/${lead.id}`, entity_type: 'lead', entity_id: lead.id }
+            : { route: `/leads/${leadId}` },
+        },
+      }),
+    );
   }
 
   function startLeadTaskWorkflow() {
@@ -140,9 +154,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     setLead(leadDetail);
     setTasks(relatedTasks);
     setPipelineItems(relatedPipeline);
-    setNextFollowUp(
-      leadDetail.next_follow_up_at ? new Date(leadDetail.next_follow_up_at).toISOString().slice(0, 16) : '',
-    );
+    setNextFollowUp(leadDetail.next_follow_up_at ? new Date(leadDetail.next_follow_up_at).toISOString().slice(0, 16) : '');
     setMlsOpportunities(trackedMls);
     setMlsMatches(leadMatches);
     setMlsActivity(leadActivity);
@@ -180,14 +192,16 @@ export default function LeadDetailPage({ params }: { params: Params }) {
         key: `task-${task.id}`,
         title: task.title,
         description: task.notes || `${task.priority} priority ${task.related_entity_type} task`,
-        meta: task.status === 'completed' ? `Completed ${new Date(task.updated_at || task.created_at).toLocaleString()}` : `Due ${new Date(task.due_date).toLocaleString()}`,
+        meta: task.status === 'completed'
+          ? `Completed ${new Date(task.updated_at || task.created_at).toLocaleString()}`
+          : `Due ${new Date(task.due_date).toLocaleString()}`,
         timestamp: new Date(task.updated_at || task.due_date || task.created_at).getTime(),
       })),
       ...pipelineItems.map((item) => ({
         key: `deal-${item.id}`,
         title: item.title,
         description: item.next_action || 'No next action logged.',
-        meta: `${item.stage} | ${currency.format(item.deal_value)}`,
+        meta: `${formatStageLabel(item.stage)} | ${currency.format(item.deal_value)}`,
         timestamp: new Date(item.stage_updated_at || item.updated_at || item.created_at).getTime(),
       })),
       ...recommendationHistory.map((item) => ({
@@ -212,8 +226,15 @@ export default function LeadDetailPage({ params }: { params: Params }) {
         timestamp: new Date(note.created_at).getTime(),
       })),
     ];
-    return items.sort((left: any, right: any) => right.timestamp - left.timestamp);
+    return items.sort((left: { timestamp: number }, right: { timestamp: number }) => right.timestamp - left.timestamp);
   }, [lead, mlsActivity, pipelineItems, recommendationHistory, tasks]);
+
+  const nextMilestone = useMemo(
+    () => dealTimeline?.milestones.find((milestone) => milestone.status !== 'completed') ?? dealTimeline?.milestones[0] ?? null,
+    [dealTimeline],
+  );
+  const topRisk = dealTimeline?.risks[0] ?? null;
+  const topMissingAction = dealTimeline?.missing_actions[0] ?? null;
 
   async function saveLead() {
     if (!lead) return;
@@ -236,21 +257,6 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       notifySuccess('Lead details saved.');
     } catch (saveError) {
       notifyError(saveError instanceof Error ? saveError.message : 'Unable to save lead.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  async function quickMoveStage(stage: LeadDetail['stage']) {
-    if (!lead) return;
-    setSaving(true);
-    try {
-      const updated = await updateJson<LeadDetail>(`/leads/${lead.id}`, { stage });
-      setLead(updated);
-      await refreshDealTimeline();
-      notifySuccess(`Moved ${updated.name} to ${stage.replace(/_/g, ' ')}.`);
-    } catch (saveError) {
-      notifyError(saveError instanceof Error ? saveError.message : 'Unable to update lead stage.');
     } finally {
       setSaving(false);
     }
@@ -281,7 +287,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       const newNote = await sendJson<LeadNote>(`/leads/${lead.id}/notes`, {
         content: crmNoteContent.trim(),
       });
-      setLead(current => current ? { ...current, crm_notes: [newNote, ...(current.crm_notes || [])] } as LeadDetail : null);
+      setLead((current) => current ? { ...current, crm_notes: [newNote, ...(current.crm_notes || [])] } as LeadDetail : null);
       setCrmNoteContent('');
       await refreshDealTimeline();
       notifySuccess('Intelligence note saved.');
@@ -297,7 +303,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     setSaving(true);
     try {
       await fetchJson(`/leads/${lead.id}/notes/${noteId}`, { method: 'DELETE' });
-      setLead(current => current ? { ...current, crm_notes: current.crm_notes.filter(n => n.id !== noteId) } : null);
+      setLead((current) => current ? { ...current, crm_notes: current.crm_notes.filter((note) => note.id !== noteId) } : null);
       await refreshDealTimeline();
       notifySuccess('Note deleted.');
     } catch (noteError) {
@@ -548,582 +554,741 @@ export default function LeadDetailPage({ params }: { params: Params }) {
   return (
     <main className={styles.page}>
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
-      <section className={styles.hero}>
-        <div>
+      <header className={styles.workspaceHeader}>
+        <div className={styles.headerMain}>
           <div className={styles.eyebrow}>Lead workspace</div>
-          <h1 className={styles.title}>{lead.name}</h1>
-          <p className={styles.subtitle}>
-            {lead.property_address || 'No property linked'} | {lead.source} | {lead.next_best_action || 'Review next action'}
+          <h1 className={styles.headerTitle}>{lead.name}</h1>
+          <div className={styles.headerMetaRow}>
+            <span className={styles.headerMetaPill}>{formatStageLabel(lead.stage)}</span>
+            <span className={styles.headerMetaPill}>
+              <span className={styles.headerMetaLabel}>Heat</span>
+              <ScoreBadge value={lead.heat_score} variant={lead.heat_score} />
+            </span>
+            <span className={styles.headerMetaPill}>{lead.source || 'Unknown source'}</span>
+            <span className={styles.headerMetaPill}>{lead.property_address || 'No property linked'}</span>
+          </div>
+          <p className={styles.headerSubtitle}>
+            {lead.next_best_action || 'Review the latest lead context and choose the next touchpoint.'}
           </p>
+        </div>
+        <div className={styles.headerControls}>
           <div className={styles.actions}>
             <Link href="/leads" className={styles.secondaryAction}>Back to Leads</Link>
-            {listingContext ? <Link href={`/listings/${listingContext.id}`} className={styles.secondaryAction}>Open Listing</Link> : null}
-            <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(`Review the CRM context for ${lead.name}.`)}>
-              Open in Assistant
+            <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(`Summarize ${lead.name}, explain what is at risk, and tell me the next best move.`)}>
+              Open Assistant
+            </button>
+            <button type="button" className={styles.secondaryAction} onClick={startLeadMailWorkflow}>
+              Open Mail
+            </button>
+            <button type="button" className={styles.secondaryAction} onClick={startLeadCalendarWorkflow}>
+              Open Calendar
+            </button>
+            <button type="button" className={styles.secondaryAction} onClick={startLeadTaskWorkflow}>
+              Open Tasks
             </button>
           </div>
-          <div className={styles.toneRow}>
-            {leadTemplates.map((template) => (
-              <button
-                key={template.title}
-                type="button"
-                className={styles.toneButton}
-                onClick={() => createLeadTask(template.title, template.notes, template.priority)}
-                disabled={saving}
-            >
-              {template.title}
+          <div className={styles.headerFieldRow}>
+            <label className={styles.inlineField}>
+              <span>Stage</span>
+              <select
+                className={styles.select}
+                value={lead.stage}
+                onChange={(event) => setLead((current) => current ? { ...current, stage: event.target.value as LeadDetail['stage'] } : current)}
+              >
+                <option value="new">New</option>
+                <option value="contacted">Contacted</option>
+                <option value="touring">Touring</option>
+                <option value="offer">Offer</option>
+                <option value="closed">Closed</option>
+              </select>
+            </label>
+            <label className={styles.inlineField}>
+              <span>Next Follow-Up</span>
+              <input className={styles.input} type="datetime-local" value={nextFollowUp} onChange={(event) => setNextFollowUp(event.target.value)} />
+            </label>
+            <button type="button" className={styles.primaryAction} onClick={saveLead} disabled={saving}>
+              {saving ? 'Saving...' : 'Save Updates'}
             </button>
-          ))}
           </div>
         </div>
+      </header>
 
-        <div className={styles.metaGrid}>
-          <div className={styles.metaCard}>
-            <div className={styles.metaLabel}>Heat Score</div>
-            <div className={styles.metaValue}><ScoreBadge value={lead.heat_score} variant={lead.heat_score} /></div>
-          </div>
-          <div className={styles.metaCard}>
-            <div className={styles.metaLabel}>Stage</div>
-            <select
-              className={styles.select}
-              value={lead.stage}
-              onChange={(event) => setLead((current) => current ? { ...current, stage: event.target.value as LeadDetail['stage'] } : current)}
-            >
-              <option value="new">New</option>
-              <option value="contacted">Contacted</option>
-              <option value="touring">Touring</option>
-              <option value="offer">Offer</option>
-              <option value="closed">Closed</option>
-            </select>
-          </div>
-          <div className={styles.metaCard}>
-            <div className={styles.metaLabel}>Next Follow-Up</div>
-            <input className={styles.input} type="datetime-local" value={nextFollowUp} onChange={(event) => setNextFollowUp(event.target.value)} />
-          </div>
-          <div className={styles.metaCard}>
-            <div className={styles.metaLabel}>Pipeline</div>
-            <div className={styles.metaValue}>{pipelineItems.length > 0 ? `${pipelineItems.length} active deals` : 'No linked deal'}</div>
-          </div>
-        </div>
-      </section>
+      <section className={styles.workspaceShell}>
+        <aside className={styles.leftRail}>
+          <section className={styles.sidePanel}>
+            <div className={styles.sectionHeader}>
+              <h2>Lead Context</h2>
+              <span>{pipelineItems.length > 0 ? `${pipelineItems.length} active` : 'Lead only'}</span>
+            </div>
+            <div className={styles.snapshotGrid}>
+              <article className={styles.snapshotCard}>
+                <span>Next step</span>
+                <strong>{lead.next_best_action || 'Review lead context'}</strong>
+              </article>
+              <article className={styles.snapshotCard}>
+                <span>Budget</span>
+                <strong>{lead.budget ? currency.format(lead.budget) : 'Not set'}</strong>
+              </article>
+              <article className={styles.snapshotCard}>
+                <span>Pipeline</span>
+                <strong>{pipelineItems[0]?.title || 'No linked deal'}</strong>
+              </article>
+              <article className={styles.snapshotCard}>
+                <span>Follow-up</span>
+                <strong>{lead.next_follow_up_at ? formatDateTime(lead.next_follow_up_at) : 'Not scheduled'}</strong>
+              </article>
+            </div>
+          </section>
 
-      <section className={styles.quickActionBar}>
-        <div className={styles.quickActionHeader}>
-          <div className={styles.quickActionCopy}>
-            <div className={styles.eyebrow}>Speed Layer</div>
-            <strong>Lead actions</strong>
-            <p className={styles.quickActionHint}>Reply, move stage, and open task, mail, or calendar flows without losing your place.</p>
-          </div>
-          <div className={styles.quickActionTop}>
-            <button type="button" className={styles.primaryAction} onClick={generateFollowUp} disabled={saving}>
-              Generate Reply
-            </button>
-            <button
-              type="button"
-              className={styles.secondaryAction}
-              onClick={() => openAssistant(`Summarize ${lead.name}, explain what is at risk, and tell me the next best move.`)}
-            >
-              Summarize Lead
-            </button>
-            <button
-              type="button"
-              className={styles.secondaryAction}
-              onClick={() => openAssistant(`Help me reassign ${lead.name} to the right owner and stage the change for approval.`)}
-            >
-              Assign
-            </button>
-            <select className={styles.quickStageSelect} value={lead.stage} onChange={(event) => quickMoveStage(event.target.value as LeadDetail['stage'])}>
-              <option value="new">New</option>
-              <option value="contacted">Contacted</option>
-              <option value="touring">Touring</option>
-              <option value="offer">Offer</option>
-              <option value="closed">Closed</option>
-            </select>
-          </div>
-        </div>
-        <LeadQuickActions lead={lead} variant="bar" onAssistantPrompt={openAssistant} />
-      </section>
+          <section className={styles.sidePanel}>
+            <div className={styles.sectionHeader}>
+              <h2>Contact</h2>
+              <span>Editable CRM</span>
+            </div>
+            <div className={styles.cardList}>
+              <label className={styles.fieldGroup}>
+                <span>Name</span>
+                <input
+                  className={styles.input}
+                  value={lead.name}
+                  onChange={(event) => setLead((current) => current ? { ...current, name: event.target.value } : current)}
+                  placeholder="Lead name"
+                />
+              </label>
+              <label className={styles.fieldGroup}>
+                <span>Email</span>
+                <input
+                  className={styles.input}
+                  value={lead.email || ''}
+                  onChange={(event) => setLead((current) => current ? { ...current, email: event.target.value } : current)}
+                  placeholder="Email address"
+                />
+              </label>
+              <label className={styles.fieldGroup}>
+                <span>Phone</span>
+                <input
+                  className={styles.input}
+                  value={lead.phone || ''}
+                  onChange={(event) => setLead((current) => current ? { ...current, phone: event.target.value } : current)}
+                  placeholder="Phone number"
+                />
+              </label>
+              <label className={styles.fieldGroup}>
+                <span>Property</span>
+                <input
+                  className={styles.input}
+                  value={lead.property_address || ''}
+                  onChange={(event) => setLead((current) => current ? { ...current, property_address: event.target.value } : current)}
+                  placeholder="Property address"
+                />
+              </label>
+            </div>
+          </section>
 
-      <DealTimelinePanel
-        data={dealTimeline}
-        loading={timelineLoading}
-        error={timelineError}
-        onActionPrompt={openAssistant}
-      />
-
-      <section className={styles.primaryGrid}>
-        <section className={styles.section}>
-          <div className={styles.sectionHeader}>
-            <h2>Next Best Actions</h2>
-            <span>{lead.recommendations.length} recommendations</span>
-          </div>
-          <div className={styles.cardList}>
-            {lead.recommendations.map((recommendation) => (
-              <RecommendationCard
-                key={recommendation.id}
-                recommendation={recommendation}
-                actionLabel="Create task"
-                disabled={saving}
-                onAction={() => createLeadTask(recommendation.title, recommendation.reason, recommendation.priority === 'high' ? 'high' : 'medium', recommendation)}
-                secondaryActionLabel="Snooze"
-                onSecondaryAction={() => markRecommendation(recommendation, 'snoozed')}
-                tertiaryActionLabel="Done"
-                onTertiaryAction={() => markRecommendation(recommendation, 'done')}
-              />
-            ))}
-          </div>
-        </section>
-
-        <section className={styles.panel}>
-          <div className={styles.sectionHeader}>
-            <h2>CRM Context</h2>
-            <span>{lead.source}</span>
-          </div>
-          <div className={styles.infoGrid}>
-            <div className={styles.infoCard}>
-              <span>Email</span>
-              <input
-                className={styles.input}
-                value={lead.email || ''}
-                onChange={(event) => setLead((current) => current ? { ...current, email: event.target.value } : current)}
-                placeholder="Email address"
-              />
+          <section className={styles.sidePanel}>
+            <div className={styles.sectionHeader}>
+              <h2>Qualification Snapshot</h2>
+              <span>{lead.source || 'Unknown source'}</span>
             </div>
-            <div className={styles.infoCard}>
-              <span>Phone</span>
-              <input
-                className={styles.input}
-                value={lead.phone || ''}
-                onChange={(event) => setLead((current) => current ? { ...current, phone: event.target.value } : current)}
-                placeholder="Phone number"
-              />
+            <div className={styles.cardList}>
+              <label className={styles.fieldGroup}>
+                <span>Budget</span>
+                <input
+                  className={styles.input}
+                  type="number"
+                  value={lead.budget ?? ''}
+                  onChange={(event) => setLead((current) => current ? { ...current, budget: event.target.value ? Number(event.target.value) : null } : current)}
+                  placeholder="Budget"
+                />
+              </label>
+              <label className={styles.fieldGroup}>
+                <span>Source</span>
+                <input
+                  className={styles.input}
+                  value={lead.source}
+                  onChange={(event) => setLead((current) => current ? { ...current, source: event.target.value } : current)}
+                  placeholder="Lead source"
+                />
+              </label>
+              <label className={styles.fieldGroup}>
+                <span>Preferences</span>
+                <input
+                  className={styles.input}
+                  value={lead.preferences.join(', ')}
+                  onChange={(event) => setLead((current) => current ? { ...current, preferences: event.target.value.split(',').map((item) => item.trim()).filter(Boolean) } : current)}
+                  placeholder="Preferences, comma separated"
+                />
+              </label>
+              <label className={styles.fieldGroup}>
+                <span>CRM Notes</span>
+                <textarea
+                  className={styles.textarea}
+                  value={lead.notes || ''}
+                  onChange={(event) => setLead((current) => current ? { ...current, notes: event.target.value } : current)}
+                  placeholder="Legacy CRM notes"
+                />
+              </label>
             </div>
-            <div className={styles.infoCard}>
-              <span>Budget</span>
-              <input
-                className={styles.input}
-                value={lead.budget ?? ''}
-                onChange={(event) => setLead((current) => current ? { ...current, budget: event.target.value ? Number(event.target.value) : null } : current)}
-                placeholder="Budget"
-              />
-            </div>
-            <div className={styles.infoCard}>
-              <span>Preferences</span>
-              <input
-                className={styles.input}
-                value={lead.preferences.join(', ')}
-                onChange={(event) => setLead((current) => current ? { ...current, preferences: event.target.value.split(',').map((item) => item.trim()).filter(Boolean) } : current)}
-                placeholder="Preferences, comma separated"
-              />
-            </div>
-            <div className={styles.infoCard}>
-              <span>Name</span>
-              <input
-                className={styles.input}
-                value={lead.name}
-                onChange={(event) => setLead((current) => current ? { ...current, name: event.target.value } : current)}
-                placeholder="Lead name"
-              />
-            </div>
-            <div className={styles.infoCard}>
-              <span>Source</span>
-              <input
-                className={styles.input}
-                value={lead.source}
-                onChange={(event) => setLead((current) => current ? { ...current, source: event.target.value } : current)}
-                placeholder="Lead source"
-              />
-            </div>
-            <div className={styles.infoCard}>
-              <span>Linked Property</span>
-              <input
-                className={styles.input}
-                value={lead.property_address || ''}
-                onChange={(event) => setLead((current) => current ? { ...current, property_address: event.target.value } : current)}
-                placeholder="Property address"
-              />
-            </div>
-          </div>
-          {listingContext ? (
-            <div className={styles.linkedPropertyCard}>
-              <div>
-                <div className={styles.linkedPropertyLabel}>Connected Listing</div>
-                <strong>{listingContext.address}</strong>
-                <div className={styles.linkedPropertyMeta}>
-                  {listingContext.city} | {listingContext.neighborhood} | {currency.format(listingContext.price)}
+            {listingContext ? (
+              <div className={styles.linkedPropertyCard}>
+                <div>
+                  <div className={styles.linkedPropertyLabel}>Connected Listing</div>
+                  <strong>{listingContext.address}</strong>
+                  <div className={styles.linkedPropertyMeta}>
+                    {listingContext.city} | {listingContext.neighborhood} | {currency.format(listingContext.price)}
+                  </div>
                 </div>
-              </div>
-              <div className={styles.actions}>
-                <Link href={`/listings/${listingContext.id}`} className={styles.secondaryAction}>Open Listing</Link>
-                <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(`Draft property copy for ${listingContext.address}.`)}>
-                  Open in Assistant
-                </button>
-              </div>
-            </div>
-          ) : null}
-          <div className={styles.commandStrip}>
-            <article className={styles.commandCard}>
-              <div className={styles.commandLabel}>Task</div>
-              <div className={styles.commandTitle}>Create the next follow-up task.</div>
-              <div className={styles.commandBody}>Prefills the task form and moves the workflow into the task workspace.</div>
-              <button type="button" className={styles.secondaryAction} onClick={startLeadTaskWorkflow}>
-                Open Task Flow
-              </button>
-            </article>
-            <article className={styles.commandCard}>
-              <div className={styles.commandLabel}>Mail</div>
-              <div className={styles.commandTitle}>Draft a message for this lead.</div>
-              <div className={styles.commandBody}>Prefills Mail with this lead's contact info and a ready-to-edit follow-up.</div>
-              <button type="button" className={styles.secondaryAction} onClick={startLeadMailWorkflow}>
-                Open Mail Draft
-              </button>
-            </article>
-            <article className={styles.commandCard}>
-              <div className={styles.commandLabel}>Calendar</div>
-              <div className={styles.commandTitle}>Schedule the next touchpoint.</div>
-              <div className={styles.commandBody}>Prefills Calendar with the follow-up date and lead context.</div>
-              <button type="button" className={styles.secondaryAction} onClick={startLeadCalendarWorkflow}>
-                Open Calendar Flow
-              </button>
-            </article>
-          </div>
-          <textarea
-            className={styles.textarea}
-            value={lead.notes || ''}
-            onChange={(event) => setLead((current) => current ? { ...current, notes: event.target.value } : current)}
-            placeholder="CRM raw notes (legacy)"
-          />
-          <button type="button" className={styles.secondaryAction} onClick={saveLead} disabled={saving}>Save CRM Updates</button>
-        </section>
-
-        <section className={styles.panel}>
-          <div className={styles.sectionHeader}>
-            <h2>Memory & Intelligence</h2>
-            <span>Knowledge base</span>
-          </div>
-          <div className={styles.timelineComposer}>
-            <textarea
-              className={styles.textarea}
-              value={crmNoteContent}
-              onChange={(event) => setCrmNoteContent(event.target.value)}
-              placeholder="Store a personal detail, preference, or trait for AI recall (e.g. 'He has a black dog')."
-            />
-            <button
-              type="button"
-              className={styles.primaryAction}
-              onClick={addCrmNote}
-              disabled={saving || !crmNoteContent.trim()}
-            >
-              Add Intelligence Note
-            </button>
-          </div>
-          <div className={`${styles.cardList} ${styles.noteList}`}>
-            {(lead.crm_notes || []).map((note) => (
-              <div key={note.id} className={styles.noteCard}>
-                <div className={styles.noteHeader}>
-                  <span className={styles.noteSource}>{note.source}</span>
-                  <span className={styles.noteDate}>{new Date(note.created_at).toLocaleDateString()}</span>
-                  <button
-                    type="button"
-                    className={styles.deleteButton}
-                    onClick={() => deleteCrmNote(note.id)}
-                    title="Delete note"
-                  >
-                    &times;
+                <div className={styles.actions}>
+                  <Link href={`/listings/${listingContext.id}`} className={styles.secondaryAction}>Open Listing</Link>
+                  <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(`Draft property copy for ${listingContext.address}.`)}>
+                    Open in Assistant
                   </button>
                 </div>
-                <div className={styles.noteContent}>{note.content}</div>
               </div>
-            ))}
-          </div>
-        </section>
-      </section>
-
-      <section className={styles.workflowGrid}>
-        <section className={styles.panel}>
-          <div className={styles.sectionHeader}>
-            <h2>Quick Task</h2>
-            <span>Lead execution</span>
-          </div>
-          <div className={styles.timelineComposer}>
-            <input
-              className={styles.input}
-              value={leadTaskTitle}
-              onChange={(event) => setLeadTaskTitle(event.target.value)}
-              placeholder="Task title"
-            />
-            <textarea
-              className={styles.textarea}
-              value={leadTaskNotes}
-              onChange={(event) => setLeadTaskNotes(event.target.value)}
-              placeholder="Task notes"
-            />
-            <div className={styles.actions}>
-              <select className={styles.select} value={leadTaskPriority} onChange={(event) => setLeadTaskPriority(event.target.value as 'low' | 'medium' | 'high')}>
-                <option value="low">Low priority</option>
-                <option value="medium">Medium priority</option>
-                <option value="high">High priority</option>
-              </select>
-              <button
-                type="button"
-                className={styles.primaryAction}
-                onClick={() => createLeadTask(leadTaskTitle, leadTaskNotes, leadTaskPriority)}
-                disabled={saving || !leadTaskTitle.trim()}
-              >
-                Add Task
-              </button>
-            </div>
-          </div>
-        </section>
-
-        <section className={styles.panel}>
-          <div className={styles.sectionHeader}>
-            <h2>Outbound Message</h2>
-            <span>{messageChannel === 'sms' ? 'SMS' : 'Email'}</span>
-          </div>
-          <div className={styles.timelineComposer}>
-            <div className={styles.actions}>
-              <select className={styles.select} value={messageChannel} onChange={(event) => setMessageChannel(event.target.value as 'sms' | 'email')}>
-                <option value="sms">SMS</option>
-                <option value="email">Email</option>
-              </select>
-              <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(`Send ${lead.name} a ${messageChannel === 'sms' ? 'text' : 'follow-up email'} about the next step.`)}>
-                Open in Assistant
-              </button>
-            </div>
-            {messageChannel === 'email' ? (
-              <input
-                className={styles.input}
-                value={messageSubject}
-                onChange={(event) => setMessageSubject(event.target.value)}
-                placeholder="Email subject"
-              />
             ) : null}
-            <textarea
-              className={styles.textarea}
-              value={messageBody}
-              onChange={(event) => setMessageBody(event.target.value)}
-              placeholder={messageChannel === 'sms' ? 'Type a text message to this lead.' : 'Type an email to this lead.'}
-            />
-            <div className={styles.actions}>
-              <button type="button" className={styles.primaryAction} onClick={sendLeadCommunication} disabled={saving || !messageBody.trim()}>
-                Send {messageChannel === 'sms' ? 'SMS' : 'Email'}
-              </button>
-            </div>
-          </div>
-        </section>
+          </section>
+        </aside>
 
-        <section className={styles.section}>
-          <div className={styles.sectionHeader}>
-            <h2>Interaction Timeline</h2>
-            <span>{timelineItems.length} items</span>
-          </div>
-          <div className={styles.timelineComposer}>
-            <textarea
-              className={styles.textarea}
-              value={timelineNote}
-              onChange={(event) => setTimelineNote(event.target.value)}
-              placeholder="Add a note, call summary, showing recap, or offer update."
-            />
-            <div className={styles.actions}>
-              <button type="button" className={styles.primaryAction} onClick={() => addInteraction('note')} disabled={saving}>Save Note</button>
-              <button type="button" className={styles.secondaryAction} onClick={() => addInteraction('call')} disabled={saving}>Log Call</button>
-              <button type="button" className={styles.secondaryAction} onClick={() => addInteraction('email')} disabled={saving}>Log Email</button>
-            </div>
-          </div>
-          <div className={styles.cardList}>
-            {timelineItems.map((item) => (
-              <TimelineItem key={item.key} title={item.title} description={item.description} meta={item.meta} />
-            ))}
-          </div>
-        </section>
-
-        <section className={styles.panel}>
-          <div className={styles.sectionHeader}>
-            <h2>AI Follow-Up Generator</h2>
-            <span>{tone} tone</span>
-          </div>
-          <div className={styles.toneRow}>
-            {(['warm', 'confident', 'urgent'] as Tone[]).map((value) => (
+        <section className={styles.centerColumn}>
+          <div className={styles.workspaceTabRow} role="tablist" aria-label="Lead workspace">
+            {([
+              ['activity', 'Activity'],
+              ['message', 'Message'],
+              ['task', 'Task'],
+              ['log', 'Log'],
+              ['drafts', 'AI Drafts'],
+            ] as [LeadWorkspaceTab, string][]).map(([value, label]) => (
               <button
                 key={value}
                 type="button"
-                className={tone === value ? styles.toneActive : styles.toneButton}
-                onClick={() => setTone(value)}
+                role="tab"
+                aria-selected={activeWorkspaceTab === value}
+                className={activeWorkspaceTab === value ? styles.workspaceTabActive : styles.workspaceTab}
+                onClick={() => setActiveWorkspaceTab(value)}
               >
-                {value}
+                {label}
               </button>
             ))}
           </div>
-          <div className={styles.cardList}>
-            {lead.followup_drafts.length ? (
-              lead.followup_drafts.map((draft) => (
-                <div key={draft.id} className={styles.draftCard}>
-                  <GeneratedMessageCard
-                    message={draft}
-                    actionLabel="Copy draft"
-                    onAction={() => copyDraft(draft.body)}
-                  />
-                  <div className={styles.actions}>
-                    <button
-                      type="button"
-                      className={draft.status === 'approved' ? styles.toneActive : styles.toneButton}
-                      onClick={() => updateDraft(draft.id, { status: 'approved' })}
-                      disabled={saving}
-                    >
-                      Approve
-                    </button>
-                    <button
-                      type="button"
-                      className={draft.status === 'sent-ready' ? styles.toneActive : styles.toneButton}
-                      onClick={() => updateDraft(draft.id, { status: 'sent-ready' })}
-                      disabled={saving}
-                    >
-                      Mark Sent-Ready
-                    </button>
-                    <button
-                      type="button"
-                      className={draft.status === 'sent' ? styles.toneActive : styles.toneButton}
-                      onClick={() => updateDraft(draft.id, { status: 'sent' })}
-                      disabled={saving}
-                    >
-                      Log Sent
-                    </button>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <div className={styles.emptyState}>Generate a follow-up draft that reflects the current lead stage, preferences, and property context.</div>
-            )}
-          </div>
-          <button type="button" className={styles.primaryAction} onClick={generateFollowUp} disabled={saving}>
-            {saving ? 'Working...' : 'Generate AI Follow-Up'}
-          </button>
-        </section>
-      </section>
 
-      <section className={styles.panel}>
-        <div className={styles.sectionHeader}>
-          <h2>Recommendation History</h2>
-          <span>{recommendationHistory.length} recorded</span>
-        </div>
-        <div className={styles.cardList}>
-          {recommendationHistory.length ? (
-            recommendationHistory.map((item) => (
-                <div key={item.id} className={styles.infoCard}>
-                  <span>{item.last_action || item.status || 'open'}</span>
-                  <strong>{item.title || item.id}</strong>
-                  <div className={styles.reasonText}>{item.reason || 'No explanation stored.'}</div>
-                  <div className={styles.interactionMeta}>
-                    {item.updated_at ? new Date(item.updated_at).toLocaleString() : 'No timestamp'}
-                    {item.suppressed_until ? ` | suppressed until ${new Date(item.suppressed_until).toLocaleString()}` : ''}
-                  </div>
-                  {item.resolved_task_title ? (
-                    <div className={styles.interactionMeta}>
-                      Resolved with{' '}
-                      <Link href={item.resolution_path || '/tasks'} className={styles.historyLink}>
-                        {item.resolved_task_title}
-                      </Link>
-                    </div>
-                  ) : null}
-                  {!item.resolved_task_title && item.action_path ? (
-                    <div className={styles.interactionMeta}>
-                      Resolution path:{' '}
-                      <Link href={item.action_path} className={styles.historyLink}>
-                        Open record
-                      </Link>
-                    </div>
-                  ) : null}
-                </div>
-              ))
-          ) : (
-            <div className={styles.emptyState}>Once recommendations are marked done or snoozed, the history will appear here.</div>
-          )}
-        </div>
-      </section>
+          {activeWorkspaceTab === 'activity' ? (
+            <section className={styles.workPanel}>
+              <div className={styles.sectionHeader}>
+                <h2>Activity</h2>
+                <span>{timelineItems.length} items</span>
+              </div>
+              <div className={styles.cardList}>
+                {timelineItems.length ? (
+                  timelineItems.map((item) => (
+                    <article key={item.key} className={styles.activityItem}>
+                      <div className={styles.activityTop}>
+                        <strong className={styles.activityTitle}>{item.title}</strong>
+                        <span className={styles.activityMeta}>{item.meta}</span>
+                      </div>
+                      <div className={styles.activityDescription}>{item.description}</div>
+                    </article>
+                  ))
+                ) : (
+                  <div className={styles.emptyState}>No interactions, tasks, or MLS activity have been recorded for this lead yet.</div>
+                )}
+              </div>
+            </section>
+          ) : null}
 
-      <section className={styles.panel}>
-        <div className={styles.sectionHeader}>
-          <h2>Attached MLS Opportunities</h2>
-          <span>{mlsOpportunities.length} linked</span>
-        </div>
-        <div className={styles.cardList}>
-          {mlsOpportunities.length ? (
-            mlsOpportunities.map((opportunity) => (
-              <div key={opportunity.id} className={styles.infoCard}>
-                <span>{opportunity.address}</span>
-                <strong>{currency.format(opportunity.list_price || 0)} · {opportunity.score}/100</strong>
+          {activeWorkspaceTab === 'message' ? (
+            <section className={styles.workPanel}>
+              <div className={styles.sectionHeader}>
+                <h2>Next Touch</h2>
+                <span>{messageChannel === 'sms' ? 'SMS' : 'Email'}</span>
+              </div>
+              <div className={styles.cardList}>
                 <div className={styles.actions}>
-                  <ScoreBadge value={opportunity.score_label} variant={opportunity.priority} />
-                  <Link href="/mls" className={styles.secondaryAction}>Open MLS</Link>
+                  <select className={styles.select} value={messageChannel} onChange={(event) => setMessageChannel(event.target.value as 'sms' | 'email')}>
+                    <option value="sms">SMS</option>
+                    <option value="email">Email</option>
+                  </select>
+                  <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(`Send ${lead.name} a ${messageChannel === 'sms' ? 'text' : 'follow-up email'} about the next step.`)}>
+                    Open in Assistant
+                  </button>
+                </div>
+                {messageChannel === 'email' ? (
+                  <input
+                    className={styles.input}
+                    value={messageSubject}
+                    onChange={(event) => setMessageSubject(event.target.value)}
+                    placeholder="Email subject"
+                  />
+                ) : null}
+                <textarea
+                  className={styles.textarea}
+                  value={messageBody}
+                  onChange={(event) => setMessageBody(event.target.value)}
+                  placeholder={messageChannel === 'sms' ? 'Type a text message to this lead.' : 'Type an email to this lead.'}
+                />
+                <div className={styles.actions}>
+                  <button type="button" className={styles.primaryAction} onClick={sendLeadCommunication} disabled={saving || !messageBody.trim()}>
+                    Send {messageChannel === 'sms' ? 'SMS' : 'Email'}
+                  </button>
                 </div>
               </div>
-            ))
-          ) : (
-            <div className={styles.emptyState}>Attach MLS opportunities from the MLS browser to keep buyer-fit inventory visible here.</div>
-          )}
-        </div>
-      </section>
+            </section>
+          ) : null}
 
-      <section className={styles.section}>
-        <div className={styles.sectionHeader}>
-          <h2>MLS Shortlist For This Lead</h2>
-          <span>{mlsMatches.length} candidate matches</span>
-        </div>
-        <div className={styles.cardList}>
-          {mlsMatches.length ? (
-            mlsMatches.map((match) => (
-              <article key={`${match.mls_id}-${match.lead_id}`} className={styles.matchCard}>
-                <div className={styles.matchTop}>
-                  <div>
-                    <div className={styles.leadName}>{match.address}</div>
-                    <div className={styles.leadMeta}>
-                      {match.city || 'Market'} · {match.status || 'Unknown status'} · {currency.format(match.list_price || 0)}
-                    </div>
-                  </div>
-                  <div className={styles.leadRight}>
-                    <ScoreBadge value={`${match.score}/100`} variant={match.priority} />
-                    <div className={styles.leadMeta}>{match.source_view_name || 'Live MLS match'}</div>
-                  </div>
+          {activeWorkspaceTab === 'task' ? (
+            <section className={styles.workPanel}>
+              <div className={styles.sectionHeader}>
+                <h2>Next Touch</h2>
+                <span>Task</span>
+              </div>
+              <div className={styles.cardList}>
+                <div className={styles.templateRow}>
+                  {leadTemplates.map((template) => (
+                    <button
+                      key={template.title}
+                      type="button"
+                      className={styles.templateButton}
+                      onClick={() => {
+                        setLeadTaskTitle(template.title);
+                        setLeadTaskNotes(template.notes);
+                        setLeadTaskPriority(template.priority);
+                      }}
+                    >
+                      {template.title}
+                    </button>
+                  ))}
                 </div>
-                <div className={styles.matchSummary}>{match.summary}</div>
+                <input
+                  className={styles.input}
+                  value={leadTaskTitle}
+                  onChange={(event) => setLeadTaskTitle(event.target.value)}
+                  placeholder="Task title"
+                />
+                <textarea
+                  className={styles.textarea}
+                  value={leadTaskNotes}
+                  onChange={(event) => setLeadTaskNotes(event.target.value)}
+                  placeholder="Task notes"
+                />
                 <div className={styles.actions}>
-                  <button type="button" className={styles.secondaryAction} onClick={() => trackMatch(match)} disabled={saving}>Track</button>
-                  <button type="button" className={styles.secondaryAction} onClick={() => createShowingTask(match)} disabled={saving}>Create Showing Task</button>
-                  <button type="button" className={styles.secondaryAction} onClick={() => promoteMatch(match)} disabled={saving}>Promote</button>
-                  <button type="button" className={styles.primaryAction} onClick={() => draftMatchOutreach(match)} disabled={saving}>Draft Outreach</button>
+                  <select className={styles.select} value={leadTaskPriority} onChange={(event) => setLeadTaskPriority(event.target.value as 'low' | 'medium' | 'high')}>
+                    <option value="low">Low priority</option>
+                    <option value="medium">Medium priority</option>
+                    <option value="high">High priority</option>
+                  </select>
+                  <button
+                    type="button"
+                    className={styles.primaryAction}
+                    onClick={() => createLeadTask(leadTaskTitle, leadTaskNotes, leadTaskPriority)}
+                    disabled={saving || !leadTaskTitle.trim()}
+                  >
+                    Add Task
+                  </button>
                 </div>
-              </article>
-            ))
-          ) : (
-            <div className={styles.emptyState}>No live MLS shortlist is available for this lead right now. Save MLS searches and refine lead preferences to improve matching.</div>
-          )}
-        </div>
-      </section>
+              </div>
+            </section>
+          ) : null}
 
-      <section className={styles.panel}>
-        <div className={styles.sectionHeader}>
-          <h2>MLS Activity</h2>
-          <span>{mlsActivity.length} recent events</span>
-        </div>
-        <div className={styles.cardList}>
-          {mlsActivity.length ? (
-            mlsActivity.map((event) => (
-              <article key={event.id} className={styles.matchCard}>
-                <div className={styles.matchTop}>
-                  <div>
-                    <div className={styles.leadName}>{event.title}</div>
-                    <div className={styles.leadMeta}>{event.watch_name} · {new Date(event.created_at).toLocaleString()}</div>
-                  </div>
-                  <ScoreBadge value={event.priority} variant={event.priority} />
+          {activeWorkspaceTab === 'log' ? (
+            <section className={styles.workPanel}>
+              <div className={styles.sectionHeader}>
+                <h2>Next Touch</h2>
+                <span>Log</span>
+              </div>
+              <div className={styles.cardList}>
+                <textarea
+                  className={styles.textarea}
+                  value={timelineNote}
+                  onChange={(event) => setTimelineNote(event.target.value)}
+                  placeholder="Add a note, call summary, showing recap, or offer update."
+                />
+                <div className={styles.actions}>
+                  <button type="button" className={styles.primaryAction} onClick={() => addInteraction('note')} disabled={saving || !timelineNote.trim()}>
+                    Save Note
+                  </button>
+                  <button type="button" className={styles.secondaryAction} onClick={() => addInteraction('call')} disabled={saving || !timelineNote.trim()}>
+                    Log Call
+                  </button>
+                  <button type="button" className={styles.secondaryAction} onClick={() => addInteraction('email')} disabled={saving || !timelineNote.trim()}>
+                    Log Email
+                  </button>
                 </div>
-                <div className={styles.matchSummary}>{event.summary}</div>
-              </article>
-            ))
-          ) : (
-            <div className={styles.emptyState}>No MLS watch events have been recorded for this lead yet.</div>
-          )}
-        </div>
+              </div>
+            </section>
+          ) : null}
+
+          {activeWorkspaceTab === 'drafts' ? (
+            <section className={styles.workPanel}>
+              <div className={styles.sectionHeader}>
+                <h2>Next Touch</h2>
+                <span>AI Drafts</span>
+              </div>
+              <div className={styles.toneRow}>
+                {(['warm', 'confident', 'urgent'] as Tone[]).map((value) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={tone === value ? styles.toneActive : styles.toneButton}
+                    onClick={() => setTone(value)}
+                  >
+                    {value}
+                  </button>
+                ))}
+              </div>
+              <div className={styles.cardList}>
+                {lead.followup_drafts.length ? (
+                  lead.followup_drafts.map((draft) => (
+                    <div key={draft.id} className={styles.draftCard}>
+                      <GeneratedMessageCard
+                        message={draft}
+                        actionLabel="Copy draft"
+                        onAction={() => copyDraft(draft.body)}
+                      />
+                      <div className={styles.actions}>
+                        <button
+                          type="button"
+                          className={draft.status === 'approved' ? styles.toneActive : styles.toneButton}
+                          onClick={() => updateDraft(draft.id, { status: 'approved' })}
+                          disabled={saving}
+                        >
+                          Approve
+                        </button>
+                        <button
+                          type="button"
+                          className={draft.status === 'sent-ready' ? styles.toneActive : styles.toneButton}
+                          onClick={() => updateDraft(draft.id, { status: 'sent-ready' })}
+                          disabled={saving}
+                        >
+                          Mark Sent-Ready
+                        </button>
+                        <button
+                          type="button"
+                          className={draft.status === 'sent' ? styles.toneActive : styles.toneButton}
+                          onClick={() => updateDraft(draft.id, { status: 'sent' })}
+                          disabled={saving}
+                        >
+                          Log Sent
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                ) : (
+                  <div className={styles.emptyState}>Generate a follow-up draft that reflects the current lead stage, preferences, and property context.</div>
+                )}
+              </div>
+              <button type="button" className={styles.primaryAction} onClick={generateFollowUp} disabled={saving}>
+                {saving ? 'Working...' : 'Generate AI Follow-Up'}
+              </button>
+            </section>
+          ) : null}
+        </section>
+
+        <aside className={styles.rightRail}>
+          <div className={styles.contextTabRow} role="tablist" aria-label="Lead context">
+            {([
+              ['deal', 'Deal'],
+              ['recommendations', `Recommendations (${lead.recommendations.length})`],
+              ['intelligence', `Intelligence (${lead.crm_notes.length})`],
+              ['mls', `MLS (${mlsMatches.length})`],
+            ] as [LeadContextTab, string][]).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={activeContextTab === value}
+                className={activeContextTab === value ? styles.contextTabActive : styles.contextTab}
+                onClick={() => setActiveContextTab(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {activeContextTab === 'deal' ? (
+            <section className={styles.sidePanel}>
+              <div className={styles.sectionHeader}>
+                <h2>Deal</h2>
+                <span>{timelineLoading ? 'Updating...' : dealTimeline ? 'Live context' : 'No deal yet'}</span>
+              </div>
+              {dealTimeline ? (
+                <div className={styles.cardList}>
+                  <article className={styles.snapshotCard}>
+                    <span>Headline</span>
+                    <strong>{dealTimeline.summary.headline}</strong>
+                  </article>
+                  <div className={styles.snapshotGrid}>
+                    <article className={styles.snapshotCard}>
+                      <span>Upcoming</span>
+                      <strong>{dealTimeline.summary.upcoming_count}</strong>
+                    </article>
+                    <article className={styles.snapshotCard}>
+                      <span>Risks</span>
+                      <strong>{dealTimeline.summary.risk_count}</strong>
+                    </article>
+                    <article className={styles.snapshotCard}>
+                      <span>Missing Actions</span>
+                      <strong>{dealTimeline.summary.missing_action_count}</strong>
+                    </article>
+                    <article className={styles.snapshotCard}>
+                      <span>Documents</span>
+                      <strong>{dealTimeline.summary.document_count}</strong>
+                    </article>
+                  </div>
+                  {nextMilestone ? (
+                    <article className={styles.infoCard}>
+                      <span>Next milestone</span>
+                      <strong>{nextMilestone.label}</strong>
+                      <div className={styles.reasonText}>{nextMilestone.date ? formatDateTime(nextMilestone.date) : 'No date set'}</div>
+                    </article>
+                  ) : null}
+                  {topRisk ? (
+                    <article className={styles.infoCard}>
+                      <span>Top risk</span>
+                      <strong>{topRisk.title}</strong>
+                      <div className={styles.reasonText}>{topRisk.description}</div>
+                      {topRisk.suggested_prompt ? (
+                        <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(topRisk.suggested_prompt || '')}>
+                          Resolve in Assistant
+                        </button>
+                      ) : null}
+                    </article>
+                  ) : null}
+                  {topMissingAction ? (
+                    <article className={styles.infoCard}>
+                      <span>Missing action</span>
+                      <strong>{topMissingAction.title}</strong>
+                      <div className={styles.reasonText}>{topMissingAction.description}</div>
+                      <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(topMissingAction.suggested_prompt)}>
+                        Create Fix
+                      </button>
+                    </article>
+                  ) : null}
+                  {pipelineItems[0] ? (
+                    <article className={styles.infoCard}>
+                      <span>Pipeline record</span>
+                      <strong>{pipelineItems[0].title}</strong>
+                      <div className={styles.reasonText}>{pipelineItems[0].next_action || 'No next action logged.'}</div>
+                      <div className={styles.interactionMeta}>{formatStageLabel(pipelineItems[0].stage)} | {currency.format(pipelineItems[0].deal_value)}</div>
+                    </article>
+                  ) : null}
+                  {listingContext ? (
+                    <div className={styles.linkedPropertyCard}>
+                      <div>
+                        <div className={styles.linkedPropertyLabel}>Connected Listing</div>
+                        <strong>{listingContext.address}</strong>
+                        <div className={styles.linkedPropertyMeta}>
+                          {listingContext.city} | {listingContext.neighborhood} | {currency.format(listingContext.price)}
+                        </div>
+                      </div>
+                      <div className={styles.actions}>
+                        <Link href={`/listings/${listingContext.id}`} className={styles.secondaryAction}>Open Listing</Link>
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div className={styles.emptyState}>
+                  {timelineError ? `Deal timeline unavailable: ${timelineError}` : 'No deal timeline is available for this lead yet.'}
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {activeContextTab === 'recommendations' ? (
+            <section className={styles.sidePanel}>
+              <div className={styles.sectionHeader}>
+                <h2>Recommendations</h2>
+                <span>{lead.recommendations.length} active</span>
+              </div>
+              <div className={styles.cardList}>
+                {lead.recommendations.length ? (
+                  lead.recommendations.map((recommendation) => (
+                    <RecommendationCard
+                      key={recommendation.id}
+                      recommendation={recommendation}
+                      actionLabel="Create task"
+                      disabled={saving}
+                      onAction={() => createLeadTask(recommendation.title, recommendation.reason, recommendation.priority === 'high' ? 'high' : 'medium', recommendation)}
+                      secondaryActionLabel="Snooze"
+                      onSecondaryAction={() => markRecommendation(recommendation, 'snoozed')}
+                      tertiaryActionLabel="Done"
+                      onTertiaryAction={() => markRecommendation(recommendation, 'done')}
+                    />
+                  ))
+                ) : (
+                  <div className={styles.emptyState}>No active recommendations are open for this lead right now.</div>
+                )}
+              </div>
+              <div className={styles.subsection}>
+                <div className={styles.sectionHeader}>
+                  <h3>Recent history</h3>
+                  <span>{recommendationHistory.length} recorded</span>
+                </div>
+                <div className={styles.cardList}>
+                  {recommendationHistory.slice(0, 4).length ? (
+                    recommendationHistory.slice(0, 4).map((item) => (
+                      <article key={item.id} className={styles.infoCard}>
+                        <span>{item.last_action || item.status || 'open'}</span>
+                        <strong>{item.title || item.id}</strong>
+                        <div className={styles.reasonText}>{item.reason || 'No explanation stored.'}</div>
+                        <div className={styles.interactionMeta}>
+                          {item.updated_at ? formatDateTime(item.updated_at) : 'No timestamp'}
+                        </div>
+                        {item.resolved_task_title ? (
+                          <div className={styles.interactionMeta}>
+                            Resolved with{' '}
+                            <Link href={item.resolution_path || '/tasks'} className={styles.historyLink}>
+                              {item.resolved_task_title}
+                            </Link>
+                          </div>
+                        ) : null}
+                      </article>
+                    ))
+                  ) : (
+                    <div className={styles.emptyState}>Once recommendations are marked done or snoozed, the history will appear here.</div>
+                  )}
+                </div>
+              </div>
+            </section>
+          ) : null}
+
+          {activeContextTab === 'intelligence' ? (
+            <section className={styles.sidePanel}>
+              <div className={styles.sectionHeader}>
+                <h2>Intelligence</h2>
+                <span>{lead.crm_notes.length} notes</span>
+              </div>
+              <div className={styles.cardList}>
+                <textarea
+                  className={styles.textarea}
+                  value={crmNoteContent}
+                  onChange={(event) => setCrmNoteContent(event.target.value)}
+                  placeholder="Store a personal detail, preference, or trait for AI recall."
+                />
+                <button
+                  type="button"
+                  className={styles.primaryAction}
+                  onClick={addCrmNote}
+                  disabled={saving || !crmNoteContent.trim()}
+                >
+                  Add Intelligence Note
+                </button>
+                {(lead.crm_notes || []).length ? (
+                  <div className={styles.cardList}>
+                    {(lead.crm_notes || []).map((note) => (
+                      <article key={note.id} className={styles.noteCard}>
+                        <div className={styles.noteHeader}>
+                          <span className={styles.noteSource}>{note.source}</span>
+                          <span className={styles.noteDate}>{formatCompactDate(note.created_at)}</span>
+                          <button
+                            type="button"
+                            className={styles.deleteButton}
+                            onClick={() => deleteCrmNote(note.id)}
+                            title="Delete note"
+                          >
+                            x
+                          </button>
+                        </div>
+                        <div className={styles.noteContent}>{note.content}</div>
+                      </article>
+                    ))}
+                  </div>
+                ) : (
+                  <div className={styles.emptyState}>Save personal details, preferences, and recall notes here for future outreach.</div>
+                )}
+              </div>
+            </section>
+          ) : null}
+
+          {activeContextTab === 'mls' ? (
+            <section className={styles.sidePanel}>
+              <div className={styles.sectionHeader}>
+                <h2>MLS</h2>
+                <span>{mlsMatches.length} shortlist matches</span>
+              </div>
+              <div className={styles.subsection}>
+                <div className={styles.sectionHeader}>
+                  <h3>Attached Opportunities</h3>
+                  <span>{mlsOpportunities.length}</span>
+                </div>
+                <div className={styles.cardList}>
+                  {mlsOpportunities.length ? (
+                    mlsOpportunities.map((opportunity) => (
+                      <article key={opportunity.id} className={styles.infoCard}>
+                        <span>{opportunity.address}</span>
+                        <strong>{currency.format(opportunity.list_price || 0)} | {opportunity.score}/100</strong>
+                        <div className={styles.actions}>
+                          <ScoreBadge value={opportunity.score_label} variant={opportunity.priority} />
+                          <Link href="/mls" className={styles.secondaryAction}>Open MLS</Link>
+                        </div>
+                      </article>
+                    ))
+                  ) : (
+                    <div className={styles.emptyState}>Attach MLS opportunities from the MLS browser to keep buyer-fit inventory visible here.</div>
+                  )}
+                </div>
+              </div>
+              <div className={styles.subsection}>
+                <div className={styles.sectionHeader}>
+                  <h3>Shortlist</h3>
+                  <span>{mlsMatches.length}</span>
+                </div>
+                <div className={styles.cardList}>
+                  {mlsMatches.length ? (
+                    mlsMatches.map((match) => (
+                      <article key={`${match.mls_id}-${match.lead_id}`} className={styles.matchCard}>
+                        <div className={styles.matchTop}>
+                          <div>
+                            <div className={styles.leadName}>{match.address}</div>
+                            <div className={styles.leadMeta}>
+                              {match.city || 'Market'} | {match.status || 'Unknown status'} | {currency.format(match.list_price || 0)}
+                            </div>
+                          </div>
+                          <div className={styles.leadRight}>
+                            <ScoreBadge value={`${match.score}/100`} variant={match.priority} />
+                            <div className={styles.leadMeta}>{match.source_view_name || 'Live MLS match'}</div>
+                          </div>
+                        </div>
+                        <div className={styles.matchSummary}>{match.summary}</div>
+                        <div className={styles.actions}>
+                          <button type="button" className={styles.secondaryAction} onClick={() => trackMatch(match)} disabled={saving}>Track</button>
+                          <button type="button" className={styles.secondaryAction} onClick={() => createShowingTask(match)} disabled={saving}>Create Showing Task</button>
+                          <button type="button" className={styles.secondaryAction} onClick={() => promoteMatch(match)} disabled={saving}>Promote</button>
+                          <button type="button" className={styles.primaryAction} onClick={() => draftMatchOutreach(match)} disabled={saving}>Draft Outreach</button>
+                        </div>
+                      </article>
+                    ))
+                  ) : (
+                    <div className={styles.emptyState}>No live MLS shortlist is available for this lead right now. Save MLS searches and refine lead preferences to improve matching.</div>
+                  )}
+                </div>
+              </div>
+              <div className={styles.subsection}>
+                <div className={styles.sectionHeader}>
+                  <h3>MLS Activity</h3>
+                  <span>{mlsActivity.length}</span>
+                </div>
+                <div className={styles.cardList}>
+                  {mlsActivity.length ? (
+                    mlsActivity.map((event) => (
+                      <article key={event.id} className={styles.matchCard}>
+                        <div className={styles.matchTop}>
+                          <div>
+                            <div className={styles.leadName}>{event.title}</div>
+                            <div className={styles.leadMeta}>{event.watch_name} | {formatDateTime(event.created_at)}</div>
+                          </div>
+                          <ScoreBadge value={event.priority} variant={event.priority} />
+                        </div>
+                        <div className={styles.matchSummary}>{event.summary}</div>
+                      </article>
+                    ))
+                  ) : (
+                    <div className={styles.emptyState}>No MLS watch events have been recorded for this lead yet.</div>
+                  )}
+                </div>
+              </div>
+            </section>
+          ) : null}
+        </aside>
       </section>
     </main>
   );
@@ -1132,31 +1297,91 @@ export default function LeadDetailPage({ params }: { params: Params }) {
 function getLeadTemplates(lead: LeadDetail): LeadTemplate[] {
   if (lead.stage === 'new') {
     return [
-      { title: `Intro call with ${lead.name}`, notes: 'Reach out, confirm buying timeline, and qualify financing readiness.', priority: lead.heat_score === 'hot' ? 'high' : 'medium' },
-      { title: `Send welcome listings to ${lead.name}`, notes: 'Share a curated starter set of listings that match stated preferences.', priority: 'medium' },
+      {
+        title: `Intro call with ${lead.name}`,
+        notes: 'Reach out, confirm buying timeline, and qualify financing readiness.',
+        priority: lead.heat_score === 'hot' ? 'high' : 'medium',
+      },
+      {
+        title: `Send welcome listings to ${lead.name}`,
+        notes: 'Share a curated starter set of listings that match stated preferences.',
+        priority: 'medium',
+      },
     ];
   }
   if (lead.stage === 'contacted') {
     return [
-      { title: `Confirm preferences with ${lead.name}`, notes: 'Refine city, budget, beds, baths, and non-negotiables before the next search pass.', priority: 'medium' },
-      { title: `Book buyer consult with ${lead.name}`, notes: 'Lock a consult time and align on timeline plus financing status.', priority: 'high' },
+      {
+        title: `Confirm preferences with ${lead.name}`,
+        notes: 'Refine city, budget, beds, baths, and non-negotiables before the next search pass.',
+        priority: 'medium',
+      },
+      {
+        title: `Book buyer consult with ${lead.name}`,
+        notes: 'Lock a consult time and align on timeline plus financing status.',
+        priority: 'high',
+      },
     ];
   }
   if (lead.stage === 'touring') {
     return [
-      { title: `Schedule showing follow-up for ${lead.name}`, notes: 'Capture showing feedback and identify next tours or objections to solve.', priority: 'high' },
-      { title: `Prepare shortlist for ${lead.name}`, notes: 'Refine the active property shortlist based on recent touring reactions.', priority: 'medium' },
+      {
+        title: `Schedule showing follow-up for ${lead.name}`,
+        notes: 'Capture showing feedback and identify next tours or objections to solve.',
+        priority: 'high',
+      },
+      {
+        title: `Prepare shortlist for ${lead.name}`,
+        notes: 'Refine the active property shortlist based on recent touring reactions.',
+        priority: 'medium',
+      },
     ];
   }
   if (lead.stage === 'offer') {
     return [
-      { title: `Review offer package with ${lead.name}`, notes: 'Confirm earnest money, contingencies, timeline, and lender readiness.', priority: 'high' },
-      { title: `Check negotiation status for ${lead.name}`, notes: 'Follow up on the current offer and identify the next leverage point.', priority: 'high' },
+      {
+        title: `Review offer package with ${lead.name}`,
+        notes: 'Confirm earnest money, contingencies, timeline, and lender readiness.',
+        priority: 'high',
+      },
+      {
+        title: `Check negotiation status for ${lead.name}`,
+        notes: 'Follow up on the current offer and identify the next leverage point.',
+        priority: 'high',
+      },
     ];
   }
   return [
-    { title: `Request testimonial from ${lead.name}`, notes: 'Ask for a review, referral, or testimonial while the experience is still fresh.', priority: 'medium' },
-    { title: `Set nurture reminder for ${lead.name}`, notes: 'Keep the relationship warm for referrals or future transactions.', priority: 'low' },
+    {
+      title: `Request testimonial from ${lead.name}`,
+      notes: 'Ask for a review, referral, or testimonial while the experience is still fresh.',
+      priority: 'medium',
+    },
+    {
+      title: `Set nurture reminder for ${lead.name}`,
+      notes: 'Keep the relationship warm for referrals or future transactions.',
+      priority: 'low',
+    },
   ];
 }
 
+function formatStageLabel(value?: string | null) {
+  if (!value) return 'Unknown';
+  return value
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (character) => character.toUpperCase());
+}
+
+function formatDateTime(value?: string | null) {
+  if (!value) return 'No date';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+}
+
+function formatCompactDate(value?: string | null) {
+  if (!value) return 'No date';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return value;
+  return parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+}

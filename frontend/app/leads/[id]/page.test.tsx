@@ -10,7 +10,6 @@ const updateJson = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn() }),
-  useParams: () => ({ id: '1' }),
 }));
 
 jest.mock('@/lib/api', () => ({
@@ -28,14 +27,10 @@ jest.mock('@/hooks/useToastStack', () => ({
   }),
 }));
 
-jest.mock('@/components/ui/GeneratedMessageCard', () => () => <div />);
-jest.mock('@/components/ui/RecommendationCard', () => () => <div />);
+jest.mock('@/components/ui/GeneratedMessageCard', () => () => <div>generated message</div>);
+jest.mock('@/components/ui/RecommendationCard', () => () => <div>recommendation</div>);
 jest.mock('@/components/ui/ScoreBadge', () => ({ value }: { value: string }) => <div>{value}</div>);
-jest.mock('@/components/ui/TimelineItem', () => ({ title }: { title: string }) => <div>{title}</div>);
 jest.mock('@/components/ui/ToastStack', () => () => <div />);
-jest.mock('@/components/leads/DealTimelinePanel', () => ({ data }: { data: { summary?: { headline?: string } } | null }) => (
-  <div data-testid="deal-timeline-panel">{data?.summary?.headline || 'timeline'}</div>
-));
 jest.mock('@/components/system/systemMemory', () => ({ recordRecentAction: jest.fn() }));
 jest.mock('@/lib/assistantWorkflow', () => ({
   persistAssistantWorkflow: jest.fn(),
@@ -105,7 +100,7 @@ function timelineFetchCount() {
   return fetchJson.mock.calls.filter(([path]) => path === '/leads/1/deal-timeline').length;
 }
 
-describe('LeadDetailPage deal timeline refresh', () => {
+describe('LeadDetailPage workspace', () => {
   beforeEach(() => {
     fetchJson.mockReset();
     sendJson.mockReset();
@@ -137,22 +132,47 @@ describe('LeadDetailPage deal timeline refresh', () => {
         });
       }
       if (path === '/tasks') {
-        return Promise.resolve({
-          id: 22,
-          title: 'Follow up with Timeline Buyer',
-        });
+        return Promise.resolve({ id: 22, title: 'Follow up with Timeline Buyer' });
       }
       return Promise.reject(new Error(`unexpected send ${path}`));
     });
   });
 
-  it('refetches deal timeline after adding an intelligence note', async () => {
+  it('renders the lead detail workspace with activity and deal as defaults', async () => {
+    render(<LeadDetailPage params={{ id: '1' }} />);
+
+    expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'Deal' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('Lead Context')).toBeInTheDocument();
+    expect(screen.getByText('Timeline Buyer is currently in Offer.')).toBeInTheDocument();
+    expect(screen.queryByText('Speed Layer')).not.toBeInTheDocument();
+    expect(screen.queryByText('Open Task Flow')).not.toBeInTheDocument();
+  });
+
+  it('switches workspace and context tabs', async () => {
+    const user = userEvent.setup();
+    render(<LeadDetailPage params={{ id: '1' }} />);
+
+    expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Message' }));
+    expect(screen.getByRole('tab', { name: 'Message' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByPlaceholderText('Type a text message to this lead.')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: /Recommendations/ }));
+    expect(screen.getByRole('tab', { name: /Recommendations/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText('No active recommendations are open for this lead right now.')).toBeInTheDocument();
+  });
+
+  it('refetches deal timeline after adding an intelligence note from the context rail', async () => {
     const user = userEvent.setup();
     render(<LeadDetailPage params={{ id: '1' }} />);
 
     expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
     expect(timelineFetchCount()).toBe(1);
 
+    await user.click(screen.getByRole('tab', { name: /Intelligence/ }));
     await user.type(screen.getByPlaceholderText(/Store a personal detail/i), 'Client wants a faster close.');
     await user.click(screen.getByRole('button', { name: 'Add Intelligence Note' }));
 
@@ -160,13 +180,14 @@ describe('LeadDetailPage deal timeline refresh', () => {
     await waitFor(() => expect(timelineFetchCount()).toBe(2));
   });
 
-  it('refetches deal timeline after creating a lead task', async () => {
+  it('refetches deal timeline after creating a lead task from the task tab', async () => {
     const user = userEvent.setup();
     render(<LeadDetailPage params={{ id: '1' }} />);
 
     expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
     expect(timelineFetchCount()).toBe(1);
 
+    await user.click(screen.getByRole('tab', { name: 'Task' }));
     await user.click(screen.getByRole('button', { name: 'Add Task' }));
 
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/tasks', expect.objectContaining({

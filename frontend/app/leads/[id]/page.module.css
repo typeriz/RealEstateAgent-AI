@@ -1,8 +1,8 @@
 .page {
   display: grid;
+  gap: 20px;
   min-width: 0;
   align-content: start;
-  gap: 20px;
 }
 
 .state {
@@ -12,9 +12,9 @@
   color: var(--text-secondary);
 }
 
-.hero,
-.section,
-.panel {
+.workspaceHeader,
+.sidePanel,
+.workPanel {
   border: 1px solid var(--border);
   border-radius: var(--radius-2xl);
   background: var(--surface);
@@ -23,53 +23,102 @@
   box-shadow: var(--shadow-soft);
 }
 
-.hero {
-  padding: 24px;
+.workspaceHeader {
+  padding: 22px;
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 0.8fr);
+  grid-template-columns: minmax(0, 1.2fr) minmax(340px, 0.8fr);
   gap: 18px;
+  position: sticky;
+  top: calc(var(--chrome-height, 96px) + 12px);
+  z-index: 8;
 }
 
-.eyebrow {
+.headerMain,
+.headerControls,
+.leftRail,
+.centerColumn,
+.rightRail,
+.cardList,
+.subsection,
+.snapshotGrid,
+.templateRow {
+  display: grid;
+  gap: 12px;
+}
+
+.headerTitle {
+  margin: 0;
+  font-size: clamp(2rem, 3vw, 2.8rem);
+  line-height: 0.96;
+  letter-spacing: -0.06em;
+}
+
+.eyebrow,
+.noteSource,
+.linkedPropertyLabel {
   color: var(--accent-dot);
   text-transform: uppercase;
-  letter-spacing: 0.16em;
-  font-size: 0.76rem;
-  margin-bottom: 12px;
+  letter-spacing: 0.14em;
+  font-size: 0.72rem;
 }
 
-.title {
-  margin: 0;
-  font-size: clamp(2.2rem, 4vw, 3.4rem);
-  line-height: 0.96;
-  letter-spacing: -0.07em;
-}
-
-.subtitle {
-  margin: 14px 0 0;
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-
+.headerMetaRow,
 .actions,
+.headerFieldRow,
+.workspaceTabRow,
+.contextTabRow,
 .toneRow {
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+  align-items: center;
 }
 
-.primaryAction,
-.secondaryAction,
+.headerMetaPill,
+.workspaceTab,
+.workspaceTabActive,
+.contextTab,
+.contextTabActive,
+.templateButton,
 .toneButton,
-.toneActive {
-  min-height: 44px;
-  padding: 0 16px;
+.toneActive,
+.primaryAction,
+.secondaryAction {
+  min-height: 42px;
+  border-radius: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 16px;
-  text-decoration: none;
+  padding: 0 16px;
   font-weight: 700;
+  text-decoration: none;
+}
+
+.headerMetaPill {
+  padding: 0 14px;
+  min-height: 38px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  gap: 8px;
+}
+
+.headerMetaLabel {
+  color: var(--text-muted);
+  font-size: 0.76rem;
+}
+
+.headerSubtitle,
+.reasonText,
+.matchSummary,
+.noteContent,
+.activityDescription,
+.emptyState,
+.linkedPropertyMeta,
+.interactionMeta,
+.leadMeta {
+  color: var(--text-secondary);
+  line-height: 1.55;
 }
 
 .primaryAction {
@@ -79,188 +128,52 @@
 }
 
 .secondaryAction,
+.workspaceTab,
+.contextTab,
+.templateButton,
 .toneButton {
-  border: 1px solid var(--border);
-  background: rgba(255, 255, 255, 0.06);
-  color: #fff;
-}
-
-.toneActive {
-  border: none;
-  background: var(--accent-gradient);
-  color: #fff;
-}
-
-.reasonText {
-  margin-top: 12px;
-  color: var(--text-secondary);
-}
-
-.metaGrid,
-.infoGrid {
-  display: grid;
-  min-width: 0;
-  align-items: start;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.commandStrip {
-  display: grid;
-  min-width: 0;
-  align-items: start;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 12px;
-}
-
-.commandCard {
-  padding: 16px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  display: grid;
-  gap: 8px;
-}
-
-.commandLabel {
-  color: var(--accent-dot);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-size: 0.7rem;
-}
-
-.commandTitle {
-  font-size: 1rem;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.commandBody {
-  color: var(--text-secondary);
-  line-height: 1.55;
-  font-size: 0.92rem;
-}
-
-.linkedPropertyCard {
-  margin-top: 12px;
-  padding: 16px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: center;
-}
-
-.linkedPropertyLabel {
-  color: var(--accent-dot);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-size: 0.7rem;
-  margin-bottom: 8px;
-}
-
-.linkedPropertyMeta {
-  margin-top: 6px;
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-}
-
-.metaCard,
-.infoCard,
-.emptyState {
-  padding: 14px;
-  border-radius: 18px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-}
-
-.metaLabel,
-.infoCard span {
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  font-size: 0.72rem;
-}
-
-.metaValue {
-  margin-top: 8px;
-  font-weight: 700;
-}
-
-.grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.primaryGrid,
-.workflowGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.02fr) minmax(320px, 0.98fr);
-  gap: 20px;
-  align-items: start;
-}
-
-.primaryGrid > :last-child {
-  grid-column: 1 / -1;
-}
-
-.quickActionCopy {
-  display: grid;
-  gap: 4px;
-}
-
-.quickActionHint {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 0.9rem;
-  line-height: 1.45;
-}
-
-.quickActionBar {
-  position: sticky;
-  top: calc(var(--chrome-height, 96px) + 14px);
-  z-index: 6;
-  padding: 14px 18px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 22px;
-  background: color-mix(in srgb, var(--surface) 92%, #0d1730 8%);
-  box-shadow: var(--shadow-soft);
-  display: grid;
-  gap: 12px;
-}
-
-.quickActionHeader {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 14px;
-  align-items: center;
-}
-
-.quickActionTop {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-}
-
-.quickStageSelect {
-  min-width: 170px;
-  border-radius: 16px;
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.05);
   color: #fff;
-  padding: 12px 14px;
 }
 
-.section,
-.panel {
-  padding: 22px;
+.workspaceTabActive,
+.contextTabActive,
+.toneActive {
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 52%, #ffffff 10%);
+  background: color-mix(in srgb, var(--accent-solid) 16%, rgba(255, 255, 255, 0.06) 84%);
+  color: #fff;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-solid) 18%, transparent 82%);
+}
+
+.workspaceShell {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.86fr) minmax(0, 1.1fr) minmax(300px, 0.94fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.leftRail,
+.centerColumn,
+.rightRail {
+  min-width: 0;
+  position: sticky;
+  top: calc(var(--chrome-height, 96px) + 168px);
+  max-height: calc(100vh - var(--chrome-height, 96px) - 188px);
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.centerColumn {
+  position: static;
+  max-height: none;
+  overflow: visible;
+  padding-right: 0;
+}
+
+.sidePanel,
+.workPanel {
+  padding: 20px;
 }
 
 .sectionHeader {
@@ -268,12 +181,12 @@
   justify-content: space-between;
   gap: 12px;
   align-items: center;
-  margin-bottom: 16px;
+  margin-bottom: 4px;
 }
 
-.sectionHeader h2 {
+.sectionHeader h2,
+.sectionHeader h3 {
   margin: 0;
-  font-size: 1.15rem;
 }
 
 .sectionHeader span {
@@ -281,41 +194,49 @@
   font-size: 0.82rem;
 }
 
-.cardList,
-.timelineComposer {
-  display: grid;
-  gap: 12px;
+.snapshotGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-.draftCard {
-  display: grid;
-  gap: 10px;
-}
-
+.snapshotCard,
+.infoCard,
+.activityItem,
+.noteCard,
 .matchCard {
-  padding: 16px;
-  border-radius: 20px;
+  padding: 14px;
+  border-radius: 18px;
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.snapshotCard {
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 
-.matchTop {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: flex-start;
+.snapshotCard span,
+.infoCard span,
+.fieldGroup span {
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.72rem;
 }
 
-.matchSummary {
-  color: var(--text-secondary);
-  line-height: 1.6;
+.fieldGroup {
+  display: grid;
+  gap: 8px;
 }
 
-.textarea,
+.inlineField {
+  display: grid;
+  gap: 8px;
+  flex: 1 1 200px;
+}
+
 .input,
-.select {
+.select,
+.textarea {
   width: 100%;
   border-radius: 18px;
   border: 1px solid var(--border);
@@ -324,8 +245,7 @@
   padding: 14px;
 }
 
-.select,
-.quickStageSelect {
+.select {
   appearance: none;
   -webkit-appearance: none;
   background-image:
@@ -344,15 +264,50 @@
   resize: vertical;
 }
 
-.emptyState {
-  color: var(--text-secondary);
-  line-height: 1.6;
+.linkedPropertyCard {
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+  display: grid;
+  gap: 12px;
 }
 
-.interactionMeta {
-  margin-top: 8px;
-  color: var(--text-secondary);
-  font-size: 0.82rem;
+.activityTop,
+.matchTop,
+.noteHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.activityTitle,
+.leadName {
+  font-size: 1rem;
+  line-height: 1.35;
+}
+
+.activityMeta,
+.noteDate {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.deleteButton {
+  margin-left: auto;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 1rem;
+  padding: 0;
+}
+
+.subsection {
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
 }
 
 .historyLink {
@@ -361,115 +316,77 @@
   font-weight: 700;
 }
 
-.historyLink:hover {
-  text-decoration: underline;
+.matchCard,
+.draftCard {
+  display: grid;
+  gap: 12px;
+}
+
+.leadRight {
+  display: grid;
+  gap: 6px;
+  justify-items: end;
+}
+
+.templateRow {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.templateButton {
+  min-height: 54px;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.emptyState {
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+@media (max-width: 1240px) {
+  .workspaceShell {
+    grid-template-columns: minmax(260px, 0.84fr) minmax(0, 1fr);
+  }
+
+  .rightRail {
+    grid-column: 1 / -1;
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+  }
 }
 
 @media (max-width: 1080px) {
-  .hero,
-  .grid,
-  .primaryGrid,
-  .workflowGrid {
+  .workspaceHeader,
+  .workspaceShell {
     grid-template-columns: 1fr;
   }
 
-  .primaryGrid > :last-child {
-    grid-column: auto;
-  }
-
-  .commandStrip {
-    grid-template-columns: 1fr;
-  }
-
-  .quickActionHeader {
-    grid-template-columns: 1fr;
-    display: grid;
+  .leftRail,
+  .centerColumn,
+  .rightRail {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
   }
 }
 
 @media (max-width: 720px) {
-  .metaGrid,
-  .infoGrid {
+  .snapshotGrid {
     grid-template-columns: 1fr;
   }
 
-  .linkedPropertyCard {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .quickActionBar {
+  .workspaceHeader,
+  .sidePanel,
+  .workPanel {
     padding: 16px;
-    top: calc(var(--chrome-height, 96px) + 10px);
   }
 
-  .quickStageSelect {
-    width: 100%;
-  }
-
-  .quickActionTop {
-    justify-content: stretch;
+  .headerTitle {
+    font-size: 1.9rem;
   }
 }
-
-.noteCard {
-  padding: 16px;
-  border-radius: 20px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  display: grid;
-  gap: 10px;
-  transition: transform 0.2s ease, border-color 0.2s ease;
-}
-
-.noteCard:hover {
-  border-color: rgba(255, 255, 255, 0.12);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.noteHeader {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  font-size: 0.75rem;
-}
-
-.noteSource {
-  color: var(--accent-dot);
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  font-weight: 700;
-}
-
-.noteDate {
-  color: var(--text-muted);
-}
-
-.deleteButton {
-  margin-left: auto;
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1.2rem;
-  cursor: pointer;
-  padding: 0 4px;
-  line-height: 1;
-  transition: color 0.2s ease;
-}
-
-.deleteButton:hover {
-  color: #ff4d4d;
-}
-
-.noteContent {
-  color: var(--text-secondary);
-  line-height: 1.6;
-  font-size: 0.96rem;
-  white-space: pre-wrap;
-}
-
-.noteList {
-  margin-top: 1.5rem;
-}
-
-
