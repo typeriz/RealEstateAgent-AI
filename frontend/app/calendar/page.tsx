@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { useEffect, useMemo, useState } from 'react';
 
@@ -10,11 +10,17 @@ import type { LeadSummary, TaskItem } from '@/types/dashboard';
 
 import styles from './page.module.css';
 
+type CalendarSource = 'calendar' | 'task' | 'followup';
+type TimeWindow = 'today' | 'week' | 'upcoming' | 'month';
+type SourceFilter = 'all' | CalendarSource;
+
 type CalendarEvent = {
   id: string;
   title: string;
+  source: CalendarSource;
+  sourceLabel: string;
   timeLabel: string;
-  kind: 'task' | 'followup';
+  dateLabel: string;
   owner: string;
   description: string;
   date: Date;
@@ -49,12 +55,46 @@ type CalendarDeleteResponse = {
   provider?: string | null;
 };
 
+type NavItem = {
+  key: TimeWindow;
+  label: string;
+  hint: string;
+};
+
+const NAV_ITEMS: NavItem[] = [
+  { key: 'today', label: 'Today', hint: 'Focus today' },
+  { key: 'week', label: 'This Week', hint: 'Next 7 days' },
+  { key: 'upcoming', label: 'Upcoming', hint: 'Next 14 days' },
+  { key: 'month', label: 'Month', hint: 'Visible month' },
+];
+
+const SOURCE_FILTERS: Array<{ key: SourceFilter; label: string }> = [
+  { key: 'all', label: 'All' },
+  { key: 'calendar', label: 'Calendar' },
+  { key: 'task', label: 'Tasks' },
+  { key: 'followup', label: 'Follow-ups' },
+];
+
 function startOfMonth(value: Date) {
   return new Date(value.getFullYear(), value.getMonth(), 1);
 }
 
+function startOfDay(value: Date) {
+  return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+}
+
+function addDays(value: Date, days: number) {
+  const next = new Date(value);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
 function sameDay(left: Date, right: Date) {
   return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth() && left.getDate() === right.getDate();
+}
+
+function sameMonth(left: Date, right: Date) {
+  return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth();
 }
 
 function normalizeDate(value?: string | null) {
@@ -67,9 +107,109 @@ function toLocalInputValue(date: Date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
+function formatWindowLabel(window: TimeWindow) {
+  switch (window) {
+    case 'today':
+      return 'Today';
+    case 'week':
+      return 'This Week';
+    case 'upcoming':
+      return 'Upcoming';
+    case 'month':
+      return 'Month';
+    default:
+      return 'Today';
+  }
+}
+
+function formatSourceLabel(source: CalendarSource) {
+  switch (source) {
+    case 'calendar':
+      return 'Calendar';
+    case 'task':
+      return 'Task';
+    case 'followup':
+      return 'Follow-up';
+    default:
+      return 'Calendar';
+  }
+}
+
+function sourceSummaryLabel(sourceFilter: SourceFilter) {
+  switch (sourceFilter) {
+    case 'calendar':
+      return 'calendar events';
+    case 'task':
+      return 'tasks';
+    case 'followup':
+      return 'follow-ups';
+    default:
+      return 'all schedule items';
+  }
+}
+
+function formatEventDate(date: Date) {
+  return date.toLocaleString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+function matchesTimeWindow(eventDate: Date, window: TimeWindow, todayStart: Date, visibleMonth: Date) {
+  const eventStart = startOfDay(eventDate);
+  const weekEnd = addDays(todayStart, 7);
+  const upcomingEnd = addDays(todayStart, 14);
+
+  switch (window) {
+    case 'today':
+      return sameDay(eventStart, todayStart);
+    case 'week':
+      return eventStart >= todayStart && eventStart < weekEnd;
+    case 'upcoming':
+      return eventStart >= todayStart && eventStart < upcomingEnd;
+    case 'month':
+      return sameMonth(eventDate, visibleMonth);
+    default:
+      return true;
+  }
+}
+
+function matchesSourceFilter(event: CalendarEvent, sourceFilter: SourceFilter) {
+  return sourceFilter === 'all' ? true : event.source === sourceFilter;
+}
+
 function openAssistantContext(prompt: string, context?: Record<string, unknown>) {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent('assistant:set-context', { detail: { open: true, prompt, context: context || { route: '/calendar' } } }));
+}
+
+function humanDetailHeading(selectedDate: Date | null, activeTimeWindow: TimeWindow) {
+  if (selectedDate) {
+    return selectedDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  }
+  return formatWindowLabel(activeTimeWindow);
+}
+
+function getEmptyAgendaCopy(sourceFilter: SourceFilter, activeTimeWindow: TimeWindow, selectedDate: Date | null) {
+  if (selectedDate) {
+    return `Nothing is scheduled for ${selectedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} in ${sourceSummaryLabel(sourceFilter)}.`;
+  }
+
+  switch (activeTimeWindow) {
+    case 'today':
+      return `Nothing is scheduled for today in ${sourceSummaryLabel(sourceFilter)}.`;
+    case 'week':
+      return `No ${sourceSummaryLabel(sourceFilter)} are scheduled in the next 7 days.`;
+    case 'upcoming':
+      return `No ${sourceSummaryLabel(sourceFilter)} are scheduled in the next 14 days.`;
+    case 'month':
+      return `No ${sourceSummaryLabel(sourceFilter)} are scheduled in this month view.`;
+    default:
+      return 'No schedule items found.';
+  }
 }
 
 export default function CalendarPage() {
@@ -81,6 +221,9 @@ export default function CalendarPage() {
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [busy, setBusy] = useState<'create' | null>(null);
   const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
+  const [activeTimeWindow, setActiveTimeWindow] = useState<TimeWindow>('today');
+  const [activeSourceFilter, setActiveSourceFilter] = useState<SourceFilter>('all');
+  const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [form, setForm] = useState({
     title: '',
     starts_at: toLocalInputValue(new Date()),
@@ -132,28 +275,30 @@ export default function CalendarPage() {
     }
   }, []);
 
+  const today = useMemo(() => new Date(), []);
+  const todayStart = useMemo(() => startOfDay(today), [today]);
+  const connectedProvider = externalCalendar?.provider || null;
+
   const events = useMemo<CalendarEvent[]>(() => {
-    if (externalCalendar?.events?.length) {
-      return externalCalendar.events
-        .reduce<CalendarEvent[]>((collection, item, index) => {
-          const date = normalizeDate(item.starts_at);
-          if (date) {
-            collection.push({
-              id: item.id || `external-event-${index}`,
-              title: item.title || 'Untitled event',
-              timeLabel: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-              kind: 'followup',
-              owner: externalCalendar.provider || 'calendar',
-              description: item.location || externalCalendar.account_email || 'Connected calendar event',
-              date,
-              webLink: item.web_link,
-              deletable: true,
-            });
-          }
-          return collection;
-        }, [])
-        .sort((a, b) => a.date.getTime() - b.date.getTime());
-    }
+    const providerEvents = (externalCalendar?.events || []).reduce<CalendarEvent[]>((collection, item, index) => {
+      const date = normalizeDate(item.starts_at);
+      if (date) {
+        collection.push({
+          id: item.id || `external-event-${index}`,
+          title: item.title || 'Untitled event',
+          source: 'calendar',
+          sourceLabel: 'Calendar',
+          timeLabel: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+          dateLabel: formatEventDate(date),
+          owner: externalCalendar?.provider || 'calendar',
+          description: item.location || externalCalendar?.account_email || 'Connected calendar event',
+          date,
+          webLink: item.web_link,
+          deletable: true,
+        });
+      }
+      return collection;
+    }, []);
 
     const taskEvents = tasks.reduce<CalendarEvent[]>((collection, task) => {
       const date = normalizeDate(task.due_date);
@@ -161,10 +306,12 @@ export default function CalendarPage() {
         collection.push({
           id: `task-${task.id}`,
           title: task.title,
+          source: 'task',
+          sourceLabel: 'Task',
           timeLabel: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-          kind: 'task',
-          owner: task.related_entity_type,
-          description: task.notes || `${task.priority} priority ${task.related_entity_type} task`,
+          dateLabel: formatEventDate(date),
+          owner: task.related_entity_type || 'task',
+          description: task.notes || `${task.priority} priority task`,
           date,
           webLink: null,
           deletable: false,
@@ -179,8 +326,10 @@ export default function CalendarPage() {
         collection.push({
           id: `lead-${lead.id}`,
           title: lead.name,
+          source: 'followup',
+          sourceLabel: 'Follow-up',
           timeLabel: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-          kind: 'followup',
+          dateLabel: formatEventDate(date),
           owner: lead.stage,
           description: lead.next_best_action || lead.property_address || 'Lead follow-up',
           date,
@@ -191,7 +340,7 @@ export default function CalendarPage() {
       return collection;
     }, []);
 
-    return [...taskEvents, ...followups].sort((a, b) => a.date.getTime() - b.date.getTime());
+    return [...providerEvents, ...taskEvents, ...followups].sort((a, b) => a.date.getTime() - b.date.getTime());
   }, [externalCalendar, leads, tasks]);
 
   const monthLabel = monthCursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
@@ -199,17 +348,76 @@ export default function CalendarPage() {
   const gridStart = new Date(monthStart);
   gridStart.setDate(monthStart.getDate() - monthStart.getDay());
 
-  const days = Array.from({ length: 42 }, (_, index) => {
-    const date = new Date(gridStart);
-    date.setDate(gridStart.getDate() + index);
-    const items = events.filter((event) => sameDay(event.date, date));
-    return { date, items };
-  });
+  const windowFilteredEvents = useMemo(
+    () =>
+      events.filter(
+        (event) =>
+          matchesTimeWindow(event.date, activeTimeWindow, todayStart, monthCursor) &&
+          matchesSourceFilter(event, activeSourceFilter),
+      ),
+    [activeSourceFilter, activeTimeWindow, events, monthCursor, todayStart],
+  );
 
-  const today = new Date();
-  const agenda = events.filter((event) => sameDay(event.date, today) || event.date > today).slice(0, 8);
-  const selectedEvent = events.find((event) => event.id === selectedEventId) || null;
-  const connectedProvider = externalCalendar?.provider || null;
+  const agendaEvents = useMemo(() => {
+    const sorted = [...windowFilteredEvents].sort((a, b) => a.date.getTime() - b.date.getTime());
+    if (selectedDate) {
+      return sorted.filter((event) => sameDay(event.date, selectedDate));
+    }
+    return sorted.slice(0, 8);
+  }, [selectedDate, windowFilteredEvents]);
+
+  useEffect(() => {
+    if (composerOpen) return;
+    if (!agendaEvents.length) {
+      setSelectedEventId(null);
+      return;
+    }
+    if (!selectedEventId || !agendaEvents.some((event) => event.id === selectedEventId)) {
+      setSelectedEventId(agendaEvents[0].id);
+    }
+  }, [agendaEvents, composerOpen, selectedEventId]);
+
+  const selectedEvent = agendaEvents.find((event) => event.id === selectedEventId) || windowFilteredEvents.find((event) => event.id === selectedEventId) || null;
+
+  const days = useMemo(
+    () =>
+      Array.from({ length: 42 }, (_, index) => {
+        const date = new Date(gridStart);
+        date.setDate(gridStart.getDate() + index);
+        const items = windowFilteredEvents.filter((event) => sameDay(event.date, date));
+        return { date, items };
+      }),
+    [gridStart, windowFilteredEvents],
+  );
+
+  const navCounts = useMemo(
+    () =>
+      NAV_ITEMS.reduce<Record<TimeWindow, number>>(
+        (counts, item) => ({
+          ...counts,
+          [item.key]: events.filter((event) => matchesTimeWindow(event.date, item.key, todayStart, monthCursor)).length,
+        }),
+        { today: 0, week: 0, upcoming: 0, month: 0 },
+      ),
+    [events, monthCursor, todayStart],
+  );
+
+  const sourceCounts = useMemo(
+    () =>
+      events.reduce<Record<CalendarSource, number>>(
+        (counts, event) => ({
+          ...counts,
+          [event.source]: counts[event.source] + 1,
+        }),
+        { calendar: 0, task: 0, followup: 0 },
+      ),
+    [events],
+  );
+
+  const nextUpcomingEvent = useMemo(
+    () => events.find((event) => event.date >= todayStart) || null,
+    [events, todayStart],
+  );
 
   async function createEvent() {
     setBusy('create');
@@ -218,6 +426,7 @@ export default function CalendarPage() {
       await loadCalendarData();
       setSelectedEventId(created.event.id || null);
       setComposerOpen(false);
+      setSelectedDate(null);
       notifySuccess(`Event created via ${created.provider}.`);
     } catch (createError) {
       notifyError(createError instanceof Error ? createError.message : 'Unable to create event.');
@@ -246,55 +455,136 @@ export default function CalendarPage() {
     }
   }
 
+  function handleTimeWindowChange(window: TimeWindow) {
+    setActiveTimeWindow(window);
+    setSelectedDate(null);
+    setComposerOpen(false);
+    if (window !== 'month') {
+      setMonthCursor(startOfMonth(today));
+    }
+  }
+
+  function handleDayFocus(date: Date) {
+    setSelectedDate(date);
+    setComposerOpen(false);
+  }
+
+  function shiftMonth(step: number) {
+    setMonthCursor((current) => new Date(current.getFullYear(), current.getMonth() + step, 1));
+    setSelectedDate(null);
+  }
+
+  function openComposer() {
+    setComposerOpen(true);
+    setSelectedDate(null);
+  }
+
   return (
     <main className={styles.page}>
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
-      <section className={styles.hero}>
-        <div>
+      <section className={styles.summaryBar}>
+        <div className={styles.summaryIntro}>
           <div className={styles.eyebrow}>Calendar</div>
-          <h1 className={styles.title}>Operate your day like a desktop scheduler, not a loose checklist.</h1>
-          <p className={styles.subtitle}>
-            Tasks, lead follow-ups, and provider-backed calendar events now land on one surface so the command center feels like a real operating system.
-          </p>
+          <h1 className={styles.title}>Calendar workspace</h1>
+          <p className={styles.subtitle}>Keep live events, tasks, and follow-ups in one schedule view without losing the month map.</p>
         </div>
-        <div className={styles.heroStats}>
-          <div className={styles.stat}>
-            <span>Today</span>
-            <strong>{events.filter((event) => sameDay(event.date, today)).length} events</strong>
+        <div className={styles.summaryCards}>
+          <div className={styles.summaryCard}>
+            <span>Current view</span>
+            <strong>{selectedDate ? humanDetailHeading(selectedDate, activeTimeWindow) : formatWindowLabel(activeTimeWindow)}</strong>
           </div>
-          <div className={styles.stat}>
-            <span>This month</span>
-            <strong>{events.filter((event) => event.date.getMonth() === monthCursor.getMonth() && event.date.getFullYear() === monthCursor.getFullYear()).length} scheduled</strong>
+          <div className={styles.summaryCard}>
+            <span>Connected calendar</span>
+            <strong>{connectedProvider ? `${connectedProvider} live` : 'No provider'}</strong>
+          </div>
+          <div className={styles.summaryCard}>
+            <span>Next item</span>
+            <strong>{nextUpcomingEvent ? `${nextUpcomingEvent.title} • ${nextUpcomingEvent.timeLabel}` : 'Nothing upcoming'}</strong>
           </div>
         </div>
       </section>
 
-      <section className={styles.statusStrip}>
-        <div className={styles.statusCard}>
-          <span>Connected calendar</span>
-          <strong>{connectedProvider ? `${connectedProvider} sync active` : 'No provider connected'}</strong>
-          <p>{externalCalendar?.account_email || 'Connect Gmail or Outlook to sync live calendar events alongside assistant-created entries.'}</p>
-        </div>
-        <div className={styles.statusCard}>
-          <span>Agenda quality</span>
-          <strong>{agenda.length} near-term items</strong>
-          <p>Use the schedule panel to keep events, task due dates, and lead follow-ups in one timeline.</p>
-        </div>
-      </section>
+      <section className={styles.workspace}>
+        <aside className={styles.leftRail}>
+          <section className={styles.utilityPanel}>
+            <div className={styles.panelTitleGroup}>
+              <h2>Views</h2>
+              <span>Jump to the window you want to operate.</span>
+            </div>
+            <div className={styles.navList}>
+              {NAV_ITEMS.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={`${styles.navButton} ${activeTimeWindow === item.key ? styles.navButtonActive : ''}`}
+                  onClick={() => handleTimeWindowChange(item.key)}
+                  aria-pressed={activeTimeWindow === item.key}
+                >
+                  <div className={styles.navCopy}>
+                    <strong>{item.label}</strong>
+                    <span>{item.hint}</span>
+                  </div>
+                  <span className={styles.navCount}>{navCounts[item.key]}</span>
+                </button>
+              ))}
+            </div>
+          </section>
 
-      <section className={styles.shell}>
+          <section className={styles.utilityPanel}>
+            <div className={styles.panelTitleGroup}>
+              <h2>Source mix</h2>
+              <span>Unified schedule by default.</span>
+            </div>
+            <div className={styles.sourceStack}>
+              <div className={styles.sourceRow}>
+                <span>Calendar</span>
+                <strong>{sourceCounts.calendar}</strong>
+              </div>
+              <div className={styles.sourceRow}>
+                <span>Tasks</span>
+                <strong>{sourceCounts.task}</strong>
+              </div>
+              <div className={styles.sourceRow}>
+                <span>Follow-ups</span>
+                <strong>{sourceCounts.followup}</strong>
+              </div>
+            </div>
+          </section>
+
+          <section className={styles.utilityPanel}>
+            <div className={styles.panelTitleGroup}>
+              <h2>Provider</h2>
+              <span>Quiet status, live connection.</span>
+            </div>
+            <div className={styles.providerCard}>
+              <div className={styles.providerHeader}>
+                <div>
+                  <strong>{connectedProvider ? formatSourceLabel('calendar') : 'Calendar sync'}</strong>
+                  <div className={styles.providerMeta}>{externalCalendar?.account_email || 'Connect Gmail or Outlook for live events.'}</div>
+                </div>
+                <span className={`${styles.providerBadge} ${connectedProvider ? styles.providerBadgeLive : ''}`}>
+                  {connectedProvider ? 'Live' : 'Offline'}
+                </span>
+              </div>
+              <p className={styles.providerCapability}>
+                {connectedProvider ? 'Calendar events can be created, opened, and deleted from here.' : 'Tasks and follow-ups still stay visible even without provider sync.'}
+              </p>
+            </div>
+          </section>
+        </aside>
+
         <article className={styles.calendarPanel}>
-            <div className={styles.panelHeader}>
-              <div>
-                <h2>{monthLabel}</h2>
-                <span>Task due dates, follow-ups, and live calendar events</span>
-                {externalCalendar?.account_email ? <span>Connected: {externalCalendar.account_email}</span> : null}
+          <div className={styles.panelHeader}>
+            <div className={styles.panelTitleGroup}>
+              <h2>{monthLabel}</h2>
+              <span>Month map for the active schedule filters.</span>
+              {externalCalendar?.account_email ? <span>Connected: {externalCalendar.account_email}</span> : null}
             </div>
             <div className={styles.navRow}>
-              <button type="button" className={styles.ghostButton} onClick={() => setMonthCursor((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))}>Prev</button>
-              <button type="button" className={styles.primaryButton} onClick={() => setMonthCursor(startOfMonth(new Date()))}>Today</button>
-              <button type="button" className={styles.ghostButton} onClick={() => setMonthCursor((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))}>Next</button>
+              <button type="button" className={styles.ghostButton} onClick={() => shiftMonth(-1)}>Prev</button>
+              <button type="button" className={styles.primaryButton} onClick={() => { setMonthCursor(startOfMonth(today)); setSelectedDate(null); }}>Today</button>
+              <button type="button" className={styles.ghostButton} onClick={() => shiftMonth(1)}>Next</button>
             </div>
           </div>
 
@@ -308,16 +598,32 @@ export default function CalendarPage() {
             {days.map(({ date, items }) => {
               const inMonth = date.getMonth() === monthCursor.getMonth();
               const isToday = sameDay(date, today);
+              const isSelected = selectedDate ? sameDay(date, selectedDate) : false;
               return (
-                <div key={date.toISOString()} className={`${styles.day} ${inMonth ? '' : styles.dayMuted} ${isToday ? styles.dayToday : ''}`}>
-                  <div className={styles.dayNumber}>{date.getDate()}</div>
+                <div
+                  key={date.toISOString()}
+                  className={`${styles.day} ${inMonth ? '' : styles.dayMuted} ${isToday ? styles.dayToday : ''} ${isSelected ? styles.daySelected : ''}`}
+                >
+                  <button type="button" className={styles.dayTrigger} onClick={() => handleDayFocus(date)}>
+                    <span className={styles.dayNumber}>{date.getDate()}</span>
+                    <span className={styles.dayHint}>{items.length ? `${items.length} items` : 'Open day'}</span>
+                  </button>
                   <div className={styles.dayEvents}>
                     {items.slice(0, 3).map((item) => (
-                      <button key={item.id} type="button" className={`${styles.eventChip} ${item.kind === 'task' ? styles.eventTask : styles.eventFollowup}`} onClick={() => setSelectedEventId(item.id)}>
+                      <button
+                        key={item.id}
+                        type="button"
+                        className={`${styles.eventChip} ${item.source === 'task' ? styles.eventTask : item.source === 'followup' ? styles.eventFollowup : styles.eventCalendar} ${selectedEventId === item.id ? styles.eventChipSelected : ''}`}
+                        onClick={() => {
+                          setSelectedEventId(item.id);
+                          setComposerOpen(false);
+                          setSelectedDate(date);
+                        }}
+                      >
                         <span>{item.timeLabel}</span>
                         <strong>{item.title}</strong>
                         <div className={styles.eventMeta}>
-                          <span className={styles.eventTag}>{item.kind === 'task' ? 'Task' : 'Follow-up'}</span>
+                          <span className={styles.eventTag}>{item.sourceLabel}</span>
                           <span className={styles.eventOwner}>{item.owner || 'Calendar'}</span>
                         </div>
                       </button>
@@ -329,57 +635,118 @@ export default function CalendarPage() {
           </div>
         </article>
 
-        <aside className={styles.sidebar}>
+        <aside className={styles.rightColumn}>
           <section className={styles.panel}>
-            <div className={styles.panelHeader}>
-              <div>
-                <h2>Agenda</h2>
-                <span>Next scheduled items</span>
+            <div className={styles.agendaHeader}>
+              <div className={styles.panelTitleGroup}>
+                <h2>{selectedDate ? humanDetailHeading(selectedDate, activeTimeWindow) : formatWindowLabel(activeTimeWindow)}</h2>
+                <span>{selectedDate ? 'Focused day agenda' : `Showing ${sourceSummaryLabel(activeSourceFilter)}`}</span>
               </div>
-              <button type="button" className={styles.primaryButton} onClick={() => setComposerOpen(true)}>New Event</button>
+              <div className={styles.headerActions}>
+                {selectedDate ? (
+                  <button type="button" className={styles.ghostButton} onClick={() => setSelectedDate(null)}>
+                    Clear day focus
+                  </button>
+                ) : null}
+                <button type="button" className={styles.primaryButton} onClick={openComposer}>New Event</button>
+              </div>
             </div>
+
+            <div className={styles.sourceFilterRow}>
+              {SOURCE_FILTERS.map((filter) => (
+                <button
+                  key={filter.key}
+                  type="button"
+                  className={`${styles.filterPill} ${activeSourceFilter === filter.key ? styles.filterPillActive : ''}`}
+                  onClick={() => setActiveSourceFilter(filter.key)}
+                  aria-pressed={activeSourceFilter === filter.key}
+                >
+                  {filter.label}
+                </button>
+              ))}
+            </div>
+
             <div className={styles.agendaList}>
-              {agenda.length ? agenda.map((item) => (
-                <article key={item.id} className={styles.agendaItem}>
-                  <div className={styles.agendaTime}>{item.timeLabel}</div>
-                  <div className={styles.agendaBody}>
-                    <div className={styles.agendaTitle}>{item.title}</div>
-                    <div className={styles.agendaMeta}>{item.description}</div>
-                    <div className={styles.agendaActions}>
-                      {item.webLink ? <a href={item.webLink} target="_blank" rel="noreferrer" className={styles.agendaLink}>Open event</a> : null}
-                      {item.deletable ? (
-                        <button
-                          type="button"
-                          className={styles.deleteButton}
-                          onClick={() => deleteEvent(item.id, item.title)}
-                          disabled={deletingEventId === item.id}
-                          aria-label={`Delete ${item.title}`}
-                        >
-                          {deletingEventId === item.id ? 'Deleting...' : 'Delete'}
-                        </button>
-                      ) : null}
+              {agendaEvents.length ? (
+                agendaEvents.map((item) => (
+                  <article
+                    key={item.id}
+                    className={`${styles.agendaItem} ${selectedEventId === item.id ? styles.agendaItemSelected : ''}`}
+                    onClick={() => {
+                      setSelectedEventId(item.id);
+                      setComposerOpen(false);
+                    }}
+                  >
+                    <div className={styles.agendaTimeBlock}>
+                      <div className={styles.agendaTime}>{item.timeLabel}</div>
+                      <div className={styles.agendaDate}>{item.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>
                     </div>
-                  </div>
-                </article>
-              )) : <div className={styles.empty}>No scheduled work found yet.</div>}
+                    <div className={styles.agendaBody}>
+                      <div className={styles.agendaTopRow}>
+                        <div>
+                          <div className={styles.agendaTitle}>{item.title}</div>
+                          <div className={styles.agendaMeta}>{item.description}</div>
+                        </div>
+                        <span className={styles.agendaSourceTag}>{item.sourceLabel}</span>
+                      </div>
+                      <div className={styles.agendaActions}>
+                        {item.webLink ? <a href={item.webLink} target="_blank" rel="noreferrer" className={styles.agendaLink}>Open event</a> : null}
+                        {item.deletable ? (
+                          <button
+                            type="button"
+                            className={styles.deleteButton}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              void deleteEvent(item.id, item.title);
+                            }}
+                            disabled={deletingEventId === item.id}
+                            aria-label={`Delete ${item.title}`}
+                          >
+                            {deletingEventId === item.id ? 'Deleting...' : 'Delete'}
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  </article>
+                ))
+              ) : (
+                <div className={styles.empty}>{getEmptyAgendaCopy(activeSourceFilter, activeTimeWindow, selectedDate)}</div>
+              )}
             </div>
           </section>
 
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
-              <div>
-                <h2>{composerOpen ? 'Create Event' : 'Selected Event'}</h2>
-                <span>{composerOpen ? 'Provider-backed event creation' : 'Calendar detail'}</span>
+              <div className={styles.panelTitleGroup}>
+                <h2>{composerOpen ? 'Create Event' : selectedEvent ? 'Event Detail' : 'Event Detail'}</h2>
+                <span>{composerOpen ? 'Clear title, date, time, and location flow.' : selectedEvent ? 'Selected schedule item' : 'Pick an item from the agenda or month grid.'}</span>
               </div>
             </div>
             {composerOpen ? (
               <div className={styles.modeCard}>
-                <input className={styles.input} value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} placeholder="Showing appointment" />
-                <input className={styles.input} type="datetime-local" value={form.starts_at} onChange={(event) => setForm((current) => ({ ...current, starts_at: event.target.value }))} />
-                <input className={styles.input} type="datetime-local" value={form.ends_at} onChange={(event) => setForm((current) => ({ ...current, ends_at: event.target.value }))} />
-                <input className={styles.input} value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} placeholder="Location" />
-                <textarea className={styles.input} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} placeholder="Description" />
-                <div className={styles.navRow}>
+                <label className={styles.fieldGroup}>
+                  <span>Title</span>
+                  <input className={styles.input} value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} placeholder="Showing appointment" />
+                </label>
+                <div className={styles.timeFields}>
+                  <label className={styles.fieldGroup}>
+                    <span>Starts</span>
+                    <input className={styles.input} type="datetime-local" value={form.starts_at} onChange={(event) => setForm((current) => ({ ...current, starts_at: event.target.value }))} />
+                  </label>
+                  <label className={styles.fieldGroup}>
+                    <span>Ends</span>
+                    <input className={styles.input} type="datetime-local" value={form.ends_at} onChange={(event) => setForm((current) => ({ ...current, ends_at: event.target.value }))} />
+                  </label>
+                </div>
+                <label className={styles.fieldGroup}>
+                  <span>Location</span>
+                  <input className={styles.input} value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} placeholder="Office, property, or call link" />
+                </label>
+                <label className={styles.fieldGroup}>
+                  <span>Description</span>
+                  <textarea className={styles.input} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} placeholder="Prep notes, attendees, or meeting context" />
+                </label>
+                <div className={styles.eventActions}>
                   <button type="button" className={styles.primaryButton} onClick={createEvent} disabled={busy === 'create' || !form.title.trim()}>
                     {busy === 'create' ? 'Creating...' : 'Create Event'}
                   </button>
@@ -388,9 +755,24 @@ export default function CalendarPage() {
               </div>
             ) : selectedEvent ? (
               <div className={styles.modeCard}>
-                <strong>{selectedEvent.title}</strong>
-                <p>{selectedEvent.description}</p>
-                <p>{selectedEvent.date.toLocaleString()}</p>
+                <div className={styles.detailTopRow}>
+                  <strong>{selectedEvent.title}</strong>
+                  <span className={styles.agendaSourceTag}>{selectedEvent.sourceLabel}</span>
+                </div>
+                <div className={styles.detailList}>
+                  <div className={styles.detailRow}>
+                    <span>When</span>
+                    <strong>{selectedEvent.dateLabel}</strong>
+                  </div>
+                  <div className={styles.detailRow}>
+                    <span>Owner</span>
+                    <strong>{selectedEvent.owner || 'Calendar'}</strong>
+                  </div>
+                  <div className={styles.detailRow}>
+                    <span>Details</span>
+                    <strong>{selectedEvent.description}</strong>
+                  </div>
+                </div>
                 {selectedEvent.webLink ? <a href={selectedEvent.webLink} target="_blank" rel="noreferrer" className={styles.agendaLink}>Open provider event</a> : null}
                 <div className={styles.eventActions}>
                   <button
@@ -431,8 +813,8 @@ export default function CalendarPage() {
               </div>
             ) : (
               <div className={styles.modeCard}>
-                <strong>Focused day</strong>
-                <p>Use this screen as the system calendar while the rest of the app stays task, pipeline, and inbox driven.</p>
+                <strong>Focused scheduler</strong>
+                <p>Select an item from the agenda or click a day in the month grid to bring the right-side detail panel into focus.</p>
               </div>
             )}
             {error ? <div className={styles.empty}>Calendar data warning: {error}</div> : null}
@@ -442,3 +824,4 @@ export default function CalendarPage() {
     </main>
   );
 }
+

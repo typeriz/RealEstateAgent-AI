@@ -1,4 +1,4 @@
-import '@testing-library/jest-dom';
+﻿import '@testing-library/jest-dom';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -22,16 +22,82 @@ describe('CalendarPage', () => {
 
     fetchJson.mockImplementation((path: string) => {
       if (path === '/tasks') {
-        return Promise.resolve([]);
+        return Promise.resolve([
+          {
+            id: 12,
+            title: 'Confirm disclosures',
+            due_date: new Date().toISOString(),
+            notes: 'Need seller confirmation',
+            priority: 'high',
+            related_entity_type: 'lead',
+          },
+        ]);
       }
       if (path === '/leads') {
-        return Promise.resolve([]);
+        return Promise.resolve([
+          {
+            id: 99,
+            name: 'Rzwan Aziz',
+            stage: 'touring',
+            next_follow_up_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
+            last_contacted_at: null,
+            next_best_action: 'Confirm touring time',
+            property_address: '123 Main St',
+          },
+        ]);
       }
       if (path === '/integrations/calendar/events') {
-        return Promise.resolve({ events: [] });
+        return Promise.resolve({
+          provider: 'gmail',
+          account_email: 'ziza.mailer@gmail.com',
+          events: [
+            {
+              id: 'evt-1',
+              title: 'Meeting with Rzwan Aziz',
+              starts_at: new Date().toISOString(),
+              ends_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+              location: 'Conference Room',
+              web_link: 'https://calendar.google.com/event?eid=evt-1',
+            },
+          ],
+        });
       }
       return Promise.reject(new Error(`unexpected fetch ${path}`));
     });
+  });
+
+  it('defaults to Today with All filters and connected provider status', async () => {
+    render(<CalendarPage />);
+
+    expect(await screen.findByText('Calendar workspace')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: /Today/i }).find((button) => button.getAttribute('aria-pressed') === 'true')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByText('ziza.mailer@gmail.com')).toBeInTheDocument();
+  });
+
+  it('filters agenda when switching source filters and time windows', async () => {
+    const user = userEvent.setup();
+    render(<CalendarPage />);
+
+    expect((await screen.findAllByText('Meeting with Rzwan Aziz')).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole('button', { name: 'Tasks' }));
+
+    expect(screen.getByRole('button', { name: 'Tasks' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getAllByText('Confirm disclosures').length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('Meeting with Rzwan Aziz')).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: /Upcoming/i }));
+    expect(screen.getByRole('button', { name: /Upcoming/i })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('focuses a selected day from the month grid into the agenda', async () => {
+    const user = userEvent.setup();
+    render(<CalendarPage />);
+
+    expect((await screen.findAllByText('Meeting with Rzwan Aziz')).length).toBeGreaterThan(0);
+    await user.click(screen.getAllByRole('button', { name: /Open day/i })[0]);
+
+    expect(screen.getByRole('button', { name: 'Clear day focus' })).toBeInTheDocument();
   });
 
   it('opens assistant calendar compose workflow and creates an event', async () => {
@@ -75,10 +141,6 @@ describe('CalendarPage', () => {
       }
       if (path === '/leads') {
         return Promise.resolve([]);
-      }
-      if (path === '/integrations/calendar/events' && init?.method === 'DELETE') {
-        events = [];
-        return Promise.resolve({ id: 'evt-1', deleted: true, provider: 'gmail' });
       }
       if (path === '/integrations/calendar/events/evt-1?provider=gmail' && init?.method === 'DELETE') {
         events = [];
