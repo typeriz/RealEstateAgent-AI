@@ -58,6 +58,8 @@ export const ActionPreviewCard = ({ action, onConfirm, onCancel, onUpdate }: Act
     setIsEditing(false);
   };
 
+  const isDateTimeField = (key: string) => ['starts_at', 'ends_at', 'due_date'].includes(key);
+
   const formatDateStr = (str: any) => {
     if (!str || typeof str !== 'string' || !str.includes('T')) return String(str);
     try {
@@ -65,6 +67,25 @@ export const ActionPreviewCard = ({ action, onConfirm, onCancel, onUpdate }: Act
       if (isNaN(d.getTime())) return str;
       return d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
     } catch { return str; }
+  };
+
+  const toLocalInputValue = (str: any) => {
+    if (!str || typeof str !== 'string' || !str.includes('T')) return String(str || '');
+    const d = new Date(str);
+    if (isNaN(d.getTime())) return String(str);
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    const hours = String(d.getHours()).padStart(2, '0');
+    const minutes = String(d.getMinutes()).padStart(2, '0');
+    return `${year}-${month}-${day}T${hours}:${minutes}`;
+  };
+
+  const fromLocalInputValue = (str: string) => {
+    if (!str) return str;
+    const d = new Date(str);
+    if (isNaN(d.getTime())) return str;
+    return d.toISOString();
   };
 
   const renderDiff = (label: string, oldVal: any, newVal: any) => {
@@ -98,9 +119,9 @@ export const ActionPreviewCard = ({ action, onConfirm, onCancel, onUpdate }: Act
           ) : (
             <input 
               className={styles.editableInput} 
-              type="text" 
-              value={String(value || '')} 
-              onChange={(e) => setEditedPayload({ ...editedPayload, [key]: e.target.value })}
+              type={isDateTimeField(key) ? 'datetime-local' : 'text'} 
+              value={isDateTimeField(key) ? toLocalInputValue(value) : String(value || '')} 
+              onChange={(e) => setEditedPayload({ ...editedPayload, [key]: isDateTimeField(key) ? fromLocalInputValue(e.target.value) : e.target.value })}
             />
           )
         ) : (

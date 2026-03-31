@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 import re
 from typing import Any, AsyncIterator
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
@@ -85,6 +86,11 @@ from app.services.deal_timeline import build_deal_timeline_answer, compute_deal_
 
 
 logger = logging.getLogger(__name__)
+
+try:
+    ASSISTANT_LOCAL_TZ = ZoneInfo(settings.app_timezone)
+except ZoneInfoNotFoundError:
+    ASSISTANT_LOCAL_TZ = datetime.now().astimezone().tzinfo or timezone.utc
 
 
 def _iso(value) -> str:
@@ -543,20 +549,57 @@ def _hydrate_session_execution_context(db: Session, session: AssistantSession) -
     return context_payload
 
 
+def _assistant_local_now() -> datetime:
+    return datetime.now(ASSISTANT_LOCAL_TZ)
+
+
+def _format_local_datetime(value: datetime) -> str:
+    local_value = value.astimezone(ASSISTANT_LOCAL_TZ) if value.tzinfo else value.replace(tzinfo=ASSISTANT_LOCAL_TZ)
+    return local_value.strftime("%A %b %d at %I:%M %p").replace(" 0", " ").replace("at 0", "at ")
+
+
 def _parse_relative_date(message: str) -> datetime | None:
     normalized = message.lower()
-    now = datetime.now(timezone.utc)
+    now = _assistant_local_now()
     if "tomorrow" in normalized:
         base = now + timedelta(days=1)
+    elif "next week" in normalized:
+        base = now + timedelta(days=7)
     elif "friday" in normalized:
         delta = (4 - now.weekday()) % 7
         base = now + timedelta(days=delta or 7)
     elif "today" in normalized:
         base = now
     else:
-        return None
+        weekday_map = {
+            "monday": 0,
+            "tuesday": 1,
+            "wednesday": 2,
+            "thursday": 3,
+            "friday": 4,
+            "saturday": 5,
+            "sunday": 6,
+        }
+        base = None
+        for day_name, weekday in weekday_map.items():
+            if f"next {day_name}" in normalized:
+                delta = (weekday - now.weekday()) % 7 or 7
+                base = now + timedelta(days=delta)
+                break
+            if day_name in normalized:
+                delta = (weekday - now.weekday()) % 7
+                base = now + timedelta(days=delta)
+                break
+        if base is None:
+            return None
     hour = 9
     minute = 0
+    if "morning" in normalized:
+        hour = 9
+    elif "afternoon" in normalized:
+        hour = 14
+    elif "evening" in normalized or "tonight" in normalized:
+        hour = 18
     time_match = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)", normalized)
     if time_match:
         hour = int(time_match.group(1)) % 12
@@ -564,6 +607,53 @@ def _parse_relative_date(message: str) -> datetime | None:
         if time_match.group(3) == "pm":
             hour += 12
     return base.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+def _calendar_search_window(message: str) -> tuple[datetime | None, datetime | None, str | None]:
+    normalized = message.lower()
+    now = _assistant_local_now()
+    weekday_map = {
+        "monday": 0,
+        "tuesday": 1,
+        "wednesday": 2,
+        "thursday": 3,
+        "friday": 4,
+        "saturday": 5,
+        "sunday": 6,
+    }
+    if "today" in normalized:
+        base = now
+        label = "today"
+    elif "tomorrow" in normalized:
+        base = now + timedelta(days=1)
+        label = "tomorrow"
+    else:
+        base = None
+        label = None
+        for day_name, weekday in weekday_map.items():
+            if day_name in normalized:
+                delta = (weekday - now.weekday()) % 7
+                if f"next {day_name}" in normalized:
+                    delta = delta or 7
+                base = now + timedelta(days=delta)
+                label = day_name
+                break
+    if base is None:
+        return None, None, None
+    start = base.replace(hour=0, minute=0, second=0, microsecond=0)
+    end = start + timedelta(days=1)
+    return start, end, label
+
+
+def _prettify_person_reference(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = re.sub(r"\s+", " ", value).strip(" ,.")
+    if not cleaned:
+        return None
+    if cleaned.islower():
+        return " ".join(part.capitalize() for part in cleaned.split())
+    return cleaned
 
 
 def _extract_number(pattern: str, message: str) -> float | None:
@@ -594,7 +684,174 @@ def _extract_person_or_lead_reference(message: str) -> str | None:
         return None
     if candidate.lower() in {"the client", "client", "the lead", "lead", "the contact", "contact"}:
         return None
-    return candidate
+    return _prettify_person_reference(candidate)
+
+
+def _extract_calendar_search_query(message: str) -> str | None:
+    if " with " in message.lower():
+        candidate = _extract_person_or_lead_reference(message)
+        if candidate:
+            return candidate
+    match = re.search(
+        r"(?:meeting|meetings|event|events|appointment|appointments|call|calls|showing|showings)\s+(?:with|for)\s+(.+?)(?:\s+(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|this|at|on)\b|[?.!,]|$)",
+        message,
+        flags=re.IGNORECASE,
+    )
+    if match:
+        candidate = re.sub(r"\s+", " ", match.group(1)).strip(" ,.")
+        if candidate:
+            return _prettify_person_reference(candidate)
+    return None
+
+
+def _extract_calendar_create_query(message: str) -> str | None:
+    match = re.search(
+        r"(?:meeting|call|showing|appointment|walkthrough|tour)\s+with\s+(.+?)(?:\s+(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|this|at|on)\b|[?.!,]|$)",
+        message,
+        flags=re.IGNORECASE,
+    )
+    if match:
+        candidate = re.sub(r"\s+", " ", match.group(1)).strip(" ,.")
+        if candidate:
+            return _prettify_person_reference(candidate)
+    return _extract_person_or_lead_reference(message)
+
+
+def _extract_event_duration_minutes(message: str) -> int:
+    normalized = message.lower()
+    hour_match = re.search(r"\bfor\s+(\d+(?:\.\d+)?)\s+hours?\b", normalized)
+    if hour_match:
+        return max(int(float(hour_match.group(1)) * 60), 15)
+    minute_match = re.search(r"\bfor\s+(\d+)\s+minutes?\b", normalized)
+    if minute_match:
+        return max(int(minute_match.group(1)), 15)
+    if "half hour" in normalized or "30 min" in normalized or "30-minute" in normalized:
+        return 30
+    if "15 min" in normalized or "15-minute" in normalized:
+        return 15
+    return 60
+
+
+def _extract_event_location(message: str) -> str | None:
+    patterns = (
+        r"\bin\s+([A-Za-z][^,.!?]+?)(?:\s+(?:at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)|for\s+\d+\s+(?:minutes?|hours?)|today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|this)\b|[?.!,]|$)",
+        r"\bat\s+([A-Za-z][^,.!?]+?)(?:\s+(?:at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)|for\s+\d+\s+(?:minutes?|hours?)|today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|this)\b|[?.!,]|$)",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, message, flags=re.IGNORECASE)
+        if not match:
+            continue
+        candidate = re.sub(r"\s+", " ", match.group(1)).strip(" ,.")
+        if re.fullmatch(r"\d{1,2}(?::\d{2})?\s*(am|pm)", candidate.lower()):
+            continue
+        if candidate:
+            return candidate
+    return None
+
+
+def _calendar_event_defaults(message: str, context: dict[str, Any]) -> tuple[str, str | None, datetime, datetime, str | None]:
+    normalized = message.lower()
+    event_label = (
+        "Showing" if "showing" in normalized else
+        "Call" if "call" in normalized else
+        "Meeting" if "meeting" in normalized else
+        "Walkthrough" if "walkthrough" in normalized else
+        "Tour" if "tour" in normalized else
+        "Appointment"
+    )
+    starts_at = _parse_relative_date(message) or (datetime.now(timezone.utc) + timedelta(days=1)).replace(
+        hour=10,
+        minute=0,
+        second=0,
+        microsecond=0,
+    )
+    if context.get("entity_type") == "lead":
+        lead_reference = str(context.get("entity_id") or "")
+        title = event_label
+    else:
+        lead_reference = _extract_calendar_create_query(message)
+        title = f"{event_label} with {lead_reference}" if lead_reference else event_label
+    duration_minutes = _extract_event_duration_minutes(message)
+    ends_at = starts_at + timedelta(minutes=duration_minutes)
+    location = _extract_event_location(message)
+    return title, lead_reference, starts_at, ends_at, location
+
+
+def _is_calendar_create_request(message: str, context: dict[str, Any]) -> bool:
+    del context
+    normalized = message.lower().strip()
+    if not normalized:
+        return False
+    retrieval_phrases = (
+        "what's on my calendar",
+        "what is on my calendar",
+        "what do i have",
+        "what meetings are scheduled",
+        "what is scheduled",
+        "show my calendar",
+        "show my meetings",
+        "show my events",
+        "are there any meetings",
+        "is there a meeting",
+        "is there an email",
+        "who am i meeting",
+        "who do i have a meeting with",
+        "what appointments",
+        "what events",
+    )
+    if any(phrase in normalized for phrase in retrieval_phrases):
+        return False
+    if not any(term in normalized for term in ("calendar", "meeting", "event", "appointment", "call", "showing", "walkthrough", "tour")):
+        return False
+    create_phrases = (
+        "create a calendar event",
+        "create calendar event",
+        "create an event",
+        "add to calendar",
+        "put on my calendar",
+        "book a meeting",
+        "book meeting",
+        "set up a meeting",
+        "set up meeting",
+    )
+    if any(phrase in normalized for phrase in create_phrases):
+        return True
+    return (
+        "schedule" in normalized
+        and "reschedule" not in normalized
+        and any(term in normalized for term in ("showing", "appointment", "call", "meeting", "walkthrough", "tour"))
+    )
+
+
+def _is_calendar_lookup_request(message: str, context: dict[str, Any]) -> bool:
+    del context
+    normalized = message.lower().strip()
+    if not normalized:
+        return False
+    if any(phrase in normalized for phrase in ("create calendar", "create a calendar", "create an event", "schedule ", "reschedule", "move ", "postpone", "cancel event", "open the scheduler")):
+        if "what meetings are scheduled" not in normalized and "what is scheduled" not in normalized:
+            return False
+    if not any(term in normalized for term in ("calendar", "meeting", "meetings", "event", "events", "appointment", "appointments", "call", "calls", "showing", "showings", "scheduled")):
+        return False
+    retrieval_phrases = (
+        "what's on my calendar",
+        "what is on my calendar",
+        "what do i have",
+        "what meetings are scheduled",
+        "what is scheduled",
+        "show my calendar",
+        "show my meetings",
+        "show my events",
+        "are there any meetings",
+        "is there a meeting",
+        "who am i meeting",
+        "who do i have a meeting with",
+        "what appointments",
+        "what events",
+    )
+    if any(phrase in normalized for phrase in retrieval_phrases):
+        return True
+    return bool(_calendar_search_window(message)[0]) or bool(_extract_calendar_search_query(message))
 
 
 def _is_crm_search_request(message: str, context: dict[str, Any]) -> bool:
@@ -619,6 +876,40 @@ def _is_crm_search_request(message: str, context: dict[str, Any]) -> bool:
     return context.get("route") in {"/leads", "/address-book"} and ("lead" in normalized or "contact" in normalized) and any(
         token in normalized for token in {"dog", "pet", "budget", "pool", "garden", "timeline", "reply", "replied", "inactive"}
     )
+
+
+def _extract_mail_search_query(message: str) -> str | None:
+    patterns = (
+        r"(?:emails?|messages?|mail)\s+from\s+(.+)$",
+        r"(?:search|find|look for|check)\s+(?:my\s+)?(?:emails?|messages?|mail|inbox)\s+(?:for|from)\s+(.+)$",
+        r"do i have any\s+(?:emails?|messages?|mail)\s+from\s+(.+)$",
+        r"do i have anything\s+from\s+(.+)$",
+        r"show me\s+(?:emails?|messages?|mail)\s+from\s+(.+)$",
+        r"is there\s+(?:a|an|any)\s+(?:email|message|mail)\s+from\s+(.+?)(?:\s+in\s+(?:my\s+)?inbox)?$",
+        r"are there\s+any\s+(?:emails?|messages?|mail)\s+from\s+(.+?)(?:\s+in\s+(?:my\s+)?inbox)?$",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, message.strip(), flags=re.IGNORECASE)
+        if match:
+            candidate = match.group(1).strip(" .?!,;:\"'")
+            candidate = re.sub(r"\s+in\s+(?:my\s+)?inbox$", "", candidate, flags=re.IGNORECASE).strip(" .?!,;:\"'")
+            if candidate:
+                return candidate
+    return None
+
+
+def _is_mail_inbox_search_request(message: str, context: dict[str, Any]) -> bool:
+    del context
+    normalized = message.lower().strip()
+    if not normalized:
+        return False
+    if _is_finance_tool_request(message) or _is_download_tool_request(message):
+        return False
+    if _extract_mail_search_query(message):
+        return True
+    if not any(term in normalized for term in ("email", "emails", "mail", "inbox", "message", "messages")):
+        return False
+    return any(phrase in normalized for phrase in ("from ", "sender", "sent by", "in my inbox", "check inbox"))
 
 
 def _proposal_variant(message: str) -> str:
@@ -1147,7 +1438,45 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     daily_ops_plan = build_daily_ops_plan(message, context) if is_daily_ops_request(message) else None
     if daily_ops_plan:
         return daily_ops_plan
-    if _is_crm_search_request(message, context):
+    if _is_mail_inbox_search_request(message, context):
+        mail_query = _extract_mail_search_query(message) or message
+        actions.append({"tool_name": "searchInboxMessages", "arguments": {"query": mail_query, "limit": 10}})
+        reply = f'I searched your connected inbox for emails matching "{mail_query}".'
+    elif _is_calendar_create_request(message, context):
+        title, lead_reference, starts_at, ends_at, location = _calendar_event_defaults(message, context)
+        actions.append(
+            {
+                "tool_name": "createCalendarEvent",
+                "arguments": {
+                    "title": title,
+                    "starts_at": starts_at.isoformat(),
+                    "ends_at": ends_at.isoformat(),
+                    "description": message,
+                    "lead_reference": lead_reference,
+                    "location": location,
+                },
+            }
+        )
+        reply = f"I prepared {title.lower()} for {_format_local_datetime(starts_at)}."
+    elif _is_calendar_lookup_request(message, context):
+        start_at, end_at, label = _calendar_search_window(message)
+        calendar_query = _extract_calendar_search_query(message)
+        arguments: dict[str, Any] = {"limit": 10}
+        if start_at is not None and end_at is not None:
+            arguments["start_at"] = start_at.isoformat()
+            arguments["end_at"] = end_at.isoformat()
+        if calendar_query:
+            arguments["query"] = calendar_query
+        actions.append({"tool_name": "searchCalendarEvents", "arguments": arguments})
+        if calendar_query and label:
+            reply = f'I searched your connected calendar for {calendar_query} on {label}.'
+        elif calendar_query:
+            reply = f'I searched your connected calendar for meetings and events involving {calendar_query}.'
+        elif label:
+            reply = f'I searched your connected calendar for what is scheduled {label}.'
+        else:
+            reply = "I searched your connected calendar for matching meetings and events."
+    elif _is_crm_search_request(message, context):
         actions.append({"tool_name": "searchCRMIntelligence", "arguments": {"query": message}})
         reply = "I searched your CRM intelligence to find the strongest matching leads."
     elif _is_deal_timeline_request(message, context):
@@ -1551,27 +1880,22 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             }
         )
         reply = "I opened the showing scheduler with the event details prefilled."
-    elif "schedule" in normalized and "reschedule" not in normalized and ("showing" in normalized or "appointment" in normalized or "call" in normalized or "meeting" in normalized or "walkthrough" in normalized or "tour" in normalized):
-        event_label = "Showing" if "showing" in normalized else "Call" if "call" in normalized else "Meeting" if "meeting" in normalized else "Walkthrough" if "walkthrough" in normalized else "Tour" if "tour" in normalized else "Appointment"
-        starts_at = _parse_relative_date(message) or (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
-        lead_reference = None
-        if context.get("entity_type") == "lead":
-            lead_reference = str(context.get("entity_id") or "")
-        else:
-            lead_reference = _extract_person_or_lead_reference(message)
+    elif _is_calendar_create_request(message, context):
+        title, lead_reference, starts_at, ends_at, location = _calendar_event_defaults(message, context)
         actions.append(
             {
                 "tool_name": "createCalendarEvent",
                 "arguments": {
-                    "title": event_label,
+                    "title": title,
                     "starts_at": starts_at.isoformat(),
-                    "ends_at": (starts_at + timedelta(hours=1)).isoformat(),
+                    "ends_at": ends_at.isoformat(),
                     "description": message,
                     "lead_reference": lead_reference,
+                    "location": location,
                 },
             }
         )
-        reply = f"I prepared the {event_label.lower()} for confirmation."
+        reply = f"I prepared {title.lower()} for {_format_local_datetime(starts_at)}."
     elif "summarize" in normalized and ("contact" in normalized or "lead" in normalized):
         actions.append({"tool_name": "summarizeLead", "arguments": {"lead_id": context.get("entity_id") if context.get("entity_type") == "lead" else None}})
         reply = "I summarized the current contact context."
@@ -1949,7 +2273,7 @@ def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | No
     kb_followup_plan = _kb_followup_plan_from_history(history)
     if kb_followup_plan is not None:
         return "fallback", "deterministic-fallback", kb_followup_plan
-    if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message) or _is_finance_tool_request(message) or _is_download_tool_request(message) or _is_ca_real_estate_kb_request(message) or _is_deal_timeline_request(message, context_payload) or _is_document_kb_comparison_request(message, context_payload) or _is_document_kb_comparison_without_document(message, context_payload) or _is_document_intelligence_request(message, context_payload) or _is_document_intelligence_without_document(message, context_payload):
+    if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message) or _is_mail_inbox_search_request(message, context_payload) or _is_calendar_create_request(message, context_payload) or _is_calendar_lookup_request(message, context_payload) or _is_finance_tool_request(message) or _is_download_tool_request(message) or _is_ca_real_estate_kb_request(message) or _is_deal_timeline_request(message, context_payload) or _is_document_kb_comparison_request(message, context_payload) or _is_document_kb_comparison_without_document(message, context_payload) or _is_document_intelligence_request(message, context_payload) or _is_document_intelligence_without_document(message, context_payload):
         return "fallback", "deterministic-fallback", _deterministic_plan(db, message, context_payload)
     requested_provider = selected_provider.strip().lower() if isinstance(selected_provider, str) and selected_provider.strip() else None
     provider = _normalize_preferred_provider(selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
@@ -2155,7 +2479,7 @@ async def stream_session_message(
             plan = kb_followup_plan
             used_provider = "fallback"
             used_model = "deterministic-fallback"
-        elif is_first_step and (is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content) or _is_finance_tool_request(request.content) or _is_download_tool_request(request.content) or _is_ca_real_estate_kb_request(request.content) or _is_document_kb_comparison_request(request.content, context_payload) or _is_document_kb_comparison_without_document(request.content, context_payload) or _is_document_intelligence_request(request.content, context_payload) or _is_document_intelligence_without_document(request.content, context_payload)):
+        elif is_first_step and (is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content) or _is_mail_inbox_search_request(request.content, context_payload) or _is_calendar_create_request(request.content, context_payload) or _is_calendar_lookup_request(request.content, context_payload) or _is_finance_tool_request(request.content) or _is_download_tool_request(request.content) or _is_ca_real_estate_kb_request(request.content) or _is_document_kb_comparison_request(request.content, context_payload) or _is_document_kb_comparison_without_document(request.content, context_payload) or _is_document_intelligence_request(request.content, context_payload) or _is_document_intelligence_without_document(request.content, context_payload)):
              plan = _deterministic_plan(db, request.content, context_payload)
              used_provider = "fallback"
              used_model = "deterministic-fallback"

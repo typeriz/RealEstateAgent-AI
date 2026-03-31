@@ -66,7 +66,7 @@ from app.services.finance_workspace import (
 from app.services.generator import generate_lead_reply
 from app.services.lead_scoring import normalize_preferences
 from app.services.lead_communications import resolve_lead_for_message, send_lead_message
-from app.services.mail_integrations import create_calendar_event, fetch_calendar_events, save_email_draft, send_email_draft
+from app.services.mail_integrations import create_calendar_event, fetch_calendar_events, fetch_messages, save_email_draft, send_email_draft
 
 
 ActionStatus = Literal["completed", "pending_confirmation", "failed"]
@@ -356,6 +356,18 @@ class AttachNoteToContactToolInput(BaseModel):
 
 class SearchCRMIntelligenceToolInput(BaseModel):
     query: str = Field(min_length=1)
+
+
+class SearchInboxMessagesToolInput(BaseModel):
+    query: str = Field(min_length=1)
+    limit: int = Field(default=10, ge=1, le=20)
+
+
+class SearchCalendarEventsToolInput(BaseModel):
+    query: str | None = None
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    limit: int = Field(default=10, ge=1, le=20)
 
 
 class SearchCaliforniaRealEstateKnowledgeBaseToolInput(BaseModel):
@@ -1357,6 +1369,93 @@ def _handle_search_crm_intelligence(db: Session, payload: SearchCRMIntelligenceT
     )
 
 
+def _handle_search_inbox_messages(db: Session, payload: SearchInboxMessagesToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    search = fetch_messages(
+        db,
+        limit=payload.limit,
+        user_id=context.get("user_id"),
+        search_query=payload.query,
+    )
+    items: list[dict[str, Any]] = []
+    for message in search.get("messages", []):
+        items.append(
+            {
+                "id": message.get("id"),
+                "thread_id": message.get("thread_id"),
+                "from": message.get("from"),
+                "subject": message.get("subject"),
+                "preview": message.get("preview"),
+                "received_at": message.get("received_at"),
+                "web_link": message.get("web_link"),
+            }
+        )
+    provider = str(search.get("provider") or "mail")
+    account_email = search.get("account_email")
+    if items:
+        top_match = items[0]
+        sender = top_match.get("from") or "the inbox"
+        subject = top_match.get("subject") or "No subject"
+        description = f'Found {len(items)} inbox message{"s" if len(items) != 1 else ""}. Latest match: {sender} - {subject}.'
+    else:
+        description = f'No inbox messages matched "{payload.query}".'
+    return ToolExecutionResult(
+        tool_name="searchInboxMessages",
+        title=f'Inbox search for "{payload.query}"',
+        description=description,
+        status="completed",
+        route="/mail",
+        result_payload={
+            "items": items,
+            "provider": provider,
+            "account_email": account_email,
+            "query": payload.query,
+        },
+    )
+
+
+def _handle_search_calendar_events(db: Session, payload: SearchCalendarEventsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    search = fetch_calendar_events(
+        db,
+        limit=payload.limit,
+        user_id=context.get("user_id"),
+        team_id=context.get("team_id"),
+        start_at=payload.start_at,
+        end_at=payload.end_at,
+        search_query=payload.query,
+    )
+    items = list(search.get("events", []))
+    provider = str(search.get("provider") or "calendar")
+    account_email = search.get("account_email")
+    if items:
+        top_match = items[0]
+        title = top_match.get("title") or "Untitled event"
+        starts_at = top_match.get("starts_at") or "unknown time"
+        who = top_match.get("who")
+        description = f'Found {len(items)} scheduled event{"s" if len(items) != 1 else ""}. Next: {title} at {starts_at}'
+        if who:
+            description += f" with {who}."
+        else:
+            description += "."
+    else:
+        scope = payload.query or "that calendar search"
+        description = f'No scheduled events matched {scope!r}.'
+    return ToolExecutionResult(
+        tool_name="searchCalendarEvents",
+        title="Calendar search",
+        description=description,
+        status="completed",
+        route="/calendar",
+        result_payload={
+            "items": items,
+            "provider": provider,
+            "account_email": account_email,
+            "query": payload.query,
+            "start_at": payload.start_at.isoformat() if payload.start_at else None,
+            "end_at": payload.end_at.isoformat() if payload.end_at else None,
+        },
+    )
+
+
 def _handle_search_california_real_estate_knowledge_base(
     db: Session, payload: SearchCaliforniaRealEstateKnowledgeBaseToolInput, context: dict[str, Any]
 ) -> ToolExecutionResult:
@@ -2234,6 +2333,8 @@ TOOLS: dict[str, ToolDefinition] = {
     "createLeadFollowup": ToolDefinition("createLeadFollowup", CreateLeadFollowupToolInput, _handle_create_lead_followup, False),
     "attachNoteToContact": ToolDefinition("attachNoteToContact", AttachNoteToContactToolInput, _handle_attach_note, True),
     "searchCRMIntelligence": ToolDefinition("searchCRMIntelligence", SearchCRMIntelligenceToolInput, _handle_search_crm_intelligence, False),
+    "searchInboxMessages": ToolDefinition("searchInboxMessages", SearchInboxMessagesToolInput, _handle_search_inbox_messages, False),
+    "searchCalendarEvents": ToolDefinition("searchCalendarEvents", SearchCalendarEventsToolInput, _handle_search_calendar_events, False),
     "searchCaliforniaRealEstateKnowledgeBase": ToolDefinition(
         "searchCaliforniaRealEstateKnowledgeBase",
         SearchCaliforniaRealEstateKnowledgeBaseToolInput,
@@ -2435,6 +2536,8 @@ def tool_manifest() -> list[dict[str, Any]]:
         "createLeadFollowup": "Generate a follow-up draft for a lead.",
         "attachNoteToContact": "Attach a note to a lead record.",
         "searchContacts": "Search CRM contacts/leads.",
+        "searchInboxMessages": "Search the connected Gmail or Outlook inbox for emails by sender, address, subject, or keywords.",
+        "searchCalendarEvents": "Search the connected calendar for meetings, appointments, and events using dates, names, or keywords.",
         "searchCaliforniaRealEstateKnowledgeBase": "Search the California real estate starter knowledge base for grounded explanations on agency, disclosures, contracts, title, escrow, financing, licensing, ethics, and related topics.",
         "createListing": "Create a new property listing with address, price, and basic facts.",
         "searchProperties": "Search listings and properties.",

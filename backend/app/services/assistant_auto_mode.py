@@ -25,6 +25,8 @@ READ_ONLY_TOOLS = {
     "summarizeLead",
     "searchContacts",
     "searchCRMIntelligence",
+    "searchInboxMessages",
+    "searchCalendarEvents",
     "searchCaliforniaRealEstateKnowledgeBase",
     "searchLeadNotes",
     "searchProperties",

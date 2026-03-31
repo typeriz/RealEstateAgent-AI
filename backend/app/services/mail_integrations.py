@@ -553,6 +553,7 @@ def _serialize_calendar_event_row(event: AssistantCalendarEvent) -> dict[str, An
         "starts_at": _iso(event.starts_at),
         "ends_at": _iso(event.ends_at),
         "location": event.location,
+        "who": None,
         "web_link": event.route if event.route and event.route.startswith("http") else None,
     }
 
@@ -666,19 +667,31 @@ def create_calendar_event(
     }
 
 
-def fetch_messages(db: Session, provider: ProviderName | None = None, limit: int = 12, *, user_id: int | None = None) -> dict[str, Any]:
+def fetch_messages(
+    db: Session,
+    provider: ProviderName | None = None,
+    limit: int = 12,
+    *,
+    user_id: int | None = None,
+    search_query: str | None = None,
+) -> dict[str, Any]:
     connection = get_active_connection(db, provider, user_id=user_id)
     if not connection:
         return {"provider": provider, "messages": [], "warning": "Connect Gmail or Outlook to load a live inbox."}
 
+    normalized_query = (search_query or "").strip()
+
     if connection.provider == "gmail":
+        params: dict[str, Any] = {"maxResults": limit, "labelIds": "INBOX"}
+        if normalized_query:
+            params["q"] = normalized_query
         list_response = _provider_request(
             db,
             connection,
             method="GET",
             url="https://gmail.googleapis.com/gmail/v1/users/me/messages",
             action="load inbox",
-            params={"maxResults": limit, "labelIds": "INBOX"},
+            params=params,
         )
         items: list[dict[str, Any]] = []
         for message in list_response.json().get("messages", [])[:limit]:
@@ -705,7 +718,22 @@ def fetch_messages(db: Session, provider: ProviderName | None = None, limit: int
                     "web_link": f"https://mail.google.com/mail/u/0/#inbox/{payload.get('id')}",
                 }
             )
-        return {"provider": connection.provider, "account_email": connection.account_email, "messages": items}
+        return {
+            "provider": connection.provider,
+            "account_email": connection.account_email,
+            "messages": items,
+            "search_query": normalized_query or None,
+        }
+
+    params: dict[str, Any] = {
+        "$top": limit,
+        "$orderby": "receivedDateTime DESC",
+        "$select": "id,subject,receivedDateTime,bodyPreview,webLink,from",
+    }
+    headers: dict[str, str] | None = None
+    if normalized_query:
+        params["$search"] = f"\"{normalized_query}\""
+        headers = {"ConsistencyLevel": "eventual"}
 
     response = _provider_request(
         db,
@@ -713,11 +741,8 @@ def fetch_messages(db: Session, provider: ProviderName | None = None, limit: int
         method="GET",
         url="https://graph.microsoft.com/v1.0/me/messages",
         action="load inbox",
-        params={
-            "$top": limit,
-            "$orderby": "receivedDateTime DESC",
-            "$select": "id,subject,receivedDateTime,bodyPreview,webLink,from",
-        },
+        params=params,
+        headers=headers,
     )
     items = [
         {
@@ -731,40 +756,71 @@ def fetch_messages(db: Session, provider: ProviderName | None = None, limit: int
         }
         for message in response.json().get("value", [])
     ]
-    return {"provider": connection.provider, "account_email": connection.account_email, "messages": items}
+    return {
+        "provider": connection.provider,
+        "account_email": connection.account_email,
+        "messages": items,
+        "search_query": normalized_query or None,
+    }
 
 
-def fetch_calendar_events(db: Session, provider: ProviderName | None = None, limit: int = 10, *, user_id: int | None = None, team_id: int | None = None) -> dict[str, Any]:
+def fetch_calendar_events(
+    db: Session,
+    provider: ProviderName | None = None,
+    limit: int = 10,
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+    start_at: datetime | None = None,
+    end_at: datetime | None = None,
+    search_query: str | None = None,
+) -> dict[str, Any]:
     query = db.query(AssistantCalendarEvent)
     if team_id is not None:
         query = query.filter(AssistantCalendarEvent.team_id == team_id)
     if user_id is not None:
         query = query.filter(AssistantCalendarEvent.user_id == user_id)
+    if start_at is not None:
+        query = query.filter(AssistantCalendarEvent.starts_at >= start_at)
+    if end_at is not None:
+        query = query.filter(AssistantCalendarEvent.starts_at < end_at)
     local_events = query.order_by(AssistantCalendarEvent.starts_at.asc()).limit(limit).all()
     connection = get_active_connection(db, provider, user_id=user_id)
+    normalized_query = (search_query or "").strip().lower()
     if not connection:
+        local_items = [_serialize_calendar_event_row(item) for item in local_events]
+        if normalized_query:
+            local_items = [
+                item for item in local_items
+                if normalized_query in " ".join(
+                    filter(None, [str(item.get("title") or ""), str(item.get("location") or ""), str(item.get("who") or "")])
+                ).lower()
+            ]
         return {
             "provider": "assistant-local",
-            "events": [_serialize_calendar_event_row(item) for item in local_events],
+            "events": local_items[:limit],
             "warning": "Connect Gmail or Outlook to see a live calendar alongside assistant-created events.",
         }
 
-    now = datetime.now(timezone.utc)
-    end = now + timedelta(days=14)
+    now = start_at or datetime.now(timezone.utc)
+    end = end_at or (now + timedelta(days=14))
     if connection.provider == "gmail":
+        params: dict[str, Any] = {
+            "timeMin": now.isoformat(),
+            "timeMax": end.isoformat(),
+            "singleEvents": "true",
+            "orderBy": "startTime",
+            "maxResults": limit,
+        }
+        if normalized_query:
+            params["q"] = search_query
         response = _provider_request(
             db,
             connection,
             method="GET",
             url="https://www.googleapis.com/calendar/v3/calendars/primary/events",
             action="load calendar",
-            params={
-                "timeMin": now.isoformat(),
-                "timeMax": end.isoformat(),
-                "singleEvents": "true",
-                "orderBy": "startTime",
-                "maxResults": limit,
-            },
+            params=params,
         )
         items = [
             {
@@ -773,11 +829,23 @@ def fetch_calendar_events(db: Session, provider: ProviderName | None = None, lim
                 "starts_at": (item.get("start") or {}).get("dateTime") or (item.get("start") or {}).get("date"),
                 "ends_at": (item.get("end") or {}).get("dateTime") or (item.get("end") or {}).get("date"),
                 "location": item.get("location"),
+                "who": ", ".join(
+                    filter(
+                        None,
+                        [
+                            attendee.get("displayName") or attendee.get("email")
+                            for attendee in (item.get("attendees") or [])
+                            if isinstance(attendee, dict)
+                        ],
+                    )
+                )
+                or ((item.get("organizer") or {}).get("displayName") or (item.get("organizer") or {}).get("email")),
                 "web_link": item.get("htmlLink"),
             }
             for item in response.json().get("items", [])
         ]
         merged = items + [_serialize_calendar_event_row(item) for item in local_events]
+        merged.sort(key=lambda item: str(item.get("starts_at") or ""))
         return {"provider": connection.provider, "account_email": connection.account_email, "events": merged[:limit]}
 
     response = _provider_request(
@@ -792,7 +860,7 @@ def fetch_calendar_events(db: Session, provider: ProviderName | None = None, lim
             "endDateTime": end.isoformat(),
             "$top": limit,
             "$orderby": "start/dateTime",
-            "$select": "id,subject,start,end,location,webLink",
+            "$select": "id,subject,start,end,location,webLink,organizer,attendees",
         },
     )
     items = [
@@ -802,9 +870,28 @@ def fetch_calendar_events(db: Session, provider: ProviderName | None = None, lim
             "starts_at": ((item.get("start") or {}).get("dateTime")),
             "ends_at": ((item.get("end") or {}).get("dateTime")),
             "location": ((item.get("location") or {}).get("displayName")),
+            "who": ", ".join(
+                filter(
+                    None,
+                    [
+                        ((attendee.get("emailAddress") or {}).get("name") or (attendee.get("emailAddress") or {}).get("address"))
+                        for attendee in (item.get("attendees") or [])
+                        if isinstance(attendee, dict)
+                    ],
+                )
+            )
+            or (((item.get("organizer") or {}).get("emailAddress") or {}).get("name") or ((item.get("organizer") or {}).get("emailAddress") or {}).get("address")),
             "web_link": item.get("webLink"),
         }
         for item in response.json().get("value", [])
     ]
+    if normalized_query:
+        items = [
+            item for item in items
+            if normalized_query in " ".join(
+                filter(None, [str(item.get("title") or ""), str(item.get("location") or ""), str(item.get("who") or "")])
+            ).lower()
+        ]
     merged = items + [_serialize_calendar_event_row(item) for item in local_events]
+    merged.sort(key=lambda item: str(item.get("starts_at") or ""))
     return {"provider": connection.provider, "account_email": connection.account_email, "events": merged[:limit]}

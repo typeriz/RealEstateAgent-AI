@@ -194,25 +194,50 @@
   display: grid;
   grid-template-columns: minmax(0, 1.05fr) minmax(320px, 0.95fr);
   gap: 20px;
+  align-items: start;
+}
+
+.primaryGrid,
+.workflowGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.02fr) minmax(320px, 0.98fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.primaryGrid > :last-child {
+  grid-column: 1 / -1;
+}
+
+.quickActionCopy {
+  display: grid;
+  gap: 4px;
+}
+
+.quickActionHint {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.45;
 }
 
 .quickActionBar {
   position: sticky;
-  top: 16px;
-  z-index: 4;
-  padding: 18px 22px;
+  top: calc(var(--chrome-height, 96px) + 14px);
+  z-index: 6;
+  padding: 14px 18px;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 24px;
+  border-radius: 22px;
   background: color-mix(in srgb, var(--surface) 92%, #0d1730 8%);
   box-shadow: var(--shadow-soft);
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .quickActionHeader {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 14px;
   align-items: center;
 }
 
@@ -221,6 +246,7 @@
   gap: 10px;
   flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
 }
 
 .quickStageSelect {
@@ -298,6 +324,21 @@
   padding: 14px;
 }
 
+.select,
+.quickStageSelect {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, color-mix(in srgb, var(--accent-solid) 70%, #ffffff 12%) 50%),
+    linear-gradient(135deg, color-mix(in srgb, var(--accent-solid) 70%, #ffffff 12%) 50%, transparent 50%);
+  background-position:
+    calc(100% - 20px) calc(50% - 2px),
+    calc(100% - 14px) calc(50% - 2px);
+  background-size: 6px 6px, 6px 6px;
+  background-repeat: no-repeat;
+  padding-right: 42px;
+}
+
 .textarea {
   min-height: 120px;
   resize: vertical;
@@ -326,8 +367,14 @@
 
 @media (max-width: 1080px) {
   .hero,
-  .grid {
+  .grid,
+  .primaryGrid,
+  .workflowGrid {
     grid-template-columns: 1fr;
+  }
+
+  .primaryGrid > :last-child {
+    grid-column: auto;
   }
 
   .commandStrip {
@@ -353,11 +400,15 @@
 
   .quickActionBar {
     padding: 16px;
-    top: 12px;
+    top: calc(var(--chrome-height, 96px) + 10px);
   }
 
   .quickStageSelect {
     width: 100%;
+  }
+
+  .quickActionTop {
+    justify-content: stretch;
   }
 }
 
@@ -415,6 +466,10 @@
   line-height: 1.6;
   font-size: 0.96rem;
   white-space: pre-wrap;
+}
+
+.noteList {
+  margin-top: 1.5rem;
 }
 
 

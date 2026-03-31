@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
@@ -149,6 +150,45 @@ def test_mail_draft_attachment_upload_links_manual_file():
     assert len(payload["download_attachments"]) == 1
     assert payload["download_attachments"][0]["filename"] == "contract.pdf"
     assert payload["download_attachments"][0]["source_label"] == "mail_upload"
+
+
+def test_mail_messages_route_supports_search_query(monkeypatch):
+    captured: dict[str, object] = {}
+
+    def _fake_fetch_messages(db, provider=None, limit=12, user_id=None, search_query=None):
+        captured["provider"] = provider
+        captured["limit"] = limit
+        captured["user_id"] = user_id
+        captured["search_query"] = search_query
+        return {
+            "provider": "gmail",
+            "account_email": "ziza.mailer@gmail.com",
+            "messages": [
+                {
+                    "id": "msg-1",
+                    "thread_id": "thr-1",
+                    "from": "Unbreen Farooqui <unbreen@gmail.com>",
+                    "subject": "Re: ziza-dev - email tester",
+                    "preview": "Latest test message",
+                    "received_at": "Mon, 30 Mar 2026 12:10:25 PM",
+                    "web_link": "https://mail.google.com/mail/u/0/#inbox/msg-1",
+                }
+            ],
+        }
+
+    monkeypatch.setattr(integrations_route, "fetch_messages", _fake_fetch_messages)
+
+    payload = integrations_route.get_mail_messages(
+        provider=None,
+        limit=5,
+        q="Unbreen Farooqui",
+        db=None,
+        current_user=SimpleNamespace(id=77),
+    )
+
+    assert captured["search_query"] == "Unbreen Farooqui"
+    assert captured["limit"] == 5
+    assert payload.messages[0].from_ == "Unbreen Farooqui <unbreen@gmail.com>"
 
 
 def test_calendar_event_create(monkeypatch):

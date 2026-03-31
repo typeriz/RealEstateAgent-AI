@@ -561,20 +561,6 @@ export default function LeadDetailPage({ params }: { params: Params }) {
             <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(`Review the CRM context for ${lead.name}.`)}>
               Open in Assistant
             </button>
-            <button type="button" className={styles.secondaryAction} onClick={startLeadMailWorkflow}>
-              Draft Email
-            </button>
-            <button type="button" className={styles.secondaryAction} onClick={startLeadCalendarWorkflow}>
-              Schedule Follow-Up
-            </button>
-            <button
-              type="button"
-              className={styles.primaryAction}
-              onClick={() => createLeadTask(`Follow up with ${lead.name}`, lead.next_best_action || 'Reach out and confirm next step.', lead.heat_score === 'hot' ? 'high' : 'medium')}
-              disabled={saving}
-            >
-              Create follow-up task
-            </button>
           </div>
           <div className={styles.toneRow}>
             {leadTemplates.map((template) => (
@@ -603,11 +589,11 @@ export default function LeadDetailPage({ params }: { params: Params }) {
               value={lead.stage}
               onChange={(event) => setLead((current) => current ? { ...current, stage: event.target.value as LeadDetail['stage'] } : current)}
             >
-              <option value="new">new</option>
-              <option value="contacted">contacted</option>
-              <option value="touring">touring</option>
-              <option value="offer">offer</option>
-              <option value="closed">closed</option>
+              <option value="new">New</option>
+              <option value="contacted">Contacted</option>
+              <option value="touring">Touring</option>
+              <option value="offer">Offer</option>
+              <option value="closed">Closed</option>
             </select>
           </div>
           <div className={styles.metaCard}>
@@ -623,9 +609,10 @@ export default function LeadDetailPage({ params }: { params: Params }) {
 
       <section className={styles.quickActionBar}>
         <div className={styles.quickActionHeader}>
-          <div>
+          <div className={styles.quickActionCopy}>
             <div className={styles.eyebrow}>Speed Layer</div>
-            <strong>Work this lead without dropping into full chat.</strong>
+            <strong>Lead actions</strong>
+            <p className={styles.quickActionHint}>Reply, move stage, and open task, mail, or calendar flows without losing your place.</p>
           </div>
           <div className={styles.quickActionTop}>
             <button type="button" className={styles.primaryAction} onClick={generateFollowUp} disabled={saving}>
@@ -646,11 +633,11 @@ export default function LeadDetailPage({ params }: { params: Params }) {
               Assign
             </button>
             <select className={styles.quickStageSelect} value={lead.stage} onChange={(event) => quickMoveStage(event.target.value as LeadDetail['stage'])}>
-              <option value="new">new</option>
-              <option value="contacted">contacted</option>
-              <option value="touring">touring</option>
-              <option value="offer">offer</option>
-              <option value="closed">closed</option>
+              <option value="new">New</option>
+              <option value="contacted">Contacted</option>
+              <option value="touring">Touring</option>
+              <option value="offer">Offer</option>
+              <option value="closed">Closed</option>
             </select>
           </div>
         </div>
@@ -664,7 +651,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
         onActionPrompt={openAssistant}
       />
 
-      <section className={styles.grid}>
+      <section className={styles.primaryGrid}>
         <section className={styles.section}>
           <div className={styles.sectionHeader}>
             <h2>Next Best Actions</h2>
@@ -830,7 +817,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
               Add Intelligence Note
             </button>
           </div>
-          <div className={styles.cardList} style={{ marginTop: '1.5rem' }}>
+          <div className={`${styles.cardList} ${styles.noteList}`}>
             {(lead.crm_notes || []).map((note) => (
               <div key={note.id} className={styles.noteCard}>
                 <div className={styles.noteHeader}>
@@ -842,7 +829,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                     onClick={() => deleteCrmNote(note.id)}
                     title="Delete note"
                   >
-                    ×
+                    &times;
                   </button>
                 </div>
                 <div className={styles.noteContent}>{note.content}</div>
@@ -852,7 +839,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
         </section>
       </section>
 
-      <section className={styles.grid}>
+      <section className={styles.workflowGrid}>
         <section className={styles.panel}>
           <div className={styles.sectionHeader}>
             <h2>Quick Task</h2>
@@ -873,9 +860,9 @@ export default function LeadDetailPage({ params }: { params: Params }) {
             />
             <div className={styles.actions}>
               <select className={styles.select} value={leadTaskPriority} onChange={(event) => setLeadTaskPriority(event.target.value as 'low' | 'medium' | 'high')}>
-                <option value="low">low priority</option>
-                <option value="medium">medium priority</option>
-                <option value="high">high priority</option>
+                <option value="low">Low priority</option>
+                <option value="medium">Medium priority</option>
+                <option value="high">High priority</option>
               </select>
               <button
                 type="button"
@@ -897,8 +884,8 @@ export default function LeadDetailPage({ params }: { params: Params }) {
           <div className={styles.timelineComposer}>
             <div className={styles.actions}>
               <select className={styles.select} value={messageChannel} onChange={(event) => setMessageChannel(event.target.value as 'sms' | 'email')}>
-                <option value="sms">sms</option>
-                <option value="email">email</option>
+                <option value="sms">SMS</option>
+                <option value="email">Email</option>
               </select>
               <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(`Send ${lead.name} a ${messageChannel === 'sms' ? 'text' : 'follow-up email'} about the next step.`)}>
                 Open in Assistant
@@ -1172,3 +1159,4 @@ function getLeadTemplates(lead: LeadDetail): LeadTemplate[] {
     { title: `Set nurture reminder for ${lead.name}`, notes: 'Keep the relationship warm for referrals or future transactions.', priority: 'low' },
   ];
 }
+

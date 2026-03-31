@@ -105,10 +105,11 @@ def mail_provider_callback(
 def get_mail_messages(
     provider: ProviderName | None = Query(default=None),
     limit: int = Query(default=12, ge=1, le=25),
+    q: str | None = Query(default=None, min_length=1),
     db: Session = Depends(get_db),
     current_user=Depends(require_current_user),
 ):
-    payload = fetch_messages(db, provider=provider, limit=limit, user_id=current_user.id)
+    payload = fetch_messages(db, provider=provider, limit=limit, user_id=current_user.id, search_query=q)
     messages = [
         {
             "id": item.get("id"),

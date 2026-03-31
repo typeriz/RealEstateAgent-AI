@@ -281,6 +281,139 @@ def test_assistant_finance_calculator_action():
     assert action["result_payload"]["total_monthly_payment"] > 0
 
 
+def test_assistant_searches_connected_inbox_for_sender(monkeypatch):
+    plan = assistant_service._deterministic_plan(
+        SessionLocal(),
+        "Do I have any emails from Unbreen Farooqui?",
+        {"route": "/command-center"},
+    )
+    assert "connected inbox" in plan["reply"].lower()
+    assert plan["actions"][0]["tool_name"] == "searchInboxMessages"
+    assert plan["actions"][0]["arguments"]["query"] == "Unbreen Farooqui"
+
+    monkeypatch.setattr(
+        assistant_tools,
+        "fetch_messages",
+        lambda db, provider=None, limit=12, user_id=None, search_query=None: {
+            "provider": "gmail",
+            "account_email": "ziza.mailer@gmail.com",
+            "messages": [
+                {
+                    "id": "msg-1",
+                    "thread_id": "thr-1",
+                    "from": "Unbreen Farooqui <unbreen@gmail.com>",
+                    "subject": "Re: ziza-dev - email tester",
+                    "preview": "I love my hubby very much too Thank you, and have a great day.",
+                    "received_at": "Mon, 30 Mar 2026 12:10:25 PM",
+                    "web_link": "https://mail.google.com/mail/u/0/#inbox/msg-1",
+                }
+            ],
+            "search_query": search_query,
+        },
+    )
+
+    result = assistant_tools.execute_tool(
+        SessionLocal(),
+        "searchInboxMessages",
+        {"query": "Unbreen Farooqui", "limit": 5},
+        {"route": "/command-center", "user_id": 42, "team_id": 1, "assistant_auto_mode": "assist"},
+    )
+
+    assert result.route == "/mail"
+    assert result.status == "completed"
+    assert result.result_payload["items"][0]["from"] == "Unbreen Farooqui <unbreen@gmail.com>"
+
+
+def test_assistant_searches_connected_inbox_for_sender_with_inbox_phrase():
+    plan = assistant_service._deterministic_plan(
+        SessionLocal(),
+        "Is there an email from Unbreen Farooqui in my inbox?",
+        {"route": "/command-center"},
+    )
+    assert "connected inbox" in plan["reply"].lower()
+    assert plan["actions"][0]["tool_name"] == "searchInboxMessages"
+    assert plan["actions"][0]["arguments"]["query"] == "Unbreen Farooqui"
+
+
+def test_assistant_searches_connected_calendar_for_day_question():
+    plan = assistant_service._deterministic_plan(
+        SessionLocal(),
+        "What meetings are scheduled Friday?",
+        {"route": "/command-center"},
+    )
+    assert "connected calendar" in plan["reply"].lower()
+    assert plan["actions"][0]["tool_name"] == "searchCalendarEvents"
+    assert plan["actions"][0]["arguments"]["start_at"]
+    assert plan["actions"][0]["arguments"]["end_at"]
+
+
+def test_assistant_searches_connected_calendar_for_person_question(monkeypatch):
+    monkeypatch.setattr(
+        assistant_tools,
+        "fetch_calendar_events",
+        lambda db, provider=None, limit=10, user_id=None, team_id=None, start_at=None, end_at=None, search_query=None: {
+            "provider": "gmail",
+            "account_email": "ziza.mailer@gmail.com",
+            "events": [
+                {
+                    "id": "evt-1",
+                    "title": "Buyer consultation",
+                    "starts_at": "2026-04-03T18:00:00+00:00",
+                    "ends_at": "2026-04-03T18:30:00+00:00",
+                    "location": "Google Meet",
+                    "who": "Unbreen Farooqui",
+                    "web_link": "https://calendar.google.com/calendar/event?eid=evt-1",
+                }
+            ],
+        },
+    )
+
+    plan = assistant_service._deterministic_plan(
+        SessionLocal(),
+        "Who am I meeting with on Friday?",
+        {"route": "/command-center"},
+    )
+    assert plan["actions"][0]["tool_name"] == "searchCalendarEvents"
+    assert plan["actions"][0]["arguments"]["start_at"]
+    assert plan["actions"][0]["arguments"]["end_at"]
+
+    result = assistant_tools.execute_tool(
+        SessionLocal(),
+        "searchCalendarEvents",
+        {"query": "Unbreen Farooqui", "limit": 5},
+        {"route": "/command-center", "user_id": 42, "team_id": 1, "assistant_auto_mode": "assist"},
+    )
+    assert result.route == "/calendar"
+    assert result.status == "completed"
+    assert result.result_payload["items"][0]["who"] == "Unbreen Farooqui"
+
+
+def test_assistant_creates_calendar_event_from_natural_language_request():
+    plan = assistant_service._deterministic_plan(
+        SessionLocal(),
+        "Create a calendar event for tomorrow a meeting with Rzwan Aziz at 2pm",
+        {"route": "/command-center"},
+    )
+    assert "prepared meeting with rzwan aziz" in plan["reply"].lower()
+    assert plan["actions"][0]["tool_name"] == "createCalendarEvent"
+    assert plan["actions"][0]["arguments"]["title"] == "Meeting with Rzwan Aziz"
+    assert plan["actions"][0]["arguments"]["lead_reference"] == "Rzwan Aziz"
+    assert "T14:00:00" in plan["actions"][0]["arguments"]["starts_at"]
+    assert plan["actions"][0]["arguments"]["starts_at"].endswith("-07:00")
+
+
+def test_assistant_creates_calendar_event_with_duration_and_location():
+    plan = assistant_service._deterministic_plan(
+        SessionLocal(),
+        "Create a calendar event for tomorrow a meeting with Rzwan Aziz at the office at 2pm for 30 minutes",
+        {"route": "/command-center"},
+    )
+    assert plan["actions"][0]["tool_name"] == "createCalendarEvent"
+    assert plan["actions"][0]["arguments"]["title"] == "Meeting with Rzwan Aziz"
+    assert plan["actions"][0]["arguments"]["location"] == "the office"
+    assert "T14:30:00" in plan["actions"][0]["arguments"]["ends_at"]
+
+
 def test_assistant_creates_proposal_spreadsheet_and_draft():
     session_response = client.post("/api/assistant/sessions", json={"route": "/finance"})
     assert session_response.status_code == 200
