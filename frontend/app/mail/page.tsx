@@ -10,6 +10,9 @@ import type { DashboardStats } from '@/types/dashboard';
 
 import styles from './page.module.css';
 
+type MailFolder = 'inbox' | 'priority' | 'followups' | 'drafts';
+type MailMessageCategory = Exclude<MailFolder, 'drafts'>;
+
 type MailProvider = {
   provider: 'gmail' | 'outlook';
   label: string;
@@ -36,20 +39,10 @@ type MailMessage = {
   preview: string;
   receivedAt: string;
   receivedLabel: string;
-  folder: 'priority' | 'pipeline' | 'followups';
+  categories: MailMessageCategory[];
+  sourceLabel: string;
   webLink?: string | null;
 };
-
-function summarizeScopes(scopes: string[]): string {
-  const labels: string[] = [];
-  if (scopes.some((scope) => scope.includes('gmail'))) labels.push('mail');
-  if (scopes.some((scope) => scope.includes('calendar'))) labels.push('calendar');
-  if (scopes.some((scope) => scope.includes('Mail.'))) labels.push('mail');
-  if (scopes.some((scope) => scope.includes('Calendars.'))) labels.push('calendar');
-  if (scopes.some((scope) => scope === 'openid' || scope === 'email' || scope === 'profile')) labels.push('identity');
-  const deduped = [...new Set(labels)];
-  return deduped.length ? `${deduped.join(' + ')} permissions` : `${scopes.length} scopes`;
-}
 
 type ExternalMailMessage = {
   id?: string | null;
@@ -113,6 +106,50 @@ const EMPTY_COMPOSER = {
   body: '',
   tone: 'professional and warm',
 };
+
+const PRIORITY_KEYWORDS = [
+  'urgent',
+  'priority',
+  'asap',
+  'security alert',
+  'deadline',
+  'contract',
+  'offer',
+  'inspection',
+  'closing',
+  'disclosure',
+  'loan',
+  'action required',
+  'important',
+];
+
+const FOLLOWUP_KEYWORDS = [
+  'follow up',
+  'follow-up',
+  'showing',
+  'tour',
+  'appointment',
+  'meeting',
+  'call',
+  'schedule',
+  'availability',
+  'next steps',
+  'open house',
+  'property',
+  'listing',
+  'reply',
+];
+
+function summarizeScopes(scopes: string[]): string {
+  const labels: string[] = [];
+  if (scopes.some((scope) => scope.includes('gmail'))) labels.push('mail');
+  if (scopes.some((scope) => scope.includes('calendar'))) labels.push('calendar');
+  if (scopes.some((scope) => scope.includes('Mail.'))) labels.push('mail');
+  if (scopes.some((scope) => scope.includes('Calendars.'))) labels.push('calendar');
+  if (scopes.some((scope) => scope === 'openid' || scope === 'email' || scope === 'profile')) labels.push('identity');
+  const deduped = [...new Set(labels)];
+  return deduped.length ? `${deduped.join(' + ')} permissions` : `${scopes.length} scopes`;
+}
 
 function decodeHtmlEntities(value: string): string {
   if (!value) return '';
@@ -186,6 +223,114 @@ function openAssistantContext(prompt: string, context?: Record<string, unknown>)
   window.dispatchEvent(new CustomEvent('assistant:set-context', { detail: { open: true, prompt, context: context || { route: '/mail' } } }));
 }
 
+function includesAny(haystack: string, terms: string[]) {
+  return terms.some((term) => haystack.includes(term));
+}
+
+function getFolderLabel(folder: MailFolder) {
+  switch (folder) {
+    case 'inbox':
+      return 'Inbox';
+    case 'priority':
+      return 'Priority';
+    case 'followups':
+      return 'Follow-ups';
+    case 'drafts':
+      return 'Drafts';
+    default:
+      return 'Inbox';
+  }
+}
+
+function getFolderHint(folder: MailFolder, connectedProvider: boolean, hasProviderMail: boolean) {
+  switch (folder) {
+    case 'inbox':
+      return connectedProvider || hasProviderMail ? 'all synced mail' : 'connect a provider';
+    case 'priority':
+      return 'important first';
+    case 'followups':
+      return 'needs reply';
+    case 'drafts':
+      return 'saved work';
+    default:
+      return '';
+  }
+}
+
+function getFolderSubtitle(folder: MailFolder, connectedProvider: boolean, hasProviderMail: boolean) {
+  switch (folder) {
+    case 'inbox':
+      return connectedProvider || hasProviderMail
+        ? 'Live provider mail stays front and center here.'
+        : 'Connect Gmail or Outlook to make inbox the primary work surface.';
+    case 'priority':
+      return 'Messages and workflow items that deserve attention first.';
+    case 'followups':
+      return 'Threads tied to next steps, replies, and active client movement.';
+    case 'drafts':
+      return 'Saved drafts ready to refine, attach, send, or delete.';
+    default:
+      return '';
+  }
+}
+
+function getEmptyStateCopy(folder: MailFolder, connectedProvider: boolean) {
+  switch (folder) {
+    case 'inbox':
+      return connectedProvider ? 'No inbox messages are synced yet.' : 'Connect a mail provider to turn this into a live inbox.';
+    case 'priority':
+      return 'Nothing is flagged as priority right now.';
+    case 'followups':
+      return 'No follow-up threads are waiting on you right now.';
+    case 'drafts':
+      return 'No saved drafts yet. Start a new compose and save it here.';
+    default:
+      return 'Nothing to show right now.';
+  }
+}
+
+function formatFolderCount(folder: MailFolder, count: number) {
+  switch (folder) {
+    case 'followups':
+      return `${count} ${count === 1 ? 'thread' : 'threads'}`;
+    case 'drafts':
+      return `${count} saved`;
+    default:
+      return `${count} ${count === 1 ? 'message' : 'messages'}`;
+  }
+}
+
+function formatStatusLabel(status: string | null | undefined) {
+  const normalized = (status || 'draft').replace(/[_-]+/g, ' ').trim();
+  if (!normalized) return 'Draft';
+  return normalized
+    .split(' ')
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
+}
+
+function summarizeDraftAttachments(draft: MailDraft) {
+  const proposalCount = draft.proposal_sheets?.length || 0;
+  const fileCount = draft.download_attachments?.length || 0;
+  const total = proposalCount + fileCount;
+  if (!total) return null;
+  return total === 1 ? '1 attachment' : `${total} attachments`;
+}
+
+function classifyProviderMessage(message: ExternalMailMessage, hotLeadNames: string[]): MailMessageCategory[] {
+  const haystack = [message.from_, message.subject, message.preview].map((value) => normalizeMailText(value || '').toLowerCase()).join(' ');
+  const categories: MailMessageCategory[] = ['inbox'];
+
+  if (includesAny(haystack, PRIORITY_KEYWORDS)) {
+    categories.push('priority');
+  }
+  if (includesAny(haystack, FOLLOWUP_KEYWORDS) || hotLeadNames.some((leadName) => leadName && haystack.includes(leadName))) {
+    categories.push('followups');
+  }
+
+  return [...new Set(categories)];
+}
+
 export default function MailPage() {
   const [integrations, setIntegrations] = useState<MailIntegrationSummary | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
@@ -196,8 +341,20 @@ export default function MailPage() {
   const [composerOpen, setComposerOpen] = useState(false);
   const [busy, setBusy] = useState<'save' | 'send' | 'attach' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [activeFolder, setActiveFolder] = useState<MailFolder | null>(null);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
+
+  function upsertDraftState(draft: MailDraft) {
+    setDrafts((current) => {
+      const remaining = current.filter((item) => item.id !== draft.id);
+      return [draft, ...remaining];
+    });
+  }
+
+  function removeDraftState(draftId: string) {
+    setDrafts((current) => current.filter((item) => item.id !== draftId));
+  }
 
   async function loadMailData() {
     const [integrationData, dashboardData, externalMailData, draftData] = await Promise.all([
@@ -210,6 +367,38 @@ export default function MailPage() {
     setStats(dashboardData);
     setExternalMail(externalMailData);
     setDrafts(draftData.drafts);
+  }
+
+  function applyDraftToComposer(draft: MailDraft) {
+    setComposerOpen(true);
+    setComposer({
+      draft_id: draft.id,
+      to_email: draft.to_email || '',
+      subject: draft.subject,
+      body: draft.body,
+      tone: draft.tone || 'professional and warm',
+    });
+  }
+
+  function startNewComposer(preset?: Partial<typeof EMPTY_COMPOSER>) {
+    setComposerOpen(true);
+    setActiveFolder('drafts');
+    setComposer({ ...EMPTY_COMPOSER, ...(preset || {}) });
+  }
+
+  async function openDraft(draftId: string, draftOverride?: MailDraft) {
+    try {
+      if (draftOverride) {
+        setActiveFolder('drafts');
+        applyDraftToComposer(draftOverride);
+        return;
+      }
+      const draft = await fetchJson<MailDraft>(`/integrations/mail/drafts/${draftId}`);
+      setActiveFolder('drafts');
+      applyDraftToComposer(draft);
+    } catch (draftError) {
+      notifyError(draftError instanceof Error ? draftError.message : 'Unable to open draft.');
+    }
   }
 
   useEffect(() => {
@@ -227,13 +416,10 @@ export default function MailPage() {
       return;
     }
     if (workflow?.type === 'mail.compose') {
-      setComposerOpen(true);
-      setComposer({
-        draft_id: '',
+      startNewComposer({
         to_email: workflow.to_email || '',
         subject: workflow.subject || '',
         body: workflow.body || '',
-        tone: 'professional and warm',
       });
       return;
     }
@@ -242,105 +428,173 @@ export default function MailPage() {
     }
   }, []);
 
+  const connectedProvider = integrations?.providers.find((provider) => provider.connected) || null;
+  const hasProviderMail = Boolean(externalMail?.messages?.length);
+  const resolvedActiveFolder: MailFolder = activeFolder ?? (hasProviderMail || connectedProvider ? 'inbox' : 'priority');
+  const composerHasContent = Boolean(composer.to_email.trim() || composer.subject.trim() || composer.body.trim());
+  const hasUnsavedComposer = composerHasContent && !composer.draft_id;
+
   const messages = useMemo<MailMessage[]>(() => {
-    if (externalMail?.messages?.length) {
-      return externalMail.messages.map((message, index) => ({
-        ...(() => {
-          const sender = parseSender(message.from_ || externalMail.account_email || 'Connected inbox');
-          const cleanedPreview = stripQuotedReply(normalizeMailText(message.preview || 'No preview available.')) || 'No preview available.';
-          const receivedAt = message.received_at || new Date().toISOString();
+    const hotLeadNames = (stats?.hot_leads || [])
+      .map((lead) => normalizeMailText(lead.name || '').toLowerCase())
+      .filter(Boolean);
+
+    const providerMessages = (externalMail?.messages || []).map((message, index) => {
+      const sender = parseSender(message.from_ || externalMail?.account_email || 'Connected inbox');
+      const cleanedPreview = stripQuotedReply(normalizeMailText(message.preview || 'No preview available.')) || 'No preview available.';
+      const receivedAt = message.received_at || new Date().toISOString();
+      return {
+        id: message.id || `external-${index}`,
+        from: sender.from,
+        senderName: sender.senderName,
+        senderEmail: sender.senderEmail,
+        subject: normalizeMailText(message.subject || 'No subject'),
+        preview: cleanedPreview,
+        receivedAt,
+        receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
+        categories: classifyProviderMessage(message, hotLeadNames),
+        sourceLabel: 'Inbox',
+        webLink: message.web_link,
+      } satisfies MailMessage;
+    });
+
+    const workflowMessages: MailMessage[] = [];
+
+    if (stats) {
+      workflowMessages.push(
+        ...stats.recommendations.slice(0, 4).map((item) => {
+          const receivedAt = item.acknowledged_at || new Date().toISOString();
           return {
-            id: message.id || `external-${index}`,
-            from: sender.from,
-            senderName: sender.senderName,
-            senderEmail: sender.senderEmail,
-            subject: normalizeMailText(message.subject || 'No subject'),
-            preview: cleanedPreview,
+            id: `rec-${item.id}`,
+            from: 'Command Center',
+            senderName: 'Command Center',
+            senderEmail: null,
+            subject: normalizeMailText(item.title),
+            preview: stripQuotedReply(normalizeMailText(item.reason)),
             receivedAt,
             receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
-          };
-        })(),
-        folder: 'priority',
-        webLink: message.web_link,
-      }));
+            categories: ['priority'],
+            sourceLabel: 'Assistant',
+          } satisfies MailMessage;
+        }),
+      );
+
+      workflowMessages.push(
+        ...stats.hot_leads.slice(0, 4).map((lead) => {
+          const receivedAt = lead.last_contacted_at || lead.created_at;
+          return {
+            id: `lead-${lead.id}`,
+            from: lead.name,
+            senderName: lead.name,
+            senderEmail: null,
+            subject: normalizeMailText(lead.next_best_action || `Follow up with ${lead.name}`),
+            preview: stripQuotedReply(normalizeMailText(lead.property_address || lead.notes || 'Lead conversation ready for reply.')),
+            receivedAt,
+            receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
+            categories: ['followups'],
+            sourceLabel: 'Lead',
+          } satisfies MailMessage;
+        }),
+      );
+
+      workflowMessages.push(
+        ...stats.at_risk_deals.slice(0, 4).map((deal) => {
+          const receivedAt = deal.updated_at || deal.created_at;
+          return {
+            id: `deal-${deal.id}`,
+            from: deal.client_name || deal.title,
+            senderName: deal.client_name || deal.title,
+            senderEmail: null,
+            subject: normalizeMailText(deal.next_action || 'Pipeline recovery required'),
+            preview: stripQuotedReply(normalizeMailText(`${deal.confidence_label || 'Watch this deal closely'} | ${deal.days_in_stage} days in stage`)),
+            receivedAt,
+            receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
+            categories: ['priority'],
+            sourceLabel: 'Pipeline',
+          } satisfies MailMessage;
+        }),
+      );
     }
 
-    if (!stats) return [];
-
-    const priority = stats.recommendations.slice(0, 3).map((item) => {
-      const receivedAt = item.acknowledged_at || new Date().toISOString();
-      return {
-        id: `rec-${item.id}`,
-        from: 'Command Center',
-        senderName: 'Command Center',
-        senderEmail: null,
-        subject: normalizeMailText(item.title),
-        preview: stripQuotedReply(normalizeMailText(item.reason)),
-        receivedAt,
-        receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
-        folder: 'priority' as const,
-      };
-    });
-
-    const followups = stats.hot_leads.slice(0, 3).map((lead) => {
-      const receivedAt = lead.last_contacted_at || lead.created_at;
-      return {
-        id: `lead-${lead.id}`,
-        from: lead.name,
-        senderName: lead.name,
-        senderEmail: null,
-        subject: normalizeMailText(lead.next_best_action || `Follow up with ${lead.name}`),
-        preview: stripQuotedReply(normalizeMailText(lead.property_address || lead.notes || 'Lead conversation ready for reply.')),
-        receivedAt,
-        receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
-        folder: 'followups' as const,
-      };
-    });
-
-    const pipeline = stats.at_risk_deals.slice(0, 3).map((deal) => {
-      const receivedAt = deal.updated_at || deal.created_at;
-      return {
-        id: `deal-${deal.id}`,
-        from: deal.client_name || deal.title,
-        senderName: deal.client_name || deal.title,
-        senderEmail: null,
-        subject: normalizeMailText(deal.next_action || 'Pipeline recovery required'),
-        preview: stripQuotedReply(normalizeMailText(`${deal.confidence_label || 'Watch this deal closely'} | ${deal.days_in_stage} days in stage`)),
-        receivedAt,
-        receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
-        folder: 'pipeline' as const,
-      };
-    });
-
-    return [...priority, ...followups, ...pipeline].sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
+    return [...providerMessages, ...workflowMessages].sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
   }, [externalMail, stats]);
 
+  const savedDrafts = useMemo(
+    () =>
+      drafts
+        .filter((draft) => (draft.status || 'draft').toLowerCase() !== 'sent')
+        .sort((a, b) => {
+          const left = new Date(a.updated_at || a.created_at || 0).getTime();
+          const right = new Date(b.updated_at || b.created_at || 0).getTime();
+          return right - left;
+        }),
+    [drafts],
+  );
+
+  const filteredMessages = useMemo(() => {
+    if (resolvedActiveFolder === 'drafts') return [];
+    return messages.filter((message) => message.categories.includes(resolvedActiveFolder));
+  }, [messages, resolvedActiveFolder]);
+
+  const folderCounts = useMemo(
+    () => ({
+      inbox: messages.filter((message) => message.categories.includes('inbox')).length,
+      priority: messages.filter((message) => message.categories.includes('priority')).length,
+      followups: messages.filter((message) => message.categories.includes('followups')).length,
+      drafts: savedDrafts.length,
+    }),
+    [messages, savedDrafts],
+  );
+
+  const draftQueuePreview = useMemo(() => savedDrafts.slice(0, 3), [savedDrafts]);
+
   useEffect(() => {
-    if (!selectedId && messages[0]) {
-      setSelectedId(messages[0].id);
+    if (resolvedActiveFolder === 'drafts') return;
+    if (!filteredMessages.length) {
+      setSelectedId(null);
+      return;
     }
-  }, [messages, selectedId]);
-
-  const selected = messages.find((item) => item.id === selectedId) || null;
-  const activeDraft = drafts.find((draft) => draft.id === composer.draft_id) || null;
-  const connectedProvider = integrations?.providers.find((provider) => provider.connected) || null;
-  const composerHasContent = Boolean(composer.to_email.trim() || composer.subject.trim() || composer.body.trim());
-
-  async function openDraft(draftId: string) {
-    try {
-      const draft = await fetchJson<MailDraft>(`/integrations/mail/drafts/${draftId}`);
-      setComposerOpen(true);
-      setComposer({
-        draft_id: draft.id,
-        to_email: draft.to_email || '',
-        subject: draft.subject,
-        body: draft.body,
-        tone: draft.tone || 'professional and warm',
-      });
-    } catch (draftError) {
-      notifyError(draftError instanceof Error ? draftError.message : 'Unable to open draft.');
+    if (!selectedId || !filteredMessages.some((message) => message.id === selectedId)) {
+      setSelectedId(filteredMessages[0].id);
     }
-  }
+  }, [filteredMessages, resolvedActiveFolder, selectedId]);
+
+  useEffect(() => {
+    if (resolvedActiveFolder !== 'drafts') return;
+
+    if (hasUnsavedComposer) {
+      if (!composerOpen) {
+        setComposerOpen(true);
+      }
+      return;
+    }
+
+    if (composer.draft_id && savedDrafts.some((draft) => draft.id === composer.draft_id)) {
+      if (!composerOpen) {
+        setComposerOpen(true);
+      }
+      return;
+    }
+
+    if (composer.draft_id && composerOpen) {
+      return;
+    }
+
+    if (!savedDrafts.length) {
+      if (composer.draft_id) {
+        setComposer(EMPTY_COMPOSER);
+        setComposerOpen(false);
+      }
+      return;
+    }
+
+    applyDraftToComposer(savedDrafts[0]);
+  }, [resolvedActiveFolder, savedDrafts, composer.draft_id, composerOpen, hasUnsavedComposer]);
+
+  const selected = resolvedActiveFolder === 'drafts' ? null : messages.find((item) => item.id === selectedId) || null;
+  const activeDraft = savedDrafts.find((draft) => draft.id === composer.draft_id) || drafts.find((draft) => draft.id === composer.draft_id) || null;
+  const listCount = resolvedActiveFolder === 'drafts' ? savedDrafts.length : filteredMessages.length;
+  const rightModeLabel = composerOpen ? (activeDraft ? formatStatusLabel(activeDraft.status) : 'Unsaved draft') : selected ? 'Thread' : resolvedActiveFolder === 'drafts' ? 'Draft mode' : 'Reader';
 
   async function connectProvider(provider: MailProvider) {
     if (!provider.configured) return;
@@ -364,7 +618,9 @@ export default function MailPage() {
         body: composer.body,
         tone: composer.tone,
       });
+      upsertDraftState(saved);
       setComposer((current) => ({ ...current, draft_id: saved.id }));
+      setActiveFolder('drafts');
       await loadMailData();
       notifySuccess('Draft saved.');
     } catch (saveError) {
@@ -383,12 +639,14 @@ export default function MailPage() {
       body: composer.body.trim() || 'Please see attached.',
       tone: composer.tone,
     });
+    upsertDraftState(saved);
     setComposer((current) => ({
       ...current,
       draft_id: saved.id,
       subject: current.subject || saved.subject,
       body: current.body || saved.body,
     }));
+    setActiveFolder('drafts');
     await loadMailData();
     return saved.id;
   }
@@ -396,12 +654,14 @@ export default function MailPage() {
   async function sendDraft() {
     setBusy('send');
     try {
-      const draftId = composer.draft_id || (await sendJson<MailDraft>('/integrations/mail/drafts', {
-        to_email: composer.to_email || null,
-        subject: composer.subject,
-        body: composer.body,
-        tone: composer.tone,
-      })).id;
+      const draftId = composer.draft_id || (
+        await sendJson<MailDraft>('/integrations/mail/drafts', {
+          to_email: composer.to_email || null,
+          subject: composer.subject,
+          body: composer.body,
+          tone: composer.tone,
+        })
+      ).id;
       if (composer.draft_id) {
         await sendJson<MailDraft>('/integrations/mail/drafts', {
           draft_id: composer.draft_id,
@@ -412,8 +672,13 @@ export default function MailPage() {
         });
       }
       const sent = await sendJson<MailSendResponse>(`/integrations/mail/drafts/${draftId}/send`, {});
-      setComposer((current) => ({ ...current, draft_id: sent.draft.id }));
+      removeDraftState(draftId);
       await loadMailData();
+      setComposer(EMPTY_COMPOSER);
+      setComposerOpen(false);
+      if (hasProviderMail || connectedProvider) {
+        setActiveFolder('inbox');
+      }
       notifySuccess(`Email sent via ${sent.provider}.`);
     } catch (sendError) {
       notifyError(sendError instanceof Error ? sendError.message : 'Unable to send email.');
@@ -440,6 +705,7 @@ export default function MailPage() {
     setBusy('delete');
     try {
       await fetchJson<{ id: string; deleted: boolean }>(`/integrations/mail/drafts/${draftId}`, { method: 'DELETE' });
+      removeDraftState(draftId);
       if (options?.closeComposer || composer.draft_id === draftId) {
         setComposer(EMPTY_COMPOSER);
         setComposerOpen(false);
@@ -466,7 +732,8 @@ export default function MailPage() {
         latestDraft = await sendFormData<MailDraft>(`/integrations/mail/drafts/${draftId}/attachments`, body);
       }
       if (latestDraft) {
-        setComposer((current) => ({ ...current, draft_id: latestDraft!.id }));
+        upsertDraftState(latestDraft);
+        setComposer((current) => ({ ...current, draft_id: latestDraft.id }));
       }
       await loadMailData();
       notifySuccess(files.length === 1 ? `${files[0].name} attached.` : `${files.length} files attached.`);
@@ -487,35 +754,21 @@ export default function MailPage() {
       <section className={styles.hero}>
         <div>
           <div className={styles.eyebrow}>Mail</div>
-          <h1 className={styles.title}>Inbox-grade communication control inside the command center.</h1>
+          <h1 className={styles.title}>Inbox-first communication control that still keeps Ziza close at hand.</h1>
           <p className={styles.subtitle}>
-            Connect Gmail or Outlook, keep live threads alongside leads and pipeline work, and move from assistant drafts to real sends without leaving the app.
+            Keep live provider mail front and center, route follow-ups with the assistant when it helps, and move from inbox triage to draft-send workflow without losing your place.
           </p>
-        </div>
-        <div className={styles.providerRow}>
-          {integrations?.providers.map((provider) => (
-            <button
-              key={provider.provider}
-              type="button"
-              onClick={() => connectProvider(provider)}
-              disabled={!provider.configured}
-              className={`${styles.providerCard} ${provider.connected ? styles.providerConnected : ''} ${!provider.configured ? styles.providerDisabled : ''}`}
-            >
-              <strong>{provider.label}</strong>
-              <span>{provider.connected ? 'Connected' : provider.configured ? 'Connect account' : 'Needs env config'}</span>
-            </button>
-          ))}
         </div>
         <div className={styles.statusStrip}>
           <div className={styles.statusCard}>
             <span>Connected inbox</span>
             <strong>{connectedProvider?.label || 'No provider connected'}</strong>
-            <p>{connectedProvider?.account_email || 'Connect Gmail or Outlook to sync live inbox threads and proposal drafts.'}</p>
+            <p>{connectedProvider?.account_email || 'Connect Gmail or Outlook to make the inbox your primary communication surface.'}</p>
           </div>
           <div className={styles.statusCard}>
-            <span>Draft pipeline</span>
-            <strong>{drafts.length} saved drafts</strong>
-            <p>{drafts.some((draft) => draft.proposal_sheets?.length) ? 'Proposal sheets are ready to download and email as Excel-compatible workbooks.' : 'Assistant drafts and manual replies are staged here before send.'}</p>
+            <span>Current view</span>
+            <strong>{getFolderLabel(resolvedActiveFolder)}</strong>
+            <p>{listCount ? `${formatFolderCount(resolvedActiveFolder, listCount)} ready to work.` : getFolderSubtitle(resolvedActiveFolder, Boolean(connectedProvider), hasProviderMail)}</p>
           </div>
         </div>
       </section>
@@ -523,44 +776,58 @@ export default function MailPage() {
       <section className={styles.shell}>
         <aside className={styles.sidebar}>
           <div className={styles.panel}>
-              <div className={styles.panelHeader}>
-                <div>
-                  <h2>Folders</h2>
-                  <span>{externalMail?.messages?.length ? 'Connected inbox' : 'Priority and workflow queues'}</span>
-                </div>
+            <div className={styles.panelHeader}>
+              <div className={styles.panelTitleGroup}>
+                <h2>Folders</h2>
+                <span>Mailbox navigation</span>
+              </div>
             </div>
-            <div className={styles.folders}>
-              <div className={styles.folderCard}>
-                <strong>Priority</strong>
-                <span>{messages.filter((item) => item.folder === 'priority').length} messages</span>
-              </div>
-              <div className={styles.folderCard}>
-                <strong>Follow-ups</strong>
-                <span>{messages.filter((item) => item.folder === 'followups').length} threads</span>
-              </div>
-              <div className={styles.folderCard}>
-                <strong>Drafts</strong>
-                <span>{drafts.length} saved</span>
-              </div>
+            <div className={styles.folderNav}>
+              {(['inbox', 'priority', 'followups', 'drafts'] as MailFolder[]).map((folder) => (
+                <button
+                  key={folder}
+                  type="button"
+                  className={`${styles.folderButton} ${resolvedActiveFolder === folder ? styles.folderButtonActive : ''}`}
+                  aria-pressed={resolvedActiveFolder === folder}
+                  onClick={() => setActiveFolder(folder)}
+                >
+                  <div className={styles.folderButtonCopy}>
+                    <strong>{getFolderLabel(folder)}</strong>
+                    <span className={styles.folderHint}>{getFolderHint(folder, Boolean(connectedProvider), hasProviderMail)}</span>
+                  </div>
+                  <span className={styles.folderCount}>{formatFolderCount(folder, folderCounts[folder])}</span>
+                </button>
+              ))}
             </div>
           </div>
 
           <div className={styles.panel}>
             <div className={styles.panelHeader}>
-              <div>
+              <div className={styles.panelTitleGroup}>
                 <h2>Providers</h2>
-                <span>OAuth status</span>
+                <span>Quiet status, live connection controls</span>
               </div>
             </div>
             <div className={styles.providerStatus}>
               {integrations?.providers.map((provider) => (
                 <div key={provider.provider} className={styles.providerStatusCard}>
-                  <div className={styles.providerLine}>
-                    <strong>{provider.label}</strong>
-                    <span>{provider.connected ? 'Live' : provider.configured ? 'Ready' : 'Not configured'}</span>
+                  <div className={styles.providerStatusTop}>
+                    <div className={styles.providerIdentity}>
+                      <strong>{provider.label}</strong>
+                      <div className={styles.accountText}>
+                        {provider.account_email || (provider.configured ? 'Ready to connect' : 'Needs env configuration')}
+                      </div>
+                    </div>
+                    <span className={`${styles.providerBadge} ${provider.connected ? styles.providerBadgeLive : ''}`}>
+                      {provider.connected ? 'Live' : provider.configured ? 'Ready' : 'Unavailable'}
+                    </span>
                   </div>
-                  {provider.account_email ? <div className={styles.accountText}>{provider.account_email}</div> : null}
                   <div className={styles.scopeText}>{summarizeScopes(provider.scopes)}</div>
+                  <div className={styles.providerActions}>
+                    <button type="button" className={styles.utilityButton} onClick={() => connectProvider(provider)} disabled={!provider.configured}>
+                      {provider.connected ? 'Reconnect' : provider.configured ? 'Connect' : 'Configure env'}
+                    </button>
+                  </div>
                 </div>
               ))}
               {error ? <div className={styles.empty}>Mail integration warning: {error}</div> : null}
@@ -568,97 +835,192 @@ export default function MailPage() {
           </div>
 
           <div className={styles.panel}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>Draft Queue</h2>
-              <span>Assistant and manual drafts</span>
-            </div>
+            <div className={styles.panelHeader}>
+              <div className={styles.panelTitleGroup}>
+                <h2>Draft Queue</h2>
+                <span>Compact draft utility</span>
+              </div>
               <div className={styles.actions}>
                 <button type="button" className={styles.secondaryButton} onClick={() => window.location.assign('/downloads')}>
                   Downloads
                 </button>
-                <button type="button" className={styles.secondaryButton} onClick={() => { setComposerOpen(true); setComposer(EMPTY_COMPOSER); }}>
-                Compose
+                <button type="button" className={styles.secondaryButton} onClick={() => startNewComposer()}>
+                  Compose
                 </button>
               </div>
             </div>
-            <div className={styles.messages}>
-              {drafts.length ? drafts.map((draft) => (
-                <div key={draft.id} className={styles.draftQueueCard}>
-                  <button type="button" className={styles.messageRow} onClick={() => openDraft(draft.id)}>
-                    <div className={styles.messageHeader}>
-                      <strong>{draft.to_email || 'Draft recipient'}</strong>
-                      <span>{draft.status}</span>
-                    </div>
-                    <div className={styles.messageSubject}>{draft.subject}</div>
-                    <div className={styles.messagePreview}>{draft.body.slice(0, 120)}</div>
-                    {draft.proposal_sheets?.length ? <div className={styles.attachmentMeta}>{draft.proposal_sheets.length} proposal sheet attached</div> : null}
-                    {draft.download_attachments?.length ? <div className={styles.attachmentMeta}>{draft.download_attachments.length} managed file attached</div> : null}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.draftDeleteButton}
-                    onClick={() => deleteSavedDraft(draft.id, { closeComposer: composer.draft_id === draft.id })}
-                    disabled={busy === 'delete'}
-                  >
-                    {busy === 'delete' && composer.draft_id === draft.id ? 'Deleting...' : 'Delete'}
-                  </button>
-                </div>
-              )) : <div className={styles.empty}>No drafts saved yet.</div>}
+            <div className={styles.draftQueuePreview}>
+              {draftQueuePreview.length ? (
+                draftQueuePreview.map((draft) => (
+                  <div key={draft.id} className={styles.draftQueueCard}>
+                    <button type="button" className={styles.utilityCardButton} onClick={() => openDraft(draft.id, draft)}>
+                      <div className={styles.utilityRow}>
+                        <div className={styles.utilityMeta}>
+                          <strong>{draft.to_email || 'Draft recipient'}</strong>
+                          <span>{draft.subject || 'Untitled draft'}</span>
+                        </div>
+                        <span className={styles.folderCount}>{formatStatusLabel(draft.status)}</span>
+                      </div>
+                      <div className={styles.utilityPreview}>{draft.body.slice(0, 110) || 'No preview yet.'}</div>
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.draftDeleteButton}
+                      onClick={() => deleteSavedDraft(draft.id, { closeComposer: composer.draft_id === draft.id })}
+                      disabled={busy === 'delete'}
+                    >
+                      {busy === 'delete' && composer.draft_id === draft.id ? 'Deleting...' : 'Delete'}
+                    </button>
+                  </div>
+                ))
+              ) : (
+                <div className={styles.empty}>No saved drafts queued yet.</div>
+              )}
+              {savedDrafts.length > draftQueuePreview.length ? (
+                <div className={styles.utilityFooterHint}>Showing {draftQueuePreview.length} of {savedDrafts.length} saved drafts.</div>
+              ) : null}
             </div>
           </div>
         </aside>
 
         <section className={styles.messageList}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>Inbox</h2>
-              <span>Workflow-derived message queue</span>
+          <div className={styles.listHeader}>
+            <div className={styles.panelTitleGroup}>
+              <span className={styles.listEyebrow}>Viewing</span>
+              <h2>{getFolderLabel(resolvedActiveFolder)}</h2>
+              <span>{getFolderSubtitle(resolvedActiveFolder, Boolean(connectedProvider), hasProviderMail)}</span>
             </div>
+            <span className={styles.countPill}>{formatFolderCount(resolvedActiveFolder, listCount)}</span>
           </div>
-          <div className={styles.messages}>
-              {messages.length ? messages.map((message) => (
-              <button key={message.id} type="button" className={`${styles.messageRow} ${selectedId === message.id ? styles.messageRowActive : ''}`} onClick={() => setSelectedId(message.id)}>
-                <div className={styles.messageHeader}>
-                  <div className={styles.senderBlock}>
-                    <strong>{message.senderName}</strong>
-                    {message.senderEmail ? <span className={styles.senderEmail}>{message.senderEmail}</span> : null}
-                  </div>
-                  <span>{message.receivedLabel}</span>
-                </div>
-                <div className={styles.messageSubject}>{message.subject}</div>
-                <div className={styles.messageMeta}>
-                  <span className={styles.messageTag}>{message.folder}</span>
-                </div>
-                <div className={styles.messagePreview}>{message.preview}</div>
-              </button>
-            )) : <div className={styles.empty}>No mail threads are ready yet.</div>}
+          <div className={styles.messagePane}>
+            {resolvedActiveFolder === 'drafts' ? (
+              savedDrafts.length ? (
+                savedDrafts.map((draft) => {
+                  const attachmentSummary = summarizeDraftAttachments(draft);
+                  const updatedLabel = formatMailTimestamp(draft.updated_at || draft.created_at || null, 'compact');
+                  return (
+                    <button
+                      key={draft.id}
+                      type="button"
+                      className={`${styles.messageRow} ${composer.draft_id === draft.id ? styles.messageRowActive : ''}`}
+                      onClick={() => openDraft(draft.id, draft)}
+                    >
+                      <div className={styles.messageHeader}>
+                        <div className={styles.senderBlock}>
+                          <strong>{draft.to_email || 'Draft recipient'}</strong>
+                          <span className={styles.senderEmail}>{formatStatusLabel(draft.status)}</span>
+                        </div>
+                        <span className={styles.messageTimestamp}>{updatedLabel || 'Saved'}</span>
+                      </div>
+                      <div className={styles.messageSubject}>{draft.subject || 'Untitled draft'}</div>
+                      <div className={styles.messageMeta}>
+                        <span className={`${styles.messageTag} ${styles.messageTagAccent}`}>Draft</span>
+                        {attachmentSummary ? <span className={styles.messageTag}>{attachmentSummary}</span> : null}
+                      </div>
+                      <div className={styles.messagePreview}>{draft.body || 'No draft body yet.'}</div>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className={styles.empty}>{getEmptyStateCopy('drafts', Boolean(connectedProvider))}</div>
+              )
+            ) : filteredMessages.length ? (
+              filteredMessages.map((message) => {
+                const messageTags = [
+                  <span key="source" className={styles.messageTag}>
+                    {message.sourceLabel}
+                  </span>,
+                ];
+
+                if (message.categories.includes('priority')) {
+                  messageTags.push(
+                    <span key="priority" className={`${styles.messageTag} ${styles.messageTagAccent}`}>
+                      Priority
+                    </span>,
+                  );
+                }
+
+                if (message.categories.includes('followups')) {
+                  messageTags.push(
+                    <span key="followups" className={styles.messageTag}>
+                      Follow-up
+                    </span>,
+                  );
+                }
+
+                return (
+                  <button
+                    key={message.id}
+                    type="button"
+                    className={`${styles.messageRow} ${selectedId === message.id ? styles.messageRowActive : ''}`}
+                    onClick={() => {
+                      setComposerOpen(false);
+                      setSelectedId(message.id);
+                    }}
+                  >
+                    <div className={styles.messageHeader}>
+                      <div className={styles.senderBlock}>
+                        <strong>{message.senderName}</strong>
+                        {message.senderEmail ? <span className={styles.senderEmail}>{message.senderEmail}</span> : null}
+                      </div>
+                      <span className={styles.messageTimestamp}>{message.receivedLabel}</span>
+                    </div>
+                    <div className={styles.messageSubject}>{message.subject}</div>
+                    <div className={styles.messageMeta}>{messageTags}</div>
+                    <div className={styles.messagePreview}>{message.preview}</div>
+                  </button>
+                );
+              })
+            ) : (
+              <div className={styles.empty}>{getEmptyStateCopy(resolvedActiveFolder, Boolean(connectedProvider))}</div>
+            )}
           </div>
         </section>
 
         <article className={styles.reader}>
-          <div className={styles.panelHeader}>
-            <div>
-              <h2>{composerOpen ? 'Compose' : selected?.subject || 'Select a thread'}</h2>
+          <div className={styles.listHeader}>
+            <div className={styles.panelTitleGroup}>
+              <span className={styles.listEyebrow}>{composerOpen ? 'Draft mode' : 'Selected thread'}</span>
+              <h2>{composerOpen ? (activeDraft ? 'Draft ready to send' : 'Compose') : selected?.subject || (resolvedActiveFolder === 'drafts' ? 'Draft details' : 'Select a thread')}</h2>
               <span>
                 {composerOpen
-                  ? 'Provider-backed draft and send flow'
+                  ? activeDraft
+                    ? activeDraft.to_email || 'Saved draft without recipient yet'
+                    : 'Create, save, attach, or send from this draft surface.'
                   : selected
                     ? selected.senderEmail
                       ? `${selected.senderName} <${selected.senderEmail}>`
                       : selected.senderName
-                    : 'Mail reader'}
+                    : resolvedActiveFolder === 'drafts'
+                      ? 'Select a saved draft from the center list or start a new compose.'
+                      : 'Open a message to read it and work from it here.'}
               </span>
             </div>
+            <span className={styles.countPill}>{rightModeLabel}</span>
           </div>
 
           {composerOpen ? (
             <div className={styles.readerBody}>
               <div className={styles.composer}>
-                <div className={styles.composerLabel}>Email draft</div>
-                <input className={styles.input} value={composer.to_email} onChange={(event) => setComposer((current) => ({ ...current, to_email: event.target.value }))} placeholder="recipient@example.com" />
-                <input className={styles.input} value={composer.subject} onChange={(event) => setComposer((current) => ({ ...current, subject: event.target.value }))} placeholder="Subject" />
-                <textarea className={styles.textarea} value={composer.body} onChange={(event) => setComposer((current) => ({ ...current, body: event.target.value }))} placeholder="Write the email body..." />
+                <div className={styles.composerLabel}>Provider-backed draft</div>
+                <input
+                  className={styles.input}
+                  value={composer.to_email}
+                  onChange={(event) => setComposer((current) => ({ ...current, to_email: event.target.value }))}
+                  placeholder="recipient@example.com"
+                />
+                <input
+                  className={styles.input}
+                  value={composer.subject}
+                  onChange={(event) => setComposer((current) => ({ ...current, subject: event.target.value }))}
+                  placeholder="Subject"
+                />
+                <textarea
+                  className={styles.textarea}
+                  value={composer.body}
+                  onChange={(event) => setComposer((current) => ({ ...current, body: event.target.value }))}
+                  placeholder="Write the email body..."
+                />
                 <input
                   ref={attachmentInputRef}
                   type="file"
@@ -705,10 +1067,18 @@ export default function MailPage() {
                             </div>
                           </div>
                           <div className={styles.attachmentActions}>
-                            <button type="button" className={styles.secondaryButton} onClick={() => openBlobFile(`${attachment.file_url}?disposition=inline`, attachment.filename).catch((error) => notifyError(error instanceof Error ? error.message : 'Unable to open file.'))}>
+                            <button
+                              type="button"
+                              className={styles.secondaryButton}
+                              onClick={() => openBlobFile(`${attachment.file_url}?disposition=inline`, attachment.filename).catch((openError) => notifyError(openError instanceof Error ? openError.message : 'Unable to open file.'))}
+                            >
                               Open
                             </button>
-                            <button type="button" className={styles.secondaryButton} onClick={() => downloadBlobFile(attachment.file_url, attachment.filename).catch((error) => notifyError(error instanceof Error ? error.message : 'Unable to download file.'))}>
+                            <button
+                              type="button"
+                              className={styles.secondaryButton}
+                              onClick={() => downloadBlobFile(attachment.file_url, attachment.filename).catch((downloadError) => notifyError(downloadError instanceof Error ? downloadError.message : 'Unable to download file.'))}
+                            >
                               Download
                             </button>
                           </div>
@@ -721,9 +1091,6 @@ export default function MailPage() {
                   <button type="button" className={styles.secondaryButton} onClick={() => attachmentInputRef.current?.click()} disabled={busy !== null}>
                     {busy === 'attach' ? 'Attaching...' : 'Attach Files'}
                   </button>
-                  <button type="button" className={styles.primaryButton} onClick={sendDraft} disabled={busy !== null || !composer.subject.trim() || !composer.body.trim() || !composer.to_email.trim()}>
-                    {busy === 'send' ? 'Sending...' : 'Send Email'}
-                  </button>
                   <button type="button" className={styles.secondaryButton} onClick={saveDraft} disabled={busy !== null || !composer.subject.trim() || !composer.body.trim()}>
                     {busy === 'save' ? 'Saving...' : 'Save Draft'}
                   </button>
@@ -732,6 +1099,9 @@ export default function MailPage() {
                       {busy === 'delete' ? 'Deleting...' : 'Delete Draft'}
                     </button>
                   ) : null}
+                  <button type="button" className={styles.primaryButton} onClick={sendDraft} disabled={busy !== null || !composer.subject.trim() || !composer.body.trim() || !composer.to_email.trim()}>
+                    {busy === 'send' ? 'Sending...' : 'Send Email'}
+                  </button>
                 </div>
               </div>
             </div>
@@ -745,7 +1115,6 @@ export default function MailPage() {
                 <strong>{formatMailTimestamp(selected.receivedAt, 'full')}</strong>
               </div>
               <p className={styles.readerCopy}>{selected.preview}</p>
-              {selected.webLink ? <a href={selected.webLink} target="_blank" rel="noreferrer" className={styles.openLink}>Open in provider</a> : null}
               <div className={styles.actions}>
                 <button
                   type="button"
@@ -754,9 +1123,9 @@ export default function MailPage() {
                     setComposerOpen(true);
                     setComposer({
                       draft_id: '',
-                      to_email: '',
-                      subject: `Re: ${selected.subject}`,
-                      body: `Hi,\n\nFollowing up regarding ${selected.subject}.\n\n`,
+                      to_email: selected.senderEmail || '',
+                      subject: selected.subject.toLowerCase().startsWith('re:') ? selected.subject : `Re: ${selected.subject}`,
+                      body: `Hi${selected.senderName ? ` ${selected.senderName}` : ''},\n\nThanks for reaching out about ${selected.subject}.\n\n`,
                       tone: 'professional and warm',
                     });
                   }}
@@ -787,9 +1156,16 @@ export default function MailPage() {
                 >
                   Schedule Follow-up
                 </button>
+                {selected.webLink ? (
+                  <a href={selected.webLink} target="_blank" rel="noreferrer" className={styles.secondaryButton}>
+                    Open in provider
+                  </a>
+                ) : null}
               </div>
             </div>
-          ) : <div className={styles.empty}>Choose a message or open a draft to work from it.</div>}
+          ) : (
+            <div className={styles.empty}>{resolvedActiveFolder === 'drafts' ? 'Choose a draft from the center list or start a new compose.' : 'Select a thread to read it here.'}</div>
+          )}
         </article>
       </section>
     </main>

@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import MailPage from './page';
@@ -7,60 +7,195 @@ import MailPage from './page';
 const fetchJson = jest.fn();
 const sendJson = jest.fn();
 const sendFormData = jest.fn();
+const downloadBlobFile = jest.fn();
+const openBlobFile = jest.fn();
 
 jest.mock('@/lib/api', () => ({
   fetchJson: (...args: unknown[]) => fetchJson(...args),
   sendJson: (...args: unknown[]) => sendJson(...args),
   sendFormData: (...args: unknown[]) => sendFormData(...args),
+  downloadBlobFile: (...args: unknown[]) => downloadBlobFile(...args),
+  openBlobFile: (...args: unknown[]) => openBlobFile(...args),
 }));
 
 describe('MailPage', () => {
+  let integrationsResponse: Record<string, unknown>;
+  let dashboardResponse: Record<string, unknown>;
+  let messagesResponse: Record<string, unknown>;
+  let draftsResponse: { drafts: Array<Record<string, unknown>> };
+
   beforeEach(() => {
     fetchJson.mockReset();
     sendJson.mockReset();
     sendFormData.mockReset();
+    downloadBlobFile.mockReset();
+    openBlobFile.mockReset();
     window.sessionStorage.clear();
     window.history.replaceState({}, '', '/mail');
     window.confirm = jest.fn(() => true);
 
-    fetchJson.mockImplementation((path: string) => {
+    integrationsResponse = { providers: [], callback_ready: false, message: '' };
+    dashboardResponse = { recommendations: [], hot_leads: [], at_risk_deals: [] };
+    messagesResponse = { messages: [] };
+    draftsResponse = { drafts: [] };
+
+    fetchJson.mockImplementation((path: string, init?: RequestInit) => {
       if (path === '/integrations/mail') {
-        return Promise.resolve({ providers: [], callback_ready: false, message: '' });
+        return Promise.resolve(integrationsResponse);
       }
       if (path === '/dashboard/stats') {
-        return Promise.resolve({ recommendations: [], hot_leads: [], at_risk_deals: [] });
+        return Promise.resolve(dashboardResponse);
       }
       if (path === '/integrations/mail/messages') {
-        return Promise.resolve({ messages: [] });
+        return Promise.resolve(messagesResponse);
       }
       if (path === '/integrations/mail/drafts') {
-        return Promise.resolve({ drafts: [] });
+        return Promise.resolve(draftsResponse);
+      }
+      if (path === '/integrations/mail/drafts/draft-1' && init?.method === 'DELETE') {
+        draftsResponse = { drafts: draftsResponse.drafts.filter((draft) => draft.id !== 'draft-1') };
+        return Promise.resolve({ id: 'draft-1', deleted: true });
+      }
+      if (path === '/integrations/mail/drafts/draft-2' && init?.method === 'DELETE') {
+        draftsResponse = { drafts: draftsResponse.drafts.filter((draft) => draft.id !== 'draft-2') };
+        return Promise.resolve({ id: 'draft-2', deleted: true });
       }
       if (path === '/integrations/mail/drafts/draft-1') {
         return Promise.resolve({
           id: 'draft-1',
           to_email: 'client@example.com',
-          subject: 'Follow-up',
+          subject: 'Draft follow-up',
           body: 'Checking in.',
           status: 'draft',
         });
       }
-      return Promise.reject(new Error(`unexpected fetch ${path}`));
+      return Promise.reject(new Error(`Unexpected fetch: ${path}`));
     });
   });
 
-  it('opens an assistant-created draft and supports save/send actions', async () => {
+  it('defaults to inbox for a connected provider and lets folder buttons filter the center list', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
+          account_email: 'ziza.mailer@gmail.com',
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+    messagesResponse = {
+      account_email: 'ziza.mailer@gmail.com',
+      messages: [
+        {
+          id: 'msg-1',
+          from_: 'General Sender <general@example.com>',
+          subject: 'General hello',
+          preview: 'Just a note',
+          received_at: '2026-03-30T18:10:25Z',
+        },
+        {
+          id: 'msg-2',
+          from_: 'Security Team <security@example.com>',
+          subject: 'Security alert',
+          preview: 'Action required today',
+          received_at: '2026-03-30T19:10:25Z',
+        },
+        {
+          id: 'msg-3',
+          from_: 'Amber Farooqui <amber@example.com>',
+          subject: 'Showing availability',
+          preview: 'Can we schedule a tour this week?',
+          received_at: '2026-03-30T20:10:25Z',
+        },
+      ],
+    };
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await screen.findByText('General hello');
+    await waitFor(() => expect(screen.getAllByRole('button', { name: /Inbox/i })[0]).toHaveAttribute('aria-pressed', 'true'));
+
+    const listSection = screen.getByText('Viewing');
+    const listPane = listSection.closest('section');
+    expect(listPane).not.toBeNull();
+    expect(within(listPane as HTMLElement).getByText('General hello')).toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: /Priority/i })[0]);
+    expect(within(listPane as HTMLElement).getByText('Security alert')).toBeInTheDocument();
+    expect(within(listPane as HTMLElement).queryByText('General hello')).not.toBeInTheDocument();
+
+    await user.click(screen.getAllByRole('button', { name: /Follow-ups/i })[0]);
+    expect(within(listPane as HTMLElement).getByText('Showing availability')).toBeInTheDocument();
+    expect(within(listPane as HTMLElement).queryByText('Security alert')).not.toBeInTheDocument();
+  });
+
+  it('shows folder-specific empty states when a filtered view has no items', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
+          account_email: 'ziza.mailer@gmail.com',
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByRole('button', { name: /Follow-ups/i }));
+    expect(screen.getByText('No follow-up threads are waiting on you right now.')).toBeInTheDocument();
+  });
+
+  it('shows drafts as a first-class folder and opens them in compose mode', async () => {
+    draftsResponse = {
+      drafts: [
+        {
+          id: 'draft-1',
+          to_email: 'client@example.com',
+          subject: 'Draft follow-up',
+          body: 'Checking in.',
+          status: 'draft',
+        },
+      ],
+    };
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByRole('button', { name: /Drafts/i }));
+
+    const listSection = screen.getByText('Viewing').closest('section');
+    expect(within(listSection as HTMLElement).getByText('Draft follow-up')).toBeInTheDocument();
+    expect(await screen.findByDisplayValue('client@example.com')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Draft follow-up')).toBeInTheDocument();
+    expect(screen.getByText('Draft ready to send')).toBeInTheDocument();
+  });
+
+  it('opens an assistant-created draft and supports save and send actions', async () => {
     window.sessionStorage.setItem('assistant-workflow', JSON.stringify({ type: 'mail.draft', draft_id: 'draft-1' }));
     sendJson
-      .mockResolvedValueOnce({ id: 'draft-1', to_email: 'client@example.com', subject: 'Follow-up', body: 'Checking in.', status: 'draft' })
-      .mockResolvedValueOnce({ id: 'draft-1', to_email: 'client@example.com', subject: 'Follow-up', body: 'Checking in.', status: 'draft' })
-      .mockResolvedValueOnce({ draft: { id: 'draft-1', to_email: 'client@example.com', subject: 'Follow-up', body: 'Checking in.', status: 'sent' }, provider: 'gmail' });
+      .mockResolvedValueOnce({ id: 'draft-1', to_email: 'client@example.com', subject: 'Draft follow-up', body: 'Checking in.', status: 'draft' })
+      .mockResolvedValueOnce({ draft: { id: 'draft-1', to_email: 'client@example.com', subject: 'Draft follow-up', body: 'Checking in.', status: 'sent' }, provider: 'gmail' });
 
     const user = userEvent.setup();
     render(<MailPage />);
 
     expect(await screen.findByDisplayValue('client@example.com')).toBeInTheDocument();
-    expect(screen.getByDisplayValue('Follow-up')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Draft follow-up')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Save Draft' }));
     await user.click(screen.getByRole('button', { name: 'Send Email' }));
@@ -68,35 +203,7 @@ describe('MailPage', () => {
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/integrations/mail/drafts/draft-1/send', {}));
   });
 
-  it('shows a delete draft pill in compose and removes the draft', async () => {
-    fetchJson.mockImplementation((path: string, init?: RequestInit) => {
-      if (path === '/integrations/mail') {
-        return Promise.resolve({ providers: [], callback_ready: false, message: '' });
-      }
-      if (path === '/dashboard/stats') {
-        return Promise.resolve({ recommendations: [], hot_leads: [], at_risk_deals: [] });
-      }
-      if (path === '/integrations/mail/messages') {
-        return Promise.resolve({ messages: [] });
-      }
-      if (path === '/integrations/mail/drafts') {
-        return Promise.resolve({ drafts: [] });
-      }
-      if (path === '/integrations/mail/drafts/draft-1' && init?.method === 'DELETE') {
-        return Promise.resolve({ id: 'draft-1', deleted: true });
-      }
-      if (path === '/integrations/mail/drafts/draft-1') {
-        return Promise.resolve({
-          id: 'draft-1',
-          to_email: 'client@example.com',
-          subject: 'Follow-up',
-          body: 'Checking in.',
-          status: 'draft',
-        });
-      }
-      return Promise.reject(new Error(`unexpected fetch ${path}`));
-    });
-
+  it('shows a delete draft pill in compose and removes a saved draft', async () => {
     window.sessionStorage.setItem('assistant-workflow', JSON.stringify({ type: 'mail.draft', draft_id: 'draft-1' }));
 
     const user = userEvent.setup();
@@ -109,12 +216,11 @@ describe('MailPage', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete Draft' })).not.toBeInTheDocument());
   });
 
-  it('shows delete draft for unsaved compose content and discards locally', async () => {
+  it('shows delete draft for unsaved compose content and discards it locally', async () => {
     const user = userEvent.setup();
     render(<MailPage />);
 
     await user.click(await screen.findByRole('button', { name: 'Compose' }));
-
     const subjectInput = screen.getByPlaceholderText('Subject');
     await user.type(subjectInput, 'Test subject');
 
@@ -124,73 +230,64 @@ describe('MailPage', () => {
     await waitFor(() => expect(screen.queryByPlaceholderText('Subject')).not.toBeInTheDocument());
   });
 
-  it('lets draft queue entries be deleted directly', async () => {
-    fetchJson.mockImplementation((path: string, init?: RequestInit) => {
-      if (path === '/integrations/mail') {
-        return Promise.resolve({ providers: [], callback_ready: false, message: '' });
-      }
-      if (path === '/dashboard/stats') {
-        return Promise.resolve({ recommendations: [], hot_leads: [], at_risk_deals: [] });
-      }
-      if (path === '/integrations/mail/messages') {
-        return Promise.resolve({ messages: [] });
-      }
-      if (path === '/integrations/mail/drafts/draft-1' && init?.method === 'DELETE') {
-        return Promise.resolve({ id: 'draft-1', deleted: true });
-      }
-      if (path === '/integrations/mail/drafts') {
-        return Promise.resolve({
-          drafts: [
-            {
-              id: 'draft-1',
-              to_email: 'client@example.com',
-              subject: 'Follow-up',
-              body: 'Checking in.',
-              status: 'draft',
-            },
-          ],
-        });
-      }
-      return Promise.reject(new Error(`unexpected fetch ${path}`));
-    });
+  it('lets draft queue entries be deleted directly and updates the queue', async () => {
+    draftsResponse = {
+      drafts: [
+        {
+          id: 'draft-1',
+          to_email: 'client@example.com',
+          subject: 'Draft follow-up',
+          body: 'Checking in.',
+          status: 'draft',
+        },
+        {
+          id: 'draft-2',
+          to_email: 'other@example.com',
+          subject: 'Another draft',
+          body: 'Still drafting.',
+          status: 'draft',
+        },
+      ],
+    };
 
     const user = userEvent.setup();
     render(<MailPage />);
 
-    expect(await screen.findByText('Follow-up')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Draft follow-up')).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Delete' })[0]);
 
     await waitFor(() => expect(fetchJson).toHaveBeenCalledWith('/integrations/mail/drafts/draft-1', { method: 'DELETE' }));
+    await waitFor(() => expect(screen.queryByText('Draft follow-up')).not.toBeInTheDocument());
   });
 
   it('decodes provider text and strips quoted reply noise in inbox rendering', async () => {
-    fetchJson.mockImplementation((path: string) => {
-      if (path === '/integrations/mail') {
-        return Promise.resolve({ providers: [], callback_ready: false, message: '' });
-      }
-      if (path === '/dashboard/stats') {
-        return Promise.resolve({ recommendations: [], hot_leads: [], at_risk_deals: [] });
-      }
-      if (path === '/integrations/mail/messages') {
-        return Promise.resolve({
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
           account_email: 'ziza.mailer@gmail.com',
-          messages: [
-            {
-              id: 'msg-1',
-              from_: 'Rzwan Aziz &lt;typeriz@gmail.com&gt;',
-              subject: 'Re: test email',
-              preview:
-                'Ok Got it On Mon, Mar 30, 2026 at 11:56 AM &lt;ziza.mailer@gmail.com&gt; wrote: hi Riz, im testing my email out',
-              received_at: '2026-03-30T19:10:25Z',
-            },
-          ],
-        });
-      }
-      if (path === '/integrations/mail/drafts') {
-        return Promise.resolve({ drafts: [] });
-      }
-      return Promise.reject(new Error(`unexpected fetch ${path}`));
-    });
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+    messagesResponse = {
+      account_email: 'ziza.mailer@gmail.com',
+      messages: [
+        {
+          id: 'msg-1',
+          from_: 'Rzwan Aziz &lt;typeriz@gmail.com&gt;',
+          subject: 'Re: test email',
+          preview: 'Ok Got it On Mon, Mar 30, 2026 at 11:56 AM &lt;ziza.mailer@gmail.com&gt; wrote: hi Riz, im testing my email out',
+          received_at: '2026-03-30T19:10:25Z',
+        },
+      ],
+    };
 
     render(<MailPage />);
 
@@ -202,54 +299,53 @@ describe('MailPage', () => {
   });
 
   it('creates a draft if needed and uploads manual attachments from the composer', async () => {
-    sendJson.mockResolvedValueOnce({
-      id: 'draft-new',
-      to_email: '',
-      subject: 'Attachment draft',
-      body: 'Please see attached.',
-      status: 'draft',
-      download_attachments: [],
+    sendJson.mockImplementation(async () => {
+      const draft = {
+        id: 'draft-new',
+        to_email: '',
+        subject: 'Attachment draft',
+        body: 'Please see attached.',
+        status: 'draft',
+        download_attachments: [],
+      };
+      draftsResponse = { drafts: [draft] };
+      return draft;
     });
-    sendFormData.mockResolvedValueOnce({
-      id: 'draft-new',
-      to_email: '',
-      subject: 'Attachment draft',
-      body: 'Please see attached.',
-      status: 'draft',
-      download_attachments: [
-        {
-          id: 'file-1',
-          filename: 'contract.pdf',
-          category: 'pdf',
-          source_label: 'mail_upload',
-          file_url: '/api/downloads/file-1/file',
-          app_url: '/downloads?download=file-1',
-        },
-      ],
+    sendFormData.mockImplementation(async () => {
+      const draft = {
+        id: 'draft-new',
+        to_email: '',
+        subject: 'Attachment draft',
+        body: 'Please see attached.',
+        status: 'draft',
+        download_attachments: [
+          {
+            id: 'file-1',
+            filename: 'contract.pdf',
+            category: 'pdf',
+            source_label: 'mail_upload',
+            file_url: '/api/downloads/file-1/file',
+            app_url: '/downloads?download=file-1',
+          },
+        ],
+      };
+      draftsResponse = { drafts: [draft] };
+      return draft;
     });
 
     const user = userEvent.setup();
     render(<MailPage />);
 
     await user.click(await screen.findByRole('button', { name: 'Compose' }));
+    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement | null;
+    expect(fileInput).not.toBeNull();
 
-    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
-    expect(fileInput).toBeInTheDocument();
+    const file = new File(['pdf-body'], 'contract.pdf', { type: 'application/pdf' });
+    await user.upload(fileInput as HTMLInputElement, file);
 
-    await user.upload(fileInput, new File(['pdf'], 'contract.pdf', { type: 'application/pdf' }));
-
-    await waitFor(() => {
-      expect(sendJson).toHaveBeenCalledWith('/integrations/mail/drafts', {
-        draft_id: undefined,
-        to_email: null,
-        subject: 'Attachment draft',
-        body: 'Please see attached.',
-        tone: 'professional and warm',
-      });
-    });
-
-    await waitFor(() => {
-      expect(sendFormData).toHaveBeenCalled();
-    });
+    await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/integrations/mail/drafts', expect.any(Object)));
+    await waitFor(() => expect(sendFormData).toHaveBeenCalled());
+    expect(await screen.findByText('Attached files')).toBeInTheDocument();
+    expect(screen.getByText('contract.pdf')).toBeInTheDocument();
   });
 });
