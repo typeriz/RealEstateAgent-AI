@@ -1,0 +1,278 @@
+import '@testing-library/jest-dom';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import LeadsPage from './page';
+
+const fetchJson = jest.fn();
+const sendJson = jest.fn();
+const updateJson = jest.fn();
+const notifyError = jest.fn();
+const notifySuccess = jest.fn();
+const push = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push }),
+}));
+
+jest.mock('@/lib/api', () => ({
+  fetchJson: (...args: unknown[]) => fetchJson(...args),
+  sendJson: (...args: unknown[]) => sendJson(...args),
+  updateJson: (...args: unknown[]) => updateJson(...args),
+}));
+
+jest.mock('@/hooks/useToastStack', () => ({
+  useToastStack: () => ({
+    toasts: [],
+    dismissToast: jest.fn(),
+    notifyError,
+    notifySuccess,
+  }),
+}));
+
+jest.mock('@/components/ui/ToastStack', () => function ToastStack() {
+  return null;
+});
+
+jest.mock('@/components/ui/ScoreBadge', () => function ScoreBadge({ value }: { value: string }) {
+  return <span>{value}</span>;
+});
+
+jest.mock('@/components/leads/ReplySuggestions', () => function ReplySuggestions() {
+  return <div>Reply suggestions</div>;
+});
+
+function buildLeadSummary(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 1,
+    name: 'Rzwan Aziz',
+    phone: '510-410-7863',
+    email: 'rzwan@example.com',
+    budget: 1700000,
+    preferences: ['yard'],
+    stage: 'new',
+    heat_score: 'hot',
+    notes: 'Tall guy with big dog',
+    property_address: '123 Main St',
+    source: 'manual',
+    last_contacted_at: null,
+    next_follow_up_at: '2026-03-31T17:00:00Z',
+    next_best_action: 'Reply with tour options',
+    created_at: '2026-03-29T17:00:00Z',
+    latest_message_preview: 'Can we tour this weekend?',
+    unread_count: 1,
+    reply_needed: true,
+    ai_summary: 'Ready for fast follow-up.',
+    tags: ['Appointment ready', 'Hot'],
+    score_details: { value: 10 },
+    ...overrides,
+  } as any;
+}
+
+function buildLeadDetail(overrides: Record<string, unknown> = {}) {
+  const summary = buildLeadSummary(overrides);
+  return {
+    ...summary,
+    latest_reply: null,
+    qualification_summary: {
+      budget: summary.budget,
+      timeline: '30 days',
+      financing_status: 'Pre-approved',
+      motivation: 'Move-up buyer',
+    },
+    next_best_actions: [
+      { title: 'Confirm showing time', reason: 'They asked to tour soon.', priority: 'high', kind: 'appointment' },
+    ],
+    follow_up_sequence: {
+      template: 'Speed to lead',
+      template_id: 'template-1',
+      mode: 'review_before_send',
+      status: 'active',
+      current_step: 'First response',
+      current_step_index: 0,
+      scheduled_for: '2026-03-31T17:00:00Z',
+      touchpoints: ['Intro', 'Tour', 'Finance'],
+      pause_on_reply: true,
+      default_channel: 'email',
+      default_tone: 'professional',
+      execution_status: 'pending',
+      last_executed_at: null,
+      review_required: false,
+      unanswered_outbound_count: 0,
+    },
+    appointment_intent: {
+      ready: true,
+      confidence: 'high',
+      recommended_type: 'showing',
+      suggested_message: 'Offer two touring windows.',
+    },
+    conversation_messages: [
+      {
+        id: 'msg-1',
+        author_label: summary.name,
+        channel: 'email',
+        direction: 'inbound',
+        created_at: '2026-03-30T17:00:00Z',
+        content: 'Can we tour this weekend?',
+        metadata: {},
+      },
+    ],
+    interactions: [],
+    crm_notes: [],
+    recommendations: [],
+    followup_drafts: [],
+    ...overrides,
+  } as any;
+}
+
+describe('LeadsPage', () => {
+  const hotLead = buildLeadSummary();
+  const warmLead = buildLeadSummary({
+    id: 2,
+    name: 'Amber Farooqui',
+    email: 'amber@example.com',
+    stage: 'qualified',
+    heat_score: 'warm',
+    reply_needed: false,
+    unread_count: 0,
+    latest_message_preview: 'Thanks, I will review the packet.',
+    tags: ['Qualified'],
+    created_at: '2026-03-20T17:00:00Z',
+  });
+  const coldLead = buildLeadSummary({
+    id: 3,
+    name: 'Quiet Lead',
+    email: 'quiet@example.com',
+    stage: 'nurturing',
+    heat_score: 'cold',
+    reply_needed: false,
+    unread_count: 0,
+    latest_message_preview: 'Circle back next month.',
+    tags: ['Nurture'],
+    created_at: '2026-03-20T17:00:00Z',
+  });
+
+  beforeEach(() => {
+    fetchJson.mockReset();
+    sendJson.mockReset();
+    updateJson.mockReset();
+    notifyError.mockReset();
+    notifySuccess.mockReset();
+    push.mockReset();
+
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/leads') {
+        return Promise.resolve([hotLead, warmLead, coldLead]);
+      }
+      if (path === '/leads/1') {
+        return Promise.resolve(buildLeadDetail());
+      }
+      if (path === '/leads/2') {
+        return Promise.resolve(buildLeadDetail({
+          id: 2,
+          name: 'Amber Farooqui',
+          email: 'amber@example.com',
+          stage: 'qualified',
+          heat_score: 'warm',
+          reply_needed: false,
+          unread_count: 0,
+          latest_message_preview: 'Thanks, I will review the packet.',
+          tags: ['Qualified'],
+          next_best_action: 'Send pricing details',
+          ai_summary: 'Warm lead, no reply needed.',
+          qualification_summary: {
+            budget: 1200000,
+            timeline: '60 days',
+            financing_status: 'Unknown',
+            motivation: 'Needs discovery',
+          },
+        }));
+      }
+      if (path.startsWith('/proactive/recommendations?surface=leads&entity_type=lead&entity_id=1')) {
+        return Promise.resolve([
+          {
+            id: 'rec-1',
+            title: 'Offer two showing times',
+            reason: 'Lead asked to see the property this weekend.',
+            priority: 'high',
+            recommendation_type: 'reply',
+            related_entity_type: 'lead',
+            related_entity_id: 1,
+            entity_label: 'Rzwan Aziz',
+            action_path: '/calendar',
+            suggested_prompt: 'Draft a showing confirmation.',
+            source_signals: ['Reply needed'],
+          },
+        ]);
+      }
+      if (path.startsWith('/proactive/recommendations?surface=leads&entity_type=lead&entity_id=2')) {
+        return Promise.resolve([]);
+      }
+      if (path === '/leads/intake/sources') {
+        return Promise.resolve([{ id: 'manual', label: 'Manual entry', description: '' }]);
+      }
+      if (path === '/leads/sequence-templates') {
+        return Promise.resolve([
+          {
+            id: 'template-1',
+            name: 'Speed to lead',
+            description: 'Fast response cadence',
+            default_channel: 'email',
+            default_tone: 'professional',
+            pause_on_reply: true,
+            stages: [{ label: 'First response', delay_hours: 0 }],
+          },
+        ]);
+      }
+      if (path === '/integrations/sms') {
+        return Promise.resolve({ selected_provider: 'twilio' });
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${path}`));
+    });
+  });
+
+  it('renders the compact workspace header with All as the default queue', async () => {
+    render(<LeadsPage />);
+
+    expect(await screen.findByRole('heading', { name: 'Lead inbox' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Add a new inquiry without leaving the queue')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More Filters' })).toBeInTheDocument();
+  });
+
+  it('filters the lead list from the queue rail', async () => {
+    const user = userEvent.setup();
+    render(<LeadsPage />);
+
+    await screen.findByText('Amber Farooqui');
+    await user.click(screen.getByRole('button', { name: 'Reply Needed' }));
+    expect(screen.getAllByText('Rzwan Aziz').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Amber Farooqui')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Hot' }));
+    expect(screen.getAllByText('Rzwan Aziz').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Quiet Lead')).not.toBeInTheDocument();
+  });
+
+  it('opens the new lead panel on demand and shows bulk actions only after selection', async () => {
+    const user = userEvent.setup();
+    render(<LeadsPage />);
+
+    expect(screen.queryByText('Create Follow-Up Tasks')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'New Lead' }));
+    expect(await screen.findByText('Add a new inquiry without leaving the queue')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select Rzwan Aziz' }));
+    expect(screen.getByText('Create Follow-Up Tasks')).toBeInTheDocument();
+  });
+
+  it('switches the active conversation when selecting a different lead', async () => {
+    const user = userEvent.setup();
+    render(<LeadsPage />);
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Rzwan Aziz' })).toBeInTheDocument();
+    await user.click(screen.getByText('Amber Farooqui'));
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Amber Farooqui' })).toBeInTheDocument());
+  });
+});

@@ -228,7 +228,7 @@ export default function SystemChrome() {
   const chromeLogoSrc = theme === 'chrome'
     ? logoMarkChrome.src
     : theme === 'intero'
-      ? '/logo-mark-wine.png'
+      ? '/logo-intero.svg'
       : theme === 'light'
         ? logoMark.src
         : logoMarkOrangeAmber.src;

@@ -67,6 +67,15 @@
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
+.modeButton_intero {
+  background: linear-gradient(135deg, rgba(138, 20, 38, 0.22), rgba(3, 3, 4, 0.97));
+  border-color: color-mix(in srgb, var(--accent-solid) 36%, var(--border-1));
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 0 0 1px rgba(138, 20, 38, 0.10);
+}
+
 .modeButton_light {
   background: linear-gradient(135deg, rgba(59, 130, 246, 0.14), rgba(255, 248, 236, 0.96));
 }
@@ -112,6 +121,42 @@
 .modeButton_chrome .modeDot {
   background: linear-gradient(135deg, #f59e0b, #f97316);
   box-shadow: 0 0 12px rgba(249, 115, 22, 0.45);
+}
+
+.modeButton_intero .modeDot {
+  background: linear-gradient(135deg, #cf314d, #8a1426);
+  box-shadow: 0 0 12px rgba(138, 20, 38, 0.48);
+}
+
+[data-theme='intero'] .toggle {
+  border-color: rgba(255, 255, 255, 0.12);
+  background:
+    linear-gradient(135deg, rgba(16, 16, 18, 0.78), rgba(5, 5, 6, 0.66)),
+    color-mix(in srgb, var(--surface-1) 42%, transparent);
+}
+
+[data-theme='intero'] .modeButton {
+  color: rgba(255, 255, 255, 0.70);
+}
+
+[data-theme='intero'] .modeButton:hover {
+  color: #ffffff;
+  border-color: rgba(138, 20, 38, 0.34);
+  background: rgba(138, 20, 38, 0.10);
+}
+
+[data-theme='intero'] .modeButtonActive {
+  color: #ffffff;
+  background: linear-gradient(135deg, rgba(138, 20, 38, 0.16), rgba(8, 8, 9, 0.98));
+  border-color: rgba(138, 20, 38, 0.40);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 8px 18px rgba(0, 0, 0, 0.20);
+}
+
+[data-theme='intero'] .modeButton .modeDot {
+  opacity: 0.84;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12);
 }
 
 .modeLabel {

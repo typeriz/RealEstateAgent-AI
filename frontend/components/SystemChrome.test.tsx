@@ -121,12 +121,12 @@ describe('SystemChrome', () => {
     expect(push).toHaveBeenCalledWith('/command-center');
   });
 
-  it('uses the wine Ziza logo asset when the Intero theme is active', () => {
+  it('uses the Intero logo asset when the Intero theme is active', () => {
     mockTheme = 'intero';
 
     render(<SystemChrome />);
 
     const logo = screen.getByRole('img', { name: /ziza ai/i });
-    expect(logo).toHaveAttribute('src', '/logo-mark-wine.png');
+    expect(logo).toHaveAttribute('src', '/logo-intero.svg');
   });
 });
