@@ -83,7 +83,7 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({ action, onConf
     return (
       <div className={styles.container}>
         <div className={styles.header}>
-          <span className={styles.icon} aria-hidden="true">📅</span>
+          <span className={styles.icon} aria-hidden="true">CAL</span>
           <div className={styles.headerText}>
             <div className={styles.title}>Proposed Slots</div>
             <div className={styles.subtitle}>Select a time to confirm with {leadName}</div>
@@ -141,7 +141,7 @@ export const AppointmentCard: React.FC<AppointmentCardProps> = ({ action, onConf
     return (
       <div className={`${styles.container} ${styles.confirmed}`}>
         <div className={styles.header}>
-          <span className={styles.icon} aria-hidden="true">✅</span>
+          <span className={styles.icon} aria-hidden="true">OK</span>
           <div className={styles.headerText}>
             <div className={styles.title}>Appointment Confirmed</div>
             <div className={styles.subtitle}>

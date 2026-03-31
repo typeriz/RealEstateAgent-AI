@@ -28,6 +28,7 @@ jest.mock('./system/QuickMenu', () => () => null);
 jest.mock('../public/logo-mark.png', () => ({ src: '/logo-mark.png' }));
 jest.mock('../public/logo-mark-orange-amber.png', () => ({ src: '/logo-mark-orange-amber.png' }));
 jest.mock('../public/logo-mark-chrome.png', () => ({ src: '/logo-mark-chrome.png' }));
+jest.mock('../public/logo-mark-wine.png', () => ({ src: '/logo-mark-wine.png' }));
 
 jest.mock('./system/systemRoutes', () => ({
   createRouteItems: [],
@@ -121,12 +122,23 @@ describe('SystemChrome', () => {
     expect(push).toHaveBeenCalledWith('/command-center');
   });
 
-  it('uses the Intero logo asset when the Intero theme is active', () => {
+  it('uses the chrome lockup when the chrome theme is active', () => {
+    mockTheme = 'chrome';
+
+    const { container } = render(<SystemChrome />);
+
+    expect(screen.getByText('ziza')).toBeInTheDocument();
+    expect(screen.getByText('REAL ESTATE AI')).toBeInTheDocument();
+    expect(container.querySelector('img[src="/logo-mark-chrome.png"]')).not.toBeNull();
+  });
+
+  it('uses the wine lockup when the Intero theme is active', () => {
     mockTheme = 'intero';
 
-    render(<SystemChrome />);
+    const { container } = render(<SystemChrome />);
 
-    const logo = screen.getByRole('img', { name: /ziza ai/i });
-    expect(logo).toHaveAttribute('src', '/logo-intero.svg');
+    expect(screen.getByText('ziza')).toBeInTheDocument();
+    expect(screen.getByText('REAL ESTATE AI')).toBeInTheDocument();
+    expect(container.querySelector('img[src="/logo-mark-wine.png"]')).not.toBeNull();
   });
 });

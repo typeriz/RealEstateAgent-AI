@@ -1,71 +1,62 @@
 .card {
-  background: rgba(255, 255, 255, 0.05);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-left: 4px solid var(--urgency-color);
-  border-radius: 12px;
-  padding: 16px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 12px;
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
-  position: relative;
-  overflow: hidden;
-  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.1);
-}
-
-.card:hover {
-  transform: translateY(-2px);
-  background: rgba(255, 255, 255, 0.08);
-  border-color: rgba(255, 255, 255, 0.2);
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2);
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  border-left: 3px solid var(--priority-accent);
+  background: color-mix(in srgb, var(--surface-3) 92%, transparent);
 }
 
 .header {
   display: flex;
   justify-content: space-between;
+  gap: 10px;
   align-items: center;
 }
 
-.typeBadge {
-  font-size: 10px;
+.typeBadge,
+.urgencyBadge {
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.7rem;
   font-weight: 700;
-  letter-spacing: 0.05em;
-  color: var(--urgency-color);
-  background: rgba(var(--urgency-color), 0.1);
-  padding: 2px 8px;
-  border-radius: 4px;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
-.urgencyDot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--urgency-color);
-  box-shadow: 0 0 10px var(--urgency-color);
-  animation: pulse 2s infinite;
+.typeBadge {
+  border: 1px solid color-mix(in srgb, var(--priority-accent) 34%, var(--border-1));
+  background: color-mix(in srgb, var(--priority-accent) 12%, var(--surface-3));
+  color: var(--text-1);
 }
 
-@keyframes pulse {
-  0% { transform: scale(1); opacity: 1; }
-  50% { transform: scale(1.5); opacity: 0.5; }
-  100% { transform: scale(1); opacity: 1; }
+.urgencyBadge {
+  background: color-mix(in srgb, var(--surface-1) 64%, transparent);
+  border: 1px solid var(--border-1);
+  color: var(--text-2);
+}
+
+.content {
+  display: grid;
+  gap: 8px;
 }
 
 .title {
   margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: #ffffff;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--text-1);
   line-height: 1.4;
 }
 
 .description {
   margin: 0;
-  font-size: 13px;
-  color: rgba(255, 255, 255, 0.6);
+  font-size: 0.84rem;
+  color: var(--text-2);
   line-height: 1.5;
 }
 
@@ -73,56 +64,52 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  margin-top: 4px;
 }
 
 .signalTag {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.4);
-  font-family: var(--font-mono);
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--surface-1) 64%, transparent);
+  border: 1px solid var(--border-1);
+  color: var(--text-3);
+  font-size: 0.72rem;
 }
 
 .actions {
   display: flex;
   justify-content: space-between;
+  gap: 10px;
   align-items: center;
-  margin-top: 8px;
+  flex-wrap: wrap;
+}
+
+.primaryAction,
+.iconButton {
+  min-height: 34px;
+  border-radius: 12px;
+  font-size: 0.8rem;
+  font-weight: 700;
 }
 
 .primaryAction {
-  background: var(--urgency-color);
-  color: #000;
+  padding: 0 14px;
   border: none;
-  padding: 8px 16px;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.primaryAction:hover {
-  filter: brightness(1.1);
-  transform: scale(1.02);
+  background: var(--accent-gradient);
+  color: #fff;
 }
 
 .secondaryActions {
   display: flex;
   gap: 8px;
+  flex-wrap: wrap;
 }
 
 .iconButton {
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.6);
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 12px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.iconButton:hover {
-  background: rgba(255, 255, 255, 0.1);
-  color: #fff;
+  padding: 0 12px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-1);
+  color: var(--text-2);
 }

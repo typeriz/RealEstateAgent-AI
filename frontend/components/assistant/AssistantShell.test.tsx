@@ -98,6 +98,7 @@ describe('AssistantShell', () => {
     render(<AssistantShell />);
 
     await user.click(screen.getByRole('button', { name: /assistant/i }));
+    expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true');
     await user.type(screen.getByPlaceholderText(/Create a task to call John/i), 'Draft an email');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
@@ -174,7 +175,7 @@ describe('AssistantShell', () => {
     expect(screen.getByText('completed')).toBeInTheDocument();
   });
 
-  it('shows the newest transcript message first in the popup shell', async () => {
+  it('shows the oldest transcript message first in the popup shell', async () => {
     fetchJson.mockImplementation((path: string) => {
       if (path === '/assistant/sessions/session-1') {
         return Promise.resolve({
@@ -237,19 +238,30 @@ describe('AssistantShell', () => {
 
     const messageBodies = container.querySelectorAll('article');
     expect(messageBodies).toHaveLength(2);
-    expect(within(messageBodies[0] as HTMLElement).getByText('Newest message')).toBeInTheDocument();
-    expect(within(messageBodies[1] as HTMLElement).getByText('Older message')).toBeInTheDocument();
+    expect(within(messageBodies[0] as HTMLElement).getByText('Older message')).toBeInTheDocument();
+    expect(within(messageBodies[1] as HTMLElement).getByText('Newest message')).toBeInTheDocument();
   });
 
-  it('keeps daily intelligence collapsed by default in the popup shell', async () => {
+  it('keeps daily intelligence out of the chat flow until the Intelligence tab is opened', async () => {
     const user = userEvent.setup();
     render(<AssistantShell />);
 
     await user.click(screen.getByRole('button', { name: /assistant/i }));
-
-    const toggle = await screen.findByRole('button', { name: /daily intelligence/i });
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByText(/no urgent priorities right now/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Intelligence' }));
+    expect(await screen.findByText(/no urgent priorities right now/i)).toBeInTheDocument();
+  });
+
+  it('opens settings in a dedicated tab instead of inline in the chat flow', async () => {
+    const user = userEvent.setup();
+    render(<AssistantShell />);
+
+    await user.click(screen.getByRole('button', { name: /assistant/i }));
+    expect(screen.queryByRole('button', { name: 'Save Settings' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
+    expect(await screen.findByRole('button', { name: 'Save Settings' })).toBeInTheDocument();
   });
 
   it('starts a fresh popup chat when New Chat is pressed', async () => {

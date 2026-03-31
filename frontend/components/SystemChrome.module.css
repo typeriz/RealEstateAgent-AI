@@ -116,19 +116,127 @@
   filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.12));
 }
 
-.pillChrome .logoMark {
-  filter:
-    drop-shadow(0 0 10px rgba(214, 161, 92, 0.18))
-    drop-shadow(0 4px 12px rgba(0, 0, 0, 0.18));
+.logoLockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+  min-width: 0;
 }
 
-.pillIntero .logoMark {
+.logoMarkTheme {
+  height: 52px;
+  width: 52px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+
+.logoWordmark {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+}
+
+.logoWordmarkMain {
+  font-size: 2rem;
+  line-height: 0.88;
+  font-weight: 900;
+  letter-spacing: -0.08em;
+  text-transform: lowercase;
+  color: #f7f4f0;
+  text-shadow:
+    0 0 18px rgba(138, 20, 38, 0.28),
+    0 2px 10px rgba(0, 0, 0, 0.28);
+}
+
+.logoWordmarkSub {
+  margin-top: 3px;
+  font-size: 0.52rem;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  white-space: nowrap;
+}
+
+.logoLockupDark .logoMarkTheme {
+  filter:
+    brightness(1.05)
+    saturate(1.02)
+    drop-shadow(0 0 14px rgba(78, 178, 205, 0.16))
+    drop-shadow(0 0 10px rgba(249, 115, 22, 0.18))
+    drop-shadow(0 6px 16px rgba(0, 0, 0, 0.22));
+}
+
+.logoLockupDark .logoWordmarkMain {
+  background: linear-gradient(180deg, #f6f2ec 0%, #e8d4ba 46%, #f28b45 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.logoLockupDark .logoWordmarkSub {
+  color: rgba(200, 213, 236, 0.82);
+}
+
+.logoLockupChrome .logoMarkTheme {
+  filter:
+    brightness(1.04)
+    saturate(1.02)
+    drop-shadow(0 0 16px rgba(214, 161, 92, 0.24))
+    drop-shadow(0 0 12px rgba(249, 115, 22, 0.24))
+    drop-shadow(0 6px 16px rgba(0, 0, 0, 0.24));
+}
+
+.logoLockupChrome .logoWordmarkMain {
+  background: linear-gradient(180deg, #f8f2e8 0%, #e7cda5 44%, #f59e0b 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.logoLockupChrome .logoWordmarkSub {
+  color: rgba(229, 208, 177, 0.82);
+}
+
+.logoLockupIntero .logoMarkTheme {
   filter:
     brightness(1.06)
     saturate(0.92)
     drop-shadow(0 0 16px rgba(247, 228, 220, 0.12))
     drop-shadow(0 0 12px rgba(138, 20, 38, 0.26))
     drop-shadow(0 6px 16px rgba(0, 0, 0, 0.24));
+}
+
+.logoLockupIntero .logoWordmarkMain {
+  background: linear-gradient(180deg, #f7f4f0 0%, #f0d4dc 56%, #c88495 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.logoLockupIntero .logoWordmarkSub {
+  color: rgba(232, 210, 217, 0.86);
+}
+
+.logoLockupLight .logoMarkTheme {
+  filter:
+    brightness(0.98)
+    saturate(0.96)
+    drop-shadow(0 0 10px rgba(95, 153, 227, 0.12))
+    drop-shadow(0 4px 12px rgba(79, 102, 136, 0.14));
+}
+
+.logoLockupLight .logoWordmarkMain {
+  background: linear-gradient(180deg, #23446e 0%, #1b3d67 52%, #4a7db8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.logoLockupLight .logoWordmarkSub {
+  color: rgba(71, 85, 105, 0.86);
 }
 
 .chromeSpacer,

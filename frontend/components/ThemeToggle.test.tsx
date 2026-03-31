@@ -42,7 +42,7 @@ describe('ThemeToggle', () => {
     await user.click(screen.getByRole('button', { name: /dark/i }));
     expect(document.documentElement.dataset.theme).toBe('dark');
 
-    await user.click(screen.getByRole('button', { name: /intero/i }));
+    await user.click(screen.getByRole('button', { name: /wine/i }));
     expect(document.documentElement.dataset.theme).toBe('intero');
 
     await user.click(screen.getByRole('button', { name: /chrome/i }));

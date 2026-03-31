@@ -28,25 +28,23 @@ export const PriorityCard: React.FC<PriorityCardProps> = ({
     critical: '#ff4d4f',
     high: '#faad14',
     medium: '#1890ff',
-    low: '#52c41a'
+    low: '#52c41a',
   }[priority.urgency];
 
   return (
-    <div className={styles.card} style={{ '--urgency-color': urgencyColor } as any}>
+    <div className={styles.card} style={{ '--priority-accent': urgencyColor } as any}>
       <div className={styles.header}>
-        <div className={styles.typeBadge}>
-          {priority.type.toUpperCase()}
-        </div>
-        <div className={styles.urgencyDot} />
+        <div className={styles.typeBadge}>{priority.type.replace('_', ' ')}</div>
+        <div className={styles.urgencyBadge}>{priority.urgency}</div>
       </div>
-      
+
       <div className={styles.content}>
         <h3 className={styles.title}>{priority.title}</h3>
         <p className={styles.description}>{priority.description}</p>
-        
+
         {priority.supporting_signals && priority.supporting_signals.length > 0 && (
           <div className={styles.signals}>
-            {priority.supporting_signals.map(signal => (
+            {priority.supporting_signals.map((signal) => (
               <span key={signal} className={styles.signalTag}>#{signal}</span>
             ))}
           </div>
@@ -54,17 +52,18 @@ export const PriorityCard: React.FC<PriorityCardProps> = ({
       </div>
 
       <div className={styles.actions}>
-        <button 
-          className={styles.primaryAction} 
+        <button
+          type="button"
+          className={styles.primaryAction}
           onClick={() => onAction(priority.id)}
         >
-          {priority.recommended_action || 'Take Action'}
+          {priority.recommended_action || 'Review'}
         </button>
         <div className={styles.secondaryActions}>
-          <button className={styles.iconButton} onClick={() => onSnooze(priority.id)} title="Snooze">
+          <button type="button" className={styles.iconButton} onClick={() => onSnooze(priority.id)} title="Snooze">
             Snooze
           </button>
-          <button className={styles.iconButton} onClick={() => onDismiss(priority.id)} title="Dismiss">
+          <button type="button" className={styles.iconButton} onClick={() => onDismiss(priority.id)} title="Dismiss">
             Dismiss
           </button>
         </div>

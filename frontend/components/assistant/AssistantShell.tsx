@@ -30,6 +30,7 @@ import styles from './AssistantShell.module.css';
 const STORAGE_KEY = 'assistant-session-id';
 const ALLOWED_PROVIDER_IDS = new Set(['ollama']);
 const OLLAMA_DEFAULT_MODEL = ASSISTANT_DEFAULT_MODEL;
+type PopupTab = 'chat' | 'intelligence' | 'settings';
 
 function buildVisibleProviders(providerStatus: AssistantProviderStatus | null, preferredProvider?: string | null) {
   if (!providerStatus) return [];
@@ -55,6 +56,20 @@ function formatCurrency(value: unknown) {
 function formatPercent(value: unknown, digits = 1) {
   const amount = typeof value === 'number' ? value : Number(value);
   return `${(Number.isFinite(amount) ? amount : 0).toFixed(digits)}%`;
+}
+
+function formatMessageTime(value?: string | null) {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+}
+
+function formatContextLabel(context: { route: string; entity_type?: string; entity_id?: number }) {
+  if (context.entity_type && context.entity_id) {
+    return `${context.entity_type} ${context.entity_id}`;
+  }
+  return context.route;
 }
 
 function isFinanceAction(action: AssistantActionCard) {
@@ -157,12 +172,11 @@ export default function AssistantShell() {
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [intelligenceOpen, setIntelligenceOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<PopupTab>('chat');
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const visibleProviders = buildVisibleProviders(providerStatus, preferences?.preferred_provider);
-  const orderedMessages = useMemo(() => (messages.length ? [...messages].reverse() : messages), [messages]);
+  const orderedMessages = useMemo(() => messages, [messages]);
 
   async function createFreshSession() {
     const created = await sendJson<AssistantSession>('/assistant/sessions', {
@@ -177,7 +191,7 @@ export default function AssistantShell() {
     setInput('');
     setStreamingMessageId(null);
     setLoading(false);
-    setIntelligenceOpen(false);
+    setActiveTab('chat');
     return created;
   }
 
@@ -224,10 +238,10 @@ export default function AssistantShell() {
   }, [pathname]);
 
   useEffect(() => {
-    if (messagesRef.current) {
-      messagesRef.current.scrollTop = 0;
+    if (messagesRef.current && open && activeTab === 'chat') {
+      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
     }
-  }, [messages, open]);
+  }, [messages, open, activeTab]);
 
   useEffect(() => {
     function onContextEvent(event: Event) {
@@ -238,6 +252,7 @@ export default function AssistantShell() {
       }>;
       if (customEvent.detail?.open) {
         setOpen(true);
+        setActiveTab('chat');
       }
       if (customEvent.detail?.prompt) {
         setInput(customEvent.detail.prompt);
@@ -254,6 +269,7 @@ export default function AssistantShell() {
     const trimmed = content.trim();
     if (!trimmed) return;
     setLoading(true);
+    setActiveTab('chat');
     let placeholderId: string | null = null;
     try {
       const activeSession = session ?? await ensureSession();
@@ -394,14 +410,11 @@ export default function AssistantShell() {
     }
   }
 
-  const suggestedPrompts = useMemo(() => {
-    const latestAssistant = [...messages].reverse().find((message) => message.role === 'assistant');
-    return latestAssistant?.suggested_prompts?.length
-      ? latestAssistant.suggested_prompts
-      : ['Show my tasks for today', 'Draft an email to the listing agent', 'Take me to my leads dashboard'];
-  }, [messages]);
-
   const activeContext = contextOverride ?? deriveEntityContext(pathname);
+  const hasMessages = orderedMessages.length > 0;
+  const providerSummary = providerStatus
+    ? `${providerDisplayLabel(providerStatus)} | ${providerStatus.selected_model}`
+    : 'Loading provider status...';
 
   if (pathname === '/' || pathname?.startsWith('/command-center')) {
     return <ToastStack toasts={toasts} onDismiss={dismissToast} />;
@@ -421,12 +434,13 @@ export default function AssistantShell() {
                 setOpen(false);
               }}
               onAction={(id, type) => {
-                const leadName = items.find(i => i.id === id)?.name || 'this lead';
+                const leadName = items.find((candidate) => candidate.id === id)?.name || 'this lead';
                 if (type === 'task') {
                   setInput(`Create a task for ${leadName}: `);
                 } else if (type === 'sms') {
                   setInput(`Draft an SMS to ${leadName}: `);
                 }
+                setActiveTab('chat');
               }}
             />
           ))}
@@ -481,7 +495,7 @@ export default function AssistantShell() {
                     }
                   }
                   if (action.route && !(action.result_payload?.workflow && isModalWorkflow(action.result_payload.workflow as AssistantWorkflow))) {
-                    router.push(action.route!);
+                    router.push(action.route);
                   }
                 }}
               >
@@ -530,7 +544,7 @@ export default function AssistantShell() {
                   }
                 }
                 if (action.route && !(action.result_payload?.workflow && isModalWorkflow(action.result_payload.workflow as AssistantWorkflow))) {
-                  router.push(action.route!);
+                  router.push(action.route);
                 }
               }}
             >
@@ -566,126 +580,176 @@ export default function AssistantShell() {
 
       <aside className={`${styles.panel} ${open ? styles.panelOpen : ''}`}>
         <div className={styles.header}>
-          <div>
+          <div className={styles.headerCopy}>
             <div className={styles.eyebrow}>{preferences?.assistant_name || 'Ziza'}</div>
             <h2 className={styles.title}>Operations Copilot</h2>
-            <div className={styles.subtitle}>
-              {providerStatus ? `${providerDisplayLabel(providerStatus)} | ${providerStatus.selected_model}` : 'Loading provider status...'}
-            </div>
-            <div className={styles.subtitle}>
-              Context: {activeContext.entity_type && activeContext.entity_id ? `${activeContext.entity_type} ${activeContext.entity_id}` : activeContext.route}
-            </div>
+            <div className={styles.subtitle}>{providerSummary}</div>
           </div>
           <div className={styles.headerActions}>
             <button type="button" className={styles.iconButton} onClick={startNewChat}>New Chat</button>
-            <button type="button" className={styles.iconButton} onClick={() => setSettingsOpen((current) => !current)}>Settings</button>
             <button type="button" className={styles.iconButton} onClick={() => setOpen(false)}>Close</button>
           </div>
         </div>
 
-        {settingsOpen && preferences && providerStatus ? (
-          <section className={styles.settings}>
-            <label className={styles.field}>
-              <span>Name</span>
-              <input value={preferences.assistant_name} onChange={(event) => setPreferences((current) => current ? { ...current, assistant_name: event.target.value } : current)} />
-            </label>
-            <label className={styles.field}>
-              <span>Provider</span>
-              <select
-                value="ollama"
-                onChange={(event) =>
-                  setPreferences((current) => {
-                    if (!current) return current;
-                    return { ...current, preferred_provider: 'ollama', preferred_model: current.preferred_model || OLLAMA_DEFAULT_MODEL };
-                  })
-                }
-              >
-                {visibleProviders.map((provider) => (
-                  <option key={provider.id} value={provider.id}>
-                    {provider.label}{provider.configured ? '' : ' (unconfigured)'}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className={styles.field}>
-              <span>Model</span>
-              <input value={(preferences.preferred_model ?? providerStatus.selected_model) || OLLAMA_DEFAULT_MODEL} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)} />
-            </label>
-            <label className={styles.field}>
-              <span>Tone</span>
-              <input value={preferences.tone_style} onChange={(event) => setPreferences((current) => current ? { ...current, tone_style: event.target.value } : current)} />
-            </label>
-            <label className={styles.checkboxRow}>
-              <input type="checkbox" checked={preferences.confirm_high_risk_actions} onChange={(event) => setPreferences((current) => current ? { ...current, confirm_high_risk_actions: event.target.checked } : current)} />
-              <span>Confirm high-risk actions</span>
-            </label>
-            <button type="button" className={styles.primaryButton} onClick={savePreferences}>Save Settings</button>
-          </section>
-        ) : null}
-
-        <div className={styles.composer}>
-          <textarea
-            className={styles.textarea}
-            value={input}
-            onChange={(event) => setInput(event.target.value)}
-            placeholder="Create a task to call John tomorrow at 10am. Draft an email. Schedule a showing reminder. Take me to my leads dashboard."
-          />
-          <div className={styles.composerActions}>
-            <div className={styles.contextText}>
-              Context: {activeContext.entity_type && activeContext.entity_id ? `${activeContext.route} (${activeContext.entity_type} ${activeContext.entity_id})` : activeContext.route}
-            </div>
-            <button type="button" className={styles.primaryButton} onClick={() => sendMessage(input)} disabled={loading || !input.trim()}>
-              {loading || streamingMessageId ? 'Working...' : 'Send'}
-            </button>
-          </div>
+        <div className={styles.tabRow} role="tablist" aria-label="Assistant popup sections">
+          <button
+            id="assistant-tab-chat"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'chat'}
+            aria-controls="assistant-panel-chat"
+            className={`${styles.tabButton} ${activeTab === 'chat' ? styles.tabButtonActive : ''}`}
+            onClick={() => setActiveTab('chat')}
+          >
+            Chat
+          </button>
+          <button
+            id="assistant-tab-intelligence"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'intelligence'}
+            aria-controls="assistant-panel-intelligence"
+            className={`${styles.tabButton} ${activeTab === 'intelligence' ? styles.tabButtonActive : ''}`}
+            onClick={() => setActiveTab('intelligence')}
+          >
+            Intelligence
+          </button>
+          <button
+            id="assistant-tab-settings"
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'settings'}
+            aria-controls="assistant-panel-settings"
+            className={`${styles.tabButton} ${activeTab === 'settings' ? styles.tabButtonActive : ''}`}
+            onClick={() => setActiveTab('settings')}
+          >
+            Settings
+          </button>
         </div>
 
-        <div className={styles.messages} ref={messagesRef}>
-          {orderedMessages.length === 0 ? (
-            <div className={styles.emptyState}>
-              Ask for tasks, reminders, routing, drafts, summaries, or follow-up help. The assistant uses your current route as context.
-            </div>
-          ) : (
-            orderedMessages.map((message) => (
-              <article key={message.id} className={message.role === 'user' ? styles.userBubble : styles.assistantBubble}>
-                <div className={styles.messageRole}>{message.role === 'user' ? 'You' : preferences?.assistant_name || 'Ziza'}</div>
-                <div className={styles.messageText}>{message.content}</div>
-                {message.actions.length ? (
-                  <div className={styles.actionList}>
-                    {message.actions.map((action) => renderActionCard(action))}
+        <div className={styles.panelBody}>
+          {activeTab === 'chat' ? (
+            <section id="assistant-panel-chat" role="tabpanel" aria-labelledby="assistant-tab-chat" className={styles.chatPanel}>
+              <div className={styles.contextStrip}>
+                <div className={styles.contextCaption}>Current context</div>
+                <div className={styles.contextSummary}>{formatContextLabel(activeContext)}</div>
+                <div className={styles.contextMeta}>{providerSummary}</div>
+              </div>
+
+              <div className={styles.composerCard}>
+                <textarea
+                  className={styles.textarea}
+                  value={input}
+                  onChange={(event) => setInput(event.target.value)}
+                  placeholder="Create a task to call John tomorrow at 10am. Draft an email. Schedule a showing reminder. Take me to my leads dashboard."
+                />
+                <div className={styles.composerActions}>
+                  <div className={styles.contextText}>
+                    {activeContext.entity_type && activeContext.entity_id ? `${activeContext.route} (${activeContext.entity_type} ${activeContext.entity_id})` : activeContext.route}
                   </div>
-                ) : null}
-              </article>
-            ))
-          )}
-        </div>
+                  <button type="button" className={styles.primaryButton} onClick={() => sendMessage(input)} disabled={loading || !input.trim()}>
+                    {loading || streamingMessageId ? 'Working...' : 'Send'}
+                  </button>
+                </div>
+              </div>
+              <div className={styles.messagesCard}>
+                <div className={styles.messagesHeader}>
+                  <div className={styles.messagesTitle}>Conversation</div>
+                  <div className={styles.messagesMeta}>{streamingMessageId ? 'Streaming reply...' : hasMessages ? `${orderedMessages.length} messages` : 'Waiting for your first command'}</div>
+                </div>
+                <div className={styles.messages} ref={messagesRef}>
+                  {!hasMessages ? (
+                    <div className={styles.emptyState}>
+                      Ask for tasks, reminders, routing, drafts, summaries, or follow-up help. The assistant uses your current route as context.
+                    </div>
+                  ) : (
+                    orderedMessages.map((message) => {
+                      const timeLabel = formatMessageTime(message.created_at);
+                      return (
+                        <article
+                          key={message.id}
+                          className={`${styles.messageBubble} ${message.role === 'user' ? styles.userBubble : styles.assistantBubble}`}
+                        >
+                          <div className={styles.messageHeader}>
+                            <div className={styles.messageRole}>{message.role === 'user' ? 'You' : preferences?.assistant_name || 'Ziza'}</div>
+                            {timeLabel ? <div className={styles.messageTime}>{timeLabel}</div> : null}
+                          </div>
+                          <div className={styles.messageText}>{message.content}</div>
+                          {message.actions.length ? (
+                            <div className={styles.actionList}>
+                              {message.actions.map((action) => renderActionCard(action))}
+                            </div>
+                          ) : null}
+                        </article>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            </section>
+          ) : null}
 
-        {session ? (
-          <div className={styles.intelligenceSection}>
-            <button
-              type="button"
-              className={styles.intelligenceToggle}
-              onClick={() => setIntelligenceOpen((current) => !current)}
-              aria-expanded={intelligenceOpen}
-            >
-              <span>Daily Intelligence</span>
-              <span className={styles.intelligenceToggleMeta}>{intelligenceOpen ? 'Hide' : 'Show'}</span>
-            </button>
-            {intelligenceOpen ? (
-              <DailyIntelligencePanel
-                sessionId={session.id}
-                onActionComplete={(message: AssistantTranscriptMessage) => {
-                  setMessages((current) => [...current, message]);
-                }}
-              />
-            ) : null}
-          </div>
-        ) : null}
+          {activeTab === 'intelligence' ? (
+            <section id="assistant-panel-intelligence" role="tabpanel" aria-labelledby="assistant-tab-intelligence" className={styles.utilityPanel}>
+              {session ? (
+                <DailyIntelligencePanel
+                  sessionId={session.id}
+                  onActionComplete={(message: AssistantTranscriptMessage) => {
+                    setMessages((current) => [...current, message]);
+                    setActiveTab('chat');
+                  }}
+                />
+              ) : (
+                <div className={styles.emptyState}>Start a chat session to load today&apos;s assistant brief.</div>
+              )}
+            </section>
+          ) : null}
 
-        <div className={styles.promptRow}>
-          {suggestedPrompts.map((prompt) => (
-            <button key={prompt} type="button" className={styles.promptChip} onClick={() => setInput(prompt)}>{prompt}</button>
-          ))}
+          {activeTab === 'settings' ? (
+            <section id="assistant-panel-settings" role="tabpanel" aria-labelledby="assistant-tab-settings" className={styles.utilityPanel}>
+              {preferences && providerStatus ? (
+                <div className={styles.settingsPanel}>
+                  <label className={styles.field}>
+                    <span>Name</span>
+                    <input value={preferences.assistant_name} onChange={(event) => setPreferences((current) => current ? { ...current, assistant_name: event.target.value } : current)} />
+                  </label>
+                  <label className={styles.field}>
+                    <span>Provider</span>
+                    <select
+                      value="ollama"
+                      onChange={() =>
+                        setPreferences((current) => {
+                          if (!current) return current;
+                          return { ...current, preferred_provider: 'ollama', preferred_model: current.preferred_model || OLLAMA_DEFAULT_MODEL };
+                        })
+                      }
+                    >
+                      {visibleProviders.map((provider) => (
+                        <option key={provider.id} value={provider.id}>
+                          {provider.label}{provider.configured ? '' : ' (unconfigured)'}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className={styles.field}>
+                    <span>Model</span>
+                    <input value={(preferences.preferred_model ?? providerStatus.selected_model) || OLLAMA_DEFAULT_MODEL} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)} />
+                  </label>
+                  <label className={styles.field}>
+                    <span>Tone</span>
+                    <input value={preferences.tone_style} onChange={(event) => setPreferences((current) => current ? { ...current, tone_style: event.target.value } : current)} />
+                  </label>
+                  <label className={styles.checkboxRow}>
+                    <input type="checkbox" checked={preferences.confirm_high_risk_actions} onChange={(event) => setPreferences((current) => current ? { ...current, confirm_high_risk_actions: event.target.checked } : current)} />
+                    <span>Confirm high-risk actions</span>
+                  </label>
+                  <button type="button" className={styles.primaryButton} onClick={savePreferences}>Save Settings</button>
+                </div>
+              ) : (
+                <div className={styles.emptyState}>Loading assistant settings...</div>
+              )}
+            </section>
+          ) : null}
         </div>
       </aside>
     </>

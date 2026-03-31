@@ -55,20 +55,18 @@ export const DailyIntelligencePanel: React.FC<DailyIntelligencePanelProps> = ({
     }
   };
 
-  const handleHandleAll = async () => {
+  const handleReviewAll = async () => {
     if (!brief) return;
-    const criticalIds = visibleUrgentItems
-      .map(p => p.id);
-    
+    const criticalIds = visibleUrgentItems.map((priority) => priority.id);
+
     if (criticalIds.length === 0) return;
 
     try {
       setErrorMessage(null);
       const messages = await sendJson<any[]>(`/assistant/sessions/${sessionId}/bulk-prepare-priorities`, {
-        priority_ids: criticalIds
+        priority_ids: criticalIds,
       });
-      // Handle the first one or all as a sequence
-      messages.forEach(msg => onActionComplete(msg));
+      messages.forEach((message) => onActionComplete(message));
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Unable to prepare the high-priority actions right now.');
     }
@@ -98,15 +96,17 @@ export const DailyIntelligencePanel: React.FC<DailyIntelligencePanelProps> = ({
     <div className={styles.container}>
       <header className={styles.header}>
         <div className={styles.headerTitle}>
-          <span className={styles.eyebrow}>DAILY INTELLIGENCE</span>
+          <span className={styles.eyebrow}>Daily Intelligence</span>
           <h2 className={styles.summary}>{brief.summary}</h2>
-          <div className={styles.helperText}>These actions stage review cards in chat. Nothing is updated or sent until you confirm it there.</div>
+          <div className={styles.helperText}>Adds review cards to chat. Nothing changes until you confirm there.</div>
         </div>
-        <div className={styles.headerActions}>
-          <button className={styles.handleAllBtn} onClick={handleHandleAll}>
-            {`Stage ${visibleUrgentItems.length} for review`}
-          </button>
-        </div>
+        {visibleUrgentItems.length ? (
+          <div className={styles.headerActions}>
+            <button type="button" className={styles.handleAllBtn} onClick={handleReviewAll}>
+              {`Review ${visibleUrgentItems.length} items`}
+            </button>
+          </div>
+        ) : null}
       </header>
 
       <div className={styles.scrollArea}>

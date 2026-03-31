@@ -27,6 +27,7 @@ import styles from './SystemChrome.module.css';
 import logoMark from '../public/logo-mark.png';
 import logoMarkOrangeAmber from '../public/logo-mark-orange-amber.png';
 import logoMarkChrome from '../public/logo-mark-chrome.png';
+import logoMarkWine from '../public/logo-mark-wine.png';
 
 function formatDateParts(value: Date) {
   return {
@@ -225,14 +226,20 @@ export default function SystemChrome() {
   const currentPinned = useMemo(() => (currentRoute ? pinnedRecords.some((item) => item.route === currentRoute.route) : false), [currentRoute, pinnedRecords]);
   const primaryPriority = brief?.priority_items?.[0] ?? null;
   const metricItems = useMemo(() => statusMetricItems(brief), [brief]);
-  const chromeLogoSrc = theme === 'chrome'
+  const themeLogoSrc = theme === 'chrome'
     ? logoMarkChrome.src
     : theme === 'intero'
-      ? '/logo-intero.svg'
+      ? logoMarkWine.src
       : theme === 'light'
         ? logoMark.src
         : logoMarkOrangeAmber.src;
-  const chromeLogoAlt = 'Ziza AI';
+  const logoThemeClass = theme === 'chrome'
+    ? styles.logoLockupChrome
+    : theme === 'intero'
+      ? styles.logoLockupIntero
+      : theme === 'light'
+        ? styles.logoLockupLight
+        : styles.logoLockupDark;
   const pillThemeClass = theme === 'chrome'
     ? styles.pillChrome
     : theme === 'intero'
@@ -417,7 +424,13 @@ export default function SystemChrome() {
         aria-label="Open Command Center"
         title="Open Command Center"
       >
-        <img src={chromeLogoSrc} alt={chromeLogoAlt} className={styles.logoMark} />
+        <span className={`${styles.logoLockup} ${logoThemeClass}`}>
+          <img src={themeLogoSrc} alt="" aria-hidden="true" className={`${styles.logoMark} ${styles.logoMarkTheme}`} />
+          <span className={styles.logoWordmark}>
+            <span className={styles.logoWordmarkMain}>ziza</span>
+            <span className={styles.logoWordmarkSub}>REAL ESTATE AI</span>
+          </span>
+        </span>
       </button>
 
       {primaryStatus ? (
