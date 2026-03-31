@@ -6,6 +6,8 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.api.routes import integrations as integrations_route
 from app.core.config import settings
+from app.models.assistant_calendar_event import AssistantCalendarEvent
+from app.models.assistant_proposal_sheet import AssistantProposalSheet
 from app.models.integration_connection import IntegrationConnection
 from app.core.database import SessionLocal
 from app.services import mail_integrations
@@ -152,6 +154,48 @@ def test_mail_draft_attachment_upload_links_manual_file():
     assert payload["download_attachments"][0]["source_label"] == "mail_upload"
 
 
+def test_mail_draft_delete_detaches_linked_proposals():
+    with SessionLocal() as db:
+        payload = mail_integrations.save_email_draft(
+            db,
+            draft_id=None,
+            user_id=77,
+            team_id=None,
+            to_email="client@example.com",
+            subject="Delete me",
+            body="Draft body",
+            tone="professional and warm",
+        )
+        draft_id = payload["id"]
+        db.add(
+            AssistantProposalSheet(
+                id="proposal-delete-test",
+                user_id=77,
+                draft_id=draft_id,
+                title="Delete draft proposal",
+                client_name="Jamie Client",
+                recipient_email="client@example.com",
+                file_name="proposal.xls",
+                summary="summary",
+                csv_content="a,b\n1,2",
+            )
+        )
+        db.commit()
+
+        deleted = integrations_route.remove_mail_draft(
+            draft_id,
+            db=db,
+            current_user=SimpleNamespace(id=77, team_id=12),
+        )
+
+        assert deleted.id == draft_id
+        assert deleted.deleted is True
+        assert mail_integrations.get_email_draft(db, draft_id, user_id=77) is None
+        proposal = db.query(AssistantProposalSheet).filter(AssistantProposalSheet.id == "proposal-delete-test").first()
+        assert proposal is not None
+        assert proposal.draft_id is None
+
+
 def test_mail_messages_route_supports_search_query(monkeypatch):
     captured: dict[str, object] = {}
 
@@ -228,6 +272,81 @@ def test_calendar_event_create(monkeypatch):
     payload = response.json()
     assert payload["provider"] == "gmail"
     assert payload["event"]["id"] == "evt-1"
+
+
+def test_calendar_event_delete_removes_provider_backed_local_event(monkeypatch):
+    deleted: dict[str, str] = {}
+
+    def _fake_provider_request(db, connection, *, method, url, action, **kwargs):
+        deleted["method"] = method
+        deleted["url"] = url
+        deleted["action"] = action
+        return SimpleNamespace(status_code=204)
+
+    monkeypatch.setattr(mail_integrations, "_provider_request", _fake_provider_request)
+
+    with SessionLocal() as db:
+        now = datetime.now(timezone.utc)
+        db.add(
+            IntegrationConnection(
+                user_id=None,
+                provider="gmail",
+                account_email="ziza.mailer@gmail.com",
+                access_token="token",
+                refresh_token="refresh",
+                token_type="Bearer",
+                scopes="calendar.events",
+                is_active=True,
+                created_at=now,
+                updated_at=now,
+            )
+        )
+        db.add(
+            AssistantCalendarEvent(
+                id="evt-local-delete",
+                user_id=None,
+                team_id=12,
+                title="Delete me",
+                starts_at=now,
+                ends_at=now,
+                source="gmail",
+                external_event_id="google-event-123",
+                route="https://calendar.google.com",
+            )
+        )
+        db.commit()
+
+        payload = mail_integrations.delete_calendar_event(db, "evt-local-delete", user_id=None, team_id=12)
+
+        assert payload["deleted"] is True
+        assert payload["provider"] == "gmail"
+        assert db.query(AssistantCalendarEvent).filter(AssistantCalendarEvent.id == "evt-local-delete").first() is None
+        assert deleted["method"] == "DELETE"
+        assert deleted["action"] == "delete calendar event"
+        assert deleted["url"].endswith("/google-event-123")
+
+
+def test_calendar_event_delete_route_supports_provider_event(monkeypatch):
+    monkeypatch.setattr(
+        integrations_route,
+        "delete_calendar_event",
+        lambda db, event_id, provider=None, user_id=None, team_id=None: {
+            "id": event_id,
+            "deleted": True,
+            "provider": provider or "gmail",
+        },
+    )
+
+    payload = integrations_route.remove_calendar_event(
+        "provider-event-1",
+        provider="gmail",
+        db=None,
+        current_user=SimpleNamespace(id=77, team_id=12),
+    )
+
+    assert payload.id == "provider-event-1"
+    assert payload.deleted is True
+    assert payload.provider == "gmail"
 
 
 def test_mail_proposal_download():

@@ -320,6 +320,14 @@
   font-weight: 700;
 }
 
+.agendaActions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
 .modeCard {
   padding: 14px;
   border-radius: 16px;
@@ -338,6 +346,17 @@
   gap: 8px;
   flex-wrap: wrap;
   margin-top: 6px;
+}
+
+.deleteButton {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 0.84rem;
+  border: 1px solid color-mix(in srgb, var(--danger) 38%, var(--border-1));
+  background: color-mix(in srgb, var(--danger) 10%, var(--surface-2));
+  color: color-mix(in srgb, var(--danger) 78%, var(--text-1));
 }
 
 .ghostButton {

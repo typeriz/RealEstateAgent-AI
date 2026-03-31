@@ -7,7 +7,7 @@ import hmac
 import json
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 from uuid import uuid4
 
 import httpx
@@ -18,6 +18,7 @@ from app.core.config import settings
 from app.db.lead_interactions_dao import create_lead_interaction, get_interactions_for_lead
 from app.models.assistant_calendar_event import AssistantCalendarEvent
 from app.models.assistant_email_draft import AssistantEmailDraft
+from app.models.assistant_proposal_sheet import AssistantProposalSheet
 from app.models.lead import Lead
 from app.models.integration_connection import IntegrationConnection
 from app.services.finance_workspace import get_proposal_sheet, list_proposal_sheets_for_draft, serialize_proposal_sheet
@@ -416,6 +417,26 @@ def save_email_draft(
     return _serialize_draft(draft)
 
 
+def delete_email_draft(
+    db: Session,
+    draft_id: str,
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> dict[str, Any]:
+    draft = get_email_draft(db, draft_id, user_id=user_id, team_id=team_id)
+    if draft is None:
+        raise HTTPException(status_code=404, detail="Draft not found")
+
+    db.query(AssistantProposalSheet).filter(AssistantProposalSheet.draft_id == draft.id).update(
+        {AssistantProposalSheet.draft_id: None},
+        synchronize_session=False,
+    )
+    db.delete(draft)
+    db.commit()
+    return {"id": draft_id, "deleted": True}
+
+
 def _build_mail_attachments(db: Session, draft_id: str) -> list[dict[str, str]]:
     attachments: list[dict[str, str]] = []
     seen: set[tuple[str, str]] = set()
@@ -558,6 +579,26 @@ def _serialize_calendar_event_row(event: AssistantCalendarEvent) -> dict[str, An
     }
 
 
+def _delete_provider_calendar_event(db: Session, connection: IntegrationConnection, external_event_id: str) -> None:
+    encoded_id = quote(external_event_id, safe="")
+    if connection.provider == "gmail":
+        _provider_request(
+            db,
+            connection,
+            method="DELETE",
+            url=f"https://www.googleapis.com/calendar/v3/calendars/primary/events/{encoded_id}",
+            action="delete calendar event",
+        )
+        return
+    _provider_request(
+        db,
+        connection,
+        method="DELETE",
+        url=f"https://graph.microsoft.com/v1.0/me/events/{encoded_id}",
+        action="delete calendar event",
+    )
+
+
 def create_calendar_event(
     db: Session,
     *,
@@ -574,6 +615,7 @@ def create_calendar_event(
 ) -> dict[str, Any]:
     connection = get_active_connection(db, provider, user_id=user_id)
     event_id = uuid4().hex
+    external_event_id = None
     start_value = starts_at if starts_at.tzinfo else starts_at.replace(tzinfo=timezone.utc)
     end_value = ends_at if ends_at and ends_at.tzinfo else (ends_at.replace(tzinfo=timezone.utc) if ends_at else start_value + timedelta(hours=1))
     source = "assistant-local"
@@ -599,6 +641,7 @@ def create_calendar_event(
                 },
             )
             payload = response.json()
+            external_event_id = payload.get("id")
             web_link = payload.get("htmlLink")
             source = connection.provider
         else:
@@ -618,6 +661,7 @@ def create_calendar_event(
                 },
             )
             payload = response.json()
+            external_event_id = payload.get("id")
             web_link = payload.get("webLink")
             source = connection.provider
 
@@ -632,6 +676,7 @@ def create_calendar_event(
         starts_at=start_value,
         ends_at=end_value,
         location=location,
+        external_event_id=external_event_id,
         route=web_link or f"/calendar?event={event_id}",
         source=source,
     )
@@ -665,6 +710,44 @@ def create_calendar_event(
         "account_email": account_email,
         "event": _serialize_calendar_event_row(event),
     }
+
+
+def delete_calendar_event(
+    db: Session,
+    event_id: str,
+    *,
+    provider: ProviderName | None = None,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> dict[str, Any]:
+    local_event_query = db.query(AssistantCalendarEvent).filter(AssistantCalendarEvent.id == event_id)
+    if team_id is not None:
+        local_event_query = local_event_query.filter(AssistantCalendarEvent.team_id == team_id)
+    if user_id is not None:
+        local_event_query = local_event_query.filter(AssistantCalendarEvent.user_id == user_id)
+
+    local_event = local_event_query.first()
+    if local_event is not None:
+        active_provider = local_event.source if local_event.source in MAIL_PROVIDER_CONFIG else provider
+        if active_provider and local_event.external_event_id:
+            connection = get_active_connection(db, active_provider, user_id=user_id)
+            if not connection:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Reconnect {active_provider.title()} to delete that calendar event.",
+                )
+            _delete_provider_calendar_event(db, connection, local_event.external_event_id)
+
+        db.delete(local_event)
+        db.commit()
+        return {"id": event_id, "deleted": True, "provider": active_provider or "assistant-local"}
+
+    connection = get_active_connection(db, provider, user_id=user_id)
+    if not connection:
+        raise HTTPException(status_code=404, detail="Calendar event not found")
+
+    _delete_provider_calendar_event(db, connection, event_id)
+    return {"id": event_id, "deleted": True, "provider": connection.provider}
 
 
 def fetch_messages(

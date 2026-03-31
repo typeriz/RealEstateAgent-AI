@@ -23,6 +23,7 @@ class AssistantCalendarEvent(Base):
     appointment_type = Column(String(64), nullable=True)  # showing, consultation, call, etc.
     proposal_metadata = Column(JSON, nullable=True)  # { "slots": [{"start": ISO, "end": ISO}], "original_query": str }
     source = Column(String(64), nullable=False, default="assistant-local")
+    external_event_id = Column(String(255), nullable=True)
     route = Column(String(255), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

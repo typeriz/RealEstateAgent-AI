@@ -65,6 +65,7 @@ def ensure_sqlite_legacy_columns(engine) -> None:
             "team_id": "ALTER TABLE assistant_calendar_events ADD COLUMN team_id INTEGER",
             "related_entity_type": "ALTER TABLE assistant_calendar_events ADD COLUMN related_entity_type VARCHAR(64)",
             "related_entity_id": "ALTER TABLE assistant_calendar_events ADD COLUMN related_entity_id INTEGER",
+            "external_event_id": "ALTER TABLE assistant_calendar_events ADD COLUMN external_event_id VARCHAR(255)",
         },
         "integration_connections": {
             "provider_account_id": "ALTER TABLE integration_connections ADD COLUMN provider_account_id VARCHAR(255)",

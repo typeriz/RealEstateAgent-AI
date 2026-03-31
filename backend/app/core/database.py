@@ -42,9 +42,23 @@ def ensure_postgres_extensions() -> None:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
 
 
+def ensure_postgres_runtime_columns() -> None:
+    if engine.dialect.name != "postgresql":
+        return
+
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "ALTER TABLE assistant_calendar_events "
+                "ADD COLUMN IF NOT EXISTS external_event_id VARCHAR(255)"
+            )
+        )
+
+
 def initialize_database() -> None:
     ensure_postgres_extensions()
     Base.metadata.create_all(bind=engine)
+    ensure_postgres_runtime_columns()
 
 
 def get_db():

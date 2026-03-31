@@ -18,6 +18,7 @@ describe('CalendarPage', () => {
     sendJson.mockReset();
     window.sessionStorage.clear();
     window.history.replaceState({}, '', '/calendar');
+    window.confirm = jest.fn(() => true);
 
     fetchJson.mockImplementation((path: string) => {
       if (path === '/tasks') {
@@ -54,5 +55,49 @@ describe('CalendarPage', () => {
     await user.click(screen.getByRole('button', { name: 'Create Event' }));
 
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/integrations/calendar/events', expect.objectContaining({ title: 'Showing Appointment' })));
+  });
+
+  it('deletes a scheduled calendar event from the agenda', async () => {
+    let events = [
+      {
+        id: 'evt-1',
+        title: 'Meeting with Rzwan Aziz',
+        starts_at: new Date().toISOString(),
+        ends_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+        location: 'Conference Room',
+        web_link: 'https://calendar.google.com/event?eid=evt-1',
+      },
+    ];
+
+    fetchJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/tasks') {
+        return Promise.resolve([]);
+      }
+      if (path === '/leads') {
+        return Promise.resolve([]);
+      }
+      if (path === '/integrations/calendar/events' && init?.method === 'DELETE') {
+        events = [];
+        return Promise.resolve({ id: 'evt-1', deleted: true, provider: 'gmail' });
+      }
+      if (path === '/integrations/calendar/events/evt-1?provider=gmail' && init?.method === 'DELETE') {
+        events = [];
+        return Promise.resolve({ id: 'evt-1', deleted: true, provider: 'gmail' });
+      }
+      if (path === '/integrations/calendar/events') {
+        return Promise.resolve({ provider: 'gmail', account_email: 'ziza.mailer@gmail.com', events });
+      }
+      return Promise.reject(new Error(`unexpected fetch ${path}`));
+    });
+
+    const user = userEvent.setup();
+    render(<CalendarPage />);
+
+    expect(await screen.findByRole('button', { name: 'Delete Meeting with Rzwan Aziz' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete Meeting with Rzwan Aziz' }));
+
+    await waitFor(() =>
+      expect(fetchJson).toHaveBeenCalledWith('/integrations/calendar/events/evt-1?provider=gmail', { method: 'DELETE' }),
+    );
   });
 });

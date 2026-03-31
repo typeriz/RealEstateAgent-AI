@@ -19,6 +19,7 @@ type CalendarEvent = {
   description: string;
   date: Date;
   webLink?: string | null;
+  deletable: boolean;
 };
 
 type ExternalCalendarEvent = {
@@ -40,6 +41,12 @@ type CalendarCreateResponse = {
   provider: string;
   account_email?: string | null;
   event: ExternalCalendarEvent;
+};
+
+type CalendarDeleteResponse = {
+  id: string;
+  deleted: boolean;
+  provider?: string | null;
 };
 
 function startOfMonth(value: Date) {
@@ -72,7 +79,8 @@ export default function CalendarPage() {
   const [externalCalendar, setExternalCalendar] = useState<ExternalCalendarPayload | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<'create' | null>(null);
+  const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
   const [form, setForm] = useState({
     title: '',
     starts_at: toLocalInputValue(new Date()),
@@ -139,6 +147,7 @@ export default function CalendarPage() {
               description: item.location || externalCalendar.account_email || 'Connected calendar event',
               date,
               webLink: item.web_link,
+              deletable: true,
             });
           }
           return collection;
@@ -158,6 +167,7 @@ export default function CalendarPage() {
           description: task.notes || `${task.priority} priority ${task.related_entity_type} task`,
           date,
           webLink: null,
+          deletable: false,
         });
       }
       return collection;
@@ -175,6 +185,7 @@ export default function CalendarPage() {
           description: lead.next_best_action || lead.property_address || 'Lead follow-up',
           date,
           webLink: null,
+          deletable: false,
         });
       }
       return collection;
@@ -201,7 +212,7 @@ export default function CalendarPage() {
   const connectedProvider = externalCalendar?.provider || null;
 
   async function createEvent() {
-    setBusy(true);
+    setBusy('create');
     try {
       const created = await sendJson<CalendarCreateResponse>('/integrations/calendar/events', form);
       await loadCalendarData();
@@ -211,7 +222,27 @@ export default function CalendarPage() {
     } catch (createError) {
       notifyError(createError instanceof Error ? createError.message : 'Unable to create event.');
     } finally {
-      setBusy(false);
+      setBusy(null);
+    }
+  }
+
+  async function deleteEvent(eventId: string, title: string) {
+    const confirmed = typeof window === 'undefined' ? true : window.confirm(`Delete "${title}" from the calendar?`);
+    if (!confirmed) return;
+
+    setDeletingEventId(eventId);
+    try {
+      const query = connectedProvider ? `?provider=${encodeURIComponent(connectedProvider)}` : '';
+      await fetchJson<CalendarDeleteResponse>(`/integrations/calendar/events/${eventId}${query}`, { method: 'DELETE' });
+      if (selectedEventId === eventId) {
+        setSelectedEventId(null);
+      }
+      await loadCalendarData();
+      notifySuccess('Calendar event deleted.');
+    } catch (deleteError) {
+      notifyError(deleteError instanceof Error ? deleteError.message : 'Unable to delete the calendar event.');
+    } finally {
+      setDeletingEventId(null);
     }
   }
 
@@ -314,7 +345,20 @@ export default function CalendarPage() {
                   <div className={styles.agendaBody}>
                     <div className={styles.agendaTitle}>{item.title}</div>
                     <div className={styles.agendaMeta}>{item.description}</div>
-                    {item.webLink ? <a href={item.webLink} target="_blank" rel="noreferrer" className={styles.agendaLink}>Open event</a> : null}
+                    <div className={styles.agendaActions}>
+                      {item.webLink ? <a href={item.webLink} target="_blank" rel="noreferrer" className={styles.agendaLink}>Open event</a> : null}
+                      {item.deletable ? (
+                        <button
+                          type="button"
+                          className={styles.deleteButton}
+                          onClick={() => deleteEvent(item.id, item.title)}
+                          disabled={deletingEventId === item.id}
+                          aria-label={`Delete ${item.title}`}
+                        >
+                          {deletingEventId === item.id ? 'Deleting...' : 'Delete'}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 </article>
               )) : <div className={styles.empty}>No scheduled work found yet.</div>}
@@ -336,8 +380,8 @@ export default function CalendarPage() {
                 <input className={styles.input} value={form.location} onChange={(event) => setForm((current) => ({ ...current, location: event.target.value }))} placeholder="Location" />
                 <textarea className={styles.input} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} placeholder="Description" />
                 <div className={styles.navRow}>
-                  <button type="button" className={styles.primaryButton} onClick={createEvent} disabled={busy || !form.title.trim()}>
-                    {busy ? 'Creating...' : 'Create Event'}
+                  <button type="button" className={styles.primaryButton} onClick={createEvent} disabled={busy === 'create' || !form.title.trim()}>
+                    {busy === 'create' ? 'Creating...' : 'Create Event'}
                   </button>
                   <button type="button" className={styles.ghostButton} onClick={() => setComposerOpen(false)}>Close</button>
                 </div>
@@ -373,6 +417,16 @@ export default function CalendarPage() {
                   >
                     Create Prep Task
                   </button>
+                  {selectedEvent.deletable ? (
+                    <button
+                      type="button"
+                      className={styles.deleteButton}
+                      onClick={() => deleteEvent(selectedEvent.id, selectedEvent.title)}
+                      disabled={deletingEventId === selectedEvent.id}
+                    >
+                      {deletingEventId === selectedEvent.id ? 'Deleting...' : 'Delete Event'}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ) : (

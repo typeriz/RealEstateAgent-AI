@@ -12,8 +12,10 @@ from app.core.database import get_db
 from app.schemas.integrations import (
     CalendarEventCreateRequest,
     CalendarEventCreateResponse,
+    CalendarEventDeleteResponse,
     CalendarEventsResponse,
     MailAuthorizeResponse,
+    MailDraftDeleteResponse,
     MailDraftListResponse,
     MailDraftRequest,
     MailDraftResponse,
@@ -35,6 +37,8 @@ from app.services.downloads import create_managed_download
 from app.services.mail_integrations import (
     build_authorize_url,
     create_calendar_event,
+    delete_calendar_event,
+    delete_email_draft,
     exchange_code_for_token,
     fetch_calendar_events,
     fetch_messages,
@@ -148,6 +152,7 @@ def upsert_mail_draft(request: MailDraftRequest, db: Session = Depends(get_db), 
         db,
         draft_id=request.draft_id,
         user_id=current_user.id,
+        team_id=current_user.team_id,
         to_email=request.to_email,
         subject=request.subject,
         body=request.body,
@@ -156,6 +161,12 @@ def upsert_mail_draft(request: MailDraftRequest, db: Session = Depends(get_db), 
         related_entity_id=request.related_entity_id,
     )
     return MailDraftResponse(**payload)
+
+
+@router.delete("/mail/drafts/{draft_id}", response_model=MailDraftDeleteResponse)
+def remove_mail_draft(draft_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    payload = delete_email_draft(db, draft_id, user_id=current_user.id)
+    return MailDraftDeleteResponse(**payload)
 
 
 @router.post("/mail/drafts/{draft_id}/attachments", response_model=MailDraftResponse)
@@ -321,6 +332,23 @@ def create_integration_calendar_event(request: CalendarEventCreateRequest, provi
         team_id=current_user.team_id,
     )
     return CalendarEventCreateResponse(provider=payload["provider"], account_email=payload.get("account_email"), event=payload["event"])
+
+
+@router.delete("/calendar/events/{event_id}", response_model=CalendarEventDeleteResponse)
+def remove_calendar_event(
+    event_id: str,
+    provider: ProviderName | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    payload = delete_calendar_event(
+        db,
+        event_id,
+        provider=provider,
+        user_id=current_user.id,
+        team_id=current_user.team_id,
+    )
+    return CalendarEventDeleteResponse(**payload)
 
 
 @router.get("/sms", response_model=SmsIntegrationSummaryResponse)

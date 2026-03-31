@@ -21,6 +21,7 @@ describe('MailPage', () => {
     sendFormData.mockReset();
     window.sessionStorage.clear();
     window.history.replaceState({}, '', '/mail');
+    window.confirm = jest.fn(() => true);
 
     fetchJson.mockImplementation((path: string) => {
       if (path === '/integrations/mail') {
@@ -65,6 +66,101 @@ describe('MailPage', () => {
     await user.click(screen.getByRole('button', { name: 'Send Email' }));
 
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/integrations/mail/drafts/draft-1/send', {}));
+  });
+
+  it('shows a delete draft pill in compose and removes the draft', async () => {
+    fetchJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/integrations/mail') {
+        return Promise.resolve({ providers: [], callback_ready: false, message: '' });
+      }
+      if (path === '/dashboard/stats') {
+        return Promise.resolve({ recommendations: [], hot_leads: [], at_risk_deals: [] });
+      }
+      if (path === '/integrations/mail/messages') {
+        return Promise.resolve({ messages: [] });
+      }
+      if (path === '/integrations/mail/drafts') {
+        return Promise.resolve({ drafts: [] });
+      }
+      if (path === '/integrations/mail/drafts/draft-1' && init?.method === 'DELETE') {
+        return Promise.resolve({ id: 'draft-1', deleted: true });
+      }
+      if (path === '/integrations/mail/drafts/draft-1') {
+        return Promise.resolve({
+          id: 'draft-1',
+          to_email: 'client@example.com',
+          subject: 'Follow-up',
+          body: 'Checking in.',
+          status: 'draft',
+        });
+      }
+      return Promise.reject(new Error(`unexpected fetch ${path}`));
+    });
+
+    window.sessionStorage.setItem('assistant-workflow', JSON.stringify({ type: 'mail.draft', draft_id: 'draft-1' }));
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    expect(await screen.findByDisplayValue('client@example.com')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete Draft' }));
+
+    await waitFor(() => expect(fetchJson).toHaveBeenCalledWith('/integrations/mail/drafts/draft-1', { method: 'DELETE' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete Draft' })).not.toBeInTheDocument());
+  });
+
+  it('shows delete draft for unsaved compose content and discards locally', async () => {
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Compose' }));
+
+    const subjectInput = screen.getByPlaceholderText('Subject');
+    await user.type(subjectInput, 'Test subject');
+
+    expect(screen.getByRole('button', { name: 'Delete Draft' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete Draft' }));
+
+    await waitFor(() => expect(screen.queryByPlaceholderText('Subject')).not.toBeInTheDocument());
+  });
+
+  it('lets draft queue entries be deleted directly', async () => {
+    fetchJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/integrations/mail') {
+        return Promise.resolve({ providers: [], callback_ready: false, message: '' });
+      }
+      if (path === '/dashboard/stats') {
+        return Promise.resolve({ recommendations: [], hot_leads: [], at_risk_deals: [] });
+      }
+      if (path === '/integrations/mail/messages') {
+        return Promise.resolve({ messages: [] });
+      }
+      if (path === '/integrations/mail/drafts/draft-1' && init?.method === 'DELETE') {
+        return Promise.resolve({ id: 'draft-1', deleted: true });
+      }
+      if (path === '/integrations/mail/drafts') {
+        return Promise.resolve({
+          drafts: [
+            {
+              id: 'draft-1',
+              to_email: 'client@example.com',
+              subject: 'Follow-up',
+              body: 'Checking in.',
+              status: 'draft',
+            },
+          ],
+        });
+      }
+      return Promise.reject(new Error(`unexpected fetch ${path}`));
+    });
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    expect(await screen.findByText('Follow-up')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(fetchJson).toHaveBeenCalledWith('/integrations/mail/drafts/draft-1', { method: 'DELETE' }));
   });
 
   it('decodes provider text and strips quoted reply noise in inbox rendering', async () => {

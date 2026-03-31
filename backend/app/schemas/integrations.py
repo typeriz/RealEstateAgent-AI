@@ -70,6 +70,11 @@ class MailDraftListResponse(BaseModel):
     drafts: list[MailDraftResponse]
 
 
+class MailDraftDeleteResponse(BaseModel):
+    id: str
+    deleted: bool
+
+
 class MailSendResponse(BaseModel):
     draft: MailDraftResponse
     provider: str
@@ -138,6 +143,12 @@ class CalendarEventCreateResponse(BaseModel):
     provider: str
     account_email: str | None = None
     event: CalendarEventResponse
+
+
+class CalendarEventDeleteResponse(BaseModel):
+    id: str
+    deleted: bool
+    provider: str | None = None
 
 
 class SmsProviderResponse(BaseModel):

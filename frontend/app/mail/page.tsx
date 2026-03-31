@@ -194,7 +194,7 @@ export default function MailPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [composer, setComposer] = useState(EMPTY_COMPOSER);
   const [composerOpen, setComposerOpen] = useState(false);
-  const [busy, setBusy] = useState<'save' | 'send' | 'attach' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'send' | 'attach' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
@@ -324,6 +324,7 @@ export default function MailPage() {
   const selected = messages.find((item) => item.id === selectedId) || null;
   const activeDraft = drafts.find((draft) => draft.id === composer.draft_id) || null;
   const connectedProvider = integrations?.providers.find((provider) => provider.connected) || null;
+  const composerHasContent = Boolean(composer.to_email.trim() || composer.subject.trim() || composer.body.trim());
 
   async function openDraft(draftId: string) {
     try {
@@ -416,6 +417,37 @@ export default function MailPage() {
       notifySuccess(`Email sent via ${sent.provider}.`);
     } catch (sendError) {
       notifyError(sendError instanceof Error ? sendError.message : 'Unable to send email.');
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function deleteDraft() {
+    const confirmed = typeof window === 'undefined' ? true : window.confirm('Delete this draft?');
+    if (!confirmed) return;
+
+    if (!composer.draft_id) {
+      setComposer(EMPTY_COMPOSER);
+      setComposerOpen(false);
+      notifySuccess('Draft discarded.');
+      return;
+    }
+
+    await deleteSavedDraft(composer.draft_id, { closeComposer: true });
+  }
+
+  async function deleteSavedDraft(draftId: string, options?: { closeComposer?: boolean }) {
+    setBusy('delete');
+    try {
+      await fetchJson<{ id: string; deleted: boolean }>(`/integrations/mail/drafts/${draftId}`, { method: 'DELETE' });
+      if (options?.closeComposer || composer.draft_id === draftId) {
+        setComposer(EMPTY_COMPOSER);
+        setComposerOpen(false);
+      }
+      await loadMailData();
+      notifySuccess('Draft deleted.');
+    } catch (deleteError) {
+      notifyError(deleteError instanceof Error ? deleteError.message : 'Unable to delete draft.');
     } finally {
       setBusy(null);
     }
@@ -552,16 +584,26 @@ export default function MailPage() {
             </div>
             <div className={styles.messages}>
               {drafts.length ? drafts.map((draft) => (
-                <button key={draft.id} type="button" className={styles.messageRow} onClick={() => openDraft(draft.id)}>
-                  <div className={styles.messageHeader}>
-                    <strong>{draft.to_email || 'Draft recipient'}</strong>
-                    <span>{draft.status}</span>
-                  </div>
-                  <div className={styles.messageSubject}>{draft.subject}</div>
-                  <div className={styles.messagePreview}>{draft.body.slice(0, 120)}</div>
-                  {draft.proposal_sheets?.length ? <div className={styles.attachmentMeta}>{draft.proposal_sheets.length} proposal sheet attached</div> : null}
-                  {draft.download_attachments?.length ? <div className={styles.attachmentMeta}>{draft.download_attachments.length} managed file attached</div> : null}
-                </button>
+                <div key={draft.id} className={styles.draftQueueCard}>
+                  <button type="button" className={styles.messageRow} onClick={() => openDraft(draft.id)}>
+                    <div className={styles.messageHeader}>
+                      <strong>{draft.to_email || 'Draft recipient'}</strong>
+                      <span>{draft.status}</span>
+                    </div>
+                    <div className={styles.messageSubject}>{draft.subject}</div>
+                    <div className={styles.messagePreview}>{draft.body.slice(0, 120)}</div>
+                    {draft.proposal_sheets?.length ? <div className={styles.attachmentMeta}>{draft.proposal_sheets.length} proposal sheet attached</div> : null}
+                    {draft.download_attachments?.length ? <div className={styles.attachmentMeta}>{draft.download_attachments.length} managed file attached</div> : null}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.draftDeleteButton}
+                    onClick={() => deleteSavedDraft(draft.id, { closeComposer: composer.draft_id === draft.id })}
+                    disabled={busy === 'delete'}
+                  >
+                    {busy === 'delete' && composer.draft_id === draft.id ? 'Deleting...' : 'Delete'}
+                  </button>
+                </div>
               )) : <div className={styles.empty}>No drafts saved yet.</div>}
             </div>
           </div>
@@ -685,6 +727,11 @@ export default function MailPage() {
                   <button type="button" className={styles.secondaryButton} onClick={saveDraft} disabled={busy !== null || !composer.subject.trim() || !composer.body.trim()}>
                     {busy === 'save' ? 'Saving...' : 'Save Draft'}
                   </button>
+                  {composer.draft_id || composerHasContent ? (
+                    <button type="button" className={styles.deleteButton} onClick={deleteDraft} disabled={busy !== null}>
+                      {busy === 'delete' ? 'Deleting...' : 'Delete Draft'}
+                    </button>
+                  ) : null}
                 </div>
               </div>
             </div>

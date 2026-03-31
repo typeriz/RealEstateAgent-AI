@@ -176,6 +176,11 @@
   min-width: 0;
 }
 
+.draftQueueCard {
+  display: grid;
+  gap: 8px;
+}
+
 .folderCard,
 .providerStatusCard,
 .messageRow,
@@ -269,6 +274,18 @@
   text-align: left;
   cursor: pointer;
   width: 100%;
+}
+
+.draftDeleteButton {
+  justify-self: end;
+  min-height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #ff6b57 44%, var(--border-1));
+  background: color-mix(in srgb, #ff6b57 10%, var(--surface-2));
+  color: color-mix(in srgb, #ff8d7d 72%, var(--text-1));
+  font-size: 0.76rem;
+  font-weight: 700;
 }
 
 .messageRowActive {
@@ -471,7 +488,8 @@
 }
 
 .primaryButton,
-.secondaryButton {
+.secondaryButton,
+.deleteButton {
   min-height: 38px;
   padding: 0 12px;
   border-radius: 12px;
@@ -489,6 +507,12 @@
   border: 1px solid var(--border-1);
   background: var(--surface-2);
   color: var(--text-1);
+}
+
+.deleteButton {
+  border: 1px solid color-mix(in srgb, #ff6b57 44%, var(--border-1));
+  background: color-mix(in srgb, #ff6b57 10%, var(--surface-2));
+  color: color-mix(in srgb, #ff8d7d 72%, var(--text-1));
 }
 
 @media (max-width: 1220px) {
