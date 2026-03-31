@@ -2824,8 +2824,8 @@ def prepare_action_from_priority_service(
     # 2. Create Assistant Message
     # Provide a nice conversational intro
     intro = (
-        f"I staged a draft for \"{priority.title}\" in chat. "
-        "Nothing has been updated or sent yet. Review the draft card below and confirm only if it looks right."
+        f"I added a review card for \"{priority.title}\" to chat. "
+        "Nothing has been updated or sent yet. Review the card below and confirm only if it looks right."
     )
     
     assistant_message = _create_message(

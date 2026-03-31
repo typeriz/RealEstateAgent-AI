@@ -2394,3 +2394,537 @@
   50% { transform: scale(1.15); opacity: 0.7; }
   100% { transform: scale(1); opacity: 1; }
 }
+
+.header.commandHeader {
+  position: sticky;
+  top: 12px;
+  z-index: 20;
+  padding: 16px 18px;
+  align-items: center;
+}
+
+.commandHeaderMain {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.commandHeaderEyebrow {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.72rem;
+}
+
+.commandHeaderTitle {
+  min-width: 0;
+  font-size: clamp(1.2rem, 2vw, 1.7rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.commandHeaderMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.commandHeaderMetaPill {
+  min-height: 30px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  color: var(--text-2);
+  font-size: 0.76rem;
+}
+
+.commandHeaderActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.shell {
+  display: grid;
+  grid-template-columns: minmax(280px, 320px) minmax(0, 1fr) minmax(320px, 380px);
+  gap: 16px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+.sidebar,
+.chatPanel,
+.contextRail {
+  min-height: calc(100vh - 132px);
+  height: calc(100vh - 132px);
+}
+
+.sidebar,
+.contextRail {
+  overflow: hidden;
+}
+
+.sidebar {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 16px;
+  padding: 18px;
+}
+
+.threadHeaderMeta,
+.contextRailMeta {
+  color: var(--text-3);
+  font-size: 0.8rem;
+}
+
+.threadHeaderActions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.threadSearchWrap {
+  display: grid;
+  gap: 10px;
+}
+
+.threadFolderRow {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.threadFolderChip {
+  min-height: 38px;
+  justify-content: space-between;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
+  color: var(--text-2);
+  text-transform: none;
+  font-size: 0.82rem;
+}
+
+.threadFolderChipActive {
+  border-color: color-mix(in srgb, var(--accent-solid) 24%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-1));
+  color: var(--text-1);
+}
+
+.threadFolderCount {
+  min-width: 24px;
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--border-1) 85%, transparent);
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  font-size: 0.72rem;
+  color: var(--text-3);
+}
+
+.bulkBar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 84%, transparent);
+}
+
+.threadList {
+  display: grid;
+  gap: 14px;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+  padding-top: 2px;
+  padding-bottom: 6px;
+}
+
+.threadButton {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  padding: 14px 12px;
+  border-radius: 18px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-1);
+  cursor: default;
+  transition: border-color 180ms ease, background 180ms ease, transform 180ms ease;
+  overflow: visible;
+}
+
+.threadButton:hover {
+  background: color-mix(in srgb, var(--surface-2) 84%, transparent);
+  border-color: color-mix(in srgb, var(--border-1) 85%, transparent);
+}
+
+.threadButtonActive {
+  background: color-mix(in srgb, var(--accent-solid) 6%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--accent-solid) 24%, var(--border-1));
+}
+
+.threadTopRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.threadRowOpen {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  min-height: 30px;
+  border: none;
+  background: transparent;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+
+.threadTitle {
+  display: block;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.threadMeta {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3);
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.threadSummary {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--text-2);
+  line-height: 1.35;
+  font-size: 0.79rem;
+  padding-right: 4px;
+}
+
+.threadBadgeRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.threadPinnedBadge,
+.threadLabelBadge {
+  min-height: 22px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-1) 86%, transparent);
+  color: var(--text-2);
+  font-size: 0.68rem;
+}
+
+.threadPinnedBadge {
+  color: var(--accent-solid);
+}
+
+.threadSelectionRow {
+  display: none;
+}
+
+.threadCheckbox {
+  margin-top: 2px;
+}
+
+.threadUtilityButton {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-3);
+  font-size: 0.9rem;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  margin-left: auto;
+  opacity: 0;
+  transition: opacity 160ms ease, background 160ms ease, border-color 160ms ease, color 160ms ease;
+}
+
+.threadButton:hover .threadUtilityButton,
+.threadButton:focus-within .threadUtilityButton,
+.threadButtonActive .threadUtilityButton {
+  opacity: 1;
+}
+
+.threadUtilityButton:hover,
+.threadUtilityButton:focus-visible {
+  background: color-mix(in srgb, var(--surface-1) 86%, transparent);
+  border-color: var(--border-1);
+  color: var(--text-1);
+  outline: none;
+}
+
+.threadMenuBubble {
+  position: absolute;
+  top: calc(100% - 2px);
+  right: 10px;
+  z-index: 6;
+  width: min(248px, calc(100vw - 64px));
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 16%, var(--border-1));
+  background: color-mix(in srgb, var(--surface-1) 94%, transparent);
+  box-shadow: var(--shadow-panel);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  display: grid;
+  gap: 10px;
+}
+
+.threadMenuLabelRow {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.threadMenuLabelButton {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.74rem;
+}
+
+.threadMenuLabelButtonActive {
+  color: var(--text-1);
+  border-color: color-mix(in srgb, var(--accent-solid) 22%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-2));
+}
+
+.threadEmptyState {
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 84%, transparent);
+  color: var(--text-2);
+}
+
+.chatContainer {
+  min-width: 0;
+  min-height: 0;
+}
+
+.chatPanel {
+  display: grid;
+  grid-template-rows: auto auto auto minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.transcriptPanel {
+  min-height: 0;
+  display: grid;
+  overflow: hidden;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.messageScroller {
+  min-height: 0;
+  overflow: auto;
+  padding: 18px;
+  display: grid;
+  gap: 14px;
+}
+
+.promptShelf {
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px 0;
+}
+
+.promptShelfLabel {
+  color: var(--text-3);
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.composerDock {
+  padding: 12px 16px 16px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.composerShell {
+  gap: 0;
+}
+
+.compactComposer {
+  border-radius: 24px;
+}
+
+.compactInputShell {
+  border-radius: 22px;
+}
+
+.contextRail {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 14px;
+  padding: 18px;
+}
+
+.contextRailHeader {
+  display: grid;
+  gap: 6px;
+}
+
+.contextTabRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.contextTab {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 78%, transparent);
+  color: var(--text-2);
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.contextTabActive {
+  color: var(--text-1);
+  border-color: color-mix(in srgb, var(--accent-solid) 22%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-1));
+}
+
+.contextRailBody {
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.contextStack {
+  display: grid;
+  gap: 12px;
+}
+
+.contextEmptyState {
+  padding: 16px;
+  border-radius: 18px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 84%, transparent);
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.statusBadge {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 0.76rem;
+}
+
+@media (max-width: 1320px) {
+  .shell {
+    grid-template-columns: minmax(260px, 300px) minmax(0, 1fr);
+  }
+
+  .contextRail {
+    grid-column: 1 / -1;
+    height: auto;
+    min-height: 0;
+  }
+}
+
+@media (max-width: 900px) {
+  .header.commandHeader,
+  .commandHeaderActions {
+    align-items: stretch;
+  }
+
+  .shell {
+    grid-template-columns: 1fr;
+  }
+
+  .chatPanel,
+  .contextRail {
+    min-height: 0;
+    height: auto;
+  }
+}
+
+@media (max-width: 760px) {
+  .sidebar {
+    display: none;
+  }
+
+  .sidebarOpen {
+    display: grid;
+    position: fixed;
+    inset: 88px 12px 12px 12px;
+    z-index: 40;
+    overflow: auto;
+    height: auto;
+    min-height: 0;
+  }
+
+  .commandHeaderActions,
+  .threadHeader,
+  .threadHeaderActions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .threadFolderRow {
+    grid-template-columns: 1fr;
+  }
+
+  .threadTopRow {
+    display: flex;
+  }
+
+  .threadMeta {
+    display: none;
+  }
+
+  .mobileOnlyButton {
+    display: inline-flex;
+  }
+}

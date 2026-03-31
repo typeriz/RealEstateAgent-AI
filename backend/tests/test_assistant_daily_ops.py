@@ -230,9 +230,31 @@ def test_prepare_priority_action_returns_explicit_review_preview(monkeypatch):
         )
         assert response.status_code == 200
         payload = response.json()
+        assert "added a review card" in payload["content"].lower()
         assert "Nothing has been updated or sent yet" in payload["content"]
         action = payload["actions"][0]
         assert action["status"] == "pending_confirmation"
         assert action["result_payload"]["preview"]["due_date"] == "2026-03-30T10:00:00Z"
         assert action["result_payload"]["execution"]["risk"] == "medium"
         assert action["result_payload"]["execution"]["auto_executed"] is False
+
+
+def test_delete_assistant_session_removes_it_from_session_list():
+    with TestClient(app) as client:
+        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        session_id = _create_session(client, token)
+
+        delete_response = client.delete(
+            f"/api/assistant/sessions/{session_id}",
+            headers=_auth_headers(token),
+        )
+        assert delete_response.status_code == 200
+        assert delete_response.json() == {"ok": True}
+
+        sessions_response = client.get(
+            "/api/assistant/sessions",
+            headers=_auth_headers(token),
+        )
+        assert sessions_response.status_code == 200
+        assert all(item["id"] != session_id for item in sessions_response.json())

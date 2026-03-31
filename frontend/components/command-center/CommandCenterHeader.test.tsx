@@ -3,35 +3,18 @@ import { fireEvent, render, screen } from '@testing-library/react';
 
 import CommandCenterHeader from './CommandCenterHeader';
 
-jest.mock('./AssistantStatusBadge', () => () => <div>Status</div>);
-jest.mock('../ThemeToggle', () => () => <div>Theme</div>);
+jest.mock('./AssistantStatusBadge', () => () => <div>Status badge</div>);
 
 describe('CommandCenterHeader', () => {
-  it('shows and saves assistant auto mode preferences', async () => {
-    const onSavePreferences = jest.fn().mockResolvedValue(undefined);
+  it('renders the active thread title and exposes compact workspace actions', () => {
+    const onOpenThreads = jest.fn();
+    const onTogglePinCurrent = jest.fn();
+    const onOpenSession = jest.fn();
+    const onNewChat = jest.fn();
 
     render(
       <CommandCenterHeader
-        status={{
-          selected_provider: 'ollama',
-          selected_model: 'qwen3.5:9b',
-          fallback_provider: 'ollama',
-          providers: [
-            {
-              id: 'ollama',
-              label: 'Ollama',
-              configured: true,
-              healthy: true,
-              selected: true,
-              model: 'qwen3.5:9b',
-              capabilities: {
-                supports_streaming: true,
-                supports_json_mode: true,
-                supports_native_tool_calling: false,
-              },
-            },
-          ],
-        }}
+        status={null}
         preferences={{
           preferred_provider: 'ollama',
           preferred_model: 'qwen3.5:9b',
@@ -40,24 +23,40 @@ describe('CommandCenterHeader', () => {
           confirm_high_risk_actions: true,
           assistant_auto_mode: 'assist',
         }}
-        session={null}
-        onNewChat={jest.fn()}
-        onSavePreferences={onSavePreferences}
-        onOpenThreads={jest.fn()}
-        threadCount={3}
+        session={{
+          id: 'session-1',
+          title: 'Client follow-up draft',
+          route: '/command-center',
+          entity_context: {},
+          summary: null,
+          created_at: '2026-03-31T09:00:00.000Z',
+          updated_at: '2026-03-31T10:00:00.000Z',
+          attachments: [],
+          messages: [],
+        }}
+        onNewChat={onNewChat}
+        onOpenThreads={onOpenThreads}
+        onOpenSession={onOpenSession}
+        threadCount={4}
         activePinned={false}
-        onTogglePinCurrent={jest.fn()}
+        onTogglePinCurrent={onTogglePinCurrent}
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Assist Mode' })).toBeInTheDocument();
+    expect(screen.getByText('Client follow-up draft')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Threads (4)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pin Thread' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Session' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New Chat' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Provider' }));
-    fireEvent.change(screen.getByDisplayValue('Assist Mode'), { target: { value: 'auto' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Threads (4)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pin Thread' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New Chat' }));
 
-    expect(onSavePreferences).toHaveBeenCalledWith(expect.objectContaining({
-      assistant_auto_mode: 'auto',
-    }));
+    expect(onOpenThreads).toHaveBeenCalled();
+    expect(onTogglePinCurrent).toHaveBeenCalled();
+    expect(onOpenSession).toHaveBeenCalled();
+    expect(onNewChat).toHaveBeenCalled();
   });
 });

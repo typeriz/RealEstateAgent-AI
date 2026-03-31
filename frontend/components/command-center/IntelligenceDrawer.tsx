@@ -55,10 +55,10 @@ function MetricTile({ label, value, icon, accent }: { label: string; value: numb
 function previewActionLabel(item: IntelligenceItem) {
   switch (item.tool_name) {
     case 'sendLeadMessage':
-      return 'Stage message draft';
+      return 'Review message draft';
     case 'createTask':
     case 'createReminder':
-      return 'Stage task draft';
+      return 'Review task draft';
     case 'updateTask':
       return 'Review task update';
     case 'proposeAppointmentSlots':
@@ -66,7 +66,7 @@ function previewActionLabel(item: IntelligenceItem) {
     case 'navigateToRoute':
       return 'Review navigation';
     default:
-      return 'Stage for review';
+      return 'Review action';
   }
 }
 
@@ -74,18 +74,18 @@ function previewActionSummary(item: IntelligenceItem) {
   const args = item.tool_arguments || {};
   switch (item.tool_name) {
     case 'sendLeadMessage':
-      return `Next click stages a ${String(args.channel || 'message').toUpperCase()} draft in chat for your review. Nothing sends until you confirm.`;
+      return `Next click adds a ${String(args.channel || 'message').toUpperCase()} draft to chat for review. Nothing sends until you confirm.`;
     case 'createTask':
     case 'createReminder':
-      return `Next click stages a task draft${args.title ? `: ${String(args.title)}` : ''}. Nothing is added until you confirm.`;
+      return `Next click adds a task draft${args.title ? `: ${String(args.title)}` : ''} to chat for review. Nothing is added until you confirm.`;
     case 'updateTask':
-      return `Next click stages a task update${args.due_date ? ` to ${String(args.due_date)}` : ''}. Nothing changes until you confirm.`;
+      return `Next click adds a task update${args.due_date ? ` to ${String(args.due_date)}` : ''} to chat for review. Nothing changes until you confirm.`;
     case 'proposeAppointmentSlots':
-      return 'Next click stages appointment options in chat for review before anything is sent.';
+      return 'Next click adds appointment options to chat for review before anything is sent.';
     case 'navigateToRoute':
-      return `Next click stages a navigation card${args.route ? ` for ${String(args.route)}` : ''}.`;
+      return `Next click adds a navigation card${args.route ? ` for ${String(args.route)}` : ''} to chat for review.`;
     default:
-      return 'Next click stages a review card in chat. Nothing updates until you confirm.';
+      return 'Next click adds a review card to chat. Nothing updates until you confirm.';
   }
 }
 
@@ -100,35 +100,43 @@ export default function IntelligenceDrawer({
 }: Props) {
   const { brief, loading, error, refresh, preparePriorityAction, prepareBulkActions } = useDailyBrief(sessionId);
   const [processing, setProcessing] = useState(false);
+  const [processingPriorityId, setProcessingPriorityId] = useState<string | null>(null);
+  const [priorityError, setPriorityError] = useState<string | null>(null);
+  const [showBulkPreview, setShowBulkPreview] = useState(false);
   const visiblePriorityItems = brief?.priority_items.slice(0, 5) ?? [];
   const visibleUrgentItems = visiblePriorityItems.filter((item) => item.urgency === 'critical' || item.urgency === 'high');
 
   const handlePriority = async (id: string) => {
+    setPriorityError(null);
+    setProcessingPriorityId(id);
     try {
       const message = await preparePriorityAction(id);
       if (message && onActionPrepared) {
         onActionPrepared(message);
+      } else {
+        setPriorityError('Unable to add the review card to chat.');
       }
     } catch (err) {
+      setPriorityError(err instanceof Error ? err.message : 'Unable to prepare this review action.');
       console.error('Failed to prepare priority:', err);
+    } finally {
+      setProcessingPriorityId(null);
     }
   };
 
   const handleBulk = async () => {
     if (!brief || processing) return;
-    console.log('[Autopilot] Starting bulk preparation for IDs:', visibleUrgentItems.map(i => i.id));
-    console.log('[Autopilot] Current sessionId:', sessionId);
     setProcessing(true);
     try {
       const ids = visibleUrgentItems.map(i => i.id);
       if (!ids.length) return;
       const messages = await prepareBulkActions(ids);
-      console.log('[Autopilot] Bulk preparation response:', messages);
       if (messages && messages.length > 0 && onBulkActionsPrepared) {
         onBulkActionsPrepared(messages);
       }
+      setShowBulkPreview(false);
     } catch (err) {
-      console.error('[Autopilot] Failed to prepare bulk actions:', err);
+      console.error('Failed to prepare bulk actions:', err);
     } finally {
       setProcessing(false);
     }
@@ -142,23 +150,75 @@ export default function IntelligenceDrawer({
           <span className={styles.sectionTitle}>System Brief</span>
           <div className={styles.headerActions}>
             {visibleUrgentItems.length > 0 && (
-              <button 
-                className={styles.bulkActionBtn} 
-                onClick={handleBulk} 
-                title={`Stage ${visibleUrgentItems.length} visible urgent item${visibleUrgentItems.length === 1 ? '' : 's'} for review`}
+              <button
+                className={styles.bulkActionBtn}
+                onClick={() => setShowBulkPreview(true)}
+                title={`Review ${visibleUrgentItems.length} visible urgent item${visibleUrgentItems.length === 1 ? '' : 's'}`}
                 disabled={processing}
               >
-                {processing ? 'Preparing...' : `Stage ${visibleUrgentItems.length} for review`}
+                {processing ? 'Preparing...' : `Review ${visibleUrgentItems.length} item${visibleUrgentItems.length === 1 ? '' : 's'}`}
               </button>
             )}
             <button className={styles.refreshBtn} onClick={refresh} title="Refresh brief" aria-label="Refresh daily brief">
-              ↻
+              R
             </button>
           </div>
         </div>
         <p className={styles.headerNote}>
-          These actions stage review cards in chat. Nothing is updated or sent until you confirm it there.
+          These actions add review cards to chat. Nothing is updated or sent until you confirm it there.
         </p>
+
+        {priorityError ? (
+          <div className={styles.inlineNotice} role="status">
+            {priorityError}
+          </div>
+        ) : null}
+
+        {showBulkPreview && visibleUrgentItems.length > 0 && (
+          <div className={styles.bulkPreviewCard}>
+            <div className={styles.bulkPreviewHeader}>
+              <div>
+                <div className={styles.bulkPreviewTitle}>Review queued actions</div>
+                <p className={styles.bulkPreviewNote}>
+                  Add these items to chat to review them before anything is sent or updated.
+                </p>
+              </div>
+            </div>
+            <div className={styles.bulkPreviewList}>
+              {visibleUrgentItems.map((item) => (
+                <div key={item.id} className={styles.bulkPreviewItem}>
+                  <div className={styles.bulkPreviewItemTop}>
+                    <span className={styles.bulkPreviewType}>
+                      <TypeIcon type={item.type} />
+                      <span>{item.type}</span>
+                    </span>
+                    <UrgencyBadge urgency={item.urgency} />
+                  </div>
+                  <div className={styles.bulkPreviewItemTitle}>{item.title}</div>
+                  <div className={styles.bulkPreviewItemReason}>{item.description}</div>
+                </div>
+              ))}
+            </div>
+            <div className={styles.bulkPreviewActions}>
+              <button
+                className={styles.bulkPreviewCancel}
+                type="button"
+                onClick={() => setShowBulkPreview(false)}
+                disabled={processing}
+              >
+                Cancel
+              </button>
+              <button
+                className={styles.bulkPreviewConfirm}
+                type="button"
+                onClick={handleBulk}
+                disabled={processing}
+              >
+                {processing ? 'Preparing...' : 'Add to Chat'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {loading && !brief && (
           <div className={styles.loadingState}>
@@ -204,9 +264,10 @@ export default function IntelligenceDrawer({
                       {item.tool_name && (
                         <button
                           className={`${styles.priorityActionBtn} ${styles.actionHandle}`}
+                          disabled={processingPriorityId === item.id}
                           onClick={() => handlePriority(item.id)}
                         >
-                          {previewActionLabel(item)}
+                          {processingPriorityId === item.id ? 'Adding to chat...' : previewActionLabel(item)}
                         </button>
                       )}
                       {item.action_prompt && (

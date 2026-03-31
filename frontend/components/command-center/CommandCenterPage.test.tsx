@@ -1,0 +1,177 @@
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen } from '@testing-library/react';
+
+import CommandCenterPage from './CommandCenterPage';
+import { useCommandCenter } from '@/hooks/useCommandCenter';
+
+jest.mock('@/hooks/useCommandCenter', () => ({
+  useCommandCenter: jest.fn(),
+}));
+
+jest.mock('@/lib/commandCenterThreads', () => ({
+  loadPinnedThreads: jest.fn(() => []),
+  loadThreadLabels: jest.fn(() => ({})),
+  togglePinnedThread: jest.fn(() => []),
+}));
+
+jest.mock('./ThreadList', () => () => <div data-testid="thread-list">threads</div>);
+jest.mock('./ChatMessageList', () => ({ messages }: { messages: unknown[] }) => <div data-testid="message-list">{messages.length}</div>);
+jest.mock('./ChatComposer', () => () => <div data-testid="composer">composer</div>);
+jest.mock('./ContextBar', () => ({ pills }: { pills: unknown[] }) => <div data-testid="context-bar">{pills.length}</div>);
+jest.mock('./IntelligenceDrawer', () => () => <div data-testid="brief-panel">brief</div>);
+jest.mock('./CommandCenterHeader', () => ({ onOpenSession }: { onOpenSession: () => void }) => (
+  <div data-testid="command-header">
+    <button type="button" onClick={onOpenSession}>Open Session</button>
+  </div>
+));
+
+const mockedUseCommandCenter = useCommandCenter as jest.MockedFunction<typeof useCommandCenter>;
+const savePreferences = jest.fn().mockResolvedValue(undefined);
+
+describe('CommandCenterPage', () => {
+  beforeEach(() => {
+    savePreferences.mockClear();
+    mockedUseCommandCenter.mockReturnValue({
+      session: {
+        id: 'session-1',
+        title: 'Client thread',
+        route: '/command-center',
+        entity_context: {},
+        summary: null,
+        created_at: '2026-03-31T09:00:00.000Z',
+        updated_at: '2026-03-31T10:00:00.000Z',
+        attachments: [],
+        messages: [],
+      },
+      sessions: [
+        {
+          id: 'session-1',
+          title: 'Client thread',
+          route: '/command-center',
+          summary: 'Summary',
+          created_at: '2026-03-31T09:00:00.000Z',
+          updated_at: '2026-03-31T10:00:00.000Z',
+        },
+      ],
+      messages: [{ id: 'assistant-1' } as any],
+      providerStatus: {
+        selected_provider: 'ollama',
+        selected_model: 'qwen3.5:9b',
+        fallback_provider: 'ollama',
+        providers: [
+          {
+            id: 'ollama',
+            label: 'Ollama',
+            configured: true,
+            healthy: true,
+            selected: true,
+            model: 'qwen3.5:9b',
+            capabilities: {
+              supports_streaming: true,
+              supports_json_mode: true,
+              supports_native_tool_calling: false,
+            },
+          },
+        ],
+      },
+      preferences: {
+        preferred_provider: 'ollama',
+        preferred_model: 'qwen3.5:9b',
+        assistant_name: 'Ziza',
+        tone_style: 'warm',
+        confirm_high_risk_actions: true,
+        assistant_auto_mode: 'assist',
+      },
+      composerValue: '',
+      setComposerValue: jest.fn(),
+      attachments: [],
+      addDraftAttachments: jest.fn(),
+      removeDraftAttachment: jest.fn(),
+      loading: false,
+      uploading: false,
+      streamingMessageId: null,
+      error: null,
+      messagesRef: { current: null },
+      suggestedPrompts: [],
+      startNewChat: jest.fn(),
+      openSession: jest.fn(),
+      renameSession: jest.fn(),
+      removeSession: jest.fn(),
+      savePreferences,
+      confirmAction: jest.fn(),
+      sendMessage: jest.fn(),
+      runAttachmentAction: jest.fn(),
+      promptTemplates: [{ id: 't1', label: 'Buyer Follow-Up', prompt: 'Draft a buyer follow-up' }],
+      leadMemory: {
+        id: 7,
+        name: 'Amber Farooqui',
+        source: 'Website',
+        stage: 'active_search',
+        heat_score: 84,
+        created_at: '2026-03-28T08:00:00.000Z',
+        unread_count: 0,
+        preferences: ['yard'],
+        tags: [],
+        score_details: { category: 'hot', value: 84, reason: 'Responsive' },
+        qualification_summary: {
+          budget: 1700000,
+          timeline: '30 days',
+          motivation: 'Move-up',
+          financing_status: 'Pre-approved',
+          location_preference: ['Fremont'],
+          property_type_interest: 'Single family',
+          readiness: 'High',
+        },
+        next_best_action: 'Send pricing recap',
+        ai_summary: 'Lead is ready for a targeted follow-up.',
+        next_best_actions: [],
+        follow_up_sequence: {
+          template: 'Default',
+          status: 'active',
+          current_step: 'Reply',
+          current_step_index: 0,
+        } as any,
+        appointment_intent: { status: 'open' } as any,
+        conversation_messages: [],
+        interactions: [],
+        crm_notes: [],
+        recommendations: [],
+        followup_drafts: [],
+      } as any,
+      proactiveRecommendations: [],
+      refreshProactiveRecommendations: jest.fn().mockResolvedValue(undefined),
+      pushMessage: jest.fn(),
+      pushMessages: jest.fn(),
+    });
+  });
+
+  it('defaults to Brief and renders the conversation flow with composer before transcript', () => {
+    render(<CommandCenterPage />);
+
+    expect(screen.getByRole('button', { name: 'Brief' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('brief-panel')).toBeInTheDocument();
+
+    const contextBar = screen.getByTestId('context-bar');
+    const messageList = screen.getByTestId('message-list');
+    const composer = screen.getByTestId('composer');
+
+    expect(contextBar.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(composer.compareDocumentPosition(messageList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('switches to Lead and Session tabs and saves session preferences from the right rail', () => {
+    render(<CommandCenterPage />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lead' }));
+    expect(screen.getByText('Amber Farooqui')).toBeInTheDocument();
+    expect(screen.getByText('Send pricing recap')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Session' }));
+    fireEvent.change(screen.getByDisplayValue('Ziza'), { target: { value: 'Intero Agent' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(savePreferences).toHaveBeenCalledWith(
+      expect.objectContaining({ assistant_name: 'Intero Agent' }),
+    );
+  });
+});

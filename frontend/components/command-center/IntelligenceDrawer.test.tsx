@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import IntelligenceDrawer from './IntelligenceDrawer';
 
@@ -73,9 +73,34 @@ describe('IntelligenceDrawer', () => {
     );
 
     expect(screen.getByText(/nothing is updated or sent until you confirm it there/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Stage 2 for review' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review 2 items' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Review task update' })).toBeInTheDocument();
-    expect(screen.getByText(/next click stages a task update to 2026-03-30t10:00:00z/i)).toBeInTheDocument();
+    expect(screen.getByText(/next click adds a task update to 2026-03-30t10:00:00z to chat for review/i)).toBeInTheDocument();
+  });
+
+  it('opens a preview panel before preparing bulk review cards', async () => {
+    const onBulkActionsPrepared = jest.fn();
+    prepareBulkActions.mockResolvedValue([{ id: 'bulk-1' }]);
+
+    render(
+      <IntelligenceDrawer
+        sessionId="session-1"
+        recommendations={[]}
+        onApplyPrompt={jest.fn()}
+        onUpdateRecommendation={jest.fn()}
+        onActionPrepared={jest.fn()}
+        onBulkActionsPrepared={onBulkActionsPrepared}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review 2 items' }));
+
+    expect(screen.getByText('Review queued actions')).toBeInTheDocument();
+    expect(prepareBulkActions).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add to Chat' }));
+
+    expect(prepareBulkActions).toHaveBeenCalledWith(['priority-1', 'priority-2']);
   });
 
   it('prepares a single priority through the review flow', async () => {
@@ -95,6 +120,28 @@ describe('IntelligenceDrawer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Review task update' }));
 
-    expect(preparePriorityAction).toHaveBeenCalledWith('priority-1');
+    await waitFor(() => {
+      expect(preparePriorityAction).toHaveBeenCalledWith('priority-1');
+      expect(onActionPrepared).toHaveBeenCalledWith({ id: 'message-1' });
+    });
+  });
+
+  it('shows a visible inline error when a single review action fails', async () => {
+    preparePriorityAction.mockRejectedValue(new Error('Prepare failed'));
+
+    render(
+      <IntelligenceDrawer
+        sessionId="session-1"
+        recommendations={[]}
+        onApplyPrompt={jest.fn()}
+        onUpdateRecommendation={jest.fn()}
+        onActionPrepared={jest.fn()}
+        onBulkActionsPrepared={jest.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Review task update' }));
+
+    expect(await screen.findByText('Prepare failed')).toBeInTheDocument();
   });
 });

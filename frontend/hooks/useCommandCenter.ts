@@ -35,6 +35,11 @@ export function useCommandCenter() {
   const [leadMemory, setLeadMemory] = useState<LeadDetail | null>(null);
   const [proactiveRecommendations, setProactiveRecommendations] = useState<Recommendation[]>([]);
   const messagesRef = useRef<HTMLDivElement | null>(null);
+  function scrollTranscriptToLatest() {
+    if (messagesRef.current) {
+      messagesRef.current.scrollTop = 0;
+    }
+  }
   const promptTemplates = useMemo(() => [
     {
       id: 'transaction-review',
@@ -124,9 +129,7 @@ export function useCommandCenter() {
   }, []);
 
   useEffect(() => {
-    if (messagesRef.current) {
-      messagesRef.current.scrollTop = 0;
-    }
+    scrollTranscriptToLatest();
   }, [messages]);
 
   useEffect(() => {
@@ -222,6 +225,7 @@ export function useCommandCenter() {
   }
 
   async function removeSession(sessionId: string) {
+    setSessions((current) => current.filter((item) => item.id !== sessionId));
     await fetchJson<{ ok: boolean }>(`/assistant/sessions/${sessionId}`, { method: 'DELETE' });
     if (session?.id === sessionId) {
       if (typeof window !== 'undefined') {
@@ -432,10 +436,12 @@ export function useCommandCenter() {
 
   function pushMessage(message: AssistantTranscriptMessage) {
     setMessages((prev) => [...prev, message]);
+    requestAnimationFrame(() => scrollTranscriptToLatest());
   }
 
   function pushMessages(newMessages: AssistantTranscriptMessage[]) {
     setMessages((prev) => [...prev, ...newMessages]);
+    requestAnimationFrame(() => scrollTranscriptToLatest());
   }
 
   return {
