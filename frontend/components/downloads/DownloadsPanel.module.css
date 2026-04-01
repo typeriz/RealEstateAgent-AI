@@ -216,6 +216,135 @@
   gap: 6px;
 }
 
+.previewCard {
+  margin-bottom: 16px;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  display: grid;
+  gap: 12px;
+}
+
+.previewHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.previewHeader strong,
+.tableWrap th,
+.tableWrap td {
+  color: var(--text-1);
+}
+
+.previewMeta {
+  color: var(--text-3);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.previewEmpty,
+.previewLoading,
+.previewError {
+  min-height: 220px;
+  border-radius: 16px;
+  border: 1px dashed var(--border-1);
+  padding: 16px;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  color: var(--text-2);
+  background: color-mix(in srgb, var(--accent-solid) 5%, var(--surface-1));
+}
+
+.previewError {
+  border-color: color-mix(in srgb, var(--accent-danger) 35%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-danger) 8%, var(--surface-1));
+}
+
+.previewFrame {
+  width: 100%;
+  min-height: 520px;
+  border: 1px solid var(--border-1);
+  border-radius: 16px;
+  background: #fff;
+}
+
+.imagePreviewViewport {
+  min-height: 360px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background:
+    radial-gradient(circle at top, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 52%),
+    color-mix(in srgb, var(--surface-1) 76%, #000 24%);
+  display: grid;
+  place-items: center;
+  padding: 18px;
+}
+
+.imagePreview {
+  max-width: 100%;
+  max-height: 520px;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22);
+}
+
+.textPreview {
+  margin: 0;
+  min-height: 320px;
+  max-height: 520px;
+  overflow: auto;
+  padding: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, #000 34%, var(--surface-1));
+  color: #eef2f7;
+  font-size: 0.92rem;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.tableWrap {
+  overflow: auto;
+  border: 1px solid var(--border-1);
+  border-radius: 16px;
+}
+
+.previewTable {
+  width: 100%;
+  border-collapse: collapse;
+  background: var(--surface-1);
+}
+
+.previewTable th,
+.previewTable td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-1);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+
+.previewTable th {
+  position: sticky;
+  top: 0;
+  background: color-mix(in srgb, var(--accent-solid) 12%, var(--surface-1));
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.previewTable td {
+  color: var(--text-2);
+  white-space: normal;
+}
+
 .helperCard strong {
   color: var(--text-1);
 }
@@ -229,5 +358,9 @@
 @media (max-width: 640px) {
   .detailGrid {
     grid-template-columns: 1fr;
+  }
+
+  .previewFrame {
+    min-height: 360px;
   }
 }

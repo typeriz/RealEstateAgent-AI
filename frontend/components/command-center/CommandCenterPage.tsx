@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 
 import { updateJson } from '@/lib/api';
 import { loadPinnedThreads, loadThreadLabels, togglePinnedThread } from '@/lib/commandCenterThreads';
+import { formatDateValue } from '@/lib/dates';
 import type { AssistantPreferencePayload, Recommendation } from '@/types/dashboard';
 import { useCommandCenter } from '@/hooks/useCommandCenter';
 
@@ -28,7 +29,7 @@ function formatModeLabel(mode?: string | null) {
 
 function formatSessionTimestamp(value?: string | null) {
   if (!value) return 'No activity yet';
-  return new Date(value).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return formatDateValue(value, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) || 'No activity yet';
 }
 
 function formatBudget(value?: number | null) {
@@ -63,6 +64,7 @@ export default function CommandCenterPage() {
     removeSession,
     savePreferences,
     confirmAction,
+    decideAgentRun,
     sendMessage,
     runAttachmentAction,
     promptTemplates,
@@ -189,6 +191,7 @@ export default function CommandCenterPage() {
                 messagesRef={messagesRef}
                 onPromptSelect={setComposerValue}
                 onConfirmAction={confirmAction}
+                onRunDecision={decideAgentRun}
                 onAttachmentPrompt={runAttachmentAction}
               />
             </div>

@@ -12,6 +12,8 @@ from .assistant_session import AssistantSession
 from .assistant_message import AssistantMessage
 from .assistant_attachment import AssistantAttachment
 from .assistant_action import AssistantAction
+from .agent_run import AgentRun
+from .agent_run_step import AgentRunStep
 from .assistant_preference import AssistantPreference
 from .assistant_calendar_event import AssistantCalendarEvent
 from .assistant_email_draft import AssistantEmailDraft
@@ -45,6 +47,8 @@ __all__ = [
     "AssistantMessage",
     "AssistantAttachment",
     "AssistantAction",
+    "AgentRun",
+    "AgentRunStep",
     "AssistantPreference",
     "AssistantCalendarEvent",
     "AssistantEmailDraft",

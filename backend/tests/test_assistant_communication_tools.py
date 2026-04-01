@@ -8,12 +8,20 @@ Delete all *.db files in the backend directory to reset.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.database import SessionLocal
+from app.db import create_lead
+from app.db.models import User
 from app.main import app
+from app.models.assistant_session import AssistantSession
+from app.schemas.assistant import AssistantContext, AssistantMessageCreateRequest
+from app.services import assistant as assistant_service
+from app.services.assistant_tools import execute_tool
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -42,6 +50,25 @@ def _get_first_lead_id(tc: TestClient, token: str) -> int:
     leads = response.json()
     assert len(leads) > 0, "Seed data must include at least one lead"
     return leads[0]["id"]
+
+
+def _create_lead(tc: TestClient, token: str, name: str, *, email: str | None = None, phone: str | None = None) -> dict:
+    response = tc.post(
+        "/api/leads",
+        headers=_auth_headers(token),
+        json={
+            "name": name,
+            "lead_message": "Assistant communication test lead",
+            "property_address": "",
+            "agent_name": "Riz Broker",
+            "email": email,
+            "phone": phone,
+            "stage": "new",
+            "source": "website",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
 
 
 # ---------------------------------------------------------------------------
@@ -102,6 +129,163 @@ def test_deterministic_plan_routes_email_to_sendLeadMessage():
         action = payload["actions"][0]
         assert action["tool_name"] == "sendLeadMessage"
         assert action["result_payload"]["preview"]["channel"] == "email"
+
+
+def test_command_center_parses_named_email_subject_and_body():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_name = f"Parser Lead {uuid4().hex[:6]}"
+        _create_lead(tc, token, lead_name, email=f"{uuid4().hex[:8]}@example.com")
+        session_id = _create_auth_session(tc, token, route="/command-center")
+
+        response = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": f"send a email to {lead_name} subject whats up body - yoooo this works good huh !!",
+                "context": {"route": "/command-center"},
+            },
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["actions"], "Expected at least one action"
+        action = payload["actions"][0]
+        assert action["tool_name"] == "sendLeadMessage"
+        assert action["status"] == "pending_confirmation"
+        preview = action["result_payload"]["preview"]
+        assert preview["lead_reference"] == lead_name
+        assert str(preview["subject"]).lower() == "whats up"
+        assert preview["body"] == "yoooo this works good huh !!"
+
+
+def test_command_center_parses_send_name_a_email_pattern():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_name = f"Alt Parser {uuid4().hex[:6]}"
+        _create_lead(tc, token, lead_name, email=f"{uuid4().hex[:8]}@example.com")
+        session_id = _create_auth_session(tc, token, route="/command-center")
+
+        response = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": f"send {lead_name} a email saying a greeting",
+                "context": {"route": "/command-center"},
+            },
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["actions"], "Expected at least one action"
+        action = payload["actions"][0]
+        assert action["tool_name"] == "sendLeadMessage"
+        assert action["status"] == "pending_confirmation"
+        preview = action["result_payload"]["preview"]
+        assert preview["lead_reference"] == lead_name
+        assert preview["body"] == "a greeting"
+
+
+def test_command_center_keeps_resolved_lead_context_for_follow_up_email(monkeypatch):
+    class _FakeResponse:
+        def json(self):
+            return {"id": "email-ctx-123"}
+
+    monkeypatch.setattr(
+        "app.services.mail_integrations.get_active_connection",
+        lambda db, provider=None, user_id=None: SimpleNamespace(
+            provider="gmail",
+            account_email="agent@example.com",
+            access_token="token",
+        ),
+    )
+    monkeypatch.setattr(
+        "app.services.mail_integrations._provider_request",
+        lambda *args, **kwargs: _FakeResponse(),
+    )
+
+    with TestClient(app) as tc:
+        _login(tc, "riz@northstarrealty.ai", "Password123!")
+        with SessionLocal() as db:
+            user = db.query(User).filter(User.email == "riz@northstarrealty.ai").first()
+            assert user is not None
+            name = f"Pronoun Lead {uuid4().hex[:6]}"
+            lead = create_lead(
+                db,
+                {
+                    "lead_name": name,
+                    "lead_message": "Assistant communication test lead",
+                    "property_address": "",
+                    "agent_name": "Riz Broker",
+                    "email": f"{uuid4().hex[:8]}@example.com",
+                    "status": "new",
+                    "source": "website",
+                    "team_id": user.team_id,
+                },
+            )
+            session = AssistantSession(
+                id=uuid4().hex,
+                user_id=user.id,
+                team_id=user.team_id,
+                title="Communication context",
+                route="/command-center",
+                entity_context={},
+            )
+            db.add(session)
+            db.commit()
+            db.refresh(session)
+
+            context_payload = {"route": "/command-center", "entity_type": None, "entity_id": None}
+            assistant_service._promote_context_from_tool_result(
+                context_payload,
+                SimpleNamespace(
+                    tool_name="searchCRMIntelligence",
+                    status="completed",
+                    entity_type=None,
+                    entity_id=None,
+                    route=None,
+                    result_payload={
+                        "items": [
+                            {
+                                "id": lead.id,
+                                "name": lead.lead_name,
+                                "route": f"/leads/{lead.id}",
+                            }
+                        ]
+                    },
+                ),
+            )
+            session.entity_context = context_payload
+            db.commit()
+            db.refresh(session)
+            assert session.entity_context["entity_type"] == "lead"
+            assert session.entity_context["entity_id"] == lead.id
+
+            follow_up_request = AssistantMessageCreateRequest(
+                content="can you send him a hello email",
+                context=AssistantContext(route="/command-center"),
+            )
+            _, _, follow_up_context, _ = assistant_service._prepare_message_context(
+                db,
+                session=session,
+                request=follow_up_request,
+            )
+            follow_up_plan = assistant_service._deterministic_plan(db, follow_up_request.content, follow_up_context)
+            assert follow_up_plan["actions"]
+            action = follow_up_plan["actions"][0]
+            assert action["tool_name"] == "sendLeadMessage"
+            assert action["arguments"]["lead_reference"] == "__context__"
+
+            result = execute_tool(
+                db,
+                action["tool_name"],
+                action["arguments"],
+                follow_up_context,
+                confirmed=True,
+            )
+            assert result.status == "completed"
+            assert result.entity_type == "lead"
+            assert result.entity_id == str(lead.id)
 
 
 # ---------------------------------------------------------------------------

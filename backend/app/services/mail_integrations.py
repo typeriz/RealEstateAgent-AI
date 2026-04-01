@@ -26,6 +26,7 @@ from app.services.downloads import attach_download_to_draft, build_email_attachm
 from app.services.lead_conversion import build_conversion_snapshot, persist_conversion_snapshot
 
 ProviderName = Literal["gmail", "outlook"]
+MailFolderName = Literal["inbox", "sent"]
 
 MAIL_PROVIDER_CONFIG: dict[ProviderName, dict[str, object]] = {
     "gmail": {
@@ -756,16 +757,19 @@ def fetch_messages(
     limit: int = 12,
     *,
     user_id: int | None = None,
+    folder: MailFolderName = "inbox",
     search_query: str | None = None,
 ) -> dict[str, Any]:
     connection = get_active_connection(db, provider, user_id=user_id)
     if not connection:
-        return {"provider": provider, "messages": [], "warning": "Connect Gmail or Outlook to load a live inbox."}
+        mailbox_label = "sent mail" if folder == "sent" else "live inbox"
+        return {"provider": provider, "messages": [], "warning": f"Connect Gmail or Outlook to load {mailbox_label}."}
 
     normalized_query = (search_query or "").strip()
 
     if connection.provider == "gmail":
-        params: dict[str, Any] = {"maxResults": limit, "labelIds": "INBOX"}
+        is_sent_folder = folder == "sent"
+        params: dict[str, Any] = {"maxResults": limit, "labelIds": "SENT" if is_sent_folder else "INBOX"}
         if normalized_query:
             params["q"] = normalized_query
         list_response = _provider_request(
@@ -773,7 +777,7 @@ def fetch_messages(
             connection,
             method="GET",
             url="https://gmail.googleapis.com/gmail/v1/users/me/messages",
-            action="load inbox",
+            action="load sent mail" if is_sent_folder else "load inbox",
             params=params,
         )
         items: list[dict[str, Any]] = []
@@ -783,22 +787,23 @@ def fetch_messages(
                 connection,
                 method="GET",
                 url=f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message['id']}",
-                action="load inbox message",
-                params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]},
+                action="load sent message" if is_sent_folder else "load inbox message",
+                params={"format": "metadata", "metadataHeaders": ["To", "Subject", "Date"] if is_sent_folder else ["From", "Subject", "Date"]},
                 retry_on_refresh=False,
             )
             payload = detail.json()
             headers = {entry.get("name", "").lower(): entry.get("value", "") for entry in payload.get("payload", {}).get("headers", [])}
             snippet = payload.get("snippet", "")
+            party_label = headers.get("to" if is_sent_folder else "from", "Unknown recipient" if is_sent_folder else "Unknown sender")
             items.append(
                 {
                     "id": payload.get("id"),
                     "thread_id": payload.get("threadId"),
-                    "from": headers.get("from", "Unknown sender"),
+                    "from": party_label,
                     "subject": headers.get("subject", "No subject"),
                     "preview": snippet,
                     "received_at": headers.get("date"),
-                    "web_link": f"https://mail.google.com/mail/u/0/#inbox/{payload.get('id')}",
+                    "web_link": f"https://mail.google.com/mail/u/0/#{'sent' if is_sent_folder else 'inbox'}/{payload.get('id')}",
                 }
             )
         return {
@@ -808,10 +813,11 @@ def fetch_messages(
             "search_query": normalized_query or None,
         }
 
+    is_sent_folder = folder == "sent"
     params: dict[str, Any] = {
         "$top": limit,
-        "$orderby": "receivedDateTime DESC",
-        "$select": "id,subject,receivedDateTime,bodyPreview,webLink,from",
+        "$orderby": "sentDateTime DESC" if is_sent_folder else "receivedDateTime DESC",
+        "$select": "id,subject,sentDateTime,bodyPreview,webLink,toRecipients" if is_sent_folder else "id,subject,receivedDateTime,bodyPreview,webLink,from",
     }
     headers: dict[str, str] | None = None
     if normalized_query:
@@ -822,8 +828,8 @@ def fetch_messages(
         db,
         connection,
         method="GET",
-        url="https://graph.microsoft.com/v1.0/me/messages",
-        action="load inbox",
+        url="https://graph.microsoft.com/v1.0/me/mailFolders/SentItems/messages" if is_sent_folder else "https://graph.microsoft.com/v1.0/me/messages",
+        action="load sent mail" if is_sent_folder else "load inbox",
         params=params,
         headers=headers,
     )
@@ -831,10 +837,20 @@ def fetch_messages(
         {
             "id": message.get("id"),
             "thread_id": None,
-            "from": ((message.get("from") or {}).get("emailAddress") or {}).get("address", "Unknown sender"),
+            "from": (
+                (
+                    lambda email_address: (
+                        f"{email_address.get('name')} <{email_address.get('address')}>"
+                        if email_address.get("name") and email_address.get("address") and email_address.get("name") != email_address.get("address")
+                        else email_address.get("address") or email_address.get("name") or "Unknown recipient"
+                    )
+                )(((message.get("toRecipients") or [{}])[0].get("emailAddress") or {}))
+                if is_sent_folder
+                else ((message.get("from") or {}).get("emailAddress") or {}).get("address", "Unknown sender")
+            ),
             "subject": message.get("subject") or "No subject",
             "preview": message.get("bodyPreview") or "",
-            "received_at": message.get("receivedDateTime"),
+            "received_at": message.get("sentDateTime") if is_sent_folder else message.get("receivedDateTime"),
             "web_link": message.get("webLink"),
         }
         for message in response.json().get("value", [])

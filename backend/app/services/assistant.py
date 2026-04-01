@@ -21,6 +21,8 @@ from app.models.assistant_email_draft import AssistantEmailDraft
 from app.models.assistant_message import AssistantMessage
 from app.models.assistant_preference import AssistantPreference
 from app.models.assistant_session import AssistantSession
+from app.models.agent_run import AgentRun
+from app.models.agent_run_step import AgentRunStep
 from app.models.lead import Lead
 from app.models.listing import Listing
 from app.models.task import Task
@@ -56,13 +58,21 @@ from app.services.assistant_attachments import (
     link_attachments_to_message,
 )
 from app.services.assistant_crm_updates import build_crm_update_plan, is_crm_update_request
-from app.services.assistant_daily_ops import build_daily_ops_plan, is_daily_ops_request
+from app.services.assistant_daily_ops import build_daily_ops_plan, build_lead_message_action_arguments, is_daily_ops_request
+from app.services.assistant_download_review import infer_download_category_hint, infer_review_mode
 from app.services.assistant_lead_creation import build_lead_creation_plan, is_lead_creation_request
 from app.services.assistant_auto_mode import execution_label, get_action_policy, normalize_auto_mode
 from app.services.assistant_tools import execute_tool, tool_manifest
 from app.services.billing import METRIC_AI_MESSAGES, require_billing_feature_for_team, track_usage_and_enforce_limit
 from app.services.intelligence_service import sync_lead_intelligence, sync_document_intelligence
 from app.services.assistant_context import get_global_assistant_context
+from app.services.assistant_agent_runtime import (
+    attach_run_to_message,
+    build_active_run_fields,
+    execute_agent_runtime_turn,
+    serialize_agent_run,
+    should_use_agent_runtime,
+)
 from app.services.assistant_orchestrator import (
     OrchestrationTrace,
     OrchestrationStep,
@@ -234,6 +244,17 @@ def _serialize_message(db: Session, message: AssistantMessage) -> AssistantMessa
         .all()
     )
     attachments = list_message_attachments(db, message.id)
+    metadata = dict(message.message_metadata or {})
+    agent_run = None
+    if metadata.get("agent_run_id"):
+        try:
+            run_id = str(metadata["agent_run_id"])
+            from app.services.assistant_agent_runtime import get_run
+            run = get_run(db, message.session_id, run_id)
+            if run is not None:
+                agent_run = serialize_agent_run(db, run)
+        except Exception:
+            logger.exception("Failed to serialize agent run for message %s", message.id)
     return AssistantMessageResponse(
         id=message.id,
         session_id=message.session_id,
@@ -244,6 +265,7 @@ def _serialize_message(db: Session, message: AssistantMessage) -> AssistantMessa
         suggested_prompts=list(message.suggested_prompts or []),
         actions=[_serialize_action(item) for item in actions],
         attachments=[_serialize_attachment(item) for item in attachments],
+        agent_run=agent_run,
         created_at=_iso(message.created_at),
     )
 
@@ -259,12 +281,15 @@ def _serialize_session(db: Session, session: AssistantSession, include_messages:
         )
         messages = [_serialize_message(db, item) for item in db_messages]
     attachments = list_session_attachments(db, session.id)
+    active_run_id, active_run_status = build_active_run_fields(db, session)
     return AssistantSessionResponse(
         id=session.id,
         title=session.title,
         route=session.route,
         entity_context=session.entity_context or {},
         summary=session.summary,
+        active_run_id=active_run_id,
+        active_run_status=active_run_status,  # type: ignore[arg-type]
         created_at=_iso(session.created_at),
         updated_at=_iso(session.updated_at),
         attachments=[_serialize_attachment(item) for item in attachments],
@@ -319,6 +344,10 @@ def delete_session(db: Session, session_id: str, *, user_id: int | None = None, 
     session = get_session(db, session_id, user_id=user_id, team_id=team_id)
     if session is None:
         return False
+    run_ids = [row.id for row in db.query(AgentRun).filter(AgentRun.session_id == session_id).all()]
+    if run_ids:
+        db.query(AgentRunStep).filter(AgentRunStep.run_id.in_(run_ids)).delete(synchronize_session=False)
+    db.query(AgentRun).filter(AgentRun.session_id == session_id).delete()
     db.query(AssistantAction).filter(AssistantAction.session_id == session_id).delete()
     db.query(AssistantAttachment).filter(AssistantAttachment.session_id == session_id).delete()
     db.query(AssistantMessage).filter(AssistantMessage.session_id == session_id).delete()
@@ -334,17 +363,22 @@ def list_sessions(db: Session, *, user_id: int | None = None, team_id: int | Non
     if user_id is not None:
         query = query.filter(AssistantSession.user_id == user_id)
     rows = query.order_by(AssistantSession.updated_at.desc(), AssistantSession.created_at.desc()).limit(12).all()
-    return [
-        AssistantSessionSummaryResponse(
-            id=row.id,
-            title=row.title,
-            route=row.route,
-            summary=row.summary,
-            created_at=_iso(row.created_at),
-            updated_at=_iso(row.updated_at),
+    summaries: list[AssistantSessionSummaryResponse] = []
+    for row in rows:
+        active_run_id, active_run_status = build_active_run_fields(db, row)
+        summaries.append(
+            AssistantSessionSummaryResponse(
+                id=row.id,
+                title=row.title,
+                route=row.route,
+                summary=row.summary,
+                active_run_id=active_run_id,
+                active_run_status=active_run_status,  # type: ignore[arg-type]
+                created_at=_iso(row.created_at),
+                updated_at=_iso(row.updated_at),
+            )
         )
-        for row in rows
-    ]
+    return summaries
 
 
 def list_session_messages(db: Session, session_id: str, *, user_id: int | None = None, team_id: int | None = None) -> list[AssistantMessageResponse]:
@@ -516,6 +550,116 @@ def _build_context_summary(db: Session, context: AssistantContext | None) -> tup
     return ("\n".join(summary_parts) if summary_parts else None), entity_context
 
 
+def _context_field_was_set(context: AssistantContext | None, field_name: str) -> bool:
+    if context is None:
+        return False
+    field_set = getattr(context, "model_fields_set", None)
+    if field_set is None:
+        field_set = getattr(context, "__fields_set__", set())
+    return field_name in field_set
+
+
+def _coerce_context_entity_id(value: Any) -> int | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, int):
+        return value
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _effective_request_context(session: AssistantSession, request_context: AssistantContext | None) -> AssistantContext:
+    existing_context = dict(session.entity_context or {})
+    existing_entity_type = existing_context.get("entity_type")
+    existing_entity_id = _coerce_context_entity_id(existing_context.get("entity_id"))
+
+    route = (
+        request_context.route
+        if _context_field_was_set(request_context, "route")
+        else existing_context.get("route") or session.route
+    )
+    entity_type = (
+        request_context.entity_type
+        if _context_field_was_set(request_context, "entity_type")
+        else existing_entity_type
+    )
+    if _context_field_was_set(request_context, "entity_id"):
+        entity_id = request_context.entity_id
+    elif _context_field_was_set(request_context, "entity_type") and request_context and request_context.entity_type != existing_entity_type:
+        entity_id = None
+    else:
+        entity_id = existing_entity_id
+
+    if entity_type is None:
+        entity_id = None
+
+    return AssistantContext(route=route, entity_type=entity_type, entity_id=entity_id)
+
+
+def _merge_session_context(
+    session: AssistantSession,
+    request_context: AssistantContext | None,
+    context_payload: dict[str, Any],
+) -> dict[str, Any]:
+    existing_context = dict(session.entity_context or {})
+    merged_context = {**existing_context, **context_payload}
+    if request_context is not None:
+        if _context_field_was_set(request_context, "route"):
+            merged_context["route"] = request_context.route
+        if _context_field_was_set(request_context, "entity_type"):
+            merged_context["entity_type"] = request_context.entity_type
+        if _context_field_was_set(request_context, "entity_id"):
+            merged_context["entity_id"] = request_context.entity_id
+    if merged_context.get("entity_type") is None:
+        merged_context["entity_id"] = None
+    else:
+        merged_context["entity_id"] = _coerce_context_entity_id(merged_context.get("entity_id"))
+    return merged_context
+
+
+def _promote_context_from_tool_result(context_payload: dict[str, Any], result: Any) -> None:
+    if getattr(result, "entity_type", None) == "lead" and getattr(result, "entity_id", None) is not None:
+        context_payload["entity_type"] = "lead"
+        context_payload["entity_id"] = _coerce_context_entity_id(result.entity_id)
+        if getattr(result, "route", None):
+            context_payload["route"] = result.route
+        return
+
+    if getattr(result, "entity_type", None) == "download" and getattr(result, "entity_id", None) is not None:
+        context_payload["active_download_id"] = str(result.entity_id)
+        if getattr(result, "route", None):
+            context_payload["active_download_route"] = result.route
+        if isinstance(getattr(result, "result_payload", None), dict):
+            payload = result.result_payload
+            download_payload = payload.get("download") if isinstance(payload.get("download"), dict) else payload
+            filename = download_payload.get("filename") if isinstance(download_payload, dict) else None
+            if filename:
+                context_payload["active_download_name"] = str(filename)
+            if payload.get("query"):
+                context_payload["active_download_query"] = str(payload["query"])
+        return
+
+    if getattr(result, "tool_name", None) == "searchCRMIntelligence" and getattr(result, "status", None) == "completed":
+        items = []
+        if isinstance(getattr(result, "result_payload", None), dict):
+            raw_items = result.result_payload.get("items")
+            if isinstance(raw_items, list):
+                items = raw_items
+        if len(items) != 1:
+            return
+        match = items[0]
+        lead_id = _coerce_context_entity_id(match.get("id")) if isinstance(match, dict) else None
+        if lead_id is None:
+            return
+        context_payload["entity_type"] = "lead"
+        context_payload["entity_id"] = lead_id
+        route = match.get("route") if isinstance(match, dict) else None
+        if route:
+            context_payload["route"] = route
+
+
 def _attachment_context_summary(db: Session, session_id: str) -> str | None:
     attachments = list_session_attachments(db, session_id)
     if not attachments:
@@ -556,6 +700,30 @@ def _assistant_local_now() -> datetime:
 def _format_local_datetime(value: datetime) -> str:
     local_value = value.astimezone(ASSISTANT_LOCAL_TZ) if value.tzinfo else value.replace(tzinfo=ASSISTANT_LOCAL_TZ)
     return local_value.strftime("%A %b %d at %I:%M %p").replace(" 0", " ").replace("at 0", "at ")
+
+
+def _prefer_active_lead_reference(message: str, lead_reference: str | None, context: dict[str, Any]) -> str | None:
+    if str(context.get("entity_type") or "") != "lead" or not context.get("entity_id"):
+        return lead_reference
+    normalized_message = message.lower()
+    normalized_reference = (lead_reference or "").strip().lower()
+    if any(re.search(rf"\b{token}\b", normalized_message) for token in ("him", "her", "them")):
+        return "__context__"
+    if normalized_reference in {
+        "",
+        "lead",
+        "the lead",
+        "this lead",
+        "current lead",
+        "contact",
+        "the contact",
+        "this contact",
+        "current contact",
+    }:
+        return "__context__"
+    if any(token in normalized_reference.split() for token in {"can", "you", "send", "text", "sms", "email", "message"}):
+        return "__context__"
+    return lead_reference
 
 
 def _parse_relative_date(message: str) -> datetime | None:
@@ -899,11 +1067,10 @@ def _extract_mail_search_query(message: str) -> str | None:
 
 
 def _is_mail_inbox_search_request(message: str, context: dict[str, Any]) -> bool:
-    del context
     normalized = message.lower().strip()
     if not normalized:
         return False
-    if _is_finance_tool_request(message) or _is_download_tool_request(message):
+    if _is_finance_tool_request(message) or _is_download_request(message, context):
         return False
     if _extract_mail_search_query(message):
         return True
@@ -970,7 +1137,7 @@ def _is_document_intelligence_request(message: str, context: dict[str, Any]) -> 
     normalized = message.lower().strip()
     if not normalized or not _pdf_documents_from_context(context):
         return False
-    if _is_finance_tool_request(message) or _is_download_tool_request(message) or _is_document_kb_comparison_request(message, context):
+    if _is_finance_tool_request(message) or _is_download_request(message, context) or _is_document_kb_comparison_request(message, context):
         return False
 
     document_prompts = (
@@ -1046,7 +1213,7 @@ def _is_document_kb_comparison_request(message: str, context: dict[str, Any]) ->
     normalized = message.lower().strip()
     if not normalized or not _pdf_documents_from_context(context):
         return False
-    if _is_finance_tool_request(message) or _is_download_tool_request(message):
+    if _is_finance_tool_request(message) or _is_download_request(message, context):
         return False
 
     summary_only = any(term in normalized for term in ("summarize this", "summarise this", "summary", "summarize the document"))
@@ -1202,23 +1369,112 @@ def _is_finance_tool_request(message: str) -> bool:
         "test rates",
         "rate options",
         "finance tab",
+        "proposal spreadsheet",
+        "proposal sheet",
+        "proposal email",
     )
     return any(phrase in normalized for phrase in finance_phrases)
 
 
 def _download_category_from_message(message: str) -> str | None:
+    return infer_download_category_hint(message)
+
+
+def _has_active_download_context(context: dict[str, Any]) -> bool:
+    return bool(str(context.get("active_download_id") or "").strip())
+
+
+def _extract_explicit_download_id(message: str) -> str | None:
+    match = re.search(r"\b(?:managed\s+download|download)\s+([0-9a-f]{32})\b", message, flags=re.IGNORECASE)
+    return match.group(1) if match else None
+
+
+def _is_download_attach_followup_request(message: str, context: dict[str, Any]) -> bool:
+    if not _has_active_download_context(context):
+        return False
     normalized = message.lower()
-    if "spreadsheet" in normalized or "excel" in normalized or ".xls" in normalized or ".xlsx" in normalized:
-        return "spreadsheet"
-    if "csv" in normalized:
-        return "csv"
-    if "pdf" in normalized:
-        return "pdf"
-    if "image" in normalized or "photo" in normalized:
-        return "image"
-    if "report" in normalized:
-        return "report"
-    return None
+    return any(phrase in normalized for phrase in ("attach that", "attach it", "email that", "email it"))
+
+
+def _download_review_mode_from_message(message: str) -> str:
+    return infer_review_mode(message)
+
+
+def _download_review_reference_from_message(message: str, context: dict[str, Any]) -> str | None:
+    explicit_id = _extract_explicit_download_id(message)
+    if explicit_id:
+        return None
+    normalized = message.strip()
+    normalized_lower = normalized.lower()
+    if _has_active_download_context(context) and any(
+        phrase in normalized_lower
+        for phrase in ("what else did you find", "what else matters", "compare that", "compare it", "summarize that", "summarize it", "review that", "review it")
+    ):
+        return str(context.get("active_download_name") or context.get("active_download_query") or "").strip() or None
+    patterns = (
+        r"(?:what did you find in|what matters in|what's in|whats in|review|summari[sz]e|compare)\s+(.+)$",
+        r"(?:tell me what matters in|tell me what's in|tell me what is in)\s+(.+)$",
+    )
+    for pattern in patterns:
+        match = re.search(pattern, normalized, flags=re.IGNORECASE)
+        if not match:
+            continue
+        candidate = match.group(1).strip(" .?!,;:\"'")
+        candidate = re.sub(r"\bto california requirements\b.*$", "", candidate, flags=re.IGNORECASE).strip(" .?!,;:\"'")
+        candidate = re.sub(r"\bagainst california requirements\b.*$", "", candidate, flags=re.IGNORECASE).strip(" .?!,;:\"'")
+        if candidate:
+            return candidate
+    active_name = str(context.get("active_download_name") or "").strip()
+    return active_name or None
+
+
+def _is_download_review_request(message: str, context: dict[str, Any]) -> bool:
+    normalized = message.lower().strip()
+    if not normalized or _pdf_documents_from_context(context):
+        return False
+    if _is_finance_tool_request(message):
+        return False
+    if not _has_active_download_context(context) and any(
+        phrase in normalized for phrase in ("this pdf", "this document", "this file", "attachment", "attached")
+    ):
+        return False
+    if _extract_explicit_download_id(message):
+        return True
+    review_terms = (
+        "what did you find in",
+        "what matters in",
+        "what's in",
+        "whats in",
+        "review",
+        "summarize",
+        "summarise",
+        "compare",
+        "what else did you find",
+        "what else matters",
+    )
+    file_terms = (
+        "disclosure",
+        "loan estimate",
+        "csv",
+        "xml",
+        "json",
+        "report",
+        "packet",
+        "spreadsheet",
+        "file",
+        "document",
+        "pdf",
+        "download",
+    )
+    if _has_active_download_context(context) and any(term in normalized for term in review_terms):
+        return True
+    if not any(term in normalized for term in review_terms):
+        return False
+    return any(term in normalized for term in file_terms) or bool(_download_review_reference_from_message(message, context))
+
+
+def _is_download_request(message: str, context: dict[str, Any]) -> bool:
+    return _is_download_tool_request(message) or _is_download_review_request(message, context) or _is_download_attach_followup_request(message, context)
 
 
 def _is_download_tool_request(message: str) -> bool:
@@ -1350,7 +1606,7 @@ def _is_deal_timeline_request(message: str, context: dict[str, Any]) -> bool:
     normalized = message.lower().strip()
     if not normalized:
         return False
-    if _is_finance_tool_request(message) or _is_download_tool_request(message):
+    if _is_finance_tool_request(message) or _is_download_request(message, context):
         return False
     if any(phrase in normalized for phrase in ("this pdf", "this document", "attachment", "summarize this pdf")):
         return False
@@ -1387,7 +1643,7 @@ def _kb_followup_plan_from_history(history: list[AssistantMessageResponse]) -> d
         (
             action
             for action in latest_message.actions
-            if action.tool_name in {"searchCaliforniaRealEstateKnowledgeBase", "compareDocumentToKnowledgeBase", "analyzeDocumentIntelligence", "getDealTimeline"}
+            if action.tool_name in {"searchCaliforniaRealEstateKnowledgeBase", "compareDocumentToKnowledgeBase", "analyzeDocumentIntelligence", "getDealTimeline", "reviewManagedDownload"}
             and action.status == "completed"
         ),
         None,
@@ -1406,6 +1662,8 @@ def _kb_followup_plan_from_history(history: list[AssistantMessageResponse]) -> d
         summary = payload.get("summary")
         if isinstance(summary, dict):
             reply_candidate = str(summary.get("headline") or "").strip()
+    elif informational_action.tool_name == "reviewManagedDownload":
+        reply_candidate = str(payload.get("assistant_answer") or payload.get("summary") or "").strip()
     if reply_candidate and reply_candidate not in (latest_message.content or ""):
         return {
             "reply": reply_candidate,
@@ -1487,6 +1745,27 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             timeline = compute_deal_timeline(db, lead_id=int(lead_id), team_id=context.get("team_id"))
             actions.append({"tool_name": "getDealTimeline", "arguments": {"lead_id": int(lead_id)}})
             reply = build_deal_timeline_answer(timeline, query=message)
+    elif _is_download_review_request(message, context):
+        review_mode = _download_review_mode_from_message(message)
+        reference = _download_review_reference_from_message(message, context)
+        explicit_download_id = _extract_explicit_download_id(message)
+        actions.append(
+            {
+                "tool_name": "reviewManagedDownload",
+                "arguments": {
+                    "query": message,
+                    "reference": reference,
+                    "download_id": explicit_download_id,
+                    "mode": review_mode,
+                    "category_hint": _download_category_from_message(message),
+                },
+            }
+        )
+        reply = (
+            "I'm comparing the matching managed download against California requirements now."
+            if review_mode == "compare"
+            else "I'm reviewing the matching managed download and will summarize what stands out."
+        )
     elif _is_document_kb_comparison_without_document(message, context):
         reply = "I can compare a document against the California real estate knowledge base, but I need a PDF or document attached to do that review."
     elif _is_document_kb_comparison_request(message, context):
@@ -1554,6 +1833,17 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     elif "show my tasks" in normalized or "tasks for today" in normalized:
         actions.append({"tool_name": "listTasks", "arguments": {"due_today": "today" in normalized}})
         reply = "I pulled the task list so you can review what needs attention next."
+    elif _is_download_attach_followup_request(message, context):
+        actions.append(
+            {
+                "tool_name": "attachDownloadToEmail",
+                "arguments": {
+                    "download_id": context.get("active_download_id"),
+                    "to_email": _extract_email(message),
+                },
+            }
+        )
+        reply = "I attached that managed file to an email draft for review."
     elif _is_download_tool_request(message):
         category = _download_category_from_message(message)
         if "attach" in normalized:
@@ -1561,6 +1851,7 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
                 {
                     "tool_name": "attachDownloadToEmail",
                     "arguments": {
+                        "download_id": context.get("active_download_id") if _has_active_download_context(context) else None,
                         "category": category,
                         "to_email": _extract_email(message),
                     },
@@ -1698,37 +1989,20 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
         actions.append({"tool_name": "estimateClosingCosts", "arguments": {"loan_amount": loan_amount, "low_percent": 2, "high_percent": 5}})
         reply = "I estimated the closing-cost range."
     elif ("send" in normalized or "text" in normalized or "sms" in normalized) and ("lead" in normalized or "contact" in normalized or context.get("entity_type") == "lead") and "email" not in normalized and "draft" not in normalized and "proposal" not in normalized:
-        body = re.sub(r"^.*?(send a? ?(?:text|sms|message) (?:to|for)\s*)", "", message, flags=re.IGNORECASE).strip()
-        lead_reference = re.sub(r"\b(?:saying|that says|with message|body|text)\b.*$", "", body, flags=re.IGNORECASE).strip() or None
-        msg_match = re.search(r"(?:saying|that says|with message|body|text)\s+(.+)$", message, flags=re.IGNORECASE)
-        msg_body = msg_match.group(1).strip() if msg_match else "Hi — just following up. Let me know if you have any questions!"
+        arguments = build_lead_message_action_arguments(message, context, channel="sms")
         actions.append(
             {
                 "tool_name": "sendLeadMessage",
-                "arguments": {
-                    "lead_reference": lead_reference,
-                    "channel": "sms",
-                    "body": msg_body,
-                },
+                "arguments": arguments,
             }
         )
         reply = "I prepared the text message and left it waiting for confirmation before sending."
     elif ("send" in normalized or "email" in normalized) and ("lead" in normalized or "contact" in normalized or context.get("entity_type") == "lead") and "draft" not in normalized and "proposal" not in normalized and "sms" not in normalized and "text" not in normalized:
-        body = re.sub(r"^.*?(send a?n? ?email (?:to|for)\s*|email\s+)", "", message, flags=re.IGNORECASE).strip()
-        lead_reference = re.sub(r"\b(?:about|saying|regarding|with subject|with message)\b.*$", "", body, flags=re.IGNORECASE).strip() or None
-        msg_match = re.search(r"(?:about|saying|regarding|with subject|with message)\s+(.+)$", message, flags=re.IGNORECASE)
-        msg_body = msg_match.group(1).strip() if msg_match else "Hi — I wanted to follow up and share the latest details. Let me know the best time to connect."
-        subject_match = re.search(r"(?:subject|re)\s*[:\s]+(.+?)(?:\.|$)", message, flags=re.IGNORECASE)
-        subject = subject_match.group(1).strip() if subject_match else None
+        arguments = build_lead_message_action_arguments(message, context, channel="email")
         actions.append(
             {
                 "tool_name": "sendLeadMessage",
-                "arguments": {
-                    "lead_reference": lead_reference,
-                    "channel": "email",
-                    "body": msg_body,
-                    "subject": subject,
-                },
+                "arguments": arguments,
             }
         )
         reply = "I prepared the email and left it waiting for confirmation before sending."
@@ -1943,6 +2217,7 @@ def _llm_prompt(
         "\nDOWNLOADS & FILES:\n"
         "- Managed files live in the Downloads shelf and must be accessed through tools, never by inventing raw filesystem paths.\n"
         "- Use listDownloads, searchDownloads, getLatestDownload, and getDownloadMetadata when a user asks about generated files, reports, exports, spreadsheets, CSVs, or PDFs.\n"
+        "- Use reviewManagedDownload when a user asks what is in a managed file, what matters in it, what you found in it, or how it compares to California requirements.\n"
         "- Use attachDownloadToEmail when the user asks to attach a generated file, report, spreadsheet, CSV, or PDF to an email draft.\n"
         "\nDEAL TIMELINE INTELLIGENCE:\n"
         "- Use `getDealTimeline` when the user asks what is happening with a lead or deal, what is coming up next, what is at risk, what may be missing, or what to do next.\n"
@@ -2064,7 +2339,9 @@ def _prepare_message_context(
     request: AssistantMessageCreateRequest,
 ) -> tuple[AssistantPreference, str | None, dict[str, Any], AssistantMessage]:
     preference = _get_or_create_preferences(db, session.team_id, session.user_id)
-    context_summary, context_payload = _build_context_summary(db, request.context)
+    effective_context = _effective_request_context(session, request.context)
+    context_summary, context_payload = _build_context_summary(db, effective_context)
+    context_payload = _merge_session_context(session, request.context, context_payload)
     
     ops_context = get_global_assistant_context(
         db,
@@ -2207,7 +2484,7 @@ def _persist_assistant_plan(
             assistant_message.suggested_prompts = existing[:6]
 
     session.route = request.context.route if request.context and request.context.route else session.route
-    session.entity_context = context_payload
+    session.entity_context = dict(context_payload)
     if not session.title:
         session.title = request.content[:72]
     session.summary = context_summary
@@ -2222,6 +2499,8 @@ def _persist_assistant_plan(
             if doc_id:
                 retrieved.add(str(doc_id))
             context_payload["retrieved_document_ids"] = sorted(retrieved)
+        _promote_context_from_tool_result(context_payload, result)
+        session.entity_context = dict(context_payload)
         _create_action_row(
             db,
             session_id=session.id,
@@ -2273,7 +2552,7 @@ def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | No
     kb_followup_plan = _kb_followup_plan_from_history(history)
     if kb_followup_plan is not None:
         return "fallback", "deterministic-fallback", kb_followup_plan
-    if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message) or _is_mail_inbox_search_request(message, context_payload) or _is_calendar_create_request(message, context_payload) or _is_calendar_lookup_request(message, context_payload) or _is_finance_tool_request(message) or _is_download_tool_request(message) or _is_ca_real_estate_kb_request(message) or _is_deal_timeline_request(message, context_payload) or _is_document_kb_comparison_request(message, context_payload) or _is_document_kb_comparison_without_document(message, context_payload) or _is_document_intelligence_request(message, context_payload) or _is_document_intelligence_without_document(message, context_payload):
+    if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message) or _is_mail_inbox_search_request(message, context_payload) or _is_calendar_create_request(message, context_payload) or _is_calendar_lookup_request(message, context_payload) or _is_finance_tool_request(message) or _is_download_request(message, context_payload) or _is_ca_real_estate_kb_request(message) or _is_deal_timeline_request(message, context_payload) or _is_document_kb_comparison_request(message, context_payload) or _is_document_kb_comparison_without_document(message, context_payload) or _is_document_intelligence_request(message, context_payload) or _is_document_intelligence_without_document(message, context_payload):
         return "fallback", "deterministic-fallback", _deterministic_plan(db, message, context_payload)
     requested_provider = selected_provider.strip().lower() if isinstance(selected_provider, str) and selected_provider.strip() else None
     provider = _normalize_preferred_provider(selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
@@ -2358,11 +2637,38 @@ def post_session_message(
     if team_id is not None:
         require_billing_feature_for_team(db, team_id, "ai_assistant")
         track_usage_and_enforce_limit(db, team_id, METRIC_AI_MESSAGES)
-    preference, context_summary, context_payload, _ = _prepare_message_context(
+    preference, context_summary, context_payload, user_message = _prepare_message_context(
         db,
         session=session,
         request=request,
     )
+
+    if should_use_agent_runtime(db, session, request.content, context_payload):
+        outcome = execute_agent_runtime_turn(db, session, request.content, context_payload)
+        session.route = request.context.route if request.context and request.context.route else session.route
+        session.entity_context = context_payload
+        if not session.title:
+            session.title = request.content[:72]
+        session.summary = context_summary
+        assistant_message = _create_message(
+            db,
+            session_id=session.id,
+            role="assistant",
+            content=outcome.reply,
+            provider="agent-runtime",
+            model="agent-runtime",
+            suggested_prompts=outcome.suggested_prompts,
+            metadata={
+                "context_summary": context_summary,
+                "agent_run_id": outcome.run.id,
+                "agent_runtime": True,
+                "source_user_message_id": user_message.id,
+            },
+        )
+        db.commit()
+        attach_run_to_message(db, outcome.run.id, assistant_message.id)
+        _finalize_assistant_turn(db, session, assistant_message, context_payload)
+        return _serialize_message(db, assistant_message)
 
     assistant_message: AssistantMessage | None = None
     for i in range(5):
@@ -2429,7 +2735,7 @@ async def stream_session_message(
         require_billing_feature_for_team(db, team_id, "ai_assistant")
         track_usage_and_enforce_limit(db, team_id, METRIC_AI_MESSAGES)
 
-    preference, context_summary, context_payload, _ = _prepare_message_context(
+    preference, context_summary, context_payload, user_message = _prepare_message_context(
         db,
         session=session,
         request=request,
@@ -2444,6 +2750,40 @@ async def stream_session_message(
     ) or model_for_provider(selected_provider)
     
     yield {"event": "start", "payload": {"session_id": session_id}}
+
+    if should_use_agent_runtime(db, session, request.content, context_payload):
+        yield {"event": "status", "payload": {"text": "Planning agent run..."}}
+        outcome = execute_agent_runtime_turn(db, session, request.content, context_payload)
+        for snapshot in outcome.snapshots:
+            yield {"event": "run_update", "payload": snapshot.model_dump()}
+        reply = outcome.reply or "The agent run is ready."
+        for index in range(0, len(reply), 24):
+            yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+        session.route = request.context.route if request.context and request.context.route else session.route
+        session.entity_context = context_payload
+        if not session.title:
+            session.title = request.content[:72]
+        session.summary = context_summary
+        assistant_message = _create_message(
+            db,
+            session_id=session.id,
+            role="assistant",
+            content=reply,
+            provider="agent-runtime",
+            model="agent-runtime",
+            suggested_prompts=outcome.suggested_prompts,
+            metadata={
+                "context_summary": context_summary,
+                "agent_run_id": outcome.run.id,
+                "agent_runtime": True,
+                "source_user_message_id": user_message.id,
+            },
+        )
+        db.commit()
+        attach_run_to_message(db, outcome.run.id, assistant_message.id)
+        _finalize_assistant_turn(db, session, assistant_message, context_payload)
+        yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
+        return
     
     assistant_message: AssistantMessage | None = None
     trace = OrchestrationTrace()
@@ -2479,7 +2819,7 @@ async def stream_session_message(
             plan = kb_followup_plan
             used_provider = "fallback"
             used_model = "deterministic-fallback"
-        elif is_first_step and (is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content) or _is_mail_inbox_search_request(request.content, context_payload) or _is_calendar_create_request(request.content, context_payload) or _is_calendar_lookup_request(request.content, context_payload) or _is_finance_tool_request(request.content) or _is_download_tool_request(request.content) or _is_ca_real_estate_kb_request(request.content) or _is_document_kb_comparison_request(request.content, context_payload) or _is_document_kb_comparison_without_document(request.content, context_payload) or _is_document_intelligence_request(request.content, context_payload) or _is_document_intelligence_without_document(request.content, context_payload)):
+        elif is_first_step and (is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content) or _is_mail_inbox_search_request(request.content, context_payload) or _is_calendar_create_request(request.content, context_payload) or _is_calendar_lookup_request(request.content, context_payload) or _is_finance_tool_request(request.content) or _is_download_request(request.content, context_payload) or _is_ca_real_estate_kb_request(request.content) or _is_document_kb_comparison_request(request.content, context_payload) or _is_document_kb_comparison_without_document(request.content, context_payload) or _is_document_intelligence_request(request.content, context_payload) or _is_document_intelligence_without_document(request.content, context_payload)):
              plan = _deterministic_plan(db, request.content, context_payload)
              used_provider = "fallback"
              used_model = "deterministic-fallback"
@@ -2731,6 +3071,7 @@ def generate_assistant_reply(
         actions=assistant_message.actions,
         suggested_prompts=assistant_message.suggested_prompts,
         attachments=assistant_message.attachments,
+        agent_run=assistant_message.agent_run,
     )
 
 

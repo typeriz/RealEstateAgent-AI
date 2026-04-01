@@ -1,5 +1,5 @@
 import type { RefObject } from 'react';
-import type { AssistantActionCard, AssistantTranscriptMessage } from '@/types/dashboard';
+import type { AgentDecisionType, AssistantActionCard, AssistantTranscriptMessage } from '@/types/dashboard';
 
 import ChatMessage from './ChatMessage';
 import EmptyStatePrompts from './EmptyStatePrompts';
@@ -9,17 +9,18 @@ type Props = {
   messages: AssistantTranscriptMessage[];
   messagesRef: RefObject<HTMLDivElement | null>;
   onPromptSelect: (prompt: string) => void;
-  onConfirmAction?: (action: AssistantActionCard) => void;
+  onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void;
+  onRunDecision?: (runId: string, decision: AgentDecisionType, options?: { targetStepId?: string }) => void;
   onAttachmentPrompt?: (prompt: string) => void;
 };
 
-export default function ChatMessageList({ messages, messagesRef, onPromptSelect, onConfirmAction, onAttachmentPrompt }: Props) {
+export default function ChatMessageList({ messages, messagesRef, onPromptSelect, onConfirmAction, onRunDecision, onAttachmentPrompt }: Props) {
   const orderedMessages = messages.length ? [...messages].reverse() : messages;
 
   return (
     <div className={styles.messageScroller} ref={messagesRef}>
       {orderedMessages.length ? orderedMessages.map((message) => (
-        <ChatMessage key={message.id} message={message} onConfirmAction={onConfirmAction} onAttachmentPrompt={onAttachmentPrompt} />
+        <ChatMessage key={message.id} message={message} onConfirmAction={onConfirmAction} onRunDecision={onRunDecision} onAttachmentPrompt={onAttachmentPrompt} />
       )) : (
         <div className={styles.emptyState}>
           <EmptyStatePrompts onSelect={onPromptSelect} />

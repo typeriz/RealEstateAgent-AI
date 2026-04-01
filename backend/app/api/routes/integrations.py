@@ -59,6 +59,7 @@ from app.services.webhook_security import validate_shared_webhook_secret, valida
 router = APIRouter(prefix="/integrations", tags=["integrations"])
 
 ProviderName = Literal["gmail", "outlook"]
+MailFolderName = Literal["inbox", "sent"]
 
 
 @router.get("/mail", response_model=MailIntegrationSummaryResponse)
@@ -108,12 +109,13 @@ def mail_provider_callback(
 @router.get("/mail/messages", response_model=MailMessagesResponse)
 def get_mail_messages(
     provider: ProviderName | None = Query(default=None),
+    folder: MailFolderName = Query(default="inbox"),
     limit: int = Query(default=12, ge=1, le=25),
     q: str | None = Query(default=None, min_length=1),
     db: Session = Depends(get_db),
     current_user=Depends(require_current_user),
 ):
-    payload = fetch_messages(db, provider=provider, limit=limit, user_id=current_user.id, search_query=q)
+    payload = fetch_messages(db, provider=provider, limit=limit, user_id=current_user.id, folder=folder, search_query=q)
     messages = [
         {
             "id": item.get("id"),

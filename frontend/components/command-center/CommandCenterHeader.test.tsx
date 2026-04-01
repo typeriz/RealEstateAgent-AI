@@ -59,4 +59,33 @@ describe('CommandCenterHeader', () => {
     expect(onOpenSession).toHaveBeenCalled();
     expect(onNewChat).toHaveBeenCalled();
   });
+
+  it('hides malformed timestamps instead of rendering Invalid Date', () => {
+    render(
+      <CommandCenterHeader
+        status={null}
+        preferences={null}
+        session={{
+          id: 'session-1',
+          title: 'Client follow-up draft',
+          route: '/command-center',
+          entity_context: {},
+          summary: null,
+          created_at: '',
+          updated_at: 'not-a-date',
+          attachments: [],
+          messages: [],
+        }}
+        onNewChat={jest.fn()}
+        onOpenThreads={jest.fn()}
+        onOpenSession={jest.fn()}
+        threadCount={1}
+        activePinned={false}
+        onTogglePinCurrent={jest.fn()}
+      />,
+    );
+
+    expect(screen.queryByText(/Updated Invalid Date/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Updated /i)).not.toBeInTheDocument();
+  });
 });

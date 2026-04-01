@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 
 import { setManyThreadLabels, setThreadLabel, type CommandCenterThreadLabel } from '@/lib/commandCenterThreads';
+import { dateSortValue, formatDateValue } from '@/lib/dates';
 import type { AssistantSessionSummary } from '@/types/dashboard';
 
 import styles from './CommandCenter.module.css';
@@ -29,9 +30,7 @@ const FOLDERS: ThreadFolder[] = ['all', 'pinned', 'client', 'listing', 'transact
 function formatSessionMeta(session: AssistantSessionSummary) {
   const value = session.updated_at || session.created_at;
   if (!value) return 'Recent';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return 'Recent';
-  return parsed.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return formatDateValue(value, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) || 'Recent';
 }
 
 function folderLabel(value: ThreadFolder) {
@@ -103,7 +102,7 @@ export default function ThreadList({
       const leftPinned = pinnedIds.includes(left.id) ? 1 : 0;
       const rightPinned = pinnedIds.includes(right.id) ? 1 : 0;
       if (leftPinned !== rightPinned) return rightPinned - leftPinned;
-      return new Date(right.updated_at || right.created_at).getTime() - new Date(left.updated_at || left.created_at).getTime();
+      return dateSortValue(right.updated_at || right.created_at) - dateSortValue(left.updated_at || left.created_at);
     });
   }, [folder, pinnedIds, query, sessions, threadLabels]);
 

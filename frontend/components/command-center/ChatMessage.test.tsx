@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 import type { AssistantTranscriptMessage } from '@/types/dashboard';
 import ChatMessage from './ChatMessage';
@@ -26,6 +27,76 @@ function baseMessage(actions: AssistantTranscriptMessage['actions']): AssistantT
 }
 
 describe('ChatMessage mortgage rendering', () => {
+  it('hides malformed message timestamps instead of rendering Invalid Date', () => {
+    const message = {
+      ...baseMessage([]),
+      created_at: '',
+    };
+
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
+
+    expect(screen.queryByText('Invalid Date')).not.toBeInTheDocument();
+  });
+
+  it('renders failed lead email actions as failure cards without a send button', () => {
+    const message = baseMessage([
+      {
+        id: 'failed-email',
+        tool_name: 'sendLeadMessage',
+        title: 'sendLeadMessage failed',
+        description: "I couldn't find a lead matching 'rzwan aziz subject whats' in your team.",
+        status: 'failed',
+        requires_confirmation: false,
+        result_payload: {
+          error: "I couldn't find a lead matching 'rzwan aziz subject whats' in your team.",
+          execution: {
+            risk: 'high',
+            auto_mode: 'assist',
+            auto_executed: false,
+            label: 'Awaiting approval (high risk)',
+          },
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
+
+    expect(screen.getByText('sendLeadMessage failed')).toBeInTheDocument();
+    expect(screen.getByText(/couldn't find a lead matching/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+  });
+
+  it('renders completed email actions with a sent confirmation state', () => {
+    const message = baseMessage([
+      {
+        id: 'sent-email',
+        tool_name: 'sendLeadMessage',
+        title: 'Follow-up for rzwan aziz',
+        description: 'Email sent successfully.',
+        status: 'completed',
+        requires_confirmation: false,
+        route: '/mail',
+        result_payload: {
+          channel: 'email',
+          subject: 'Follow-up for rzwan aziz',
+          body: 'whats up riz!',
+          execution: {
+            risk: 'high',
+            auto_mode: 'assist',
+            auto_executed: false,
+            label: 'Awaiting approval (high risk)',
+          },
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
+
+    expect(screen.getByText('Sent Email')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sent' })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'Send' })).not.toBeInTheDocument();
+  });
+
   it('renders grounded knowledge-base answers and matched entries', () => {
     const message = baseMessage([
       {
@@ -351,5 +422,155 @@ describe('ChatMessage mortgage rendering', () => {
     expect(screen.getByText('Auto-executed')).toBeInTheDocument();
     expect(screen.getByText('Assist Mode')).toBeInTheDocument();
     expect(screen.getByText('Low risk')).toBeInTheDocument();
+  });
+
+  it('renders a managed download review card with attach and follow-up actions', async () => {
+    const onPrompt = jest.fn();
+    const user = userEvent.setup();
+    const message = baseMessage([
+      {
+        id: 'download-review-1',
+        tool_name: 'reviewManagedDownload',
+        title: 'Download review: dummy-disclosure-package.pdf',
+        description: 'The disclosure package clearly references TDS and agency disclosure.',
+        status: 'completed',
+        requires_confirmation: false,
+        route: '/downloads?download=download-1&preview=1',
+        entity_type: 'download',
+        entity_id: 'download-1',
+        result_payload: {
+          type: 'download_review',
+          preview_kind: 'pdf',
+          assistant_answer: 'This looks like a disclosure package. It clearly references the Transfer Disclosure Statement and agency relationship disclosure.',
+          summary: 'The disclosure package clearly references TDS and agency disclosure.',
+          highlights: ['Transfer Disclosure Statement: found', 'Agency relationship disclosure: found'],
+          excerpt: 'Disclosure package includes Transfer Disclosure Statement and agency relationship disclosure.',
+          suggested_prompts: ['Compare that to California requirements', 'Attach that to an email draft'],
+          download: {
+            id: 'download-1',
+            filename: 'dummy-disclosure-package.pdf',
+            category: 'pdf',
+            source_label: 'test_fixture',
+          },
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={onPrompt} />);
+
+    expect(screen.getByText('Download Review')).toBeInTheDocument();
+    expect(screen.getByText('dummy-disclosure-package.pdf')).toBeInTheDocument();
+    expect(screen.getByText(/Transfer Disclosure Statement: found/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Attach to Email' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Attach to Draft' }));
+    expect(onPrompt).toHaveBeenCalledWith('Attach that to an email draft');
+  });
+
+  it('renders a download shortlist and sends the chosen follow-up prompt', async () => {
+    const onPrompt = jest.fn();
+    const user = userEvent.setup();
+    const message = baseMessage([
+      {
+        id: 'download-candidates-1',
+        tool_name: 'reviewManagedDownload',
+        title: 'Choose a download to review',
+        description: 'I found multiple plausible managed downloads.',
+        status: 'completed',
+        requires_confirmation: false,
+        result_payload: {
+          type: 'download_match_candidates',
+          query: 'dummy disclosure',
+          candidates: [
+            {
+              id: 'download-1',
+              filename: 'dummy-disclosure-package.pdf',
+              category: 'pdf',
+              source_label: 'test_fixture',
+              use_prompt: 'Review managed download download-1',
+            },
+            {
+              id: 'download-2',
+              filename: 'dummy-disclosure-package.xml',
+              category: 'document',
+              source_label: 'test_fixture',
+              use_prompt: 'Review managed download download-2',
+            },
+          ],
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={onPrompt} />);
+
+    expect(screen.getByText(/multiple managed downloads/i)).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Use This File' })[0]);
+    expect(onPrompt).toHaveBeenCalledWith('Review managed download download-1');
+  });
+
+  it('renders an embedded agent run card when the message carries runtime state', () => {
+    const message = {
+      ...baseMessage([]),
+      content: 'Paused: Handle this lead',
+      agent_run: {
+        id: 'run-1',
+        session_id: 'session-1',
+        status: 'waiting_approval',
+        mode: 'assist',
+        goal: {
+          type: 'handle_lead',
+          goal: 'Handle this lead',
+          scope: 'Jamie Buyer',
+          source_message: 'Handle this lead',
+        },
+        context: {},
+        plan: {
+          summary: 'Review Jamie Buyer, prepare the next task, and pause before sending outbound follow-up.',
+          success_criteria: ['Lead context reviewed'],
+          steps: [],
+        },
+        state: {
+          status: 'waiting_approval',
+          current_step_index: 6,
+          waiting_on: 'Stage the outbound follow-up',
+          last_error: null,
+        },
+        steps: [
+          {
+            id: 'step-6',
+            step_index: 6,
+            step_type: 'approval',
+            title: 'Stage the outbound follow-up',
+            description: 'Pause before sending a message to Jamie Buyer.',
+            status: 'waiting_approval',
+            tool_name: 'sendLeadMessage',
+            tool_arguments: { lead_reference: '1', channel: 'sms' },
+            result_payload: { body: 'Hi Jamie, checking in.' },
+            requires_approval: true,
+            approval_action_id: 'step-6',
+            created_at: new Date().toISOString(),
+          },
+        ],
+        summary: {
+          headline: 'Paused: Handle this lead',
+          bullets: ['Create a follow-up task'],
+          waiting_for: 'Stage the outbound follow-up',
+        },
+        pending_decision: {
+          target_step_id: 'step-6',
+          title: 'Stage the outbound follow-up',
+          preview: { body: 'Hi Jamie, checking in.' },
+        },
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+        completed_at: null,
+      },
+    } as AssistantTranscriptMessage;
+
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} onRunDecision={jest.fn()} />);
+
+    expect(screen.getByText('Agent Run')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Handle this lead' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
   });
 });

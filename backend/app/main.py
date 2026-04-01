@@ -24,6 +24,8 @@ from app.models import (
     AssistantPreference,
     AssistantProposalSheet,
     AssistantSession,
+    AgentRun,
+    AgentRunStep,
     Investment,
     Lead,
     LeadInteraction,

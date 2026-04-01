@@ -400,21 +400,21 @@ def _recommended_actions(
     return tuple(actions)
 
 
-def analyze_document_against_ca_real_estate_kb(
-    db: Session,
+def analyze_document_text_against_ca_real_estate_kb(
     *,
     document_id: str,
+    filename: str,
+    raw_text: str,
     query: str,
     top_k: int = 8,
     max_concepts: int = 6,
     related_entity_type: str | None = None,
     related_entity_id: int | None = None,
 ) -> DocumentKbComparisonResult:
-    resolved_document_id, filename, raw_text = _resolve_document_record(db, document_id)
     classification = classify_document_text(filename=filename, extracted_text=raw_text)
     if not raw_text.strip():
         return DocumentKbComparisonResult(
-            document_id=resolved_document_id,
+            document_id=document_id,
             filename=filename,
             document_type=classification.document_type,
             document_type_label=document_type_label(classification.document_type),
@@ -438,7 +438,7 @@ def analyze_document_against_ca_real_estate_kb(
     ]
     comparison_query = _comparison_seed_query(query, raw_text, classification.document_type)
     return DocumentKbComparisonResult(
-        document_id=resolved_document_id,
+        document_id=document_id,
         filename=filename,
         document_type=classification.document_type,
         document_type_label=document_type_label(classification.document_type),
@@ -456,6 +456,29 @@ def analyze_document_against_ca_real_estate_kb(
         ),
         disclaimer_required=kb_answer_requires_disclaimer(relevant_matches),
         ocr_required=False,
+    )
+
+
+def analyze_document_against_ca_real_estate_kb(
+    db: Session,
+    *,
+    document_id: str,
+    query: str,
+    top_k: int = 8,
+    max_concepts: int = 6,
+    related_entity_type: str | None = None,
+    related_entity_id: int | None = None,
+) -> DocumentKbComparisonResult:
+    resolved_document_id, filename, raw_text = _resolve_document_record(db, document_id)
+    return analyze_document_text_against_ca_real_estate_kb(
+        document_id=resolved_document_id,
+        filename=filename,
+        raw_text=raw_text,
+        query=query,
+        top_k=top_k,
+        max_concepts=max_concepts,
+        related_entity_type=related_entity_type,
+        related_entity_id=related_entity_id,
     )
 
 

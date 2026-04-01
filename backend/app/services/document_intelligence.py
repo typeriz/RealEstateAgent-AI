@@ -567,16 +567,22 @@ def _recommended_actions(filename: str, deadlines: tuple[ExtractedDeadline, ...]
     return tuple(actions)
 
 
-def analyze_document_intelligence(db: Session, *, document_id: str, query: str, related_entity_type: str | None = None, related_entity_id: int | None = None) -> DocumentExtractionSummary:
-    resolved_id, filename, raw_text = _resolve_document_record(db, document_id)
+def analyze_document_text(
+    *,
+    document_id: str,
+    filename: str,
+    raw_text: str,
+    related_entity_type: str | None = None,
+    related_entity_id: int | None = None,
+) -> DocumentExtractionSummary:
     if not raw_text.strip():
-        return DocumentExtractionSummary(resolved_id, filename, "unknown", 0.0, tuple(), "This document appears to be scanned or empty in extracted text, so type detection and extraction are limited.", {}, tuple(), tuple(), tuple(), ("OCR may be required before this document can be analyzed reliably.",), tuple(), tuple(), None, None, True, True)
+        return DocumentExtractionSummary(document_id, filename, "unknown", 0.0, tuple(), "This document appears to be scanned or empty in extracted text, so type detection and extraction are limited.", {}, tuple(), tuple(), tuple(), ("OCR may be required before this document can be analyzed reliably.",), tuple(), tuple(), None, None, True, True)
     classification = classify_document_text(filename=filename, extracted_text=raw_text)
     fields, deadlines, action_items, risks, evidence, highlights, base_summary = _EXTRACTORS[classification.document_type](raw_text)
     compare_prompt = f"Compare this document to California real estate knowledge-base concepts: {filename}" if classification.document_type in {"loan_estimate", "purchase_agreement", "disclosure_package", "escrow_title_document", "addendum"} else None
     disclaimer_required = classification.document_type in {"loan_estimate", "purchase_agreement", "disclosure_package", "escrow_title_document", "addendum"}
     return DocumentExtractionSummary(
-        resolved_id,
+        document_id,
         filename,
         classification.document_type,
         classification.confidence,
@@ -593,6 +599,17 @@ def analyze_document_intelligence(db: Session, *, document_id: str, query: str, 
         knowledge_base_focus_query_for_document_type(classification.document_type),
         disclaimer_required,
         False,
+    )
+
+
+def analyze_document_intelligence(db: Session, *, document_id: str, query: str, related_entity_type: str | None = None, related_entity_id: int | None = None) -> DocumentExtractionSummary:
+    resolved_id, filename, raw_text = _resolve_document_record(db, document_id)
+    return analyze_document_text(
+        document_id=resolved_id,
+        filename=filename,
+        raw_text=raw_text,
+        related_entity_type=related_entity_type,
+        related_entity_id=related_entity_id,
     )
 
 

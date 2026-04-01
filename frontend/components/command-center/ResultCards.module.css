@@ -84,6 +84,11 @@
   text-decoration: none;
 }
 
+.cardActions button:disabled {
+  cursor: default;
+  opacity: 0.9;
+}
+
 .primaryBtn {
   background: var(--accent-solid);
   color: white;
@@ -122,6 +127,11 @@
   border-left: 4px solid var(--accent-warning);
 }
 
+.sentCard {
+  border-left: 4px solid var(--accent-success);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-success) 8%, var(--surface-2)), var(--surface-2));
+}
+
 .statusPill {
   font-size: 0.75rem;
   padding: 2px 8px;
@@ -149,4 +159,119 @@
   border: 1px solid var(--border-1);
   max-height: 100px;
   overflow-y: auto;
+}
+
+.downloadReviewCard {
+  border-left: 4px solid var(--accent-info);
+}
+
+.downloadUnavailableCard {
+  border-left: 4px solid var(--accent-warning);
+}
+
+.downloadSummary {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--text-1);
+}
+
+.downloadHighlightList {
+  display: grid;
+  gap: 8px;
+}
+
+.downloadHighlight {
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-size: 0.88rem;
+}
+
+.downloadExcerpt {
+  margin: 0;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-1);
+  white-space: pre-wrap;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  max-height: 240px;
+  overflow: auto;
+}
+
+.downloadTableWrap {
+  overflow: auto;
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+}
+
+.downloadTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.downloadTable th,
+.downloadTable td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-1);
+  text-align: left;
+  vertical-align: top;
+}
+
+.downloadTable th {
+  color: var(--text-2);
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.downloadActionRow {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.downloadActionRow .primaryBtn,
+.downloadActionRow .secondaryBtn {
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  border: 1px solid var(--border-1);
+}
+
+.downloadActionRow .primaryBtn {
+  border-color: transparent;
+}
+
+.downloadCandidateList {
+  display: grid;
+  gap: 10px;
+}
+
+.downloadCandidate {
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  border-radius: 14px;
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+}
+
+.downloadCandidateMeta {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--text-2);
+}
+
+.downloadCandidateMeta strong {
+  color: var(--text-1);
+  margin-right: 6px;
 }

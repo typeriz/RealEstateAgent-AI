@@ -1,17 +1,107 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 
-import DownloadsPanel, { type ManagedDownloadItem } from '@/components/downloads/DownloadsPanel';
+import DownloadsPanel, { type DownloadPreviewKind, type DownloadPreviewState, type ManagedDownloadItem } from '@/components/downloads/DownloadsPanel';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
-import { downloadBlobFile, fetchJson, openBlobFile, sendJson } from '@/lib/api';
+import { downloadBlobFile, fetchBlob, fetchJson, openBlobFile, sendJson } from '@/lib/api';
 
 import styles from './page.module.css';
 
 type DownloadsResponse = { items: ManagedDownloadItem[] };
 type MailDraft = { id: string };
+type PreviewState = DownloadPreviewState;
+
+function createEmptyPreview(): PreviewState {
+  return {
+    itemId: null,
+    kind: null,
+    status: 'idle',
+    blobUrl: null,
+    textContent: null,
+    csvRows: null,
+    error: null,
+  };
+}
+
+const EMPTY_PREVIEW: PreviewState = createEmptyPreview();
+
+function getExtension(filename: string) {
+  const parts = filename.split('.');
+  return parts.length > 1 ? parts[parts.length - 1].toLowerCase() : '';
+}
+
+function resolvePreviewKind(item: ManagedDownloadItem): DownloadPreviewKind {
+  const mimeType = (item.mime_type || '').toLowerCase();
+  const extension = getExtension(item.filename);
+
+  if (mimeType === 'application/pdf' || item.category === 'pdf' || extension === 'pdf') return 'pdf';
+  if (mimeType.startsWith('image/') || item.category === 'image') return 'image';
+  if (mimeType.includes('csv') || item.category === 'csv' || extension === 'csv') return 'csv';
+  if (
+    mimeType.startsWith('text/') ||
+    item.category === 'document' ||
+    ['txt', 'md', 'markdown', 'rtf'].includes(extension)
+  ) {
+    return 'text';
+  }
+  return 'unsupported';
+}
+
+function normalizeTextContent(text: string) {
+  return text.replace(/^\uFEFF/, '');
+}
+
+function parseCsvText(value: string): string[][] {
+  const text = normalizeTextContent(value);
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    const next = text[index + 1];
+
+    if (char === '"') {
+      if (inQuotes && next === '"') {
+        cell += '"';
+        index += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+      continue;
+    }
+
+    if (char === ',' && !inQuotes) {
+      row.push(cell);
+      cell = '';
+      continue;
+    }
+
+    if ((char === '\n' || char === '\r') && !inQuotes) {
+      if (char === '\r' && next === '\n') index += 1;
+      row.push(cell);
+      if (row.some((entry) => entry.length > 0)) {
+        rows.push(row);
+      }
+      row = [];
+      cell = '';
+      continue;
+    }
+
+    cell += char;
+  }
+
+  row.push(cell);
+  if (row.some((entry) => entry.length > 0)) {
+    rows.push(row);
+  }
+
+  return rows;
+}
 
 function openAssistantContext(prompt: string, context?: Record<string, unknown>) {
   if (typeof window === 'undefined') return;
@@ -36,7 +126,26 @@ export default function DownloadsPage() {
   const [category, setCategory] = useState('all');
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<PreviewState>(createEmptyPreview);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
+  const previewUrlRef = useRef<string | null>(null);
+  const previewRequestRef = useRef(0);
+
+  function clearPreviewUrl(url?: string | null) {
+    const targetUrl = url || previewUrlRef.current;
+    if (targetUrl) {
+      window.URL.revokeObjectURL(targetUrl);
+    }
+    if (!url || previewUrlRef.current === url) {
+      previewUrlRef.current = null;
+    }
+  }
+
+  function resetPreview() {
+    previewRequestRef.current += 1;
+    clearPreviewUrl();
+    setPreview(createEmptyPreview());
+  }
 
   async function loadDownloads(currentSearch: string, currentCategory: string, currentSort: 'newest' | 'oldest') {
     setLoading(true);
@@ -74,8 +183,121 @@ export default function DownloadsPage() {
     return () => window.clearTimeout(handle);
   }, [search, category, sort]);
 
+  useEffect(() => {
+    if (!preview.itemId) return;
+    const exists = items.some((item) => item.id === preview.itemId);
+    if (!exists) {
+      resetPreview();
+    }
+  }, [items, preview.itemId]);
+
+  useEffect(() => () => clearPreviewUrl(), []);
+
   const selected = useMemo(() => items.find((item) => item.id === selectedId) || items[0] || null, [items, selectedId]);
   const relatedHref = relatedHrefForItem(selected);
+
+  useEffect(() => {
+    if (searchParams.get('preview') !== '1') return;
+    if (!selected) return;
+    if (preview.itemId === selected.id && (preview.status === 'loading' || preview.status === 'ready' || preview.status === 'unsupported')) {
+      return;
+    }
+    void previewItem(selected).catch(() => undefined);
+  }, [searchParams, selected, preview.itemId, preview.status]);
+
+  async function previewItem(item: ManagedDownloadItem) {
+    const nextRequest = previewRequestRef.current + 1;
+    previewRequestRef.current = nextRequest;
+    clearPreviewUrl();
+
+    const kind = resolvePreviewKind(item);
+    if (kind === 'unsupported') {
+      setPreview({
+        itemId: item.id,
+        kind,
+        status: 'unsupported',
+        blobUrl: null,
+        textContent: null,
+        csvRows: null,
+        error: null,
+      });
+      return;
+    }
+
+    setPreview({
+      itemId: item.id,
+      kind,
+      status: 'loading',
+      blobUrl: null,
+      textContent: null,
+      csvRows: null,
+      error: null,
+    });
+
+    try {
+      const blob = await fetchBlob(`${item.file_url}?disposition=inline`);
+      if (previewRequestRef.current !== nextRequest) return;
+
+      if (kind === 'pdf' || kind === 'image') {
+        const objectUrl = window.URL.createObjectURL(blob);
+        if (previewRequestRef.current !== nextRequest) {
+          clearPreviewUrl(objectUrl);
+          return;
+        }
+        previewUrlRef.current = objectUrl;
+        setPreview({
+          itemId: item.id,
+          kind,
+          status: 'ready',
+          blobUrl: objectUrl,
+          textContent: null,
+          csvRows: null,
+          error: null,
+        });
+        return;
+      }
+
+      const text = normalizeTextContent(await blob.text());
+      if (previewRequestRef.current !== nextRequest) return;
+
+      if (kind === 'csv') {
+        const rows = parseCsvText(text);
+        setPreview({
+          itemId: item.id,
+          kind,
+          status: 'ready',
+          blobUrl: null,
+          textContent: text,
+          csvRows: rows.length ? rows : null,
+          error: null,
+        });
+        return;
+      }
+
+      setPreview({
+        itemId: item.id,
+        kind,
+        status: 'ready',
+        blobUrl: null,
+        textContent: text,
+        csvRows: null,
+        error: null,
+      });
+    } catch (previewError) {
+      if (previewRequestRef.current !== nextRequest) return;
+      const message = previewError instanceof Error ? previewError.message : 'Unable to load preview.';
+      setPreview({
+        itemId: item.id,
+        kind,
+        status: 'error',
+        blobUrl: null,
+        textContent: null,
+        csvRows: null,
+        error: message,
+      });
+      notifyError(message);
+    }
+  }
 
   async function attachToEmail(item: ManagedDownloadItem) {
     try {
@@ -93,6 +315,9 @@ export default function DownloadsPage() {
       notifySuccess(`${item.filename} deleted.`);
       if (selectedId === item.id) {
         setSelectedId(null);
+      }
+      if (preview.itemId === item.id) {
+        resetPreview();
       }
       await loadDownloads(search, category, sort);
     } catch (deleteError) {
@@ -157,15 +382,26 @@ export default function DownloadsPage() {
         search={search}
         category={category}
         sort={sort}
+        preview={preview}
         onSearchChange={setSearch}
         onCategoryChange={setCategory}
         onSortChange={setSort}
-        onSelect={(downloadId) => {
+        onSelect={(downloadId, item) => {
           setSelectedId(downloadId);
           router.replace(`/downloads?download=${downloadId}`);
+          void previewItem(item).catch(() => undefined);
         }}
-        onOpen={(item) => openBlobFile(`${item.file_url}?disposition=inline`, item.filename).catch((openError) => notifyError(openError instanceof Error ? openError.message : 'Unable to open file.'))}
-        onDownload={(item) => downloadBlobFile(item.file_url, item.filename).catch((downloadError) => notifyError(downloadError instanceof Error ? downloadError.message : 'Unable to download file.'))}
+        onPreview={(item) => { void previewItem(item).catch(() => undefined); }}
+        onOpenExternal={(item) => {
+          void Promise.resolve(openBlobFile(`${item.file_url}?disposition=inline`, item.filename)).catch((openError) =>
+            notifyError(openError instanceof Error ? openError.message : 'Unable to open file.'),
+          );
+        }}
+        onDownload={(item) => {
+          void Promise.resolve(downloadBlobFile(item.file_url, item.filename)).catch((downloadError) =>
+            notifyError(downloadError instanceof Error ? downloadError.message : 'Unable to download file.'),
+          );
+        }}
         onAttach={attachToEmail}
         onCopyLink={copyLink}
         onDelete={deleteFile}

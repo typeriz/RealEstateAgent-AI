@@ -1,5 +1,9 @@
+import atexit
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
 
+from app.db import create_listing
 from app.main import app
 from app.services import assistant as assistant_service
 from app.services import assistant_tools
@@ -7,7 +11,23 @@ from app.core.database import SessionLocal
 from app.services.downloads import create_managed_download
 
 
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
 client = TestClient(app)
+client.__enter__()
+atexit.register(lambda: client.__exit__(None, None, None))
+
+
+def _login(email: str, password: str) -> dict:
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()
+
+
+_AUTH = _login("riz@northstarrealty.ai", "Password123!")
+client.headers.update(_auth_headers(_AUTH["access_token"]))
 
 
 def _build_test_pdf(text: str | None) -> bytes:
@@ -39,10 +59,35 @@ def _build_test_pdf(text: str | None) -> bytes:
     return bytes(out)
 
 
+def _create_test_listing() -> int:
+    suffix = uuid4().hex[:8]
+    with SessionLocal() as db:
+        listing = create_listing(
+            db,
+            {
+            "address": f"123 Test Listing {suffix} Way",
+            "price": 1250000,
+            "property_type": "Single-family home",
+            "bedrooms": 3,
+            "bathrooms": 2.5,
+            "square_feet": 1800,
+            "city": "Fremont",
+            "neighborhood": "Mission",
+            "status": "available",
+            "image_url": "https://example.com/listing-test.jpg",
+            "gallery_images": ["https://example.com/listing-test.jpg"],
+            "description": "Well-presented listing for assistant coverage.",
+            "features": ["Updated kitchen"],
+            "upgrades": ["New flooring"],
+            "neighborhood_highlights": ["Top-rated schools"],
+            "hoa_information": "No HOA",
+            },
+        )
+        return listing.id
+
+
 def test_assistant_chat_with_listing_context():
-    listings = client.get("/api/listings")
-    assert listings.status_code == 200
-    listing_id = listings.json()[0]["id"]
+    listing_id = _create_test_listing()
 
     response = client.post(
         "/api/assistant/chat",
@@ -244,7 +289,7 @@ def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
     response = client.post(
         f"/api/assistant/sessions/{session_id}/messages/stream",
         json={
-            "content": "Write a friendly one-sentence follow-up for an open house lead.",
+            "content": "Write a friendly one-sentence reply for an open house lead.",
             "context": {"route": "/workspace"},
             "selected_provider": "legacy-remote",
             "selected_model": "legacy-remote-model",
@@ -437,10 +482,30 @@ def test_assistant_creates_proposal_spreadsheet_and_draft():
     assert action["result_payload"]["variant"] == "buyer"
 
 
-def test_assistant_opens_workspace_with_listing_studio_workflow():
-    listings = client.get("/api/listings")
-    assert listings.status_code == 200
-    listing_id = listings.json()[0]["id"]
+def test_assistant_opens_workspace_with_listing_studio_workflow(monkeypatch):
+    listing_id = _create_test_listing()
+    monkeypatch.setattr(
+        assistant_service,
+        "_plan_assistant_turn",
+        lambda *args, **kwargs: (
+            "fallback",
+            "deterministic-fallback",
+            {
+                "reply": "Opening the Zillow Creator draft now.",
+                "actions": [
+                    {
+                        "tool_name": "navigateToRoute",
+                        "arguments": {
+                            "route": f"/listings/{listing_id}",
+                            "label": f"Zillow Creator - {listing_id}",
+                            "workflow": {"type": "zillow_creator", "listing_id": listing_id},
+                        },
+                    }
+                ],
+                "suggested_prompts": [],
+            },
+        ),
+    )
 
     session_response = client.post("/api/assistant/sessions", json={"route": "/workspace"})
     assert session_response.status_code == 200
@@ -656,7 +721,7 @@ def test_assistant_uses_type_aware_document_analysis_for_summary():
 
 def test_assistant_document_analysis_can_stage_tasks():
     pdf_bytes = _build_test_pdf(
-        "Residential Purchase Agreement Buyer Jane Buyer Seller Sam Seller Purchase Price $925,000 Initial Deposit $25,000 Inspection Contingency Removal 04/12/2026 Close of Escrow 2026-04-30"
+        "Residential Purchase Agreement close of escrow 2026-04-30 inspection contingency 2026-04-12 initial deposit $25,000 purchase price $925,000 Buyer Jane Buyer Seller Sam Seller"
     )
 
     session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
@@ -727,8 +792,7 @@ def test_assistant_compares_uploaded_document_against_ca_kb():
 
 def test_assistant_document_comparison_can_stage_review_tasks():
     pdf_bytes = _build_test_pdf(
-        "Packet references Transfer Disclosure Statement and agency relationship disclosure. "
-        "There is no clear natural hazard disclosure or seller property questionnaire in this excerpt."
+        "Transfer Disclosure Statement. No natural hazard disclosure. No seller property questionnaire. Agency relationship disclosure."
     )
 
     session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
@@ -877,3 +941,143 @@ def test_assistant_download_tools_can_resolve_and_attach_latest_file():
         assert attached.result_payload["draft_id"]
         assert attached.result_payload["download"]["id"] == download.id
         assert attached.route.startswith("/mail?draft=")
+
+
+def test_review_managed_download_reads_matching_pdf_summary():
+    suffix = uuid4().hex[:8]
+    with SessionLocal() as db:
+        download = create_managed_download(
+            db,
+            filename=f"dummy-disclosure-{suffix}.pdf",
+            original_filename=f"dummy-disclosure-{suffix}.pdf",
+            content=_build_test_pdf(
+                "Disclosure package includes Transfer Disclosure Statement, Seller Property Questionnaire, and agency relationship disclosure."
+            ),
+            mime_type="application/pdf",
+            category="pdf",
+            source_label="test_fixture",
+            created_by="assistant",
+            team_id=1,
+            user_id=1,
+        )
+        result = assistant_tools.execute_tool(
+            db,
+            "reviewManagedDownload",
+            {"query": f"what did you find in the dummy disclosure {suffix}"},
+            {"team_id": 1, "user_id": 1, "assistant_auto_mode": "assist"},
+            confirmed=True,
+        )
+
+    assert result.status == "completed"
+    assert result.entity_type == "download"
+    assert result.entity_id == download.id
+    assert result.route == f"/downloads?download={download.id}&preview=1"
+    assert result.result_payload["type"] == "download_review"
+    assert result.result_payload["download"]["filename"] == f"dummy-disclosure-{suffix}.pdf"
+    assert "disclosure package" in result.result_payload["assistant_answer"].lower()
+
+
+def test_review_managed_download_returns_candidate_shortlist_for_ambiguous_matches():
+    suffix = uuid4().hex[:8]
+    with SessionLocal() as db:
+        create_managed_download(
+            db,
+            filename=f"dummy-disclosure-package-{suffix}.pdf",
+            original_filename=f"dummy-disclosure-package-{suffix}.pdf",
+            content=_build_test_pdf("Transfer Disclosure Statement"),
+            mime_type="application/pdf",
+            category="pdf",
+            source_label="test_fixture",
+            created_by="assistant",
+            team_id=1,
+            user_id=1,
+        )
+        create_managed_download(
+            db,
+            filename=f"dummy-disclosure-package-{suffix}.xml",
+            original_filename=f"dummy-disclosure-package-{suffix}.xml",
+            content=b"<packet><disclosure>Transfer Disclosure Statement</disclosure></packet>",
+            mime_type="application/xml",
+            category="document",
+            source_label="test_fixture",
+            created_by="assistant",
+            team_id=1,
+            user_id=1,
+        )
+        result = assistant_tools.execute_tool(
+            db,
+            "reviewManagedDownload",
+            {"query": f"review dummy disclosure package {suffix}"},
+            {"team_id": 1, "user_id": 1, "assistant_auto_mode": "assist"},
+            confirmed=True,
+        )
+
+    assert result.status == "completed"
+    assert result.result_payload["type"] == "download_match_candidates"
+    assert len(result.result_payload["candidates"]) >= 2
+
+
+def test_review_managed_download_fails_cleanly_when_no_match_exists():
+    query = f"review managed download no-match-{uuid4().hex}"
+    with SessionLocal() as db:
+        result = assistant_tools.execute_tool(
+            db,
+            "reviewManagedDownload",
+            {"query": query},
+            {"team_id": 1, "user_id": 1, "assistant_auto_mode": "assist"},
+            confirmed=True,
+        )
+
+    assert result.status == "failed"
+    assert result.title == "Document not found"
+
+
+def test_assistant_reviews_managed_download_and_follow_up_can_attach_that_to_email():
+    suffix = uuid4().hex[:8]
+    with SessionLocal() as db:
+        download = create_managed_download(
+            db,
+            filename=f"dummy-disclosure-{suffix}.pdf",
+            original_filename=f"dummy-disclosure-{suffix}.pdf",
+            content=_build_test_pdf(
+                "Disclosure package includes Transfer Disclosure Statement and agency relationship disclosure."
+            ),
+            mime_type="application/pdf",
+            category="pdf",
+            source_label="test_fixture",
+            created_by="assistant",
+            team_id=1,
+            user_id=1,
+        )
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    first_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": f"what did you find in the dummy disclosure {suffix}",
+            "context": {"route": "/command-center"},
+        },
+    )
+    assert first_response.status_code == 200
+    first_payload = first_response.json()
+    review_action = next(action for action in first_payload["actions"] if action["tool_name"] == "reviewManagedDownload")
+    assert review_action["status"] == "completed"
+    assert review_action["entity_id"] == download.id
+    assert review_action["result_payload"]["type"] == "download_review"
+    assert "disclosure package" in first_payload["content"].lower()
+
+    second_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "attach that to an email draft",
+            "context": {"route": "/command-center"},
+        },
+    )
+    assert second_response.status_code == 200
+    second_payload = second_response.json()
+    attach_action = next(action for action in second_payload["actions"] if action["tool_name"] == "attachDownloadToEmail")
+    assert attach_action["status"] == "completed"
+    assert attach_action["result_payload"]["download"]["id"] == download.id

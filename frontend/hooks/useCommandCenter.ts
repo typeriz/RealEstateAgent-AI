@@ -7,6 +7,8 @@ import { consumePendingAssistantContext, persistPendingAssistantContext } from '
 import { normalizeAssistantPreferences, normalizeAssistantProviderStatus } from '@/lib/assistantProvider';
 import { createDraftAttachment, type DraftAttachment } from '@/lib/commandCenter';
 import type {
+  AgentDecisionType,
+  AgentRun,
   AssistantActionCard,
   AssistantAttachment,
   AssistantPreferencePayload,
@@ -336,6 +338,7 @@ export function useCommandCenter() {
         suggested_prompts: [],
         actions: [],
         attachments: [],
+        agent_run: null,
         created_at: createdAt,
       });
 
@@ -374,6 +377,12 @@ export function useCommandCenter() {
           console.log('Composer: Received delta event', payload);
           setMessages((current) => current.map((message) => (
             message.id === placeholderId ? { ...message, content: `${message.content}${payload.content || ''}` } : message
+          )));
+        },
+        onRunUpdate: (payload) => {
+          const run = payload as AgentRun;
+          setMessages((current) => current.map((message) => (
+            message.id === placeholderId ? { ...message, agent_run: run, status_text: run.status.replace(/_/g, ' ') } : message
           )));
         },
         onComplete: (payload) => {
@@ -424,6 +433,19 @@ export function useCommandCenter() {
     await Promise.all([refreshSessions(), loadSession(session.id)]);
   }
 
+  async function decideAgentRun(runId: string, decision: AgentDecisionType, options?: { targetStepId?: string; updates?: Record<string, unknown> }) {
+    if (!session) return;
+    const updated = await sendJson<AgentRun>(`/assistant/sessions/${session.id}/runs/${runId}/decision`, {
+      decision,
+      target_step_id: options?.targetStepId,
+      updates: options?.updates || {},
+    });
+    setMessages((current) => current.map((message) => (
+      message.agent_run?.id === runId ? { ...message, agent_run: updated } : message
+    )));
+    await Promise.all([refreshSessions(), loadSession(session.id)]);
+  }
+
   const suggestedPrompts = useMemo(() => {
     const latestAssistant = [...messages].reverse().find((message) => message.role === 'assistant' && message.suggested_prompts.length);
     return latestAssistant?.suggested_prompts ?? [
@@ -467,6 +489,7 @@ export function useCommandCenter() {
     removeSession,
     savePreferences,
     confirmAction,
+    decideAgentRun,
     sendMessage,
     runAttachmentAction,
     promptTemplates,

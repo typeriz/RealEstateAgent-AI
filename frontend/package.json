@@ -3,7 +3,8 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "dev": "cmd /c \"if exist .next rmdir /s /q .next\" && \"C:\\Program Files\\nodejs\\node.exe\" node_modules\\next\\dist\\bin\\next dev",
+    "dev": "node node_modules\\next\\dist\\bin\\next dev",
+    "dev:clean": "cmd /c \"if exist .next rmdir /s /q .next\" && node node_modules\\next\\dist\\bin\\next dev",
     "build": "next build",
     "start": "next start",
     "test": "jest --runInBand",

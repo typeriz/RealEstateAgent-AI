@@ -24,6 +24,10 @@ OPS_PATTERN = re.compile(
     r"\b(task|remind|book a call|send .*text|send .*sms|send .*email|email this lead|text this lead)\b",
     flags=re.IGNORECASE,
 )
+EMAIL_MESSAGE_STOP_PATTERN = re.compile(
+    r"\b(?:subject|re|body|about|saying|regarding|with\s+subject|with\s+message)\b",
+    flags=re.IGNORECASE,
+)
 
 
 def is_daily_ops_request(message: str) -> bool:
@@ -54,6 +58,46 @@ def _extract_lead_reference(message: str) -> str | None:
             if candidate:
                 return candidate
     return None
+
+
+def _extract_email_command_lead_reference(message: str) -> str | None:
+    patterns = [
+        rf"\bsend\s+(?:an?\s+)?email\s+(?:to|for)\s+(.+?)(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
+        rf"\bemail\s+(?:to|for)\s+(.+?)(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
+        rf"\bsend\s+(.+?)\s+(?:an?\s+)?email\b(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, message, flags=re.IGNORECASE)
+        if not match:
+            continue
+        candidate = match.group(1).strip(" .,:-")
+        if candidate:
+            return candidate
+    return None
+
+
+def _prefer_context_lead_reference(message: str, lead_reference: str | None, context: dict[str, Any]) -> str | None:
+    if str(context.get("entity_type") or "") != "lead" or not context.get("entity_id"):
+        return lead_reference
+    normalized_message = message.lower()
+    normalized_reference = (lead_reference or "").strip().lower()
+    if any(re.search(rf"\b{token}\b", normalized_message) for token in ("him", "her", "them")):
+        return "__context__"
+    if normalized_reference in {
+        "",
+        "lead",
+        "the lead",
+        "this lead",
+        "current lead",
+        "contact",
+        "the contact",
+        "this contact",
+        "current contact",
+    }:
+        return "__context__"
+    if any(token in normalized_reference.split() for token in {"can", "you", "send", "text", "sms", "email", "message"}):
+        return "__context__"
+    return lead_reference
 
 
 def _next_weekday(target: int, *, now: datetime, force_next: bool = False) -> datetime:
@@ -141,11 +185,40 @@ def _message_body(message: str, lead_reference: str | None, *, channel: str) -> 
     if channel == "sms":
         body = re.sub(r"^send\s+.+?\s+(?:a\s+)?(?:text|sms)\s*:? ?", "", message, flags=re.IGNORECASE).strip()
         return None, body or "Quick follow-up from your real estate agent."
-    body = re.sub(r"^send\s+.+?\s+email\s*", "", message, flags=re.IGNORECASE).strip()
-    subject = f"Follow-up for {lead_reference}" if lead_reference and lead_reference != "__context__" else "RealEstateAgent AI follow-up"
+    subject_match = re.search(
+        r"\b(?:subject|re)\b\s*[:\-]?\s*(.+?)(?=\s+\bbody\b|$)",
+        message,
+        flags=re.IGNORECASE,
+    )
+    subject = subject_match.group(1).strip(" .,:-") if subject_match else None
+    body_match = re.search(r"\bbody\b\s*(?:[:\-]\s*)?(.+)$", message, flags=re.IGNORECASE)
+    if not body_match:
+        body_match = re.search(r"\b(?:with message|saying|about|regarding)\s+(.+)$", message, flags=re.IGNORECASE)
+    body = body_match.group(1).strip() if body_match else re.sub(r"^send\s+.+?\s+email\s*", "", message, flags=re.IGNORECASE).strip()
+    subject = subject or (f"Follow-up for {lead_reference}" if lead_reference and lead_reference != "__context__" else "RealEstateAgent AI follow-up")
     if not body:
         body = "I wanted to follow up and share the details we discussed."
     return subject, body
+
+
+def build_lead_message_action_arguments(message: str, context: dict[str, Any], *, channel: str) -> dict[str, Any]:
+    lead_reference = _extract_lead_reference(message)
+    if channel == "email":
+        email_lead_reference = _extract_email_command_lead_reference(message)
+        if email_lead_reference:
+            lead_reference = email_lead_reference
+    if lead_reference == "__context__" and context.get("entity_type") != "lead":
+        lead_reference = None
+    lead_reference = _prefer_context_lead_reference(message, lead_reference, context)
+    subject, body = _message_body(message, lead_reference, channel=channel)
+    arguments: dict[str, Any] = {
+        "lead_reference": lead_reference,
+        "channel": channel,
+        "body": body,
+    }
+    if channel == "email":
+        arguments["subject"] = subject
+    return arguments
 
 
 def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any] | None:
@@ -153,6 +226,7 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
     lead_reference = _extract_lead_reference(message)
     if lead_reference == "__context__" and context.get("entity_type") != "lead":
         lead_reference = None
+    lead_reference = _prefer_context_lead_reference(message, lead_reference, context)
 
     if "show my tasks" in normalized or "tasks for today" in normalized:
         return {
@@ -235,19 +309,19 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
         }
 
     if "send" in normalized and ("text" in normalized or "sms" in normalized):
-        _, body = _message_body(message, lead_reference, channel="sms")
+        arguments = build_lead_message_action_arguments(message, context, channel="sms")
         return {
             "reply": "I prepared that text message.",
             "suggested_prompts": ["Confirm send", "Open the lead", "Draft an email instead"],
-            "actions": [{"tool_name": "sendLeadMessage", "arguments": {"lead_reference": lead_reference, "channel": "sms", "body": body}}],
+            "actions": [{"tool_name": "sendLeadMessage", "arguments": arguments}],
         }
 
     if ("email this lead" in normalized or ("send" in normalized and "email" in normalized)) and "proposal" not in normalized:
-        subject, body = _message_body(message, lead_reference, channel="email")
+        arguments = build_lead_message_action_arguments(message, context, channel="email")
         return {
             "reply": "I prepared that email.",
             "suggested_prompts": ["Confirm send", "Open the lead", "Schedule a follow-up"],
-            "actions": [{"tool_name": "sendLeadMessage", "arguments": {"lead_reference": lead_reference, "channel": "email", "subject": subject, "body": body}}],
+            "actions": [{"tool_name": "sendLeadMessage", "arguments": arguments}],
         }
 
     return None

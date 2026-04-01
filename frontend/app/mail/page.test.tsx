@@ -22,6 +22,7 @@ describe('MailPage', () => {
   let integrationsResponse: Record<string, unknown>;
   let dashboardResponse: Record<string, unknown>;
   let messagesResponse: Record<string, unknown>;
+  let sentMessagesResponse: Record<string, unknown>;
   let draftsResponse: { drafts: Array<Record<string, unknown>> };
 
   beforeEach(() => {
@@ -37,6 +38,7 @@ describe('MailPage', () => {
     integrationsResponse = { providers: [], callback_ready: false, message: '' };
     dashboardResponse = { recommendations: [], hot_leads: [], at_risk_deals: [] };
     messagesResponse = { messages: [] };
+    sentMessagesResponse = { messages: [] };
     draftsResponse = { drafts: [] };
 
     fetchJson.mockImplementation((path: string, init?: RequestInit) => {
@@ -48,6 +50,9 @@ describe('MailPage', () => {
       }
       if (path === '/integrations/mail/messages') {
         return Promise.resolve(messagesResponse);
+      }
+      if (path === '/integrations/mail/messages?folder=sent') {
+        return Promise.resolve(sentMessagesResponse);
       }
       if (path === '/integrations/mail/drafts') {
         return Promise.resolve(draftsResponse);
@@ -158,6 +163,43 @@ describe('MailPage', () => {
 
     await user.click(await screen.findByRole('button', { name: /Follow-ups/i }));
     expect(screen.getByText('No follow-up threads are waiting on you right now.')).toBeInTheDocument();
+  });
+
+  it('shows sent mail as a first-class provider folder', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
+          account_email: 'ziza.mailer@gmail.com',
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+    sentMessagesResponse = {
+      account_email: 'ziza.mailer@gmail.com',
+      messages: [
+        {
+          id: 'sent-1',
+          from_: 'Typeriz <typeriz@gmail.com>',
+          subject: 'Test sent folder',
+          preview: 'Following up with the sent mailbox.',
+          received_at: '2026-03-31T18:10:25Z',
+        },
+      ],
+    };
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByRole('button', { name: /Sent/i }));
+    expect(await screen.findAllByText('Test sent folder')).toHaveLength(2);
+    expect(screen.getAllByText('typeriz@gmail.com')).toHaveLength(2);
   });
 
   it('shows drafts as a first-class folder and opens them in compose mode', async () => {

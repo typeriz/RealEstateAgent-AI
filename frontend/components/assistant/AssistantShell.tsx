@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
+import AgentRunCard from '@/components/assistant-runtime/AgentRunCard';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, streamJsonEvents, updateJson } from '@/lib/api';
@@ -15,12 +16,15 @@ import {
 import { dispatchAssistantWorkflow, persistAssistantWorkflow, type AssistantWorkflow } from '@/lib/assistantWorkflow';
 import { recordRecentAction } from '@/components/system/systemMemory';
 import type {
+  AgentDecisionType,
+  AgentRun,
   AssistantActionCard,
   AssistantPreferencePayload,
   AssistantProviderStatus,
   AssistantSession,
   AssistantTranscriptMessage,
 } from '@/types/dashboard';
+import { DownloadMatchChooserCard, DownloadReviewCard } from '@/components/command-center/ResultCards';
 
 import { AppointmentCard } from './AppointmentCard';
 import { LeadRecallResultCard } from './LeadRecallResultCard';
@@ -289,7 +293,16 @@ export default function AssistantShell() {
       setMessages((current) => [
         ...current,
         userMessage,
-        { id: streamId, role: 'assistant', content: '', suggested_prompts: [], actions: [], attachments: [], created_at: new Date().toISOString() },
+        {
+          id: streamId,
+          role: 'assistant',
+          content: '',
+          suggested_prompts: [],
+          actions: [],
+          attachments: [],
+          agent_run: null,
+          created_at: new Date().toISOString(),
+        },
       ]);
       await streamJsonEvents(`/assistant/sessions/${activeSession.id}/messages/stream`, {
         content: trimmed,
@@ -297,11 +310,30 @@ export default function AssistantShell() {
         selected_provider: 'ollama',
         selected_model: preferences?.preferred_model ?? providerStatus?.selected_model ?? OLLAMA_DEFAULT_MODEL,
       }, {
+        onStatus: (payload) => {
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === placeholderId
+                ? { ...message, status_text: payload.text || null }
+                : message,
+            ),
+          );
+        },
         onDelta: (payload) => {
           setMessages((current) =>
             current.map((message) =>
               message.id === placeholderId
                 ? { ...message, content: `${message.content}${payload.content || ''}` }
+                : message,
+            ),
+          );
+        },
+        onRunUpdate: (payload) => {
+          const run = payload as AgentRun;
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === placeholderId
+                ? { ...message, agent_run: run, status_text: run.status.replace(/_/g, ' ') }
                 : message,
             ),
           );
@@ -397,6 +429,30 @@ export default function AssistantShell() {
     }
   }
 
+  async function decideAgentRun(
+    runId: string,
+    decision: AgentDecisionType,
+    options?: { targetStepId?: string; updates?: Record<string, unknown> },
+  ) {
+    if (!session) return;
+    try {
+      const updated = await sendJson<AgentRun>(`/assistant/sessions/${session.id}/runs/${runId}/decision`, {
+        decision,
+        target_step_id: options?.targetStepId,
+        updates: options?.updates || {},
+      });
+      setMessages((current) =>
+        current.map((message) =>
+          message.agent_run?.id === runId
+            ? { ...message, agent_run: updated, status_text: updated.status.replace(/_/g, ' ') }
+            : message,
+        ),
+      );
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to update the agent run.');
+    }
+  }
+
   async function savePreferences() {
     if (!preferences) return;
     try {
@@ -421,6 +477,7 @@ export default function AssistantShell() {
   }
 
   function renderActionCard(action: AssistantActionCard) {
+    const payload = action.result_payload || {};
     if (action.tool_name === 'searchCRMIntelligence') {
       const items = (action.result_payload?.items as any[]) || [];
       return (
@@ -445,6 +502,67 @@ export default function AssistantShell() {
             />
           ))}
           {items.length === 0 && <div className={styles.emptyResults}>No matching leads found.</div>}
+        </div>
+      );
+    }
+
+    if (payload.type === 'download_match_candidates') {
+      const candidates = Array.isArray(payload.candidates) ? payload.candidates as Array<Record<string, any>> : [];
+      return (
+        <div key={action.id} className={styles.searchResultGroup}>
+          <DownloadMatchChooserCard
+            query={String(payload.reference || payload.query || 'matching downloads')}
+            candidates={candidates.map((item) => ({
+              id: String(item.id || ''),
+              filename: String(item.filename || 'Managed download'),
+              category: String(item.category || 'file'),
+              source_label: String(item.source_label || 'downloads'),
+              created_at: typeof item.created_at === 'string' ? item.created_at : null,
+              use_prompt: String(item.use_prompt || `Review managed download ${String(item.id || '')}`),
+            }))}
+            onChoose={(prompt) => { void sendMessage(prompt); }}
+            onOpen={(downloadId) => router.push(`/downloads?download=${downloadId}&preview=1`)}
+          />
+        </div>
+      );
+    }
+
+    if (payload.type === 'download_review' || payload.type === 'download_review_unavailable') {
+      const download = payload.download && typeof payload.download === 'object' ? payload.download as Record<string, any> : {};
+      const suggestedPrompts = Array.isArray(payload.suggested_prompts)
+        ? (payload.suggested_prompts as unknown[]).map((item) => ({
+            label: String(item).toLowerCase().includes('attach') ? 'Attach to Draft' : String(item).toLowerCase().includes('compare') ? 'Compare to CA' : 'Follow up',
+            prompt: String(item),
+          }))
+        : [];
+      const csvPayload = payload.csv_preview && typeof payload.csv_preview === 'object' ? payload.csv_preview as Record<string, unknown> : null;
+      const csvPreview = csvPayload
+        ? {
+            headers: Array.isArray(csvPayload.headers) ? (csvPayload.headers as string[]) : [],
+            rows: Array.isArray(csvPayload.rows) ? (csvPayload.rows as string[][]) : [],
+          }
+        : null;
+      return (
+        <div key={action.id} className={styles.searchResultGroup}>
+          <DownloadReviewCard
+            name={String(download.filename || action.title)}
+            category={String(download.category || 'file')}
+            sourceLabel={typeof download.source_label === 'string' ? download.source_label : undefined}
+            summary={String(payload.assistant_answer || payload.summary || action.description)}
+            highlights={Array.isArray(payload.highlights) ? (payload.highlights as string[]) : []}
+            excerpt={typeof payload.excerpt === 'string' ? payload.excerpt : null}
+            csvPreview={csvPreview}
+            previewKind={typeof payload.preview_kind === 'string' ? payload.preview_kind : null}
+            unavailable={payload.type === 'download_review_unavailable'}
+            onOpen={() => {
+              if (action.route) {
+                router.push(action.route);
+              }
+            }}
+            onAttach={() => { void sendMessage('Attach that to an email draft'); }}
+            onPromptSelect={(prompt) => { void sendMessage(prompt); }}
+            suggestedPrompts={suggestedPrompts}
+          />
         </div>
       );
     }
@@ -674,7 +792,14 @@ export default function AssistantShell() {
                             <div className={styles.messageRole}>{message.role === 'user' ? 'You' : preferences?.assistant_name || 'Ziza'}</div>
                             {timeLabel ? <div className={styles.messageTime}>{timeLabel}</div> : null}
                           </div>
+                          {message.status_text ? <div className={styles.messageStatus}>{message.status_text}</div> : null}
                           <div className={styles.messageText}>{message.content}</div>
+                          {message.agent_run ? (
+                            <AgentRunCard
+                              run={message.agent_run}
+                              onDecision={(decision, options) => decideAgentRun(message.agent_run!.id, decision, options)}
+                            />
+                          ) : null}
                           {message.actions.length ? (
                             <div className={styles.actionList}>
                               {message.actions.map((action) => renderActionCard(action))}

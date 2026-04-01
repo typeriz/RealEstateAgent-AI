@@ -1,3 +1,4 @@
+import atexit
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
@@ -14,6 +15,8 @@ from app.services import mail_integrations
 
 
 client = TestClient(app)
+client.__enter__()
+atexit.register(lambda: client.__exit__(None, None, None))
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -199,10 +202,11 @@ def test_mail_draft_delete_detaches_linked_proposals():
 def test_mail_messages_route_supports_search_query(monkeypatch):
     captured: dict[str, object] = {}
 
-    def _fake_fetch_messages(db, provider=None, limit=12, user_id=None, search_query=None):
+    def _fake_fetch_messages(db, provider=None, limit=12, user_id=None, folder="inbox", search_query=None):
         captured["provider"] = provider
         captured["limit"] = limit
         captured["user_id"] = user_id
+        captured["folder"] = folder
         captured["search_query"] = search_query
         return {
             "provider": "gmail",
@@ -224,15 +228,50 @@ def test_mail_messages_route_supports_search_query(monkeypatch):
 
     payload = integrations_route.get_mail_messages(
         provider=None,
+        folder="sent",
         limit=5,
         q="Unbreen Farooqui",
         db=None,
         current_user=SimpleNamespace(id=77),
     )
 
+    assert captured["folder"] == "sent"
     assert captured["search_query"] == "Unbreen Farooqui"
     assert captured["limit"] == 5
     assert payload.messages[0].from_ == "Unbreen Farooqui <unbreen@gmail.com>"
+
+
+def test_fetch_messages_reads_gmail_sent_folder(monkeypatch):
+    connection = SimpleNamespace(provider="gmail", account_email="ziza.mailer@gmail.com")
+    observed: dict[str, object] = {}
+
+    def _fake_provider_request(db, active_connection, *, method, url, action, params=None, **kwargs):
+        observed.setdefault("calls", []).append({"url": url, "action": action, "params": params})
+        if url.endswith("/users/me/messages"):
+            return SimpleNamespace(json=lambda: {"messages": [{"id": "sent-1"}]})
+        return SimpleNamespace(
+            json=lambda: {
+                "id": "sent-1",
+                "threadId": "thread-1",
+                "snippet": "Checking in on the showing.",
+                "payload": {
+                    "headers": [
+                        {"name": "To", "value": "Typeriz <typeriz@gmail.com>"},
+                        {"name": "Subject", "value": "Test sent folder"},
+                        {"name": "Date", "value": "Tue, 31 Mar 2026 10:15:00 -0700"},
+                    ]
+                },
+            }
+        )
+
+    monkeypatch.setattr(mail_integrations, "get_active_connection", lambda db, provider=None, user_id=None: connection)
+    monkeypatch.setattr(mail_integrations, "_provider_request", _fake_provider_request)
+
+    payload = mail_integrations.fetch_messages(None, user_id=77, folder="sent")
+
+    assert observed["calls"][0]["params"]["labelIds"] == "SENT"
+    assert payload["messages"][0]["from"] == "Typeriz <typeriz@gmail.com>"
+    assert payload["messages"][0]["web_link"] == "https://mail.google.com/mail/u/0/#sent/sent-1"
 
 
 def test_calendar_event_create(monkeypatch):

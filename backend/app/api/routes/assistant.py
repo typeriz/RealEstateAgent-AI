@@ -10,6 +10,8 @@ from app.core.auth import require_current_user
 from app.core.database import get_db
 from app.models.assistant_message import AssistantMessage
 from app.schemas.assistant import (
+    AgentRunDecisionRequest,
+    AgentRunResponse,
     AssistantActionCardResponse,
     AssistantActionConfirmRequest,
     AssistantAttachmentResponse,
@@ -45,6 +47,7 @@ from app.services.assistant import (
     update_session,
     update_preferences,
 )
+from app.services.assistant_agent_runtime import decide_agent_run, get_active_run_response, get_run_response
 from app.services.assistant_attachments import create_attachment, list_session_attachments
 from app.services.intelligence_brief import generate_daily_intelligence_brief
 from app.schemas.assistant_intelligence import DailyIntelligenceBrief
@@ -261,6 +264,50 @@ def confirm_appointment_slot(
     if action is None:
         raise HTTPException(status_code=404, detail="Assistant action not found")
     return action
+
+
+@router.get("/sessions/{session_id}/runs/active", response_model=AgentRunResponse | None)
+def get_active_agent_run(
+    session_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return get_active_run_response(db, session_id, user_id=current_user.id, team_id=current_user.team_id)
+
+
+@router.get("/sessions/{session_id}/runs/{run_id}", response_model=AgentRunResponse)
+def get_agent_run(
+    session_id: str,
+    run_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    run = get_run_response(db, session_id, run_id, user_id=current_user.id, team_id=current_user.team_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Agent run not found")
+    return run
+
+
+@router.post("/sessions/{session_id}/runs/{run_id}/decision", response_model=AgentRunResponse)
+def decide_agent_run_route(
+    session_id: str,
+    run_id: str,
+    request: AgentRunDecisionRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    session = get_session_response(db, session_id, user_id=current_user.id, team_id=current_user.team_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Assistant session not found")
+    from app.services.assistant import get_session
+    session_row = get_session(db, session_id, user_id=current_user.id, team_id=current_user.team_id)
+    if session_row is None:
+        raise HTTPException(status_code=404, detail="Assistant session not found")
+    outcome = decide_agent_run(db, session_row, run_id, request)
+    return outcome.run
 
 
 

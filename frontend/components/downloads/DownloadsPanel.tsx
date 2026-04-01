@@ -22,6 +22,18 @@ export type ManagedDownloadItem = {
   app_url: string;
 };
 
+export type DownloadPreviewKind = 'pdf' | 'image' | 'text' | 'csv' | 'unsupported';
+
+export type DownloadPreviewState = {
+  itemId: string | null;
+  kind: DownloadPreviewKind | null;
+  status: 'idle' | 'loading' | 'ready' | 'error' | 'unsupported';
+  blobUrl?: string | null;
+  textContent?: string | null;
+  csvRows?: string[][] | null;
+  error?: string | null;
+};
+
 type DownloadsPanelProps = {
   items: ManagedDownloadItem[];
   selectedId: string | null;
@@ -30,11 +42,13 @@ type DownloadsPanelProps = {
   search: string;
   category: string;
   sort: 'newest' | 'oldest';
+  preview: DownloadPreviewState;
   onSearchChange: (value: string) => void;
   onCategoryChange: (value: string) => void;
   onSortChange: (value: 'newest' | 'oldest') => void;
-  onSelect: (downloadId: string) => void;
-  onOpen: (item: ManagedDownloadItem) => void;
+  onSelect: (downloadId: string, item: ManagedDownloadItem) => void;
+  onPreview: (item: ManagedDownloadItem) => void;
+  onOpenExternal: (item: ManagedDownloadItem) => void;
   onDownload: (item: ManagedDownloadItem) => void;
   onAttach: (item: ManagedDownloadItem) => void;
   onCopyLink: (item: ManagedDownloadItem) => void;
@@ -43,7 +57,7 @@ type DownloadsPanelProps = {
   onOpenRelated?: () => void;
 };
 
-const CATEGORY_OPTIONS = ['all', 'spreadsheet', 'pdf', 'csv', 'report', 'image'];
+const CATEGORY_OPTIONS = ['all', 'document', 'pdf', 'csv', 'image', 'spreadsheet', 'report'];
 
 function formatFileSize(value: number) {
   if (value < 1024) return `${value} B`;
@@ -66,11 +80,13 @@ export default function DownloadsPanel({
   search,
   category,
   sort,
+  preview,
   onSearchChange,
   onCategoryChange,
   onSortChange,
   onSelect,
-  onOpen,
+  onPreview,
+  onOpenExternal,
   onDownload,
   onAttach,
   onCopyLink,
@@ -79,6 +95,82 @@ export default function DownloadsPanel({
   onOpenRelated,
 }: DownloadsPanelProps) {
   const selected = items.find((item) => item.id === selectedId) || items[0] || null;
+  const isPreviewingSelected = selected ? preview.itemId === selected.id : false;
+
+  function renderPreview() {
+    if (!selected) return null;
+
+    if (!isPreviewingSelected || preview.status === 'idle') {
+      return (
+        <div className={styles.previewEmpty}>
+          Click <strong>Preview</strong> to inspect this file without leaving the downloads shelf.
+        </div>
+      );
+    }
+
+    if (preview.status === 'loading') {
+      return <div className={styles.previewLoading}>Loading file preview...</div>;
+    }
+
+    if (preview.status === 'error') {
+      return <div className={styles.previewError}>Preview unavailable: {preview.error || 'Unable to load this file.'}</div>;
+    }
+
+    if (preview.status === 'unsupported' || preview.kind === 'unsupported') {
+      return (
+        <div className={styles.previewEmpty}>
+          Preview not available for this file type. Use <strong>Open in New Tab</strong> or <strong>Download</strong> instead.
+        </div>
+      );
+    }
+
+    if (preview.kind === 'pdf' && preview.blobUrl) {
+      return <iframe title={`${selected.filename} preview`} className={styles.previewFrame} src={preview.blobUrl} />;
+    }
+
+    if (preview.kind === 'image' && preview.blobUrl) {
+      return (
+        <div className={styles.imagePreviewViewport}>
+          <img className={styles.imagePreview} src={preview.blobUrl} alt={`${selected.filename} preview`} />
+        </div>
+      );
+    }
+
+    if (preview.kind === 'csv') {
+      if (preview.csvRows?.length) {
+        const [header, ...rows] = preview.csvRows;
+        return (
+          <div className={styles.tableWrap}>
+            <table className={styles.previewTable}>
+              <thead>
+                <tr>
+                  {header.map((cell, index) => <th key={`${selected.id}-head-${index}`}>{cell}</th>)}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row, rowIndex) => (
+                  <tr key={`${selected.id}-row-${rowIndex}`}>
+                    {header.map((_, cellIndex) => <td key={`${selected.id}-cell-${rowIndex}-${cellIndex}`}>{row[cellIndex] || ''}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      }
+      return <pre className={styles.textPreview}>{preview.textContent || 'No previewable content found.'}</pre>;
+    }
+
+    if (preview.kind === 'text') {
+      return <pre className={styles.textPreview}>{preview.textContent || 'No previewable content found.'}</pre>;
+    }
+
+    return (
+      <div className={styles.previewEmpty}>
+        Preview not available for this file. Use <strong>Open in New Tab</strong> or <strong>Download</strong>.
+      </div>
+    );
+  }
 
   return (
     <section className={styles.shell}>
@@ -120,7 +212,7 @@ export default function DownloadsPanel({
               key={item.id}
               type="button"
               className={`${styles.row} ${selected?.id === item.id ? styles.rowActive : ''}`}
-              onClick={() => onSelect(item.id)}
+              onClick={() => onSelect(item.id, item)}
             >
               <div className={styles.rowTop}>
                 <div className={styles.name}>{item.filename}</div>
@@ -167,7 +259,8 @@ export default function DownloadsPanel({
             </div>
 
             <div className={styles.actionRow}>
-              <button type="button" className={styles.primaryButton} onClick={() => onOpen(selected)}>Open</button>
+              <button type="button" className={styles.primaryButton} onClick={() => onPreview(selected)}>Preview</button>
+              <button type="button" className={styles.secondaryButton} onClick={() => onOpenExternal(selected)}>Open in New Tab</button>
               <button type="button" className={styles.secondaryButton} onClick={() => onDownload(selected)}>Download</button>
               <button type="button" className={styles.secondaryButton} onClick={() => onAttach(selected)}>Attach to Email</button>
               <button type="button" className={styles.secondaryButton} onClick={() => onCopyLink(selected)}>Copy Link</button>
@@ -175,6 +268,16 @@ export default function DownloadsPanel({
                 <button type="button" className={styles.secondaryButton} onClick={onOpenRelated}>Open Related</button>
               ) : null}
               <button type="button" className={styles.dangerButton} onClick={() => onDelete(selected)}>Delete</button>
+            </div>
+
+            <div className={styles.previewCard}>
+              <div className={styles.previewHeader}>
+                <strong>File Preview</strong>
+                <span className={styles.previewMeta}>
+                  {isPreviewingSelected && preview.kind && preview.kind !== 'unsupported' ? `${preview.kind} preview` : 'In-app viewer'}
+                </span>
+              </div>
+              {renderPreview()}
             </div>
 
             <div className={styles.helperCard}>

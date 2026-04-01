@@ -1,6 +1,7 @@
 'use client';
 
 import type { AssistantPreferencePayload, AssistantProviderStatus, AssistantSession } from '@/types/dashboard';
+import { formatDateValue } from '@/lib/dates';
 
 import AssistantStatusBadge from './AssistantStatusBadge';
 import styles from './CommandCenter.module.css';
@@ -13,7 +14,7 @@ function autoModeLabel(mode?: string | null) {
 
 function formatSessionTimestamp(value?: string | null) {
   if (!value) return null;
-  return new Date(value).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return formatDateValue(value, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 type Props = {

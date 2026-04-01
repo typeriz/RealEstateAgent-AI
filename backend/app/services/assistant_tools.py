@@ -31,6 +31,7 @@ from app.services.assistant_auto_mode import (
     should_auto_execute,
 )
 from app.services.assistant_lead_creation import create_lead_from_assistant_action
+from app.services.assistant_download_review import review_managed_download
 from app.services.california_real_estate_kb import (
     serialize_ca_real_estate_kb_match,
 )
@@ -148,6 +149,14 @@ class AttachDownloadToEmailToolInput(BaseModel):
     to_email: str | None = None
     subject: str | None = None
     body: str | None = None
+
+
+class ReviewManagedDownloadToolInput(BaseModel):
+    query: str = Field(min_length=2)
+    reference: str | None = None
+    download_id: str | None = None
+    mode: Literal["auto", "summary", "compare"] = "auto"
+    category_hint: str | None = None
 
 
 class NavigationToolInput(BaseModel):
@@ -483,8 +492,13 @@ def _mail_route(draft_id: str) -> str:
     return f"/mail?draft={draft_id}"
 
 
-def _downloads_route(download_id: str | None = None) -> str:
-    return f"/downloads?download={download_id}" if download_id else "/downloads"
+def _downloads_route(download_id: str | None = None, *, preview: bool = False) -> str:
+    if not download_id:
+        return "/downloads"
+    route = f"/downloads?download={download_id}"
+    if preview:
+        route += "&preview=1"
+    return route
 
 
 def _lead_route(lead_id: int) -> str:
@@ -2198,6 +2212,30 @@ def _handle_get_download_metadata(db: Session, payload: GetDownloadMetadataToolI
     )
 
 
+def _handle_review_managed_download(db: Session, payload: ReviewManagedDownloadToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = review_managed_download(
+        db,
+        query=payload.query,
+        context=context,
+        team_id=context.get("team_id"),
+        user_id=context.get("user_id"),
+        reference=payload.reference,
+        download_id=payload.download_id,
+        mode=payload.mode,
+        category_hint=payload.category_hint,
+    )
+    return ToolExecutionResult(
+        tool_name="reviewManagedDownload",
+        title=str(result["title"]),
+        description=str(result["description"]),
+        status=result["status"],  # type: ignore[arg-type]
+        route=result.get("route"),
+        entity_type=result.get("entity_type"),
+        entity_id=result.get("entity_id"),
+        result_payload=result.get("result_payload") or {},
+    )
+
+
 def _resolve_download_for_attachment(db: Session, payload: AttachDownloadToEmailToolInput, context: dict[str, Any]):
     if payload.download_id:
         return get_managed_download(db, payload.download_id, team_id=context.get("team_id"), user_id=context.get("user_id"))
@@ -2212,6 +2250,15 @@ def _resolve_download_for_attachment(db: Session, payload: AttachDownloadToEmail
             limit=1,
         )
         return matches[0] if matches else None
+    if context.get("active_download_id"):
+        active_download = get_managed_download(
+            db,
+            str(context.get("active_download_id")),
+            team_id=context.get("team_id"),
+            user_id=context.get("user_id"),
+        )
+        if active_download is not None:
+            return active_download
     download = get_latest_managed_download(
         db,
         team_id=context.get("team_id"),
@@ -2300,6 +2347,7 @@ TOOLS: dict[str, ToolDefinition] = {
     "searchDownloads": ToolDefinition("searchDownloads", SearchDownloadsToolInput, _handle_search_downloads, False),
     "getLatestDownload": ToolDefinition("getLatestDownload", GetLatestDownloadToolInput, _handle_get_latest_download, False),
     "getDownloadMetadata": ToolDefinition("getDownloadMetadata", GetDownloadMetadataToolInput, _handle_get_download_metadata, False),
+    "reviewManagedDownload": ToolDefinition("reviewManagedDownload", ReviewManagedDownloadToolInput, _handle_review_managed_download, False),
     "attachDownloadToEmail": ToolDefinition("attachDownloadToEmail", AttachDownloadToEmailToolInput, _handle_attach_download_to_email, False),
     "createListing": ToolDefinition("createListing", CreateListingToolInput, _handle_create_listing, False),
     "navigateToRoute": ToolDefinition("navigateToRoute", NavigationToolInput, _handle_navigate, False),
@@ -2556,6 +2604,7 @@ def tool_manifest() -> list[dict[str, Any]]:
         "searchDownloads": "Search managed downloads by filename, category, or source.",
         "getLatestDownload": "Resolve the newest managed file, optionally filtered by category, source, or related entity.",
         "getDownloadMetadata": "Fetch metadata for a managed download by id.",
+        "reviewManagedDownload": "Resolve a managed download from the downloads shelf, read supported contents, and return a lightweight chat review or shortlist of likely matches.",
         "attachDownloadToEmail": "Attach a managed download to an existing or new email draft without exposing raw storage paths.",
     }
     return [

@@ -1,0 +1,193 @@
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import app
+from app.services import assistant as assistant_service
+from app.services import assistant_tools
+
+
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _login(tc: TestClient, email: str, password: str) -> dict:
+    response = tc.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()
+
+
+def _create_lead(tc: TestClient, token: str) -> int:
+    suffix = uuid4().hex[:8]
+    response = tc.post(
+        "/api/leads",
+        headers=_auth_headers(token),
+        json={
+            "name": f"Jamie Buyer {suffix}",
+            "lead_message": "I want help reviewing the next steps on this property.",
+            "property_address": "123 Runtime Lane",
+            "agent_name": "Riz Broker",
+            "email": f"jamie.{suffix}@example.com",
+            "phone": "555-0101",
+            "stage": "contacted",
+            "source": "website",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()["id"]
+
+
+def _create_session(tc: TestClient, token: str, *, route: str, entity_type: str | None = None, entity_id: int | None = None) -> str:
+    entity_context: dict[str, object] = {"route": route}
+    if entity_type is not None:
+        entity_context["entity_type"] = entity_type
+    if entity_id is not None:
+        entity_context["entity_id"] = entity_id
+    response = tc.post(
+        "/api/assistant/sessions",
+        headers=_auth_headers(token),
+        json={"title": "Agent runtime test", "route": route, "entity_context": entity_context},
+    )
+    assert response.status_code == 200
+    return response.json()["id"]
+
+
+@pytest.fixture(autouse=True)
+def _fast_followup_generation(monkeypatch):
+    monkeypatch.setattr(assistant_tools, "generate_lead_reply", lambda _request: "Quick runtime follow-up draft.")
+    monkeypatch.setattr(assistant_tools, "save_email_draft", lambda *args, **kwargs: {"id": "draft-runtime"})
+    monkeypatch.setattr(assistant_service, "_finalize_assistant_turn", lambda *args, **kwargs: None)
+
+
+def test_agent_runtime_handle_lead_creates_waiting_run():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _create_lead(tc, token)
+        session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
+
+        response = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        run = payload["agent_run"]
+        assert run is not None
+        assert run["goal"]["type"] == "handle_lead"
+        assert run["status"] == "waiting_approval"
+        assert run["summary"]["waiting_for"]
+        assert any(step["status"] == "waiting_approval" for step in run["steps"])
+
+        session_response = tc.get(f"/api/assistant/sessions/{session_id}", headers=_auth_headers(token))
+        assert session_response.status_code == 200
+        session_payload = session_response.json()
+        assert session_payload["active_run_id"] == run["id"]
+        assert session_payload["active_run_status"] == "waiting_approval"
+
+        active_run_response = tc.get(f"/api/assistant/sessions/{session_id}/runs/active", headers=_auth_headers(token))
+        assert active_run_response.status_code == 200
+        assert active_run_response.json()["id"] == run["id"]
+
+
+def test_agent_runtime_safe_only_decision_completes_run():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _create_lead(tc, token)
+        session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
+
+        start = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert start.status_code == 200
+        run = start.json()["agent_run"]
+        target_step_id = run["pending_decision"]["target_step_id"]
+
+        decision = tc.post(
+            f"/api/assistant/sessions/{session_id}/runs/{run['id']}/decision",
+            headers=_auth_headers(token),
+            json={"decision": "safe_only", "target_step_id": target_step_id},
+        )
+
+        assert decision.status_code == 200
+        updated = decision.json()
+        assert updated["status"] == "completed"
+        approval_step = next(step for step in updated["steps"] if step["id"] == target_step_id)
+        assert approval_step["status"] == "skipped"
+        assert updated["summary"]["headline"] == "Completed: Handle this lead"
+
+        active_run_response = tc.get(f"/api/assistant/sessions/{session_id}/runs/active", headers=_auth_headers(token))
+        assert active_run_response.status_code == 200
+        assert active_run_response.json() is None
+
+
+def test_agent_runtime_natural_language_followup_controls_active_run():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _create_lead(tc, token)
+        session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
+
+        start = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert start.status_code == 200
+        assert start.json()["agent_run"]["status"] == "waiting_approval"
+
+        follow_up = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Run the safe parts only",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+
+        assert follow_up.status_code == 200
+        follow_up_payload = follow_up.json()
+        run = follow_up_payload["agent_run"]
+        assert run["status"] == "completed"
+        assert run["summary"]["headline"] == "Completed: Handle this lead"
+        assert any(step["status"] == "skipped" for step in run["steps"])
+
+
+def test_agent_runtime_document_goal_waits_for_document_context():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        session_id = _create_session(tc, token, route="/command-center")
+
+        response = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this disclosure package",
+                "context": {"route": "/command-center"},
+            },
+        )
+
+        assert response.status_code == 200
+        payload = response.json()
+        run = payload["agent_run"]
+        assert run["goal"]["type"] == "handle_document"
+        assert run["status"] == "waiting_input"
+        assert "uploaded document" in run["summary"]["waiting_for"].lower()

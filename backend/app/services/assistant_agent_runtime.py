@@ -1,0 +1,1019 @@
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
+from typing import Any
+from uuid import uuid4
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.models.agent_run import AgentRun
+from app.models.agent_run_step import AgentRunStep
+from app.models.assistant_attachment import AssistantAttachment
+from app.models.assistant_calendar_event import AssistantCalendarEvent
+from app.models.assistant_session import AssistantSession
+from app.models.lead import Lead
+from app.models.lead_interaction import LeadInteraction
+from app.models.lead_note import LeadNote
+from app.models.pipeline import PipelineItem
+from app.models.task import Task
+from app.schemas.assistant import (
+    AgentDecisionType,
+    AgentGoal,
+    AgentPlan,
+    AgentPlanStep,
+    AgentRunDecisionRequest,
+    AgentRunResponse,
+    AgentRunState,
+    AgentRunStepResponse,
+    AgentRunSummary,
+)
+from app.services.assistant_auto_mode import get_action_policy, normalize_auto_mode
+from app.services.assistant_context import get_global_assistant_context
+from app.services.assistant_tools import execute_tool
+from app.services.autopilot_service import compute_operational_priorities
+from app.services.deal_timeline import compute_deal_timeline
+from app.services.team_control import append_audit_log
+
+
+ACTIVE_RUN_STATUSES = {"planning", "running", "waiting_approval", "waiting_input"}
+HIGH_LEVEL_TEMPLATES: list[tuple[str, tuple[str, ...]]] = [
+    ("handle_lead", ("handle this lead", "take care of this lead", "handle this buyer", "handle this seller", "handle this contact")),
+    ("handle_deal", ("take care of this deal", "handle this deal", "handle this transaction", "take care of this transaction")),
+    ("handle_document", ("handle this disclosure package", "handle this document", "review this document", "handle this loan estimate", "review this packet", "handle this package")),
+    ("prepare_showing", ("prepare everything for tomorrow's showing", "prepare this showing", "get this ready for tomorrow's showing")),
+    ("handle_priorities", ("handle today's priorities", "handle my priorities", "find my hottest buyers", "handle priorities")),
+    ("review_missing_items", ("figure out what's missing here", "review missing items", "what's missing here", "take care of whatever is missing here")),
+    ("create_follow_up_plan", ("create follow-up plan", "create a follow-up plan", "draft the right follow-up", "take care of this lead and draft the right follow-up")),
+]
+FOLLOW_UP_PATTERNS: list[tuple[AgentDecisionType, tuple[str, ...]]] = [
+    ("confirm", ("confirm that", "confirm it", "do it", "send it", "approve it", "yes", "go ahead")),
+    ("skip", ("skip the email", "skip it", "don't send", "do not send", "skip that")),
+    ("safe_only", ("run the safe parts only", "only do the internal steps", "don't send anything yet", "safe parts only")),
+    ("cancel", ("cancel it", "cancel this", "stop this run", "never mind")),
+]
+
+
+@dataclass
+class AgentRuntimeTurnOutcome:
+    reply: str
+    run: AgentRunResponse
+    suggested_prompts: list[str] = field(default_factory=list)
+    snapshots: list[AgentRunResponse] = field(default_factory=list)
+
+
+def _iso(value: Any) -> str | None:
+    if value is None:
+        return None
+    if hasattr(value, "isoformat"):
+        raw = value.isoformat()
+        if "+" not in raw and "Z" not in raw:
+            raw += "Z"
+        return raw.replace("+00:00", "Z")
+    return str(value)
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _normalize_text(value: str | None) -> str:
+    return re.sub(r"\s+", " ", (value or "")).strip().lower()
+
+
+def _parse_relative_datetime(message: str) -> str | None:
+    normalized = _normalize_text(message)
+    if not normalized:
+        return None
+    now = _now().astimezone()
+    if "tomorrow" in normalized:
+        base = now + timedelta(days=1)
+    elif "today" in normalized:
+        base = now
+    else:
+        weekday_map = {
+            "monday": 0,
+            "tuesday": 1,
+            "wednesday": 2,
+            "thursday": 3,
+            "friday": 4,
+            "saturday": 5,
+            "sunday": 6,
+        }
+        base = None
+        for day_name, weekday in weekday_map.items():
+            if day_name in normalized:
+                delta = (weekday - now.weekday()) % 7
+                if f"next {day_name}" in normalized:
+                    delta = delta or 7
+                base = now + timedelta(days=delta)
+                break
+        if base is None:
+            return None
+    hour = 9
+    minute = 0
+    if "afternoon" in normalized:
+        hour = 14
+    elif "evening" in normalized or "tonight" in normalized:
+        hour = 18
+    match = re.search(r"(\d{1,2})(?::(\d{2}))?\s*(am|pm)", normalized)
+    if match:
+        hour = int(match.group(1)) % 12
+        minute = int(match.group(2) or 0)
+        if match.group(3) == "pm":
+            hour += 12
+    return base.replace(hour=hour, minute=minute, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
+
+
+def _serialize_context_lead(lead: Lead | None) -> dict[str, Any]:
+    if lead is None:
+        return {}
+    return {
+        "id": lead.id,
+        "name": lead.lead_name,
+        "stage": lead.status,
+        "email": lead.email,
+        "phone": lead.phone,
+        "budget": lead.budget,
+        "source": lead.source,
+        "property_address": lead.property_address,
+        "heat_score": lead.heat_score,
+        "next_follow_up_at": _iso(lead.next_follow_up_at),
+        "notes": lead.notes,
+        "unread_count": lead.unread_count,
+        "ai_summary": lead.ai_summary,
+        "next_best_actions": list(lead.next_best_actions or []),
+    }
+
+
+def _serialize_attachment(attachment: AssistantAttachment) -> dict[str, Any]:
+    return {
+        "id": attachment.id,
+        "document_id": attachment.document_id or attachment.id,
+        "file_name": attachment.original_filename,
+        "kind": attachment.file_kind,
+        "content_type": attachment.content_type,
+        "caption": attachment.caption,
+        "created_at": _iso(attachment.created_at),
+    }
+
+
+def _primary_lead_id(context: dict[str, Any]) -> int | None:
+    lead = context.get("lead")
+    if isinstance(lead, dict) and isinstance(lead.get("id"), int):
+        return int(lead["id"])
+    if context.get("entity_type") == "lead" and isinstance(context.get("entity_id"), int):
+        return int(context["entity_id"])
+    pipeline = context.get("pipeline")
+    if isinstance(pipeline, dict) and isinstance(pipeline.get("lead_id"), int):
+        return int(pipeline["lead_id"])
+    return None
+
+
+def _append_audit(db: Session, run: AgentRun, event_type: str, summary: str, *, decision: str | None = None, payload: dict[str, Any] | None = None) -> None:
+    if run.team_id is None:
+        return
+    append_audit_log(
+        db,
+        team_id=run.team_id,
+        lead_id=_primary_lead_id(run.context_payload or {}),
+        assigned_agent_id=run.user_id,
+        event_type=event_type,
+        summary=summary,
+        decision=decision,
+        payload=payload or {},
+    )
+
+
+def _classify_goal_type(message: str, context: dict[str, Any]) -> str | None:
+    normalized = _normalize_text(message)
+    if not normalized:
+        return None
+    for goal_type, phrases in HIGH_LEVEL_TEMPLATES:
+        if any(phrase in normalized for phrase in phrases):
+            return goal_type
+    if normalized in {"handle this", "take care of this", "get this ready for me"}:
+        if context.get("entity_type") == "lead":
+            return "handle_lead"
+        if context.get("entity_type") in {"pipeline", "deal"}:
+            return "handle_deal"
+        if (context.get("attachments") or context.get("session_attachments")):
+            return "handle_document"
+    if "showing" in normalized and "prepare" in normalized:
+        return "prepare_showing"
+    if "document" in normalized and ("next steps" in normalized or "review" in normalized):
+        return "handle_document"
+    if "follow-up" in normalized or "follow up" in normalized:
+        return "create_follow_up_plan"
+    return None
+
+
+def _infer_followup_decision(message: str) -> tuple[AgentDecisionType | None, dict[str, Any]]:
+    normalized = _normalize_text(message)
+    for decision, phrases in FOLLOW_UP_PATTERNS:
+        if any(phrase in normalized for phrase in phrases):
+            return decision, {}
+    if normalized.startswith("change it to") or normalized.startswith("move it to") or normalized.startswith("reschedule it to"):
+        updates: dict[str, Any] = {}
+        parsed = _parse_relative_datetime(message)
+        if parsed:
+            updates["reschedule_to"] = parsed
+        return "edit", updates
+    if "just summarize" in normalized or "summarize instead" in normalized:
+        return "safe_only", {"complete_when_safe": True}
+    return None, {}
+
+
+def _resolve_active_run_query(db: Session, session_id: str):
+    return (
+        db.query(AgentRun)
+        .filter(AgentRun.session_id == session_id, AgentRun.status.in_(ACTIVE_RUN_STATUSES))
+        .order_by(AgentRun.updated_at.desc(), AgentRun.created_at.desc())
+    )
+
+
+def get_active_run(db: Session, session_id: str, *, user_id: int | None = None, team_id: int | None = None) -> AgentRun | None:
+    query = _resolve_active_run_query(db, session_id)
+    if user_id is not None:
+        query = query.filter(AgentRun.user_id == user_id)
+    if team_id is not None:
+        query = query.filter(AgentRun.team_id == team_id)
+    return query.first()
+
+
+def get_run(db: Session, session_id: str, run_id: str, *, user_id: int | None = None, team_id: int | None = None) -> AgentRun | None:
+    query = db.query(AgentRun).filter(AgentRun.session_id == session_id, AgentRun.id == run_id)
+    if user_id is not None:
+        query = query.filter(AgentRun.user_id == user_id)
+    if team_id is not None:
+        query = query.filter(AgentRun.team_id == team_id)
+    return query.first()
+
+
+def should_use_agent_runtime(db: Session, session: AssistantSession, message: str, context_payload: dict[str, Any]) -> bool:
+    if get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id) is not None:
+        return True
+    return _classify_goal_type(message, context_payload) is not None
+
+
+def attach_run_to_message(db: Session, run_id: str, message_id: str) -> None:
+    run = db.query(AgentRun).filter(AgentRun.id == run_id).first()
+    if run is None:
+        return
+    run.latest_message_id = message_id
+    steps = db.query(AgentRunStep).filter(AgentRunStep.run_id == run_id, AgentRunStep.message_id.is_(None)).all()
+    for step in steps:
+        step.message_id = message_id
+    db.commit()
+
+
+def _serialize_step(step: AgentRunStep) -> AgentRunStepResponse:
+    return AgentRunStepResponse(
+        id=step.id,
+        step_index=step.step_index,
+        step_type=step.step_type,  # type: ignore[arg-type]
+        title=step.title,
+        description=step.description,
+        status=step.status,  # type: ignore[arg-type]
+        tool_name=step.tool_name,
+        tool_arguments=dict(step.tool_arguments or {}),
+        result_payload=dict(step.result_payload or {}),
+        requires_approval=bool(step.requires_approval),
+        approval_action_id=step.approval_action_id,
+        error_message=step.error_message,
+        created_at=_iso(step.created_at),
+        updated_at=_iso(step.updated_at),
+        completed_at=_iso(step.completed_at),
+    )
+
+
+def serialize_agent_run(db: Session, run: AgentRun) -> AgentRunResponse:
+    steps = (
+        db.query(AgentRunStep)
+        .filter(AgentRunStep.run_id == run.id)
+        .order_by(AgentRunStep.step_index.asc(), AgentRunStep.created_at.asc())
+        .all()
+    )
+    plan_summary = dict(run.plan_payload or {})
+    plan = AgentPlan(
+        summary=str(plan_summary.get("summary") or "Agent run plan"),
+        success_criteria=list(plan_summary.get("success_criteria") or []),
+        steps=[
+            AgentPlanStep(
+                id=step.id,
+                step_type=step.step_type,  # type: ignore[arg-type]
+                title=step.title,
+                description=step.description or "",
+                status=step.status,  # type: ignore[arg-type]
+                tool_name=step.tool_name,
+                tool_arguments=dict(step.tool_arguments or {}),
+                requires_approval=bool(step.requires_approval),
+                result_payload=dict(step.result_payload or {}),
+                error_message=step.error_message,
+            )
+            for step in steps
+        ],
+    )
+    goal_payload = dict(run.goal_payload or {})
+    return AgentRunResponse(
+        id=run.id,
+        session_id=run.session_id,
+        status=run.status,  # type: ignore[arg-type]
+        mode=normalize_auto_mode(run.mode),
+        goal=AgentGoal(
+            type=goal_payload.get("type") or run.goal_type,  # type: ignore[arg-type]
+            goal=goal_payload.get("goal") or run.goal_text,
+            scope=goal_payload.get("scope"),
+            source_message=goal_payload.get("source_message"),
+        ),
+        context=dict(run.context_payload or {}),
+        plan=plan,
+        state=AgentRunState(
+            status=run.status,  # type: ignore[arg-type]
+            current_step_index=int(run.current_step_index or 0),
+            waiting_on=(run.pending_decision or {}).get("title"),
+            last_error=run.last_error,
+        ),
+        steps=[_serialize_step(step) for step in steps],
+        summary=AgentRunSummary(**dict(run.summary_payload)) if run.summary_payload else None,
+        pending_decision=dict(run.pending_decision or {}),
+        created_at=_iso(run.created_at) or _iso(_now()) or "",
+        updated_at=_iso(run.updated_at),
+        completed_at=_iso(run.completed_at),
+    )
+
+
+def build_active_run_fields(db: Session, session: AssistantSession) -> tuple[str | None, str | None]:
+    active = get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id)
+    if active is None:
+        return None, None
+    return active.id, active.status
+
+
+def get_active_run_response(db: Session, session_id: str, *, user_id: int | None = None, team_id: int | None = None) -> AgentRunResponse | None:
+    run = get_active_run(db, session_id, user_id=user_id, team_id=team_id)
+    if run is None:
+        return None
+    return serialize_agent_run(db, run)
+
+
+def get_run_response(db: Session, session_id: str, run_id: str, *, user_id: int | None = None, team_id: int | None = None) -> AgentRunResponse | None:
+    run = get_run(db, session_id, run_id, user_id=user_id, team_id=team_id)
+    if run is None:
+        return None
+    return serialize_agent_run(db, run)
+
+
+def _build_goal_context(db: Session, session: AssistantSession, message: str, context_payload: dict[str, Any], goal_type: str) -> dict[str, Any]:
+    result: dict[str, Any] = {
+        "route": context_payload.get("route"),
+        "entity_type": context_payload.get("entity_type"),
+        "entity_id": context_payload.get("entity_id"),
+        "assistant_auto_mode": normalize_auto_mode(context_payload.get("assistant_auto_mode")),
+        "user_id": session.user_id,
+        "team_id": session.team_id,
+        "message": message,
+        "session_attachments": [],
+    }
+    attachments = (
+        db.query(AssistantAttachment)
+        .filter(AssistantAttachment.session_id == session.id)
+        .order_by(AssistantAttachment.created_at.desc())
+        .limit(6)
+        .all()
+    )
+    result["session_attachments"] = [_serialize_attachment(item) for item in reversed(attachments)]
+    lead: Lead | None = None
+    if context_payload.get("entity_type") == "lead" and isinstance(context_payload.get("entity_id"), int):
+        lead = db.query(Lead).filter(Lead.id == int(context_payload["entity_id"])).first()
+    elif context_payload.get("entity_type") in {"pipeline", "deal"} and isinstance(context_payload.get("entity_id"), int):
+        pipeline = db.query(PipelineItem).filter(PipelineItem.id == int(context_payload["entity_id"])).first()
+        if pipeline is not None:
+            result["pipeline"] = {
+                "id": pipeline.id,
+                "title": pipeline.title,
+                "stage": pipeline.stage,
+                "deal_value": pipeline.deal_value,
+                "lead_id": pipeline.lead_id,
+                "listing_id": pipeline.listing_id,
+                "next_action": pipeline.next_action,
+            }
+            if pipeline.lead_id is not None:
+                lead = db.query(Lead).filter(Lead.id == pipeline.lead_id).first()
+    if lead is None and goal_type in {"handle_lead", "handle_deal", "prepare_showing", "create_follow_up_plan"} and session.entity_context:
+        pipeline_entity_id = session.entity_context.get("entity_id")
+        if session.entity_context.get("entity_type") == "pipeline" and isinstance(pipeline_entity_id, int):
+            pipeline = db.query(PipelineItem).filter(PipelineItem.id == pipeline_entity_id).first()
+            if pipeline is not None and pipeline.lead_id is not None:
+                lead = db.query(Lead).filter(Lead.id == pipeline.lead_id).first()
+    if lead is not None:
+        result["lead"] = _serialize_context_lead(lead)
+        notes = (
+            db.query(LeadNote)
+            .filter(LeadNote.lead_id == lead.id)
+            .order_by(LeadNote.created_at.desc())
+            .limit(5)
+            .all()
+        )
+        interactions = (
+            db.query(LeadInteraction)
+            .filter(LeadInteraction.lead_id == lead.id)
+            .order_by(LeadInteraction.created_at.desc())
+            .limit(8)
+            .all()
+        )
+        tasks = (
+            db.query(Task)
+            .filter(Task.related_entity_type == "lead", Task.related_entity_id == lead.id, Task.status != "completed")
+            .order_by(Task.due_date.asc())
+            .limit(6)
+            .all()
+        )
+        events = (
+            db.query(AssistantCalendarEvent)
+            .filter(
+                AssistantCalendarEvent.related_entity_type == "lead",
+                AssistantCalendarEvent.related_entity_id == lead.id,
+            )
+            .order_by(AssistantCalendarEvent.starts_at.asc())
+            .limit(6)
+            .all()
+        )
+        result["lead_notes"] = [item.content for item in notes]
+        result["recent_interactions"] = [
+            {
+                "type": item.interaction_type,
+                "direction": item.direction,
+                "channel": item.channel,
+                "content": item.content,
+                "created_at": _iso(item.created_at),
+            }
+            for item in interactions
+        ]
+        result["lead_tasks"] = [
+            {
+                "id": item.id,
+                "title": item.title,
+                "priority": item.priority,
+                "due_date": _iso(item.due_date),
+                "status": item.status,
+            }
+            for item in tasks
+        ]
+        result["lead_events"] = [
+            {
+                "id": item.id,
+                "title": item.title,
+                "starts_at": _iso(item.starts_at),
+                "status": item.status,
+                "location": item.location,
+            }
+            for item in events
+        ]
+    if goal_type == "handle_priorities":
+        result["global_context"] = get_global_assistant_context(db, user_id=session.user_id, team_id=session.team_id).model_dump()
+        result["priority_items"] = [item.model_dump() for item in compute_operational_priorities(db, user_id=session.user_id)[:5]]
+    if goal_type in {"handle_document", "review_missing_items"}:
+        primary_attachment = result["session_attachments"][-1] if result["session_attachments"] else None
+        if primary_attachment is not None:
+            result["document"] = primary_attachment
+    if goal_type in {"handle_deal", "review_missing_items"}:
+        lead_id = _primary_lead_id(result)
+        if lead_id is not None:
+            result["deal_timeline"] = compute_deal_timeline(db, lead_id=lead_id).model_dump()
+    return result
+
+
+def _make_step(step_index: int, step_type: str, title: str, description: str, *, tool_name: str | None = None, tool_arguments: dict[str, Any] | None = None, requires_approval: bool = False) -> dict[str, Any]:
+    return {
+        "id": uuid4().hex,
+        "step_index": step_index,
+        "step_type": step_type,
+        "title": title,
+        "description": description,
+        "tool_name": tool_name,
+        "tool_arguments": dict(tool_arguments or {}),
+        "requires_approval": requires_approval,
+    }
+
+
+def _lead_follow_up_body(lead: dict[str, Any] | None) -> str:
+    if not lead:
+        return "I reviewed the record and prepared the next follow-up. Let me know if you want me to send it."
+    name = lead.get("name") or "there"
+    property_address = lead.get("property_address") or "the property"
+    return f"Hi {name}, I reviewed your file and wanted to follow up on {property_address}. Let me know what questions you want to tackle next."
+
+
+def _document_follow_up_body(document: dict[str, Any] | None) -> str:
+    filename = (document or {}).get("file_name") or "your document"
+    return f"I reviewed {filename} and flagged a few items that may need clarification. Reply here and I can walk you through each one."
+
+
+def _build_plan(goal_type: str, goal_text: str, context: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+    lead = context.get("lead") if isinstance(context.get("lead"), dict) else {}
+    lead_id = lead.get("id") if isinstance(lead.get("id"), int) else _primary_lead_id(context)
+    lead_name = lead.get("name") or "this lead"
+    document = context.get("document") if isinstance(context.get("document"), dict) else {}
+    document_id = document.get("document_id")
+    document_name = document.get("file_name") or "this document"
+    schedule_iso = _parse_relative_datetime(goal_text)
+    task_due = schedule_iso or (_now() + timedelta(days=1)).isoformat()
+    plan_summary = ""
+    success_criteria: list[str] = []
+    steps: list[dict[str, Any]] = []
+    if goal_type == "handle_lead":
+        plan_summary = f"Review {lead_name}, identify what is missing or at risk, prepare the next internal step, and stage outbound follow-up for approval if needed."
+        success_criteria = ["Lead context reviewed", "Next-step task or update prepared", "Follow-up drafted or staged", "Run summarized clearly"]
+        steps = [
+            _make_step(0, "inspect", "Load lead profile", f"Review the CRM record, qualifications, and current status for {lead_name}."),
+            _make_step(1, "inspect", "Review notes and recent interactions", f"Inspect saved notes, open tasks, and recent lead activity for {lead_name}."),
+            _make_step(2, "tool", "Review the deal timeline", f"Pull unified timeline and risk signals for {lead_name}.", tool_name="getDealTimeline", tool_arguments={"lead_id": lead_id}),
+            _make_step(3, "analyze", "Identify missing or risky follow-up items", f"Summarize what appears stalled, overdue, or missing for {lead_name}."),
+            _make_step(4, "tool", "Create a follow-up task", f"Prepare the next internal follow-up task for {lead_name}.", tool_name="createTask", tool_arguments={"title": f"Follow up with {lead_name}", "due_date": task_due, "priority": "high", "notes": f"Created by agent runtime for goal: {goal_text}", "related_entity_type": "lead", "related_entity_id": lead_id}),
+            _make_step(5, "tool", "Draft the lead follow-up", f"Prepare a follow-up draft for {lead_name}.", tool_name="createLeadFollowup", tool_arguments={"lead_id": lead_id, "tone": "warm"}),
+            _make_step(6, "approval", "Stage the outbound follow-up", f"Pause before sending a message to {lead_name}.", tool_name="sendLeadMessage", tool_arguments={"lead_reference": str(lead_id) if lead_id is not None else None, "channel": "sms" if lead.get("phone") else "email", "body": _lead_follow_up_body(lead), "subject": f"Follow-up for {lead_name}"}, requires_approval=True),
+            _make_step(7, "summary", "Summarize the run", "Present completed work, anything waiting on approval, and the next steps."),
+        ]
+    elif goal_type == "handle_deal":
+        plan_summary = f"Review the deal context, timeline, and risks, then prepare the next internal and external follow-up steps."
+        success_criteria = ["Deal timeline reviewed", "Risk or missing items surfaced", "Internal task prepared", "External follow-up staged when appropriate"]
+        steps = [
+            _make_step(0, "inspect", "Load deal context", "Review the linked lead, pipeline, tasks, documents, and event context for this deal."),
+            _make_step(1, "tool", "Review the deal timeline", "Pull unified timeline, missing actions, and risks for this deal.", tool_name="getDealTimeline", tool_arguments={"lead_id": lead_id}),
+            _make_step(2, "analyze", "Identify deal risks and missing actions", "Determine what is at risk, overdue, or missing from the current transaction state."),
+            _make_step(3, "tool", "Create the next deal task", f"Create the next internal deal task for {lead_name}.", tool_name="createTask", tool_arguments={"title": f"Advance next step for {lead_name}", "due_date": task_due, "priority": "high", "notes": f"Deal follow-up generated for goal: {goal_text}", "related_entity_type": "lead", "related_entity_id": lead_id}),
+            _make_step(4, "tool", "Draft a follow-up email", f"Prepare a follow-up draft for {lead_name}.", tool_name="createLeadFollowup", tool_arguments={"lead_id": lead_id, "tone": "professional"}),
+            _make_step(5, "approval", "Stage deal communication", f"Pause before sending the follow-up to {lead_name}.", tool_name="sendEmail" if lead.get("email") else "sendLeadMessage", tool_arguments={"to_email": lead.get("email"), "subject": f"Next steps for {lead_name}", "body": _lead_follow_up_body(lead), "lead_reference": str(lead_id) if lead_id is not None else None, "channel": "sms", "provider": None}, requires_approval=True),
+            _make_step(6, "summary", "Summarize the run", "Present completed work, outstanding risks, and any approval gates."),
+        ]
+    elif goal_type == "handle_document":
+        plan_summary = f"Review {document_name}, compare it to domain knowledge, prepare next steps, and pause before any risky outbound action."
+        success_criteria = ["Document reviewed", "Missing or unclear items identified", "Internal follow-up prepared", "Outbound clarification staged only with approval"]
+        steps = [
+            _make_step(0, "inspect", "Load document context", f"Review the uploaded file and any related lead or deal context for {document_name}."),
+            _make_step(1, "tool", "Analyze the document", f"Run document intelligence on {document_name}.", tool_name="analyzeDocumentIntelligence", tool_arguments={"document_id": document_id, "query": goal_text or f"Review {document_name} and extract what matters."}),
+            _make_step(2, "tool", "Compare against California knowledge", f"Compare {document_name} to California real estate concepts.", tool_name="compareDocumentToKnowledgeBase", tool_arguments={"document_id": document_id, "query": f"Review {document_name} for missing, unclear, or important California real estate concepts."}),
+            _make_step(3, "analyze", "Identify follow-up items", "Determine which items are present, unclear, missing, or require review."),
+            _make_step(4, "tool", "Create an internal review task", f"Create a task to follow up on issues found in {document_name}.", tool_name="createTask", tool_arguments={"title": f"Review follow-up items from {document_name}", "due_date": task_due, "priority": "high", "notes": f"Generated while handling {document_name}.", "related_entity_type": "lead" if lead_id is not None else None, "related_entity_id": lead_id}),
+            _make_step(5, "approval", "Stage clarification email", "Pause before sending an external clarification request.", tool_name="sendEmail", tool_arguments={"to_email": lead.get("email"), "subject": f"Clarification needed for {document_name}", "body": _document_follow_up_body(document)}, requires_approval=True),
+            _make_step(6, "summary", "Summarize the run", "Present the analysis, created follow-up work, and anything waiting on approval."),
+        ]
+    elif goal_type == "prepare_showing":
+        plan_summary = f"Review showing context, prepare internal tasks, and organize what is needed before the showing."
+        success_criteria = ["Showing context reviewed", "Prep tasks created", "Any schedule-sensitive item staged safely", "Run summarized clearly"]
+        steps = [
+            _make_step(0, "inspect", "Load showing context", "Review the linked lead, upcoming events, and prep requirements."),
+            _make_step(1, "analyze", "Identify showing prep needs", "Determine what materials, reminders, and confirmations are needed before the showing."),
+            _make_step(2, "tool", "Create showing prep task", "Create the primary internal prep task for the showing.", tool_name="createTask", tool_arguments={"title": f"Prepare showing for {lead_name}", "due_date": task_due, "priority": "high", "notes": f"Prep created from goal: {goal_text}", "related_entity_type": "lead" if lead_id is not None else None, "related_entity_id": lead_id}),
+            _make_step(3, "tool", "Create logistics reminder", "Create a reminder to confirm logistics and materials.", tool_name="createTask", tool_arguments={"title": f"Confirm logistics for {lead_name}", "due_date": task_due, "priority": "medium", "notes": "Reminder generated by agent runtime.", "related_entity_type": "lead" if lead_id is not None else None, "related_entity_id": lead_id}),
+            _make_step(4, "summary", "Summarize the run", "Present the prep tasks and any remaining gaps before the showing."),
+        ]
+    elif goal_type == "handle_priorities":
+        plan_summary = "Review workspace priorities, act on the hottest items, and stage any risky outreach for approval."
+        success_criteria = ["Priority context reviewed", "Top internal action executed", "Recommended outreach prepared", "Run summarized clearly"]
+        priority_items = list(context.get("priority_items") or [])
+        top_priority = priority_items[0] if priority_items else {}
+        priority_title = top_priority.get("title") or "Top priority review"
+        priority_entity_type = top_priority.get("related_entity_type")
+        priority_entity_id = top_priority.get("related_entity_id")
+        priority_lead = lead_name if lead else "priority contacts"
+        steps = [
+            _make_step(0, "inspect", "Load workspace priorities", "Review global operational context and the highest-priority items in the workspace."),
+            _make_step(1, "analyze", "Identify the hottest priorities", "Determine which lead, deal, or document needs action first."),
+            _make_step(2, "tool", "Create a priority task", "Create the primary internal task for the hottest current priority.", tool_name="createTask", tool_arguments={"title": priority_title, "due_date": task_due, "priority": "high", "notes": "Created from the agent runtime priority review.", "related_entity_type": priority_entity_type, "related_entity_id": priority_entity_id}),
+            _make_step(3, "tool", "Draft the highest-value follow-up", f"Prepare the follow-up draft for {priority_lead}.", tool_name="createLeadFollowup", tool_arguments={"lead_id": lead_id, "tone": "warm"}),
+            _make_step(4, "approval", "Stage priority outreach", "Pause before sending any external message tied to the current priority.", tool_name="sendLeadMessage", tool_arguments={"lead_reference": str(lead_id) if lead_id is not None else None, "channel": "sms" if lead.get("phone") else "email", "body": _lead_follow_up_body(lead)}, requires_approval=True),
+            _make_step(5, "summary", "Summarize the run", "Present what was handled and what still needs approval."),
+        ]
+    elif goal_type == "review_missing_items":
+        if document_id:
+            plan_summary = f"Review {document_name}, identify missing or unclear items, and prepare internal follow-up."
+            steps = [
+                _make_step(0, "inspect", "Load document context", f"Review the uploaded file and related context for {document_name}."),
+                _make_step(1, "tool", "Compare against California knowledge", f"Check {document_name} for missing or unclear concepts.", tool_name="compareDocumentToKnowledgeBase", tool_arguments={"document_id": document_id, "query": f"Identify what is missing or unclear in {document_name}."}),
+                _make_step(2, "analyze", "Review missing items", "Summarize what needs follow-up, clarification, or escalation."),
+                _make_step(3, "tool", "Create a missing-items task", f"Create a task to review missing items in {document_name}.", tool_name="createTask", tool_arguments={"title": f"Resolve missing items in {document_name}", "due_date": task_due, "priority": "high", "notes": f"Missing-items review generated for {document_name}.", "related_entity_type": "lead" if lead_id is not None else None, "related_entity_id": lead_id}),
+                _make_step(4, "summary", "Summarize the run", "Present missing items and internal next steps."),
+            ]
+        else:
+            plan_summary = "Review the current deal or lead context, identify missing actions, and prepare internal follow-up."
+            steps = [
+                _make_step(0, "inspect", "Load current context", "Review the current record, tasks, and recent history."),
+                _make_step(1, "tool", "Review the deal timeline", "Check for missing steps, overdue work, and at-risk items.", tool_name="getDealTimeline", tool_arguments={"lead_id": lead_id}),
+                _make_step(2, "analyze", "Identify missing items", "Summarize what is missing, overdue, or unclear."),
+                _make_step(3, "tool", "Create a remediation task", "Create the next internal task to close the identified gap.", tool_name="createTask", tool_arguments={"title": f"Resolve missing items for {lead_name}", "due_date": task_due, "priority": "high", "notes": f"Gap-closure task generated for goal: {goal_text}", "related_entity_type": "lead", "related_entity_id": lead_id}),
+                _make_step(4, "summary", "Summarize the run", "Present missing items and the resulting next-step plan."),
+            ]
+        success_criteria = ["Missing items identified", "Internal follow-up prepared", "Run summarized clearly"]
+    else:
+        plan_summary = f"Review the current context, prepare the right follow-up plan, and pause before anything risky."
+        success_criteria = ["Context reviewed", "Follow-up task prepared", "Draft staged safely", "Run summarized clearly"]
+        steps = [
+            _make_step(0, "inspect", "Load context", "Review the current lead, deal, or document context."),
+            _make_step(1, "analyze", "Determine the follow-up plan", "Identify the right internal next step and the most useful draft to prepare."),
+            _make_step(2, "tool", "Create an internal follow-up task", "Create the primary internal follow-up task.", tool_name="createTask", tool_arguments={"title": f"Prepare next follow-up for {lead_name}", "due_date": task_due, "priority": "high", "notes": f"Generated by agent runtime for goal: {goal_text}", "related_entity_type": "lead" if lead_id is not None else None, "related_entity_id": lead_id}),
+            _make_step(3, "tool", "Draft the follow-up", f"Prepare the outbound follow-up draft for {lead_name}.", tool_name="createLeadFollowup", tool_arguments={"lead_id": lead_id, "tone": "warm"}),
+            _make_step(4, "approval", "Stage the outbound follow-up", "Pause before sending any external follow-up.", tool_name="sendLeadMessage", tool_arguments={"lead_reference": str(lead_id) if lead_id is not None else None, "channel": "sms" if lead.get("phone") else "email", "body": _lead_follow_up_body(lead)}, requires_approval=True),
+            _make_step(5, "summary", "Summarize the run", "Present completed work, any pending approval, and the next steps."),
+        ]
+    return {"summary": plan_summary, "success_criteria": success_criteria}, steps, plan_summary
+
+
+def _step_result_summary(step: AgentRunStep) -> str | None:
+    payload = dict(step.result_payload or {})
+    if isinstance(payload.get("summary"), str) and payload.get("summary"):
+        return str(payload["summary"])
+    if step.status == "completed":
+        return step.title
+    return None
+
+
+def _refresh_summary(db: Session, run: AgentRun) -> None:
+    steps = (
+        db.query(AgentRunStep)
+        .filter(AgentRunStep.run_id == run.id)
+        .order_by(AgentRunStep.step_index.asc())
+        .all()
+    )
+    bullets = [item for item in (_step_result_summary(step) for step in steps if step.status == "completed") if item][:6]
+    waiting_step = next((step for step in steps if step.status == "waiting_approval"), None)
+    if run.status == "completed":
+        headline = f"Completed: {run.goal_text}"
+    elif run.status == "waiting_approval":
+        headline = f"Paused: {run.goal_text}"
+    elif run.status == "failed":
+        headline = f"Blocked: {run.goal_text}"
+    elif run.status == "canceled":
+        headline = f"Canceled: {run.goal_text}"
+    else:
+        headline = f"In progress: {run.goal_text}"
+    run.summary_payload = {
+        "headline": headline,
+        "bullets": bullets,
+        "waiting_for": waiting_step.title if waiting_step else None,
+    }
+
+
+def _mark_step_completed(step: AgentRunStep, payload: dict[str, Any] | None = None) -> None:
+    step.status = "completed"
+    step.result_payload = dict(payload or {})
+    step.error_message = None
+    step.completed_at = _now()
+
+
+def _complete_non_tool_step(run: AgentRun, step: AgentRunStep) -> None:
+    context = dict(run.context_payload or {})
+    if step.step_type == "inspect":
+        payload = {"summary": step.description, "context_keys": sorted(key for key, value in context.items() if value)}
+        if step.title.lower().startswith("load lead") and context.get("lead"):
+            payload["lead"] = context["lead"]
+        elif "document" in step.title.lower() and context.get("document"):
+            payload["document"] = context["document"]
+        elif "priorit" in step.title.lower():
+            payload["priority_count"] = len(context.get("priority_items") or [])
+        _mark_step_completed(step, payload)
+        return
+    if step.step_type == "analyze":
+        summary = step.description
+        if context.get("deal_timeline"):
+            timeline = context["deal_timeline"]
+            summary = timeline.get("summary", {}).get("headline") or summary
+        elif context.get("document"):
+            summary = f"Analyzed {context['document'].get('file_name') or 'document'} for follow-up items."
+        elif context.get("lead"):
+            summary = f"Reviewed follow-up signals for {context['lead'].get('name') or 'the active lead'}."
+        _mark_step_completed(step, {"summary": summary})
+        return
+    _mark_step_completed(step, {"summary": step.description})
+
+
+def _adjust_tool_arguments_for_step(run: AgentRun, step: AgentRunStep, updates: dict[str, Any] | None = None) -> dict[str, Any]:
+    args = dict(step.tool_arguments or {})
+    if updates:
+        args.update(updates)
+    reschedule_to = (updates or {}).get("reschedule_to")
+    if reschedule_to:
+        if "starts_at" in args:
+            original_start = args.get("starts_at")
+            original_end = args.get("ends_at")
+            args["starts_at"] = reschedule_to
+            if original_start and original_end:
+                try:
+                    start_dt = datetime.fromisoformat(str(original_start).replace("Z", "+00:00"))
+                    end_dt = datetime.fromisoformat(str(original_end).replace("Z", "+00:00"))
+                    new_start = datetime.fromisoformat(str(reschedule_to).replace("Z", "+00:00"))
+                    args["ends_at"] = (new_start + (end_dt - start_dt)).isoformat()
+                except ValueError:
+                    pass
+        elif "due_date" in args:
+            args["due_date"] = reschedule_to
+    return args
+
+
+def _skip_step(step: AgentRunStep, reason: str) -> None:
+    step.status = "skipped"
+    step.result_payload = {"summary": reason}
+    step.error_message = None
+    step.completed_at = _now()
+
+
+def _execute_step(db: Session, run: AgentRun, step: AgentRunStep, *, confirmed: bool = False, updates: dict[str, Any] | None = None, safe_only: bool = False) -> bool:
+    step.status = "running"
+    db.flush()
+    if step.step_type in {"inspect", "analyze", "summary"}:
+        _complete_non_tool_step(run, step)
+        run.current_step_index = step.step_index + 1
+        return True
+    if not step.tool_name:
+        step.status = "failed"
+        step.error_message = "No tool was configured for this step."
+        run.status = "failed"
+        run.last_error = step.error_message
+        return False
+    tool_args = _adjust_tool_arguments_for_step(run, step, updates)
+    policy = get_action_policy(step.tool_name, tool_args)
+    if safe_only and policy.is_mutation and (policy.is_external or policy.risk == "high"):
+        _skip_step(step, f"Skipped {step.title.lower()} because the run is limited to safe internal steps.")
+        run.current_step_index = step.step_index + 1
+        return True
+    result = execute_tool(db, step.tool_name, tool_args, dict(run.context_payload or {}), confirmed=confirmed)
+    step.tool_arguments = tool_args
+    step.result_payload = dict(result.result_payload or {})
+    step.requires_approval = bool(result.requires_confirmation)
+    if result.status == "pending_confirmation":
+        step.status = "waiting_approval"
+        step.approval_action_id = step.id
+        step.error_message = None
+        run.status = "waiting_approval"
+        run.pending_decision = {
+            "target_step_id": step.id,
+            "title": step.title,
+            "tool_name": step.tool_name,
+            "preview": dict(result.result_payload or {}),
+            "safe_only": bool((run.pending_decision or {}).get("safe_only")),
+        }
+        run.current_step_index = step.step_index
+        _append_audit(db, run, "assistant_agent_waiting_approval", f"Paused agent run for approval: {step.title}", payload={"run_id": run.id, "step_id": step.id, "tool_name": step.tool_name})
+        return False
+    if result.status == "failed":
+        step.status = "failed"
+        step.error_message = result.description
+        run.status = "failed"
+        run.last_error = result.description
+        run.pending_decision = {}
+        _append_audit(db, run, "assistant_agent_step_failed", f"Agent step failed: {step.title}", payload={"run_id": run.id, "step_id": step.id, "tool_name": step.tool_name, "error": result.description})
+        return False
+    step.status = "completed"
+    step.completed_at = _now()
+    run.current_step_index = step.step_index + 1
+    run.pending_decision = {k: v for k, v in dict(run.pending_decision or {}).items() if k == "safe_only"}
+    _append_audit(db, run, "assistant_agent_step_completed", f"Completed agent step: {step.title}", payload={"run_id": run.id, "step_id": step.id, "tool_name": step.tool_name})
+    return True
+
+
+def _find_target_step(db: Session, run: AgentRun, target_step_id: str | None = None) -> AgentRunStep | None:
+    steps = (
+        db.query(AgentRunStep)
+        .filter(AgentRunStep.run_id == run.id)
+        .order_by(AgentRunStep.step_index.asc())
+        .all()
+    )
+    if target_step_id:
+        return next((step for step in steps if step.id == target_step_id), None)
+    pending_id = (run.pending_decision or {}).get("target_step_id")
+    if pending_id:
+        return next((step for step in steps if step.id == pending_id), None)
+    return next((step for step in steps if step.status in {"waiting_approval", "running", "pending"}), None)
+
+
+def _run_execution_loop(db: Session, run: AgentRun, snapshots: list[AgentRunResponse]) -> None:
+    safe_only = bool((run.pending_decision or {}).get("safe_only"))
+    steps = (
+        db.query(AgentRunStep)
+        .filter(AgentRunStep.run_id == run.id)
+        .order_by(AgentRunStep.step_index.asc())
+        .all()
+    )
+    run.status = "running"
+    for step in steps:
+        if step.status in {"completed", "skipped", "canceled"}:
+            continue
+        if step.status == "waiting_approval":
+            break
+        completed = _execute_step(db, run, step, safe_only=safe_only)
+        db.commit()
+        db.refresh(run)
+        _refresh_summary(db, run)
+        db.commit()
+        snapshots.append(serialize_agent_run(db, run))
+        if not completed:
+            return
+    if all(step.status in {"completed", "skipped"} for step in steps):
+        run.status = "completed"
+        run.completed_at = _now()
+        run.pending_decision = {k: v for k, v in dict(run.pending_decision or {}).items() if k == "safe_only"}
+        _refresh_summary(db, run)
+        db.commit()
+        _append_audit(db, run, "assistant_agent_completed", f"Completed agent run: {run.goal_text}", payload={"run_id": run.id})
+
+
+def _build_reply(run_response: AgentRunResponse) -> str:
+    summary = run_response.summary
+    if summary is None:
+        return "The agent run is ready."
+    lines = [summary.headline]
+    for bullet in summary.bullets[:5]:
+        lines.append(f"- {bullet}")
+    if summary.waiting_for:
+        lines.append(f"Waiting for approval: {summary.waiting_for}")
+    return "\n".join(lines)
+
+
+def _build_suggested_prompts(run_response: AgentRunResponse) -> list[str]:
+    if run_response.status == "waiting_approval":
+        return ["Confirm that", "Skip the email", "Run the safe parts only"]
+    if run_response.status == "completed":
+        return ["Handle this lead", "Take care of this deal", "Review this document and create next steps"]
+    return ["Just summarize instead", "Run the safe parts only"]
+
+
+def _create_run(db: Session, session: AssistantSession, goal_type: str, goal_text: str, context: dict[str, Any]) -> AgentRun:
+    plan_payload, steps, scope_summary = _build_plan(goal_type, goal_text, context)
+    run = AgentRun(
+        id=uuid4().hex,
+        session_id=session.id,
+        user_id=session.user_id,
+        team_id=session.team_id,
+        status="planning",
+        goal_type=goal_type,
+        goal_text=goal_text,
+        mode=normalize_auto_mode(context.get("assistant_auto_mode")),
+        current_step_index=0,
+        goal_payload={
+            "type": goal_type,
+            "goal": goal_text,
+            "scope": scope_summary,
+            "source_message": goal_text,
+        },
+        context_payload=context,
+        plan_payload=plan_payload,
+        summary_payload={"headline": f"Planning: {goal_text}", "bullets": [], "waiting_for": None},
+        pending_decision={},
+    )
+    db.add(run)
+    db.flush()
+    for item in steps:
+        db.add(
+            AgentRunStep(
+                id=item["id"],
+                run_id=run.id,
+                session_id=session.id,
+                step_index=item["step_index"],
+                step_type=item["step_type"],
+                title=item["title"],
+                description=item["description"],
+                status="pending",
+                tool_name=item["tool_name"],
+                tool_arguments=item["tool_arguments"],
+                requires_approval=bool(item["requires_approval"]),
+                execution_mode=run.mode,
+            )
+        )
+    db.commit()
+    db.refresh(run)
+    _append_audit(db, run, "assistant_agent_started", f"Started agent run: {goal_text}", payload={"run_id": run.id, "goal_type": goal_type})
+    return run
+
+
+def decide_agent_run(
+    db: Session,
+    session: AssistantSession,
+    run_id: str,
+    request: AgentRunDecisionRequest,
+) -> AgentRuntimeTurnOutcome:
+    run = get_run(db, session.id, run_id, user_id=session.user_id, team_id=session.team_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Agent run not found")
+    snapshots: list[AgentRunResponse] = [serialize_agent_run(db, run)]
+    step = _find_target_step(db, run, request.target_step_id)
+    decision = request.decision
+    safe_only = bool((run.pending_decision or {}).get("safe_only"))
+    if decision == "cancel":
+        run.status = "canceled"
+        run.completed_at = _now()
+        for item in db.query(AgentRunStep).filter(AgentRunStep.run_id == run.id, AgentRunStep.status.in_(["pending", "running", "waiting_approval"])).all():
+            item.status = "canceled"
+            item.completed_at = _now()
+        run.pending_decision = {}
+        _refresh_summary(db, run)
+        db.commit()
+        _append_audit(db, run, "assistant_agent_canceled", f"Canceled agent run: {run.goal_text}", decision=decision, payload={"run_id": run.id})
+        response = serialize_agent_run(db, run)
+        snapshots.append(response)
+        return AgentRuntimeTurnOutcome(reply=_build_reply(response), run=response, suggested_prompts=_build_suggested_prompts(response), snapshots=snapshots)
+    if step is None:
+        response = serialize_agent_run(db, run)
+        return AgentRuntimeTurnOutcome(reply=_build_reply(response), run=response, suggested_prompts=_build_suggested_prompts(response), snapshots=snapshots)
+    if decision == "skip":
+        _skip_step(step, f"Skipped by user: {step.title}")
+        run.status = "running"
+        run.current_step_index = step.step_index + 1
+        run.pending_decision = {k: v for k, v in dict(run.pending_decision or {}).items() if k == "safe_only"}
+        _append_audit(db, run, "assistant_agent_decision", f"Skipped agent step: {step.title}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
+    elif decision == "safe_only":
+        run.pending_decision = {
+            **dict(run.pending_decision or {}),
+            "safe_only": True,
+        }
+        if step.status == "waiting_approval":
+            _skip_step(step, f"Skipped {step.title.lower()} because the user requested safe internal steps only.")
+            run.current_step_index = step.step_index + 1
+        run.status = "running"
+        if request.updates.get("complete_when_safe"):
+            for item in db.query(AgentRunStep).filter(AgentRunStep.run_id == run.id, AgentRunStep.status == "pending").all():
+                policy = get_action_policy(item.tool_name or "", dict(item.tool_arguments or {}))
+                if item.step_type == "approval" or (item.tool_name and policy.is_mutation and (policy.is_external or policy.risk == "high")):
+                    _skip_step(item, "Skipped because the user requested safe internal steps only.")
+        _append_audit(db, run, "assistant_agent_decision", f"Continuing agent run in safe-only mode: {run.goal_text}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
+    else:
+        updates = dict(request.updates or {})
+        run.status = "running"
+        completed = _execute_step(db, run, step, confirmed=decision in {"confirm", "edit"}, updates=updates, safe_only=safe_only)
+        if not completed and run.status == "waiting_approval":
+            if decision == "edit":
+                run.pending_decision = {
+                    **dict(run.pending_decision or {}),
+                    "preview": dict(step.result_payload or {}),
+                }
+            _append_audit(db, run, "assistant_agent_decision", f"Updated approval step: {step.title}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
+            db.commit()
+            response = serialize_agent_run(db, run)
+            snapshots.append(response)
+            return AgentRuntimeTurnOutcome(reply=_build_reply(response), run=response, suggested_prompts=_build_suggested_prompts(response), snapshots=snapshots)
+        _append_audit(db, run, "assistant_agent_decision", f"Applied decision to agent step: {step.title}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
+    _refresh_summary(db, run)
+    db.commit()
+    snapshots.append(serialize_agent_run(db, run))
+    _run_execution_loop(db, run, snapshots)
+    db.refresh(run)
+    _refresh_summary(db, run)
+    db.commit()
+    response = serialize_agent_run(db, run)
+    snapshots.append(response)
+    return AgentRuntimeTurnOutcome(reply=_build_reply(response), run=response, suggested_prompts=_build_suggested_prompts(response), snapshots=snapshots)
+
+
+def execute_agent_runtime_turn(
+    db: Session,
+    session: AssistantSession,
+    message: str,
+    context_payload: dict[str, Any],
+) -> AgentRuntimeTurnOutcome:
+    active_run = get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id)
+    snapshots: list[AgentRunResponse] = []
+    if active_run is not None:
+        decision, inferred_updates = _infer_followup_decision(message)
+        if decision is not None:
+            return decide_agent_run(
+                db,
+                session,
+                active_run.id,
+                AgentRunDecisionRequest(decision=decision, updates=inferred_updates),
+            )
+        run = active_run
+    else:
+        goal_type = _classify_goal_type(message, context_payload)
+        if goal_type is None:
+            raise HTTPException(status_code=400, detail="Message does not map to an agent runtime goal.")
+        context = _build_goal_context(db, session, message, context_payload, goal_type)
+        run = _create_run(db, session, goal_type, message, context)
+        snapshots.append(serialize_agent_run(db, run))
+    required_context: dict[str, tuple[str, str]] = {
+        "handle_lead": ("lead", "I need an active lead context to handle this lead."),
+        "handle_deal": ("lead", "I need a lead or deal context to take care of this deal."),
+        "handle_document": ("document", "I need an uploaded document to review before I can handle this request."),
+        "prepare_showing": ("lead", "I need the active showing or lead context before I can prepare it."),
+        "create_follow_up_plan": ("lead", "I need a lead context to prepare the follow-up plan."),
+    }
+    key_message = required_context.get(run.goal_type)
+    if key_message is not None and not (run.context_payload or {}).get(key_message[0]):
+        run.status = "waiting_input"
+        run.summary_payload = {
+            "headline": f"Blocked: {run.goal_text}",
+            "bullets": [],
+            "waiting_for": key_message[1],
+        }
+        db.commit()
+        response = serialize_agent_run(db, run)
+        snapshots.append(response)
+        return AgentRuntimeTurnOutcome(reply=_build_reply(response), run=response, suggested_prompts=["Just summarize instead"], snapshots=snapshots)
+    _run_execution_loop(db, run, snapshots)
+    db.refresh(run)
+    _refresh_summary(db, run)
+    db.commit()
+    response = serialize_agent_run(db, run)
+    snapshots.append(response)
+    return AgentRuntimeTurnOutcome(reply=_build_reply(response), run=response, suggested_prompts=_build_suggested_prompts(response), snapshots=snapshots)

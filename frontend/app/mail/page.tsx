@@ -10,7 +10,7 @@ import type { DashboardStats } from '@/types/dashboard';
 
 import styles from './page.module.css';
 
-type MailFolder = 'inbox' | 'priority' | 'followups' | 'drafts';
+type MailFolder = 'inbox' | 'priority' | 'followups' | 'sent' | 'drafts';
 type MailMessageCategory = Exclude<MailFolder, 'drafts'>;
 
 type MailProvider = {
@@ -235,6 +235,8 @@ function getFolderLabel(folder: MailFolder) {
       return 'Priority';
     case 'followups':
       return 'Follow-ups';
+    case 'sent':
+      return 'Sent';
     case 'drafts':
       return 'Drafts';
     default:
@@ -250,6 +252,8 @@ function getFolderHint(folder: MailFolder, connectedProvider: boolean, hasProvid
       return 'important first';
     case 'followups':
       return 'needs reply';
+    case 'sent':
+      return connectedProvider ? 'delivered mail' : 'connect a provider';
     case 'drafts':
       return 'saved work';
     default:
@@ -267,6 +271,8 @@ function getFolderSubtitle(folder: MailFolder, connectedProvider: boolean, hasPr
       return 'Messages and workflow items that deserve attention first.';
     case 'followups':
       return 'Threads tied to next steps, replies, and active client movement.';
+    case 'sent':
+      return connectedProvider ? 'Recent outgoing mail from your connected provider.' : 'Connect Gmail or Outlook to see what you have already sent.';
     case 'drafts':
       return 'Saved drafts ready to refine, attach, send, or delete.';
     default:
@@ -282,6 +288,8 @@ function getEmptyStateCopy(folder: MailFolder, connectedProvider: boolean) {
       return 'Nothing is flagged as priority right now.';
     case 'followups':
       return 'No follow-up threads are waiting on you right now.';
+    case 'sent':
+      return connectedProvider ? 'No sent messages are synced yet.' : 'Connect a mail provider to load your sent mail.';
     case 'drafts':
       return 'No saved drafts yet. Start a new compose and save it here.';
     default:
@@ -331,10 +339,38 @@ function classifyProviderMessage(message: ExternalMailMessage, hotLeadNames: str
   return [...new Set(categories)];
 }
 
+function buildProviderMessage(
+  message: ExternalMailMessage,
+  index: number,
+  fallbackParty: string,
+  categories: MailMessageCategory[],
+  sourceLabel: string,
+  prefix: string,
+) {
+  const sender = parseSender(message.from_ || fallbackParty);
+  const cleanedPreview = stripQuotedReply(normalizeMailText(message.preview || 'No preview available.')) || 'No preview available.';
+  const receivedAt = message.received_at || new Date().toISOString();
+
+  return {
+    id: message.id || `${prefix}-${index}`,
+    from: sender.from,
+    senderName: sender.senderName,
+    senderEmail: sender.senderEmail,
+    subject: normalizeMailText(message.subject || 'No subject'),
+    preview: cleanedPreview,
+    receivedAt,
+    receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
+    categories,
+    sourceLabel,
+    webLink: message.web_link,
+  } satisfies MailMessage;
+}
+
 export default function MailPage() {
   const [integrations, setIntegrations] = useState<MailIntegrationSummary | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [externalMail, setExternalMail] = useState<ExternalMailPayload | null>(null);
+  const [sentMail, setSentMail] = useState<ExternalMailPayload | null>(null);
   const [drafts, setDrafts] = useState<MailDraft[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [composer, setComposer] = useState(EMPTY_COMPOSER);
@@ -357,15 +393,17 @@ export default function MailPage() {
   }
 
   async function loadMailData() {
-    const [integrationData, dashboardData, externalMailData, draftData] = await Promise.all([
+    const [integrationData, dashboardData, externalMailData, sentMailData, draftData] = await Promise.all([
       fetchJson<MailIntegrationSummary>('/integrations/mail'),
       fetchJson<DashboardStats>('/dashboard/stats'),
       fetchJson<ExternalMailPayload>('/integrations/mail/messages').catch(() => ({ messages: [] })),
+      fetchJson<ExternalMailPayload>('/integrations/mail/messages?folder=sent').catch(() => ({ messages: [] })),
       fetchJson<MailDraftList>('/integrations/mail/drafts').catch(() => ({ drafts: [] })),
     ]);
     setIntegrations(integrationData);
     setStats(dashboardData);
     setExternalMail(externalMailData);
+    setSentMail(sentMailData);
     setDrafts(draftData.drafts);
   }
 
@@ -434,28 +472,13 @@ export default function MailPage() {
   const composerHasContent = Boolean(composer.to_email.trim() || composer.subject.trim() || composer.body.trim());
   const hasUnsavedComposer = composerHasContent && !composer.draft_id;
 
-  const messages = useMemo<MailMessage[]>(() => {
+  const inboxMessages = useMemo<MailMessage[]>(() => {
     const hotLeadNames = (stats?.hot_leads || [])
       .map((lead) => normalizeMailText(lead.name || '').toLowerCase())
       .filter(Boolean);
 
     const providerMessages = (externalMail?.messages || []).map((message, index) => {
-      const sender = parseSender(message.from_ || externalMail?.account_email || 'Connected inbox');
-      const cleanedPreview = stripQuotedReply(normalizeMailText(message.preview || 'No preview available.')) || 'No preview available.';
-      const receivedAt = message.received_at || new Date().toISOString();
-      return {
-        id: message.id || `external-${index}`,
-        from: sender.from,
-        senderName: sender.senderName,
-        senderEmail: sender.senderEmail,
-        subject: normalizeMailText(message.subject || 'No subject'),
-        preview: cleanedPreview,
-        receivedAt,
-        receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
-        categories: classifyProviderMessage(message, hotLeadNames),
-        sourceLabel: 'Inbox',
-        webLink: message.web_link,
-      } satisfies MailMessage;
+      return buildProviderMessage(message, index, externalMail?.account_email || 'Connected inbox', classifyProviderMessage(message, hotLeadNames), 'Inbox', 'external');
     });
 
     const workflowMessages: MailMessage[] = [];
@@ -519,6 +542,14 @@ export default function MailPage() {
     return [...providerMessages, ...workflowMessages].sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime());
   }, [externalMail, stats]);
 
+  const sentMessages = useMemo<MailMessage[]>(
+    () =>
+      (sentMail?.messages || [])
+        .map((message, index) => buildProviderMessage(message, index, sentMail?.account_email || 'Sent mail', ['sent'], 'Sent', 'sent'))
+        .sort((a, b) => new Date(b.receivedAt).getTime() - new Date(a.receivedAt).getTime()),
+    [sentMail],
+  );
+
   const savedDrafts = useMemo(
     () =>
       drafts
@@ -533,17 +564,19 @@ export default function MailPage() {
 
   const filteredMessages = useMemo(() => {
     if (resolvedActiveFolder === 'drafts') return [];
-    return messages.filter((message) => message.categories.includes(resolvedActiveFolder));
-  }, [messages, resolvedActiveFolder]);
+    if (resolvedActiveFolder === 'sent') return sentMessages;
+    return inboxMessages.filter((message) => message.categories.includes(resolvedActiveFolder));
+  }, [inboxMessages, resolvedActiveFolder, sentMessages]);
 
   const folderCounts = useMemo(
     () => ({
-      inbox: messages.filter((message) => message.categories.includes('inbox')).length,
-      priority: messages.filter((message) => message.categories.includes('priority')).length,
-      followups: messages.filter((message) => message.categories.includes('followups')).length,
+      inbox: inboxMessages.filter((message) => message.categories.includes('inbox')).length,
+      priority: inboxMessages.filter((message) => message.categories.includes('priority')).length,
+      followups: inboxMessages.filter((message) => message.categories.includes('followups')).length,
+      sent: sentMessages.length,
       drafts: savedDrafts.length,
     }),
-    [messages, savedDrafts],
+    [inboxMessages, savedDrafts, sentMessages],
   );
 
   const draftQueuePreview = useMemo(() => savedDrafts.slice(0, 3), [savedDrafts]);
@@ -591,7 +624,7 @@ export default function MailPage() {
     applyDraftToComposer(savedDrafts[0]);
   }, [resolvedActiveFolder, savedDrafts, composer.draft_id, composerOpen, hasUnsavedComposer]);
 
-  const selected = resolvedActiveFolder === 'drafts' ? null : messages.find((item) => item.id === selectedId) || null;
+  const selected = resolvedActiveFolder === 'drafts' ? null : filteredMessages.find((item) => item.id === selectedId) || null;
   const activeDraft = savedDrafts.find((draft) => draft.id === composer.draft_id) || drafts.find((draft) => draft.id === composer.draft_id) || null;
   const listCount = resolvedActiveFolder === 'drafts' ? savedDrafts.length : filteredMessages.length;
   const rightModeLabel = composerOpen ? (activeDraft ? formatStatusLabel(activeDraft.status) : 'Unsaved draft') : selected ? 'Thread' : resolvedActiveFolder === 'drafts' ? 'Draft mode' : 'Reader';
@@ -677,7 +710,7 @@ export default function MailPage() {
       setComposer(EMPTY_COMPOSER);
       setComposerOpen(false);
       if (hasProviderMail || connectedProvider) {
-        setActiveFolder('inbox');
+        setActiveFolder('sent');
       }
       notifySuccess(`Email sent via ${sent.provider}.`);
     } catch (sendError) {
@@ -783,7 +816,7 @@ export default function MailPage() {
               </div>
             </div>
             <div className={styles.folderNav}>
-              {(['inbox', 'priority', 'followups', 'drafts'] as MailFolder[]).map((folder) => (
+              {(['inbox', 'priority', 'followups', 'sent', 'drafts'] as MailFolder[]).map((folder) => (
                 <button
                   key={folder}
                   type="button"
@@ -1120,17 +1153,20 @@ export default function MailPage() {
                   type="button"
                   className={styles.primaryButton}
                   onClick={() => {
+                    const isSentView = resolvedActiveFolder === 'sent';
                     setComposerOpen(true);
                     setComposer({
                       draft_id: '',
                       to_email: selected.senderEmail || '',
                       subject: selected.subject.toLowerCase().startsWith('re:') ? selected.subject : `Re: ${selected.subject}`,
-                      body: `Hi${selected.senderName ? ` ${selected.senderName}` : ''},\n\nThanks for reaching out about ${selected.subject}.\n\n`,
+                      body: isSentView
+                        ? `Hi${selected.senderName ? ` ${selected.senderName}` : ''},\n\nFollowing up on my earlier email about ${selected.subject}.\n\n`
+                        : `Hi${selected.senderName ? ` ${selected.senderName}` : ''},\n\nThanks for reaching out about ${selected.subject}.\n\n`,
                       tone: 'professional and warm',
                     });
                   }}
                 >
-                  Draft Reply
+                  {resolvedActiveFolder === 'sent' ? 'Draft Follow-up' : 'Draft Reply'}
                 </button>
                 <button
                   type="button"

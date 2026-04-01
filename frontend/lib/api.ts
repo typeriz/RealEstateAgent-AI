@@ -131,6 +131,7 @@ export async function streamJsonEvents(
   handlers: {
     onDelta?: (payload: { content?: string }) => void;
     onStatus?: (payload: { text?: string }) => void;
+    onRunUpdate?: (payload: unknown) => void;
     onComplete: (payload: unknown) => void;
   },
 ): Promise<void> {
@@ -171,6 +172,8 @@ export async function streamJsonEvents(
         handlers.onDelta?.(payload);
       } else if (eventName === 'status') {
         handlers.onStatus?.(payload);
+      } else if (eventName === 'run_update') {
+        handlers.onRunUpdate?.(payload);
       } else if (eventName === 'complete') {
         handlers.onComplete(payload);
       }

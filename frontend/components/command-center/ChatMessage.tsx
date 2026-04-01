@@ -1,29 +1,35 @@
 'use client';
 
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { dispatchAssistantWorkflow, persistAssistantWorkflow, type AssistantWorkflow } from '@/lib/assistantWorkflow';
 import { formatAttachmentSize } from '@/lib/commandCenter';
-import type { AssistantActionCard, AssistantAttachment, AssistantTranscriptMessage } from '@/types/dashboard';
+import { formatTimeValue } from '@/lib/dates';
+import type { AgentDecisionType, AssistantActionCard, AssistantAttachment, AssistantTranscriptMessage } from '@/types/dashboard';
+import AgentRunCard from '@/components/assistant-runtime/AgentRunCard';
 import styles from './CommandCenter.module.css';
 import { 
   LeadCard, 
   TaskCard, 
   EventCard, 
   DraftCard, 
-  DocumentCard 
+  DocumentCard,
+  DownloadMatchChooserCard,
+  DownloadReviewCard,
 } from './ResultCards';
 import { ActionPreviewCard } from './ActionPreviewCard';
 
 type Props = {
   message: AssistantTranscriptMessage;
-  onConfirmAction?: (action: AssistantActionCard) => void;
+  onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void;
+  onRunDecision?: (runId: string, decision: AgentDecisionType, options?: { targetStepId?: string }) => void;
   onAttachmentPrompt?: (prompt: string) => void;
 };
 
 function formatTime(value: string) {
-  if (typeof window === 'undefined') return '';
-  return new Date(value).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  if (typeof window === 'undefined') return null;
+  return formatTimeValue(value, { hour: 'numeric', minute: '2-digit' });
 }
 
 function actionStatusClass(action: AssistantActionCard) {
@@ -164,20 +170,32 @@ function actionExecution(action: AssistantActionCard): ActionExecutionMeta | nul
 
 function renderActionExecution(action: AssistantActionCard) {
   const execution = actionExecution(action);
-  if (!execution) return null;
+  const completionLabel = action.status === 'completed'
+    ? (
+        action.tool_name === 'draftEmail'
+        || action.tool_name === 'replyToEmail'
+        || action.tool_name === 'sendSms'
+        || action.tool_name === 'sendLeadMessage'
+        || action.tool_name === 'sendProposalEmail'
+      )
+        ? 'Sent'
+        : 'Completed'
+    : null;
+  if (!execution && !completionLabel) return null;
+  const displayLabel = completionLabel || execution?.label;
   return (
     <div className={styles.actionMetaRow}>
-      {execution.auto_executed ? (
+      {execution?.auto_executed ? (
         <span className={styles.inlineMetaChip}>Auto-executed</span>
       ) : null}
-      {execution.auto_mode ? (
+      {execution?.auto_mode ? (
         <span className={styles.inlineMetaChip}>{execution.auto_mode.replace(/^./, (value) => value.toUpperCase())} Mode</span>
       ) : null}
-      {execution.risk ? (
+      {execution?.risk ? (
         <span className={styles.inlineMetaChip}>{execution.risk.replace(/^./, (value) => value.toUpperCase())} risk</span>
       ) : null}
-      {execution.label ? (
-        <span className={styles.inlineMetaChip}>{execution.label}</span>
+      {displayLabel ? (
+        <span className={styles.inlineMetaChip}>{displayLabel}</span>
       ) : null}
     </div>
   );
@@ -667,9 +685,11 @@ function knowledgeBaseSearchPayload(payload: Record<string, any>): KnowledgeBase
   };
 }
 
-function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: AssistantActionCard; onConfirmAction?: (action: AssistantActionCard) => void; onAttachmentPrompt?: (prompt: string) => void }) {
+function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: AssistantActionCard; onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void; onAttachmentPrompt?: (prompt: string) => void }) {
   const router = useRouter();
+  const [isConfirming, setIsConfirming] = useState(false);
   const payload = action.result_payload || {};
+  const previewPayload = payload.preview && typeof payload.preview === 'object' ? payload.preview as Record<string, unknown> : payload;
   const workflow = payload.workflow as AssistantWorkflow | undefined;
 
   const handleOpen = () => {
@@ -685,9 +705,16 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
     }
   };
 
-  const handleConfirm = (updatedPayload?: any) => {
+  const handleConfirm = async (updatedPayload?: any) => {
+    if (isConfirming) return;
     const finalAction = updatedPayload ? { ...action, result_payload: updatedPayload } : action;
-    if (onConfirmAction) onConfirmAction(finalAction);
+    if (!onConfirmAction) return;
+    setIsConfirming(true);
+    try {
+      await Promise.resolve(onConfirmAction(finalAction));
+    } finally {
+      setIsConfirming(false);
+    }
   };
 
   const handleCancel = () => {
@@ -706,6 +733,64 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
           // we just pass it to confirm if user saves. 
         }}
       />
+    );
+  }
+
+  if (payload.type === 'download_match_candidates') {
+    const candidates = Array.isArray(payload.candidates) ? payload.candidates as Array<Record<string, any>> : [];
+    return (
+      <div>
+        <DownloadMatchChooserCard
+          query={String(payload.reference || payload.query || 'matching downloads')}
+          candidates={candidates.map((item) => ({
+            id: String(item.id || ''),
+            filename: String(item.filename || 'Managed download'),
+            category: String(item.category || 'file'),
+            source_label: String(item.source_label || 'downloads'),
+            created_at: typeof item.created_at === 'string' ? item.created_at : null,
+            use_prompt: String(item.use_prompt || `Review managed download ${String(item.id || '')}`),
+          }))}
+          onChoose={onAttachmentPrompt}
+          onOpen={(downloadId) => router.push(`/downloads?download=${downloadId}&preview=1`)}
+        />
+        {renderActionExecution(action)}
+      </div>
+    );
+  }
+
+  if (payload.type === 'download_review' || payload.type === 'download_review_unavailable') {
+    const download = payload.download && typeof payload.download === 'object' ? payload.download as Record<string, any> : {};
+    const suggestedPrompts = Array.isArray(payload.suggested_prompts)
+      ? (payload.suggested_prompts as unknown[]).map((item) => ({
+          label: String(item).toLowerCase().includes('attach') ? 'Attach to Draft' : String(item).toLowerCase().includes('compare') ? 'Compare to CA' : 'Follow up',
+          prompt: String(item),
+        }))
+      : [];
+    const csvPreview = payload.csv_preview && typeof payload.csv_preview === 'object'
+      ? {
+          headers: Array.isArray((payload.csv_preview as Record<string, unknown>).headers) ? ((payload.csv_preview as Record<string, unknown>).headers as string[]) : [],
+          rows: Array.isArray((payload.csv_preview as Record<string, unknown>).rows) ? ((payload.csv_preview as Record<string, unknown>).rows as string[][]) : [],
+        }
+      : null;
+    return (
+      <div>
+        <DownloadReviewCard
+          name={String(download.filename || action.title)}
+          category={String(download.category || 'file')}
+          sourceLabel={typeof download.source_label === 'string' ? download.source_label : undefined}
+          summary={String(payload.assistant_answer || payload.summary || action.description)}
+          highlights={Array.isArray(payload.highlights) ? (payload.highlights as string[]) : []}
+          excerpt={typeof payload.excerpt === 'string' ? payload.excerpt : null}
+          csvPreview={csvPreview}
+          previewKind={typeof payload.preview_kind === 'string' ? payload.preview_kind : null}
+          unavailable={payload.type === 'download_review_unavailable'}
+          onOpen={handleOpen}
+          onAttach={onAttachmentPrompt ? () => onAttachmentPrompt('Attach that to an email draft') : undefined}
+          onPromptSelect={onAttachmentPrompt}
+          suggestedPrompts={suggestedPrompts}
+        />
+        {renderActionExecution(action)}
+      </div>
     );
   }
 
@@ -760,16 +845,36 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
   }
 
   if (action.tool_name === 'draftEmail' || action.tool_name === 'replyToEmail' || action.tool_name === 'sendSms' || action.tool_name === 'sendLeadMessage') {
-    const isSms = action.tool_name === 'sendSms' || payload.channel === 'sms';
+    if (action.status === 'failed') {
+      return (
+        <div className={`${styles.actionCard} ${styles.actionMail}`}>
+          <div className={styles.actionRow}>
+            <div className={styles.actionHeading}>
+              <span className={styles.actionFamily}>Mail</span>
+              <strong>{action.title}</strong>
+            </div>
+            <span className={`${styles.actionStatus} ${actionStatusClass(action)}`}>{action.status.replace('_', ' ')}</span>
+          </div>
+          {renderActionExecution(action)}
+          <div className={styles.helperText}>{action.description}</div>
+        </div>
+      );
+    }
+
+    const isSms = action.tool_name === 'sendSms' || previewPayload.channel === 'sms';
     return (
       <div>
         <DraftCard 
           type={isSms ? 'SMS' : 'Email'} 
-          subject={String(payload.subject || '')} 
-          body={String(payload.body || '')}
+          subject={String(previewPayload.subject || '')} 
+          body={String(previewPayload.body || '')}
+          status={action.status}
           onEdit={handleOpen}
           onSend={handleConfirm}
           onApprove={handleConfirm}
+          editLabel={action.status === 'completed' ? 'Open' : 'Edit'}
+          sendLabel={isConfirming ? 'Sending...' : action.status === 'completed' ? 'Sent' : 'Send'}
+          sendDisabled={isConfirming || action.status === 'completed'}
         />
         {renderActionExecution(action)}
       </div>
@@ -1224,7 +1329,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
   );
 }
 
-export default function ChatMessage({ message, onConfirmAction, onAttachmentPrompt }: Props) {
+export default function ChatMessage({ message, onConfirmAction, onRunDecision, onAttachmentPrompt }: Props) {
   const roleClass = message.role === 'user' ? styles.messageUser : message.role === 'system' ? styles.messageSystem : styles.messageAssistant;
   const roleLabel = message.role === 'user' ? 'You' : message.role === 'system' ? 'System' : 'Ziza';
   const mortgageActions = message.actions.filter((action) => action.tool_name === 'calculateMortgageScenario' && action.status === 'completed');
@@ -1245,13 +1350,14 @@ export default function ChatMessage({ message, onConfirmAction, onAttachmentProm
         ...message.actions.filter((action) => !(action.tool_name === 'calculateMortgageScenario' && action.status === 'completed')),
       ]
     : message.actions;
+  const messageTimestamp = formatTime(message.created_at);
 
   return (
     <article className={`${styles.message} ${roleClass}`}>
       <div className={styles.messageCard}>
         <div className={styles.messageTop}>
           <span className={styles.messageRole}>{roleLabel}</span>
-          <span className={styles.messageTimestamp}>{formatTime(message.created_at)}</span>
+          {messageTimestamp ? <span className={styles.messageTimestamp}>{messageTimestamp}</span> : null}
         </div>
         {message.status_text && (
           <div className={styles.statusRow}>
@@ -1264,6 +1370,12 @@ export default function ChatMessage({ message, onConfirmAction, onAttachmentProm
           <div className={styles.attachmentGrid}>
             {message.attachments.map((attachment) => attachmentCard(attachment, onAttachmentPrompt))}
           </div>
+        ) : null}
+        {message.agent_run ? (
+          <AgentRunCard
+            run={message.agent_run}
+            onDecision={(decision, options) => onRunDecision?.(message.agent_run!.id, decision, options)}
+          />
         ) : null}
         {message.actions.length ? (
           <div className={styles.actionList}>

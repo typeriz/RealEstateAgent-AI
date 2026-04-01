@@ -42,6 +42,7 @@ READ_ONLY_TOOLS = {
     "getDownloadMetadata",
     "getLatestDownload",
     "getDownloadsForEntity",
+    "reviewManagedDownload",
     "getDealTimeline",
     "analyzeDocumentIntelligence",
     "compareDocumentToKnowledgeBase",
@@ -54,6 +55,7 @@ LOW_RISK_MUTATIONS = {
     "addLeadTags",
     "completeLeadTask",
     "attachNoteToContact",
+    "attachDownloadToEmail",
 }
 
 MEDIUM_RISK_MUTATIONS = {

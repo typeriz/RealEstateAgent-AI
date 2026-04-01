@@ -612,6 +612,94 @@ export interface AssistantActionCard {
   created_at?: string | null;
 }
 
+export type AgentGoalType =
+  | 'handle_lead'
+  | 'handle_deal'
+  | 'handle_document'
+  | 'prepare_showing'
+  | 'handle_priorities'
+  | 'review_missing_items'
+  | 'create_follow_up_plan';
+
+export type AgentRunStatus = 'planning' | 'running' | 'waiting_approval' | 'waiting_input' | 'completed' | 'failed' | 'canceled';
+export type AgentStepType = 'inspect' | 'analyze' | 'tool' | 'approval' | 'summary';
+export type AgentStepStatus = 'pending' | 'running' | 'completed' | 'waiting_approval' | 'skipped' | 'failed' | 'canceled';
+export type AgentDecisionType = 'confirm' | 'edit' | 'skip' | 'cancel' | 'safe_only';
+
+export interface AgentGoal {
+  type: AgentGoalType;
+  goal: string;
+  scope?: string | null;
+  source_message?: string | null;
+}
+
+export interface AgentPlanStep {
+  id: string;
+  step_type: AgentStepType;
+  title: string;
+  description: string;
+  status: AgentStepStatus;
+  tool_name?: string | null;
+  tool_arguments: Record<string, unknown>;
+  requires_approval: boolean;
+  result_payload: Record<string, unknown>;
+  error_message?: string | null;
+}
+
+export interface AgentPlan {
+  summary: string;
+  success_criteria: string[];
+  steps: AgentPlanStep[];
+}
+
+export interface AgentRunState {
+  status: AgentRunStatus;
+  current_step_index: number;
+  waiting_on?: string | null;
+  last_error?: string | null;
+}
+
+export interface AgentRunSummary {
+  headline: string;
+  bullets: string[];
+  waiting_for?: string | null;
+}
+
+export interface AgentRunStep {
+  id: string;
+  step_index: number;
+  step_type: AgentStepType;
+  title: string;
+  description?: string | null;
+  status: AgentStepStatus;
+  tool_name?: string | null;
+  tool_arguments: Record<string, unknown>;
+  result_payload: Record<string, unknown>;
+  requires_approval: boolean;
+  approval_action_id?: string | null;
+  error_message?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  completed_at?: string | null;
+}
+
+export interface AgentRun {
+  id: string;
+  session_id: string;
+  status: AgentRunStatus;
+  mode: 'manual' | 'assist' | 'auto';
+  goal: AgentGoal;
+  context: Record<string, unknown>;
+  plan: AgentPlan;
+  state: AgentRunState;
+  steps: AgentRunStep[];
+  summary?: AgentRunSummary | null;
+  pending_decision: Record<string, unknown>;
+  created_at: string;
+  updated_at?: string | null;
+  completed_at?: string | null;
+}
+
 export interface AssistantAttachment {
   id: string;
   kind: 'pdf' | 'image';
@@ -634,6 +722,7 @@ export interface AssistantTranscriptMessage {
   suggested_prompts: string[];
   actions: AssistantActionCard[];
   attachments: AssistantAttachment[];
+  agent_run?: AgentRun | null;
   status_text?: string | null;
   created_at: string;
 }
@@ -643,6 +732,8 @@ export interface AssistantSessionSummary {
   title?: string | null;
   route?: string | null;
   summary?: string | null;
+  active_run_id?: string | null;
+  active_run_status?: AgentRunStatus | null;
   created_at: string;
   updated_at?: string | null;
 }
@@ -653,6 +744,8 @@ export interface AssistantSession {
   route?: string | null;
   entity_context: Record<string, unknown>;
   summary?: string | null;
+  active_run_id?: string | null;
+  active_run_status?: AgentRunStatus | null;
   created_at: string;
   updated_at?: string | null;
   attachments: AssistantAttachment[];
@@ -719,6 +812,7 @@ export interface AssistantChatResponse {
   actions: AssistantActionCard[];
   suggested_prompts: string[];
   attachments: AssistantAttachment[];
+  agent_run?: AgentRun | null;
 }
 
 export interface AutomationPreferences {

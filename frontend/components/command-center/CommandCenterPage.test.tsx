@@ -99,6 +99,7 @@ describe('CommandCenterPage', () => {
       removeSession: jest.fn(),
       savePreferences,
       confirmAction: jest.fn(),
+      decideAgentRun: jest.fn(),
       sendMessage: jest.fn(),
       runAttachmentAction: jest.fn(),
       promptTemplates: [{ id: 't1', label: 'Buyer Follow-Up', prompt: 'Draft a buyer follow-up' }],
