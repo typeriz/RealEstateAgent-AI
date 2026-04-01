@@ -10,6 +10,7 @@ const themeOptions: Array<{
 }> = [
   { value: 'dark', label: 'Dark', shortLabel: 'Dark' },
   { value: 'graphite', label: 'Graphite', shortLabel: 'Graphite' },
+  { value: 'slate', label: 'Slate', shortLabel: 'Slate' },
   { value: 'chrome', label: 'Black Chrome', shortLabel: 'Chrome' },
   { value: 'intero', label: 'Wine', shortLabel: 'Wine' },
   { value: 'light', label: 'Light', shortLabel: 'Light' },

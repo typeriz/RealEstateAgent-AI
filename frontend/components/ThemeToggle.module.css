@@ -58,7 +58,11 @@
 }
 
 .modeButton_dark {
-  background: linear-gradient(135deg, rgba(59, 130, 246, 0.12), rgba(17, 24, 39, 0.86));
+  background: linear-gradient(135deg, rgba(42, 62, 88, 0.24), rgba(12, 19, 30, 0.96));
+  border-color: rgba(94, 140, 182, 0.16);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.30),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }
 
 .modeButton_graphite {
@@ -68,6 +72,15 @@
     0 10px 24px rgba(0, 0, 0, 0.26),
     inset 0 1px 0 rgba(255, 255, 255, 0.05),
     0 0 0 1px rgba(164, 182, 194, 0.08);
+}
+
+.modeButton_slate {
+  background: linear-gradient(135deg, rgba(70, 67, 72, 0.96), rgba(35, 31, 32, 0.98));
+  border-color: rgba(255, 80, 1, 0.22);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 0 0 1px rgba(179, 174, 168, 0.08);
 }
 
 .modeButton_chrome {
@@ -147,6 +160,43 @@
   box-shadow: 0 0 12px rgba(138, 20, 38, 0.48);
 }
 
+[data-theme='dark'] .toggle {
+  border-color: rgba(255, 255, 255, 0.06);
+  background:
+    radial-gradient(circle at 12% 50%, rgba(249, 115, 22, 0.05), transparent 26%),
+    linear-gradient(135deg, rgba(10, 16, 26, 0.94), rgba(14, 22, 34, 0.92));
+  box-shadow:
+    0 24px 48px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+[data-theme='dark'] .modeButton {
+  color: rgba(232, 226, 217, 0.70);
+}
+
+[data-theme='dark'] .modeButton:hover {
+  border-color: rgba(249, 115, 22, 0.18);
+  background: linear-gradient(135deg, rgba(249, 115, 22, 0.08), rgba(17, 24, 39, 0.88));
+}
+
+[data-theme='dark'] .modeButtonActive {
+  background:
+    linear-gradient(135deg, rgba(23, 33, 48, 0.96), rgba(11, 18, 28, 0.98)),
+    radial-gradient(circle at 18% 50%, rgba(249, 115, 22, 0.08), transparent 26%);
+  border-color: rgba(249, 115, 22, 0.22);
+  color: rgba(244, 239, 232, 0.96);
+}
+
+[data-theme='dark'] .modeButton .modeDot {
+  background: rgba(232, 226, 217, 0.64);
+}
+
+[data-theme='dark'] .modeButtonActive .modeDot,
+.modeButton_dark .modeDot {
+  background: linear-gradient(180deg, #fb9a50 0%, #f97316 100%);
+  box-shadow: 0 0 0 1px rgba(249, 115, 22, 0.20);
+}
+
 [data-theme='graphite'] .toggle {
   border-color: rgba(208, 208, 196, 0.12);
   background:
@@ -183,6 +233,44 @@
 .modeButton_graphite .modeDot {
   background: linear-gradient(135deg, #f7a258, #f37a1f);
   box-shadow: 0 0 12px rgba(243, 122, 31, 0.42);
+}
+
+[data-theme='slate'] .toggle {
+  border-color: rgba(239, 239, 239, 0.12);
+  background:
+    radial-gradient(circle at 16% 50%, rgba(255, 80, 1, 0.06), transparent 34%),
+    linear-gradient(135deg, rgba(53, 49, 51, 0.82), rgba(33, 29, 30, 0.76)),
+    color-mix(in srgb, var(--surface-1) 40%, transparent);
+}
+
+[data-theme='slate'] .modeButton {
+  color: rgba(239, 239, 239, 0.70);
+}
+
+[data-theme='slate'] .modeButton:hover {
+  color: #efefef;
+  border-color: rgba(255, 80, 1, 0.22);
+  background: rgba(255, 80, 1, 0.08);
+}
+
+[data-theme='slate'] .modeButtonActive {
+  color: #efefef;
+  background: linear-gradient(135deg, rgba(87, 82, 86, 0.96), rgba(41, 36, 37, 0.98));
+  border-color: rgba(255, 80, 1, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 8px 18px rgba(0, 0, 0, 0.24);
+}
+
+[data-theme='slate'] .modeButton .modeDot {
+  opacity: 0.84;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.10);
+}
+
+[data-theme='slate'] .modeButtonActive .modeDot,
+.modeButton_slate .modeDot {
+  background: linear-gradient(135deg, #ff864a, #ff5001);
+  box-shadow: 0 0 12px rgba(255, 80, 1, 0.42);
 }
 
 [data-theme='intero'] .toggle {

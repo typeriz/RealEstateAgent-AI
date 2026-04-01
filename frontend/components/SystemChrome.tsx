@@ -230,6 +230,8 @@ export default function SystemChrome() {
     ? logoMarkChrome.src
     : theme === 'graphite'
       ? logoMarkOrangeAmber.src
+    : theme === 'slate'
+      ? logoMarkOrangeAmber.src
     : theme === 'intero'
       ? logoMarkWine.src
       : theme === 'light'
@@ -239,6 +241,8 @@ export default function SystemChrome() {
     ? styles.logoLockupChrome
     : theme === 'graphite'
       ? styles.logoLockupGraphite
+    : theme === 'slate'
+      ? styles.logoLockupSlate
     : theme === 'intero'
       ? styles.logoLockupIntero
       : theme === 'light'
@@ -248,6 +252,8 @@ export default function SystemChrome() {
     ? styles.pillChrome
     : theme === 'graphite'
       ? styles.pillGraphite
+    : theme === 'slate'
+      ? styles.pillSlate
     : theme === 'intero'
       ? styles.pillIntero
       : theme === 'light'

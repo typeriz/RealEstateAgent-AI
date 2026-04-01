@@ -45,6 +45,9 @@ describe('ThemeToggle', () => {
     await user.click(screen.getByRole('button', { name: /graphite/i }));
     expect(document.documentElement.dataset.theme).toBe('graphite');
 
+    await user.click(screen.getByRole('button', { name: /slate/i }));
+    expect(document.documentElement.dataset.theme).toBe('slate');
+
     await user.click(screen.getByRole('button', { name: /wine/i }));
     expect(document.documentElement.dataset.theme).toBe('intero');
 
@@ -63,6 +66,34 @@ describe('ThemeToggle', () => {
 
     await waitFor(() => {
       expect(document.documentElement.dataset.theme).toBe('graphite');
+    });
+  });
+
+  it('accepts dark from localStorage during bootstrap', async () => {
+    window.localStorage.setItem('realestateagent-theme', 'dark');
+
+    render(
+      <ThemeProvider>
+        <ThemeToggle />
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe('dark');
+    });
+  });
+
+  it('accepts slate from localStorage during bootstrap', async () => {
+    window.localStorage.setItem('realestateagent-theme', 'slate');
+
+    render(
+      <ThemeProvider>
+        <ThemeToggle />
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe('slate');
     });
   });
 });

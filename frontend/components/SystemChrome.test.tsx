@@ -153,4 +153,28 @@ describe('SystemChrome', () => {
     expect(container.querySelector('.logoLockupGraphite')).not.toBeNull();
     expect(container.querySelector('.pillGraphite')).not.toBeNull();
   });
+
+  it('uses the dark lockup when the Dark theme is active', () => {
+    mockTheme = 'dark';
+
+    const { container } = render(<SystemChrome />);
+
+    expect(screen.getByText('ziza')).toBeInTheDocument();
+    expect(screen.getByText('REAL ESTATE AI')).toBeInTheDocument();
+    expect(container.querySelector('img[src="/logo-mark-orange-amber.png"]')).not.toBeNull();
+    expect(container.querySelector('.logoLockupDark')).not.toBeNull();
+    expect(container.querySelector('.pillDark')).not.toBeNull();
+  });
+
+  it('uses the slate lockup when the Slate theme is active', () => {
+    mockTheme = 'slate';
+
+    const { container } = render(<SystemChrome />);
+
+    expect(screen.getByText('ziza')).toBeInTheDocument();
+    expect(screen.getByText('REAL ESTATE AI')).toBeInTheDocument();
+    expect(container.querySelector('img[src="/logo-mark-orange-amber.png"]')).not.toBeNull();
+    expect(container.querySelector('.logoLockupSlate')).not.toBeNull();
+    expect(container.querySelector('.pillSlate')).not.toBeNull();
+  });
 });

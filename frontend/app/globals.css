@@ -234,32 +234,108 @@
   --card-soft-border:        rgba(208, 208, 196, 0.07);
 }
 
+[data-theme='slate'] {
+  --frame-glow-left: rgba(255, 80, 1, 0.12);
+  --frame-glow-right: rgba(179, 174, 168, 0.10);
+  --bg-base:
+    radial-gradient(circle at 16% 0%, rgba(255, 80, 1, 0.10), transparent 28%),
+    radial-gradient(circle at 84% 14%, rgba(179, 174, 168, 0.10), transparent 24%),
+    linear-gradient(165deg, #181516 0%, #231f20 44%, #121011 100%);
+
+  --surface-1:        #2a2627;
+  --surface-2:        #343133;
+  --surface-3:        #4a484d;
+  --surface-panel:    rgba(42, 38, 39, 0.94);
+  --surface-card:     #2f2b2d;
+  --surface-elevated: #403d40;
+
+  --border-1:      rgba(239, 239, 239, 0.10);
+  --border-soft:   rgba(239, 239, 239, 0.05);
+  --border-accent: rgba(255, 80, 1, 0.28);
+
+  --text-1: #efefef;
+  --text-2: rgba(239, 239, 239, 0.78);
+  --text-3: rgba(179, 174, 168, 0.68);
+  --text-primary:   var(--text-1);
+  --text-secondary: var(--text-2);
+  --text-muted:     var(--text-3);
+
+  --accent-gradient: linear-gradient(135deg, #ff5001 0%, #ff6a22 56%, #ff864a 100%);
+  --accent-solid:    #ff5001;
+  --accent-muted:    rgba(255, 80, 1, 0.12);
+  --accent-dot:      #ff5001;
+
+  --accent-info:    #b3aea8;
+  --accent-warning: #ff8e47;
+  --accent-success: #58b885;
+  --accent-danger:  #f06d56;
+
+  --radius-sm:    10px;
+  --radius-md:    16px;
+  --radius-lg:    22px;
+  --radius-xl:    28px;
+  --radius-panel: 28px;
+  --radius-card:  22px;
+
+  --shadow-soft:    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-medium:  0 12px 34px rgba(0, 0, 0, 0.46);
+  --shadow-panel:   0 42px 120px rgba(0, 0, 0, 0.60);
+  --shadow-card:    inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 12px 28px rgba(0, 0, 0, 0.34);
+  --shadow-premium: 0 50px 140px rgba(0, 0, 0, 0.66), inset 0 1px 0 rgba(255, 255, 255, 0.07);
+
+  --surface: var(--surface-1);
+  --border:  var(--border-1);
+
+  --nav-rail-bg:              linear-gradient(180deg, rgba(28, 25, 26, 0.98), rgba(20, 18, 19, 0.98));
+  --nav-border:               rgba(239, 239, 239, 0.08);
+  --nav-shadow:               0 30px 80px rgba(0, 0, 0, 0.58);
+  --nav-brand-bg:             linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.01));
+  --nav-button-bg:            rgba(255, 255, 255, 0.01);
+  --nav-button-hover-bg:      rgba(255, 80, 1, 0.08);
+  --nav-button-hover-border:  rgba(255, 80, 1, 0.18);
+  --nav-button-active-bg:     linear-gradient(180deg, rgba(255, 80, 1, 0.16), rgba(255, 80, 1, 0.05));
+  --nav-button-active-border: rgba(255, 80, 1, 0.28);
+  --nav-text:                 rgba(239, 239, 239, 0.72);
+  --nav-text-strong:          #efefef;
+  --nav-flyout-bg:            rgba(35, 31, 32, 0.96);
+  --nav-flyout-text:          rgba(179, 174, 168, 0.76);
+
+  --button-secondary-bg:     rgba(255, 255, 255, 0.03);
+  --button-secondary-border: rgba(239, 239, 239, 0.10);
+  --button-secondary-text:   #efefef;
+  --field-bg:                rgba(255, 255, 255, 0.03);
+  --field-border:            rgba(239, 239, 239, 0.10);
+  --field-text:              #efefef;
+  --card-soft-bg:            rgba(255, 255, 255, 0.03);
+  --card-soft-border:        rgba(239, 239, 239, 0.06);
+}
+
 [data-theme='dark'] {
-  --frame-glow-left: rgba(245, 158, 11, 0.12);
-  --frame-glow-right: rgba(59, 130, 246, 0.08);
+  --frame-glow-left: rgba(249, 115, 22, 0.10);
+  --frame-glow-right: rgba(94, 140, 182, 0.05);
   /* ── Page background ── */
   --bg-base:
-    radial-gradient(circle at top left,  rgba(249, 115, 22, 0.07), transparent 28%),
-    radial-gradient(circle at top right, rgba(11, 115, 185, 0.10), transparent 26%),
-    linear-gradient(160deg, #080f1c 0%, #0d1626 52%, #060b15 100%);
+    radial-gradient(circle at top left, rgba(249, 115, 22, 0.06), transparent 28%),
+    radial-gradient(circle at top right, rgba(94, 140, 182, 0.06), transparent 24%),
+    linear-gradient(160deg, #050911 0%, #0a111d 50%, #04070d 100%);
 
   /* ── Surface layers (clearly separated so cards lift off the page) ── */
-  --surface-1:       #111d30;
-  --surface-2:       #192640;
-  --surface-3:       #203050;
-  --surface-panel:   rgba(17, 29, 48, 0.92);
-  --surface-card:    #111d30;
-  --surface-elevated: #1e2e47;
+  --surface-1:       #0d1623;
+  --surface-2:       #131e2f;
+  --surface-3:       #1a2840;
+  --surface-panel:   rgba(13, 22, 35, 0.92);
+  --surface-card:    #0f1827;
+  --surface-elevated: #182436;
 
   /* ── Borders ── */
-  --border-1:      rgba(255, 255, 255, 0.09);
-  --border-soft:   rgba(255, 255, 255, 0.05);
+  --border-1:      rgba(255, 255, 255, 0.08);
+  --border-soft:   rgba(255, 255, 255, 0.04);
   --border-accent: rgba(249, 115, 22, 0.28);
 
   /* ── Text ── */
-  --text-1: #f4f0ea;
-  --text-2: rgba(244, 240, 234, 0.72);
-  --text-3: rgba(244, 240, 234, 0.42);
+  --text-1: #f2ede6;
+  --text-2: rgba(232, 226, 217, 0.76);
+  --text-3: rgba(175, 186, 203, 0.54);
   --text-primary:   var(--text-1);
   --text-secondary: var(--text-2);
   --text-muted:     var(--text-3);
@@ -267,11 +343,11 @@
   /* ── PRIMARY accent - Orange (CTAs, eyebrows, active nav) ── */
   --accent-gradient: linear-gradient(135deg, #ea6b05 0%, #F97316 60%, #fb9a50 100%);
   --accent-solid:    #F97316;
-  --accent-muted:    rgba(249, 115, 22, 0.12);
+  --accent-muted:    rgba(249, 115, 22, 0.10);
   --accent-dot:      #F97316;
 
   /* ── Secondary / status accents ── */
-  --accent-info:    #4EB2CD;
+  --accent-info:    #5e8cb6;
   --accent-warning: #f59e0b;
   --accent-success: #22c55e;
   --accent-danger:  #ef4444;
@@ -286,39 +362,39 @@
 
   /* ── Shadows ── */
   --shadow-soft:    inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  --shadow-medium:  0 8px 32px rgba(0, 0, 0, 0.36);
-  --shadow-panel:   0 32px 90px rgba(0, 0, 0, 0.50);
-  --shadow-card:    inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 4px 20px rgba(0, 0, 0, 0.22);
-  --shadow-premium: 0 40px 120px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  --shadow-medium:  0 10px 32px rgba(0, 0, 0, 0.40);
+  --shadow-panel:   0 34px 90px rgba(0, 0, 0, 0.54);
+  --shadow-card:    inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 20px rgba(0, 0, 0, 0.24);
+  --shadow-premium: 0 44px 120px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   /* ── Aliases ── */
   --surface: var(--surface-1);
   --border:  var(--border-1);
 
   /* ── Navigation ── */
-  --nav-rail-bg:             linear-gradient(180deg, rgba(6, 11, 21, 0.97), rgba(11, 18, 32, 0.97));
-  --nav-border:              rgba(255, 255, 255, 0.07);
-  --nav-shadow:              0 30px 80px rgba(0, 0, 0, 0.50);
-  --nav-brand-bg:            linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.02));
+  --nav-rail-bg:             linear-gradient(180deg, rgba(5, 9, 15, 0.98), rgba(10, 15, 23, 0.98));
+  --nav-border:              rgba(255, 255, 255, 0.06);
+  --nav-shadow:              0 30px 80px rgba(0, 0, 0, 0.54);
+  --nav-brand-bg:            linear-gradient(180deg, rgba(255, 255, 255, 0.05), rgba(255, 255, 255, 0.01));
   --nav-button-bg:           transparent;
-  --nav-button-hover-bg:     rgba(249, 115, 22, 0.09);
+  --nav-button-hover-bg:     rgba(249, 115, 22, 0.08);
   --nav-button-hover-border: rgba(249, 115, 22, 0.14);
-  --nav-button-active-bg:    linear-gradient(180deg, rgba(249, 115, 22, 0.20), rgba(249, 115, 22, 0.06));
+  --nav-button-active-bg:    linear-gradient(180deg, rgba(249, 115, 22, 0.18), rgba(249, 115, 22, 0.05));
   --nav-button-active-border: rgba(249, 115, 22, 0.26);
   --nav-text:                rgba(255, 255, 255, 0.76);
   --nav-text-strong:         #fff;
-  --nav-flyout-bg:           rgba(8, 14, 24, 0.95);
-  --nav-flyout-text:         rgba(255, 255, 255, 0.58);
+  --nav-flyout-bg:           rgba(8, 12, 18, 0.96);
+  --nav-flyout-text:         rgba(214, 221, 230, 0.60);
 
   /* ── Form elements ── */
-  --button-secondary-bg:     rgba(255, 255, 255, 0.05);
-  --button-secondary-border: rgba(255, 255, 255, 0.08);
+  --button-secondary-bg:     rgba(255, 255, 255, 0.04);
+  --button-secondary-border: rgba(255, 255, 255, 0.07);
   --button-secondary-text:   #fff;
-  --field-bg:     rgba(255, 255, 255, 0.04);
-  --field-border: rgba(255, 255, 255, 0.08);
+  --field-bg:     rgba(255, 255, 255, 0.035);
+  --field-border: rgba(255, 255, 255, 0.07);
   --field-text:   #fff;
-  --card-soft-bg:     rgba(255, 255, 255, 0.04);
-  --card-soft-border: rgba(255, 255, 255, 0.07);
+  --card-soft-bg:     rgba(255, 255, 255, 0.035);
+  --card-soft-border: rgba(255, 255, 255, 0.06);
 }
 
 [data-theme='light'] {
