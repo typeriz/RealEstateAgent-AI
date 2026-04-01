@@ -208,6 +208,27 @@ def test_assistant_stream_endpoint_returns_complete_event():
     assert "event: complete" in response.text
 
 
+def test_assistant_stream_consultation_short_circuits_to_calendar_confirmation():
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages/stream",
+        json={
+            "content": "Schedule a consultation with Rzwan Aziz Friday at 3pm",
+            "context": {"route": "/command-center"},
+        },
+    )
+
+    assert response.status_code == 200
+    assert "event: complete" in response.text
+    assert "createCalendarEvent" in response.text
+    assert "pending_confirmation" in response.text
+    assert "Buyer consultation with Rzwan Aziz" in response.text
+    assert "Ziza is thinking..." not in response.text
+
+
 def test_assistant_preferences_and_provider_status():
     preferences_response = client.get("/api/assistant/preferences")
     assert preferences_response.status_code == 200
@@ -457,6 +478,19 @@ def test_assistant_creates_calendar_event_with_duration_and_location():
     assert plan["actions"][0]["arguments"]["title"] == "Meeting with Rzwan Aziz"
     assert plan["actions"][0]["arguments"]["location"] == "the office"
     assert "T14:30:00" in plan["actions"][0]["arguments"]["ends_at"]
+
+
+def test_assistant_creates_consultation_event_from_natural_language_request():
+    plan = assistant_service._deterministic_plan(
+        SessionLocal(),
+        "Schedule a consultation with Rzwan Aziz Friday at 3pm",
+        {"route": "/command-center"},
+    )
+    assert "prepared buyer consultation with rzwan aziz" in plan["reply"].lower()
+    assert plan["actions"][0]["tool_name"] == "createCalendarEvent"
+    assert plan["actions"][0]["arguments"]["title"] == "Buyer consultation with Rzwan Aziz"
+    assert plan["actions"][0]["arguments"]["lead_reference"] == "Rzwan Aziz"
+    assert "T15:00:00" in plan["actions"][0]["arguments"]["starts_at"]
 
 
 def test_assistant_creates_proposal_spreadsheet_and_draft():

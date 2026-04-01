@@ -245,6 +245,43 @@ describe('MailPage', () => {
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/integrations/mail/drafts/draft-1/send', {}));
   });
 
+  it('blocks send for an invalid recipient, shows inline validation, and still allows save draft', async () => {
+    sendJson.mockResolvedValue({
+      id: 'draft-invalid',
+      to_email: 'not-an-email',
+      subject: 'Invalid recipient',
+      body: 'Still draftable.',
+      status: 'draft',
+    });
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Compose' }));
+    const recipientInput = screen.getByPlaceholderText('recipient@example.com');
+    await user.type(recipientInput, 'not-an-email');
+    await user.type(screen.getByPlaceholderText('Subject'), 'Invalid recipient');
+    await user.type(screen.getByPlaceholderText('Write the email body...'), 'Still draftable.');
+
+    await user.click(screen.getByRole('button', { name: 'Save Draft' }));
+    await waitFor(() =>
+      expect(sendJson).toHaveBeenCalledWith('/integrations/mail/drafts', {
+        draft_id: undefined,
+        to_email: 'not-an-email',
+        subject: 'Invalid recipient',
+        body: 'Still draftable.',
+        tone: 'professional and warm',
+      }),
+    );
+
+    const callsAfterSave = sendJson.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Send Email' }));
+
+    expect(await screen.findByText('Enter a valid email address before sending.')).toBeInTheDocument();
+    expect(recipientInput).toHaveFocus();
+    expect(sendJson).toHaveBeenCalledTimes(callsAfterSave);
+  });
+
   it('shows a delete draft pill in compose and removes a saved draft', async () => {
     window.sessionStorage.setItem('assistant-workflow', JSON.stringify({ type: 'mail.draft', draft_id: 'draft-1' }));
 
@@ -333,7 +370,7 @@ describe('MailPage', () => {
 
     render(<MailPage />);
 
-    expect(await screen.findByText('Rzwan Aziz')).toBeInTheDocument();
+    expect(await screen.findAllByText('Rzwan Aziz')).toHaveLength(2);
     expect(screen.getAllByText('typeriz@gmail.com')).toHaveLength(2);
     expect(screen.getAllByText('Ok Got it')[0]).toBeInTheDocument();
     expect(screen.queryByText(/&lt;ziza\.mailer@gmail\.com&gt;/i)).not.toBeInTheDocument();

@@ -57,6 +57,15 @@ from app.services.assistant_attachments import (
     list_session_attachments,
     link_attachments_to_message,
 )
+from app.services.assistant_calendar_intents import (
+    CALENDAR_CREATE_PHRASES,
+    CALENDAR_CREATE_TERM_PATTERN,
+    CALENDAR_CREATE_TERMS,
+    CALENDAR_LOOKUP_TERM_PATTERN,
+    CALENDAR_LOOKUP_TERMS,
+    calendar_event_label,
+    calendar_event_title,
+)
 from app.services.assistant_crm_updates import build_crm_update_plan, is_crm_update_request
 from app.services.assistant_daily_ops import build_daily_ops_plan, build_lead_message_action_arguments, is_daily_ops_request
 from app.services.assistant_download_review import infer_download_category_hint, infer_review_mode
@@ -861,7 +870,7 @@ def _extract_calendar_search_query(message: str) -> str | None:
         if candidate:
             return candidate
     match = re.search(
-        r"(?:meeting|meetings|event|events|appointment|appointments|call|calls|showing|showings)\s+(?:with|for)\s+(.+?)(?:\s+(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|this|at|on)\b|[?.!,]|$)",
+        rf"(?:{CALENDAR_LOOKUP_TERM_PATTERN})\s+(?:with|for)\s+(.+?)(?:\s+(?:today|tomorrow|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|this|at|on)\b|[?.!,]|$)",
         message,
         flags=re.IGNORECASE,
     )
@@ -874,7 +883,7 @@ def _extract_calendar_search_query(message: str) -> str | None:
 
 def _extract_calendar_create_query(message: str) -> str | None:
     match = re.search(
-        r"(?:meeting|call|showing|appointment|walkthrough|tour)\s+with\s+(.+?)(?:\s+(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|this|at|on)\b|[?.!,]|$)",
+        rf"(?:{CALENDAR_CREATE_TERM_PATTERN})\s+with\s+(.+?)(?:\s+(?:today|tomorrow|tonight|monday|tuesday|wednesday|thursday|friday|saturday|sunday|next|this|at|on)\b|[?.!,]|$)",
         message,
         flags=re.IGNORECASE,
     )
@@ -919,14 +928,7 @@ def _extract_event_location(message: str) -> str | None:
 
 def _calendar_event_defaults(message: str, context: dict[str, Any]) -> tuple[str, str | None, datetime, datetime, str | None]:
     normalized = message.lower()
-    event_label = (
-        "Showing" if "showing" in normalized else
-        "Call" if "call" in normalized else
-        "Meeting" if "meeting" in normalized else
-        "Walkthrough" if "walkthrough" in normalized else
-        "Tour" if "tour" in normalized else
-        "Appointment"
-    )
+    event_label = calendar_event_label(normalized)
     starts_at = _parse_relative_date(message) or (datetime.now(timezone.utc) + timedelta(days=1)).replace(
         hour=10,
         minute=0,
@@ -938,7 +940,7 @@ def _calendar_event_defaults(message: str, context: dict[str, Any]) -> tuple[str
         title = event_label
     else:
         lead_reference = _extract_calendar_create_query(message)
-        title = f"{event_label} with {lead_reference}" if lead_reference else event_label
+        title = calendar_event_title(normalized, lead_reference)
     duration_minutes = _extract_event_duration_minutes(message)
     ends_at = starts_at + timedelta(minutes=duration_minutes)
     location = _extract_event_location(message)
@@ -955,39 +957,33 @@ def _is_calendar_create_request(message: str, context: dict[str, Any]) -> bool:
         "what is on my calendar",
         "what do i have",
         "what meetings are scheduled",
+        "what consultations are scheduled",
         "what is scheduled",
         "show my calendar",
         "show my meetings",
+        "show my consultations",
         "show my events",
         "are there any meetings",
+        "are there any consultations",
         "is there a meeting",
+        "is there a consultation",
         "is there an email",
         "who am i meeting",
         "who do i have a meeting with",
+        "who do i have a consultation with",
         "what appointments",
         "what events",
     )
     if any(phrase in normalized for phrase in retrieval_phrases):
         return False
-    if not any(term in normalized for term in ("calendar", "meeting", "event", "appointment", "call", "showing", "walkthrough", "tour")):
+    if not any(term in normalized for term in ("calendar", "event", *CALENDAR_CREATE_TERMS)):
         return False
-    create_phrases = (
-        "create a calendar event",
-        "create calendar event",
-        "create an event",
-        "add to calendar",
-        "put on my calendar",
-        "book a meeting",
-        "book meeting",
-        "set up a meeting",
-        "set up meeting",
-    )
-    if any(phrase in normalized for phrase in create_phrases):
+    if any(phrase in normalized for phrase in CALENDAR_CREATE_PHRASES):
         return True
     return (
         "schedule" in normalized
         and "reschedule" not in normalized
-        and any(term in normalized for term in ("showing", "appointment", "call", "meeting", "walkthrough", "tour"))
+        and any(term in normalized for term in CALENDAR_CREATE_TERMS)
     )
 
 
@@ -999,7 +995,7 @@ def _is_calendar_lookup_request(message: str, context: dict[str, Any]) -> bool:
     if any(phrase in normalized for phrase in ("create calendar", "create a calendar", "create an event", "schedule ", "reschedule", "move ", "postpone", "cancel event", "open the scheduler")):
         if "what meetings are scheduled" not in normalized and "what is scheduled" not in normalized:
             return False
-    if not any(term in normalized for term in ("calendar", "meeting", "meetings", "event", "events", "appointment", "appointments", "call", "calls", "showing", "showings", "scheduled")):
+    if not any(term in normalized for term in CALENDAR_LOOKUP_TERMS):
         return False
     retrieval_phrases = (
         "what's on my calendar",
@@ -2548,11 +2544,29 @@ def _finalize_assistant_turn(db: Session, session: AssistantSession, assistant_m
                 logger.error(f"Intelligence sync error: {e}")
     db.refresh(session)
 
+def _should_use_deterministic_plan(message: str, context_payload: dict[str, Any]) -> bool:
+    return bool(
+        is_crm_update_request(message)
+        or is_daily_ops_request(message)
+        or is_lead_creation_request(message)
+        or _is_mail_inbox_search_request(message, context_payload)
+        or _is_calendar_create_request(message, context_payload)
+        or _is_calendar_lookup_request(message, context_payload)
+        or _is_finance_tool_request(message)
+        or _is_download_request(message, context_payload)
+        or _is_ca_real_estate_kb_request(message)
+        or _is_deal_timeline_request(message, context_payload)
+        or _is_document_kb_comparison_request(message, context_payload)
+        or _is_document_kb_comparison_without_document(message, context_payload)
+        or _is_document_intelligence_request(message, context_payload)
+        or _is_document_intelligence_without_document(message, context_payload)
+    )
+
 def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | None, context_payload: dict[str, Any], preference: AssistantPreference, history: list[AssistantMessageResponse], selected_provider: str | None, selected_model: str | None) -> tuple[str, str, dict[str, Any]]:
     kb_followup_plan = _kb_followup_plan_from_history(history)
     if kb_followup_plan is not None:
         return "fallback", "deterministic-fallback", kb_followup_plan
-    if is_crm_update_request(message) or is_daily_ops_request(message) or is_lead_creation_request(message) or _is_mail_inbox_search_request(message, context_payload) or _is_calendar_create_request(message, context_payload) or _is_calendar_lookup_request(message, context_payload) or _is_finance_tool_request(message) or _is_download_request(message, context_payload) or _is_ca_real_estate_kb_request(message) or _is_deal_timeline_request(message, context_payload) or _is_document_kb_comparison_request(message, context_payload) or _is_document_kb_comparison_without_document(message, context_payload) or _is_document_intelligence_request(message, context_payload) or _is_document_intelligence_without_document(message, context_payload):
+    if _should_use_deterministic_plan(message, context_payload):
         return "fallback", "deterministic-fallback", _deterministic_plan(db, message, context_payload)
     requested_provider = selected_provider.strip().lower() if isinstance(selected_provider, str) and selected_provider.strip() else None
     provider = _normalize_preferred_provider(selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
@@ -2819,7 +2833,7 @@ async def stream_session_message(
             plan = kb_followup_plan
             used_provider = "fallback"
             used_model = "deterministic-fallback"
-        elif is_first_step and (is_crm_update_request(request.content) or is_daily_ops_request(request.content) or is_lead_creation_request(request.content) or _is_mail_inbox_search_request(request.content, context_payload) or _is_calendar_create_request(request.content, context_payload) or _is_calendar_lookup_request(request.content, context_payload) or _is_finance_tool_request(request.content) or _is_download_request(request.content, context_payload) or _is_ca_real_estate_kb_request(request.content) or _is_document_kb_comparison_request(request.content, context_payload) or _is_document_kb_comparison_without_document(request.content, context_payload) or _is_document_intelligence_request(request.content, context_payload) or _is_document_intelligence_without_document(request.content, context_payload)):
+        elif is_first_step and _should_use_deterministic_plan(request.content, context_payload):
              plan = _deterministic_plan(db, request.content, context_payload)
              used_provider = "fallback"
              used_model = "deterministic-fallback"

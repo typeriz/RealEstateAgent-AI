@@ -5,6 +5,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.services.assistant_calendar_intents import calendar_event_title
+
 
 try:
     LOCAL_TZ = ZoneInfo("America/Los_Angeles")
@@ -43,7 +45,7 @@ def _extract_lead_reference(message: str) -> str | None:
         r"\bsend\s+(.+?)\s+(?:a\s+)?(?:text|sms|email)\s*:",
         r"\bsend\s+(.+?)\s+(?:to|via)\s+(?:sms|email)\b",
         r"\b(?:for|with|to)\s+([A-Z][A-Za-z0-9'._-]+(?:\s+[A-Za-z0-9'._-]+){0,3})",
-        r"\b(?:assign|reassign|call|text|email|showing with)\s+([A-Z][A-Za-z0-9'._-]+(?:\s+[A-Za-z0-9'._-]+){0,3})",
+        r"\b(?:assign|reassign|call|text|email|meeting with|consultation with|appointment with|showing with|walkthrough with|tour with)\s+([A-Z][A-Za-z0-9'._-]+(?:\s+[A-Za-z0-9'._-]+){0,3})",
     ]
     for pattern in patterns:
         match = re.search(pattern, message, flags=re.IGNORECASE)
@@ -166,15 +168,13 @@ def _task_title(message: str, lead_reference: str | None) -> str:
 
 def _event_title(message: str, lead_reference: str | None) -> str:
     normalized = message.lower()
-    if "showing" in normalized:
-        return f"Showing with {lead_reference}" if lead_reference and lead_reference != "__context__" else "Property showing"
-    if "consultation" in normalized:
-        return f"Buyer consultation with {lead_reference}" if lead_reference and lead_reference != "__context__" else "Buyer consultation"
     if "open house" in normalized:
         return "Open house reminder"
     if "call" in normalized:
         return f"Call with {lead_reference}" if lead_reference and lead_reference != "__context__" else "Client call"
-    return "Calendar event"
+    if "showing" in normalized and (not lead_reference or lead_reference == "__context__"):
+        return "Property showing"
+    return calendar_event_title(normalized, lead_reference)
 
 
 def _message_body(message: str, lead_reference: str | None, *, channel: str) -> tuple[str | None, str]:
@@ -250,7 +250,7 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
             "actions": [{"tool_name": "completeLeadTask", "arguments": {"lead_reference": lead_reference, "task_title": task_title}}],
         }
 
-    if "move " in normalized and ("showing" in normalized or "event" in normalized or "call with" in normalized):
+    if "move " in normalized and any(term in normalized for term in ("showing", "event", "call with", "meeting", "consultation", "appointment", "walkthrough", "tour")):
         starts_at = parse_datetime_hint(message, default_hour=16)
         if starts_at is None:
             return None
@@ -260,7 +260,7 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
             "actions": [{"tool_name": "rescheduleLeadEvent", "arguments": {"lead_reference": lead_reference, "title": _event_title(message, lead_reference), "starts_at": starts_at.isoformat()}}],
         }
 
-    if "reschedule" in normalized and ("showing" in normalized or "event" in normalized or "call" in normalized or "meeting" in normalized or "appointment" in normalized):
+    if "reschedule" in normalized and any(term in normalized for term in ("showing", "event", "call", "meeting", "consultation", "appointment", "walkthrough", "tour")):
         starts_at = parse_datetime_hint(message, default_hour=16)
         if starts_at is None:
             return None

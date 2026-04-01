@@ -132,6 +132,24 @@ def test_mail_draft_save_and_send(monkeypatch):
     assert payload["draft"]["status"] == "sent"
 
 
+def test_mail_draft_send_rejects_invalid_recipient_but_save_succeeds():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
+    saved_response = client.post(
+        "/api/integrations/mail/drafts",
+        headers=headers,
+        json={"to_email": "not-an-email", "subject": "Draft only", "body": "This should still save."},
+    )
+    assert saved_response.status_code == 200
+    assert saved_response.json()["to_email"] == "not-an-email"
+
+    draft_id = saved_response.json()["id"]
+    send_response = client.post(f"/api/integrations/mail/drafts/{draft_id}/send", headers=headers)
+    assert send_response.status_code == 400
+    assert send_response.json()["detail"] == "Enter a valid email address before sending."
+
+
 def test_mail_draft_attachment_upload_links_manual_file():
     auth = _login()
     headers = _auth_headers(auth["access_token"])

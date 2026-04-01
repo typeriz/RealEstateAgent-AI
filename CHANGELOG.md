@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file.
 
+## beta 0.75 - 2026-03-31
+
+### Added
+- In-app agent runtime for goal-driven assistant work, including structured run planning, step execution, approval-aware pause/resume, run summaries, and shared run cards across Command Center and the popup assistant.
+- New agent runtime persistence and response wiring for active runs, run steps, session run state, and approval decisions.
+- Chat-aware managed download review so the assistant can resolve files from the Downloads shelf by name, read supported file types, summarize findings, and keep the selected download in context for follow-up actions.
+- Shared chat cards for managed download reviews and ambiguous file match selection in both Command Center and Assistant Shell.
+- In-page downloads viewer with inline preview support for PDFs, images, text, markdown, and CSV files.
+- Provider-backed `Sent` folder support in Mail so sent Gmail messages can be browsed alongside Inbox, Drafts, and follow-up views.
+- Safer shared date-format helpers for Command Center thread, message, and header timestamps.
+
+### Changed
+- Shifted the assistant from narrow one-off command handling toward an OpenClaw-style in-app operator model that can inspect context, build a plan, execute internal tools, pause for approval, and summarize what it completed.
+- Updated Downloads so selecting a file or using `Preview` opens the file inside the right-hand detail pane instead of forcing an external tab first.
+- Added deep-link preview behavior for Downloads so chat cards can route directly into `/downloads?download={id}&preview=1`.
+- Updated mail and assistant action cards so successful send actions move from `Send` to explicit sent-state confirmation instead of leaving the card in a draft-looking state.
+- Improved chat follow-up handling so phrases like `confirm that`, `attach that to an email draft`, and content questions about a previously reviewed download resolve against the active run or active file context.
+- Adjusted the frontend dev startup flow so routine restarts no longer clear `.next` automatically and strand the app on stale chunk URLs.
+
+### Fixed
+- Fixed command-center email sends that were losing the active lead context on follow-up prompts like `send him a hello email`.
+- Fixed direct email command parsing so subject/body text no longer gets folded into the lead reference during approval and send flows.
+- Fixed stale failed email cards continuing to render as sendable draft actions.
+- Fixed `Invalid Date` rendering across Command Center message cards, thread metadata, and session headers.
+- Fixed downloads preview behavior so row selection immediately opens the preview instead of leaving the right pane in a placeholder state.
+- Fixed managed-download review routing so prompts like `what did you find in the dummy disclosure` search the Downloads shelf instead of failing as missing documents.
+- Fixed app restart instability caused by destructive frontend dev cache clearing on every launch.
+
+### Safety and Reliability
+- Preserved backend-controlled tool execution as the only mutation path for agent runtime actions.
+- Kept approval gating in place for risky and external-facing actions while allowing lower-risk internal steps to continue respecting manual, assist, and auto modes.
+- Expanded backend and frontend regression coverage around agent runtime flows, managed download review, mail send confirmation, downloads preview, timestamp rendering, and shared assistant surfaces.
+
 ## beta 0.53 - 2026-03-29
 
 ### Added

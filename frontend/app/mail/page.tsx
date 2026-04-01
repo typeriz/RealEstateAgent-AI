@@ -6,6 +6,7 @@ import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { downloadBlobFile, fetchJson, openBlobFile, sendFormData, sendJson } from '@/lib/api';
+import { getEmailValidationMessage, normalizeEmailAddress } from '@/lib/email';
 import type { DashboardStats } from '@/types/dashboard';
 
 import styles from './page.module.css';
@@ -378,8 +379,10 @@ export default function MailPage() {
   const [busy, setBusy] = useState<'save' | 'send' | 'attach' | 'delete' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [activeFolder, setActiveFolder] = useState<MailFolder | null>(null);
+  const [showRecipientValidation, setShowRecipientValidation] = useState(false);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
+  const recipientInputRef = useRef<HTMLInputElement | null>(null);
 
   function upsertDraftState(draft: MailDraft) {
     setDrafts((current) => {
@@ -409,9 +412,10 @@ export default function MailPage() {
 
   function applyDraftToComposer(draft: MailDraft) {
     setComposerOpen(true);
+    setShowRecipientValidation(false);
     setComposer({
       draft_id: draft.id,
-      to_email: draft.to_email || '',
+      to_email: normalizeEmailAddress(draft.to_email),
       subject: draft.subject,
       body: draft.body,
       tone: draft.tone || 'professional and warm',
@@ -421,7 +425,12 @@ export default function MailPage() {
   function startNewComposer(preset?: Partial<typeof EMPTY_COMPOSER>) {
     setComposerOpen(true);
     setActiveFolder('drafts');
-    setComposer({ ...EMPTY_COMPOSER, ...(preset || {}) });
+    setShowRecipientValidation(false);
+    setComposer({
+      ...EMPTY_COMPOSER,
+      ...(preset || {}),
+      to_email: normalizeEmailAddress(preset?.to_email),
+    });
   }
 
   async function openDraft(draftId: string, draftOverride?: MailDraft) {
@@ -469,7 +478,9 @@ export default function MailPage() {
   const connectedProvider = integrations?.providers.find((provider) => provider.connected) || null;
   const hasProviderMail = Boolean(externalMail?.messages?.length);
   const resolvedActiveFolder: MailFolder = activeFolder ?? (hasProviderMail || connectedProvider ? 'inbox' : 'priority');
-  const composerHasContent = Boolean(composer.to_email.trim() || composer.subject.trim() || composer.body.trim());
+  const normalizedRecipient = normalizeEmailAddress(composer.to_email);
+  const recipientValidationMessage = showRecipientValidation ? getEmailValidationMessage(normalizedRecipient) : null;
+  const composerHasContent = Boolean(normalizedRecipient || composer.subject.trim() || composer.body.trim());
   const hasUnsavedComposer = composerHasContent && !composer.draft_id;
 
   const inboxMessages = useMemo<MailMessage[]>(() => {
@@ -642,11 +653,12 @@ export default function MailPage() {
   }
 
   async function saveDraft() {
+    const recipient = normalizeEmailAddress(composer.to_email);
     setBusy('save');
     try {
       const saved = await sendJson<MailDraft>('/integrations/mail/drafts', {
         draft_id: composer.draft_id || undefined,
-        to_email: composer.to_email || null,
+        to_email: recipient || null,
         subject: composer.subject,
         body: composer.body,
         tone: composer.tone,
@@ -665,9 +677,10 @@ export default function MailPage() {
 
   async function ensureComposerDraft() {
     if (composer.draft_id) return composer.draft_id;
+    const recipient = normalizeEmailAddress(composer.to_email);
     const saved = await sendJson<MailDraft>('/integrations/mail/drafts', {
       draft_id: undefined,
-      to_email: composer.to_email || null,
+      to_email: recipient || null,
       subject: composer.subject.trim() || 'Attachment draft',
       body: composer.body.trim() || 'Please see attached.',
       tone: composer.tone,
@@ -685,11 +698,18 @@ export default function MailPage() {
   }
 
   async function sendDraft() {
+    const recipient = normalizeEmailAddress(composer.to_email);
+    const validationMessage = getEmailValidationMessage(recipient);
+    if (validationMessage) {
+      setShowRecipientValidation(true);
+      recipientInputRef.current?.focus();
+      return;
+    }
     setBusy('send');
     try {
       const draftId = composer.draft_id || (
         await sendJson<MailDraft>('/integrations/mail/drafts', {
-          to_email: composer.to_email || null,
+          to_email: recipient || null,
           subject: composer.subject,
           body: composer.body,
           tone: composer.tone,
@@ -698,7 +718,7 @@ export default function MailPage() {
       if (composer.draft_id) {
         await sendJson<MailDraft>('/integrations/mail/drafts', {
           draft_id: composer.draft_id,
-          to_email: composer.to_email || null,
+          to_email: recipient || null,
           subject: composer.subject,
           body: composer.body,
           tone: composer.tone,
@@ -709,6 +729,7 @@ export default function MailPage() {
       await loadMailData();
       setComposer(EMPTY_COMPOSER);
       setComposerOpen(false);
+      setShowRecipientValidation(false);
       if (hasProviderMail || connectedProvider) {
         setActiveFolder('sent');
       }
@@ -727,6 +748,7 @@ export default function MailPage() {
     if (!composer.draft_id) {
       setComposer(EMPTY_COMPOSER);
       setComposerOpen(false);
+      setShowRecipientValidation(false);
       notifySuccess('Draft discarded.');
       return;
     }
@@ -742,6 +764,7 @@ export default function MailPage() {
       if (options?.closeComposer || composer.draft_id === draftId) {
         setComposer(EMPTY_COMPOSER);
         setComposerOpen(false);
+        setShowRecipientValidation(false);
       }
       await loadMailData();
       notifySuccess('Draft deleted.');
@@ -1037,11 +1060,20 @@ export default function MailPage() {
               <div className={styles.composer}>
                 <div className={styles.composerLabel}>Provider-backed draft</div>
                 <input
-                  className={styles.input}
+                  ref={recipientInputRef}
+                  className={`${styles.input} ${recipientValidationMessage ? styles.inputError : ''}`}
                   value={composer.to_email}
                   onChange={(event) => setComposer((current) => ({ ...current, to_email: event.target.value }))}
+                  onBlur={() => setShowRecipientValidation(true)}
                   placeholder="recipient@example.com"
+                  aria-invalid={Boolean(recipientValidationMessage)}
+                  aria-describedby={recipientValidationMessage ? 'mail-recipient-error' : undefined}
                 />
+                {recipientValidationMessage ? (
+                  <div id="mail-recipient-error" className={styles.fieldError} role="alert">
+                    {recipientValidationMessage}
+                  </div>
+                ) : null}
                 <input
                   className={styles.input}
                   value={composer.subject}
@@ -1132,7 +1164,7 @@ export default function MailPage() {
                       {busy === 'delete' ? 'Deleting...' : 'Delete Draft'}
                     </button>
                   ) : null}
-                  <button type="button" className={styles.primaryButton} onClick={sendDraft} disabled={busy !== null || !composer.subject.trim() || !composer.body.trim() || !composer.to_email.trim()}>
+                  <button type="button" className={styles.primaryButton} onClick={sendDraft} disabled={busy !== null || !composer.subject.trim() || !composer.body.trim() || !normalizedRecipient}>
                     {busy === 'send' ? 'Sending...' : 'Send Email'}
                   </button>
                 </div>
@@ -1155,9 +1187,10 @@ export default function MailPage() {
                   onClick={() => {
                     const isSentView = resolvedActiveFolder === 'sent';
                     setComposerOpen(true);
+                    setShowRecipientValidation(false);
                     setComposer({
                       draft_id: '',
-                      to_email: selected.senderEmail || '',
+                      to_email: normalizeEmailAddress(selected.senderEmail),
                       subject: selected.subject.toLowerCase().startsWith('re:') ? selected.subject : `Re: ${selected.subject}`,
                       body: isSentView
                         ? `Hi${selected.senderName ? ` ${selected.senderName}` : ''},\n\nFollowing up on my earlier email about ${selected.subject}.\n\n`

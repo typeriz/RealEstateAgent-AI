@@ -7,6 +7,46 @@ export function getApiBaseUrl(): string {
   return configured.endsWith('/api') ? configured : `${configured}/api`;
 }
 
+function extractApiErrorMessage(payload: unknown): string | null {
+  if (!payload) return null;
+  if (typeof payload === 'string') {
+    return payload.trim() || null;
+  }
+  if (Array.isArray(payload)) {
+    const messages = payload
+      .map((item) => extractApiErrorMessage(item))
+      .filter((item): item is string => Boolean(item));
+    return messages.length ? messages.join(', ') : null;
+  }
+  if (typeof payload === 'object') {
+    const record = payload as Record<string, unknown>;
+    for (const key of ['detail', 'message', 'error']) {
+      const message = extractApiErrorMessage(record[key]);
+      if (message) {
+        return message;
+      }
+    }
+  }
+  return null;
+}
+
+async function buildApiError(response: Response): Promise<Error> {
+  const text = (await response.text()).trim();
+  if (!text) {
+    return new Error(`Request failed with ${response.status}`);
+  }
+  try {
+    const payload = JSON.parse(text);
+    const detail = extractApiErrorMessage(payload);
+    if (detail) {
+      return new Error(detail);
+    }
+  } catch {
+    // Fall through to the raw response body.
+  }
+  return new Error(text);
+}
+
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const token = typeof window !== 'undefined' ? window.localStorage.getItem('reauth-token') : null;
   const response = await fetch(`${getApiBaseUrl()}${path}`, {
@@ -20,8 +60,7 @@ export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T>
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(text || `Request failed with ${response.status}`);
+    throw await buildApiError(response);
   }
 
   return response.json() as Promise<T>;
@@ -56,8 +95,7 @@ export async function sendFormData<T>(path: string, body: FormData, init?: Reque
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(text || `Request failed with ${response.status}`);
+    throw await buildApiError(response);
   }
 
   return response.json() as Promise<T>;
@@ -93,8 +131,7 @@ export async function fetchBlob(path: string, init?: RequestInit): Promise<Blob>
   });
 
   if (!response.ok) {
-    const text = await response.text();
-    throw new Error(text || `Request failed with ${response.status}`);
+    throw await buildApiError(response);
   }
 
   return response.blob();
@@ -147,36 +184,53 @@ export async function streamJsonEvents(
   });
 
   if (!response.ok || !response.body) {
-    const text = await response.text();
-    throw new Error(text || `Request failed with ${response.status}`);
+    throw await buildApiError(response);
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
+  let receivedComplete = false;
+
+  const processEventChunk = (rawEvent: string) => {
+    const lines = rawEvent.split('\n');
+    const eventName = lines.filter((line) => line.startsWith('event:')).map((line) => line.slice(6).trim()).join('\n');
+    const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
+    if (!data) return;
+    const payload = JSON.parse(data);
+    if (eventName === 'delta') {
+      handlers.onDelta?.(payload);
+    } else if (eventName === 'status') {
+      handlers.onStatus?.(payload);
+    } else if (eventName === 'run_update') {
+      handlers.onRunUpdate?.(payload);
+    } else if (eventName === 'complete') {
+      receivedComplete = true;
+      handlers.onComplete(payload);
+    }
+  };
 
   while (true) {
     const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
     const events = buffer.split('\n\n');
-    buffer = events.pop() || '';
+    const trailingEvent = done ? (events.pop() || '') : '';
+    buffer = done ? '' : (events.pop() || '');
 
     for (const rawEvent of events) {
-      const lines = rawEvent.split('\n');
-      const eventName = lines.filter((line) => line.startsWith('event:')).map((line) => line.slice(6).trim()).join('\n');
-      const data = lines.filter((line) => line.startsWith('data:')).map((line) => line.slice(5).trim()).join('\n');
-      if (!data) continue;
-      const payload = JSON.parse(data);
-      if (eventName === 'delta') {
-        handlers.onDelta?.(payload);
-      } else if (eventName === 'status') {
-        handlers.onStatus?.(payload);
-      } else if (eventName === 'run_update') {
-        handlers.onRunUpdate?.(payload);
-      } else if (eventName === 'complete') {
-        handlers.onComplete(payload);
-      }
+      processEventChunk(rawEvent);
     }
+
+    if (done) {
+      const finalEvent = trailingEvent.trim();
+      if (finalEvent) {
+        processEventChunk(finalEvent);
+      }
+      break;
+    }
+  }
+
+  if (!receivedComplete) {
+    throw new Error('Assistant stream ended before completion.');
   }
 }

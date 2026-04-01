@@ -352,6 +352,34 @@ def test_schedule_meeting_creates_calendar_event():
         assert confirm.json()["status"] == "completed"
 
 
+def test_schedule_consultation_creates_calendar_event():
+    """'Schedule a consultation' should hit createCalendarEvent and stay approval-driven."""
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        session_id = _create_auth_session(tc, token, route="/calendar")
+
+        response = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Schedule a consultation with Rzwan Aziz Friday at 3pm",
+                "context": {"route": "/calendar"},
+            },
+        )
+        assert response.status_code == 200
+        action = response.json()["actions"][0]
+        assert action["tool_name"] == "createCalendarEvent"
+        assert action["status"] == "pending_confirmation"
+        confirm = tc.post(
+            f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm",
+            headers=_auth_headers(token),
+            json={},
+        )
+        assert confirm.status_code == 200
+        assert confirm.json()["status"] == "completed"
+
+
 # ---------------------------------------------------------------------------
 # Complete a lead task — requires clean DB.
 # ---------------------------------------------------------------------------

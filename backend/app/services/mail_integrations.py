@@ -5,6 +5,7 @@ from email.message import EmailMessage
 import hashlib
 import hmac
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 from urllib.parse import quote, urlencode
@@ -27,6 +28,7 @@ from app.services.lead_conversion import build_conversion_snapshot, persist_conv
 
 ProviderName = Literal["gmail", "outlook"]
 MailFolderName = Literal["inbox", "sent"]
+RECIPIENT_EMAIL_PATTERN = re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+$", flags=re.IGNORECASE)
 
 MAIL_PROVIDER_CONFIG: dict[ProviderName, dict[str, object]] = {
     "gmail": {
@@ -67,6 +69,16 @@ def provider_credentials(provider: ProviderName) -> tuple[str | None, str | None
     if provider == "gmail":
         return settings.google_oauth_client_id, settings.google_oauth_client_secret, settings.google_oauth_redirect_uri
     return settings.microsoft_oauth_client_id, settings.microsoft_oauth_client_secret, settings.microsoft_oauth_redirect_uri
+
+
+def normalize_recipient_email(value: str | None) -> str | None:
+    normalized = (value or "").strip()
+    return normalized or None
+
+
+def recipient_email_is_valid(value: str | None) -> bool:
+    normalized = normalize_recipient_email(value)
+    return bool(normalized and RECIPIENT_EMAIL_PATTERN.fullmatch(normalized))
 
 
 def provider_configured(provider: ProviderName) -> bool:
@@ -389,13 +401,14 @@ def save_email_draft(
     related_entity_id: int | None = None,
 ) -> dict[str, Any]:
     now = datetime.now(timezone.utc)
+    normalized_recipient = normalize_recipient_email(to_email)
     draft = get_email_draft(db, draft_id, user_id=user_id) if draft_id else None
     if draft is None:
         draft = AssistantEmailDraft(
             id=uuid4().hex,
             user_id=user_id,
             team_id=team_id,
-            to_email=to_email,
+            to_email=normalized_recipient,
             subject=subject,
             body=body,
             tone=tone,
@@ -405,7 +418,7 @@ def save_email_draft(
         )
         db.add(draft)
     else:
-        draft.to_email = to_email
+        draft.to_email = normalized_recipient
         draft.subject = subject
         draft.body = body
         draft.tone = tone
@@ -482,8 +495,12 @@ def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None =
     draft = get_email_draft(db, draft_id, user_id=user_id)
     if draft is None:
         raise HTTPException(status_code=404, detail="Draft not found")
-    if not draft.to_email:
+    recipient_email = normalize_recipient_email(draft.to_email)
+    if not recipient_email:
         raise HTTPException(status_code=400, detail="Draft recipient is missing")
+    if not recipient_email_is_valid(recipient_email):
+        raise HTTPException(status_code=400, detail="Enter a valid email address before sending.")
+    draft.to_email = recipient_email
 
     connection = get_active_connection(db, provider, user_id=user_id)
     if not connection:
@@ -500,7 +517,7 @@ def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None =
             url="https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
             action="send email",
             headers={"Content-Type": "application/json"},
-            json={"raw": _encode_gmail_message(draft.to_email, draft.subject, draft.body, attachments)},
+            json={"raw": _encode_gmail_message(recipient_email, draft.subject, draft.body, attachments)},
         )
         payload = response.json()
         external_id = payload.get("id")
@@ -517,7 +534,7 @@ def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None =
                 "message": {
                     "subject": draft.subject,
                     "body": {"contentType": "Text", "content": draft.body},
-                    "toRecipients": [{"emailAddress": {"address": draft.to_email}}],
+                    "toRecipients": [{"emailAddress": {"address": recipient_email}}],
                     "attachments": [
                         {
                             "@odata.type": "#microsoft.graph.fileAttachment",
@@ -548,7 +565,7 @@ def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None =
                     "interaction_metadata": {
                         "provider": connection.provider,
                         "subject": draft.subject,
-                        "to_email": draft.to_email,
+                        "to_email": recipient_email,
                         "external_id": external_id,
                         "web_link": web_link,
                     },
