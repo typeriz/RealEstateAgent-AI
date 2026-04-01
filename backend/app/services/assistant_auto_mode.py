@@ -56,6 +56,7 @@ LOW_RISK_MUTATIONS = {
     "completeLeadTask",
     "attachNoteToContact",
     "attachDownloadToEmail",
+    "createLeadFollowup",
 }
 
 MEDIUM_RISK_MUTATIONS = {

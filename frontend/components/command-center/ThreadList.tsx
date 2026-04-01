@@ -248,6 +248,7 @@ export default function ThreadList({
                   <button
                     type="button"
                     className={styles.threadRowOpen}
+                    aria-label={session.title || 'Untitled chat'}
                     onClick={() => {
                       if (!selectionMode && active) {
                         setMenuOpenId((current) => (current === session.id ? null : session.id));
@@ -256,10 +257,19 @@ export default function ThreadList({
                       openThread(session.id);
                     }}
                   >
-                    <span className={styles.threadTitle}>{session.title || 'Untitled chat'}</span>
+                    <div className={styles.threadContent}>
+                      <div className={styles.threadTitleRow}>
+                        <span className={styles.threadTitle}>{session.title || 'Untitled chat'}</span>
+                        {showMeta ? <span className={styles.threadMeta}>{formatSessionMeta(session)}</span> : null}
+                      </div>
+                      <div className={styles.threadSummary}>{summary}</div>
+                      {pinnedIds.includes(session.id) ? (
+                        <div className={styles.threadBadgeRow}>
+                          <span className={styles.threadPinnedBadge}>Pinned</span>
+                        </div>
+                      ) : null}
+                    </div>
                   </button>
-
-                  {showMeta ? <span className={styles.threadMeta}>{formatSessionMeta(session)}</span> : null}
 
                   {!selectionMode ? (
                     <button
@@ -276,14 +286,6 @@ export default function ThreadList({
                     </button>
                   ) : null}
                 </div>
-
-                <div className={styles.threadSummary}>{summary}</div>
-
-                {pinnedIds.includes(session.id) ? (
-                  <div className={styles.threadBadgeRow}>
-                    <span className={styles.threadPinnedBadge}>Pinned</span>
-                  </div>
-                ) : null}
 
                 {menuOpenId === session.id ? (
                   <div className={styles.threadMenuBubble} onClick={(event) => event.stopPropagation()}>

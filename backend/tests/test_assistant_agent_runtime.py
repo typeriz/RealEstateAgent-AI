@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.services import assistant as assistant_service
 from app.services import assistant_tools
+from app.services.agent_goal_packs import GOAL_PACKS, detect_goal_pack
 
 
 def _auth_headers(token: str) -> dict[str, str]:
@@ -191,3 +192,102 @@ def test_agent_runtime_document_goal_waits_for_document_context():
         assert run["goal"]["type"] == "handle_document"
         assert run["status"] == "waiting_input"
         assert "uploaded document" in run["summary"]["waiting_for"].lower()
+
+
+def test_detect_goal_pack_prefers_core_registry_for_showings():
+    pack = detect_goal_pack("Prepare for this showing", {"entity_type": "lead", "entity_id": 1})
+
+    assert pack is not None
+    assert pack.goal_type == "prepare_showing"
+    assert "createTask" in pack.tool_expectations
+
+
+def test_handle_lead_pack_builds_structured_metadata():
+    pack = GOAL_PACKS["handle_lead"]
+
+    steps = pack.build_steps(
+        "Handle this lead",
+        {
+            "lead": {
+                "id": 1,
+                "name": "Jamie Buyer",
+                "email": "jamie@example.com",
+                "phone": "555-0101",
+                "property_address": "123 Runtime Lane",
+            }
+        },
+    )
+
+    assert steps[0]["step_group"] == "Completed"
+    assert any(step["tool_name"] == "createTask" for step in steps)
+    approval_step = next(step for step in steps if step["step_type"] == "approval")
+    assert approval_step["requires_approval"] is True
+    assert approval_step["execution_expectation"] == "approval"
+
+
+def test_agent_runtime_summary_includes_rich_sections_after_safe_only():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _create_lead(tc, token)
+        session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
+
+        start = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert start.status_code == 200
+        run = start.json()["agent_run"]
+
+        decision = tc.post(
+            f"/api/assistant/sessions/{session_id}/runs/{run['id']}/decision",
+            headers=_auth_headers(token),
+            json={"decision": "safe_only", "target_step_id": run["pending_decision"]["target_step_id"]},
+        )
+
+        assert decision.status_code == 200
+        updated = decision.json()["summary"]
+        assert updated["title"] == "Lead handled"
+        assert updated["completed"]
+        assert updated["auto_actions"]
+        assert updated["next_steps"]
+
+
+def test_agent_runtime_change_it_keeps_run_waiting_for_approval():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _create_lead(tc, token)
+        session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
+
+        start = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert start.status_code == 200
+        initial_run = start.json()["agent_run"]
+
+        follow_up = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "change it",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+
+        assert follow_up.status_code == 200
+        run = follow_up.json()["agent_run"]
+        assert run["status"] == "waiting_approval"
+        assert run["pending_decision"]["target_step_id"] == initial_run["pending_decision"]["target_step_id"]
+        assert run["summary"]["pending_approval"]
+        target_step = next(step for step in run["steps"] if step["id"] == initial_run["pending_decision"]["target_step_id"])
+        assert target_step["status"] == "waiting_approval"

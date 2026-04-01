@@ -21,6 +21,8 @@ AgentGoalType = Literal[
 AgentRunStatus = Literal["planning", "running", "waiting_approval", "waiting_input", "completed", "failed", "canceled"]
 AgentStepType = Literal["inspect", "analyze", "tool", "approval", "summary"]
 AgentStepStatus = Literal["pending", "running", "completed", "waiting_approval", "skipped", "failed", "canceled"]
+AgentStepRiskLevel = Literal["low", "medium", "high"]
+AgentExecutionExpectation = Literal["auto", "approval", "manual"]
 AgentDecisionType = Literal["confirm", "edit", "skip", "cancel", "safe_only"]
 
 class AssistantActionConfirmRequest(BaseModel):
@@ -198,6 +200,9 @@ class AgentPlanStep(BaseModel):
     tool_name: str | None = None
     tool_arguments: dict[str, Any] = Field(default_factory=dict)
     requires_approval: bool = False
+    risk_level: AgentStepRiskLevel | None = None
+    step_group: str | None = None
+    execution_expectation: AgentExecutionExpectation | None = None
     result_payload: dict[str, Any] = Field(default_factory=dict)
     error_message: str | None = None
 
@@ -219,6 +224,12 @@ class AgentRunSummary(BaseModel):
     headline: str
     bullets: list[str] = Field(default_factory=list)
     waiting_for: str | None = None
+    title: str | None = None
+    completed: list[str] = Field(default_factory=list)
+    auto_actions: list[str] = Field(default_factory=list)
+    pending_approval: list[str] = Field(default_factory=list)
+    insights: list[str] = Field(default_factory=list)
+    next_steps: list[str] = Field(default_factory=list)
 
 
 class AgentRunStepResponse(BaseModel):
@@ -232,6 +243,9 @@ class AgentRunStepResponse(BaseModel):
     tool_arguments: dict[str, Any] = Field(default_factory=dict)
     result_payload: dict[str, Any] = Field(default_factory=dict)
     requires_approval: bool = False
+    risk_level: AgentStepRiskLevel | None = None
+    step_group: str | None = None
+    execution_expectation: AgentExecutionExpectation | None = None
     approval_action_id: str | None = None
     error_message: str | None = None
     created_at: str | None = None

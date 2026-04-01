@@ -229,6 +229,27 @@ def test_assistant_stream_consultation_short_circuits_to_calendar_confirmation()
     assert "Ziza is thinking..." not in response.text
 
 
+def test_assistant_stream_create_email_phrase_short_circuits_to_pending_email_confirmation():
+    session_response = client.post("/api/assistant/sessions", json={"route": "/dashboard"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages/stream",
+        json={
+            "content": "create a email for rzwan aziz saying: another test cmon!!",
+            "context": {"route": "/dashboard"},
+        },
+    )
+
+    assert response.status_code == 200
+    assert "event: complete" in response.text
+    assert "sendLeadMessage" in response.text
+    assert "pending_confirmation" in response.text
+    assert "I prepared that email." in response.text
+    assert "Ziza is thinking..." not in response.text
+
+
 def test_assistant_preferences_and_provider_status():
     preferences_response = client.get("/api/assistant/preferences")
     assert preferences_response.status_code == 200

@@ -186,6 +186,62 @@ def test_command_center_parses_send_name_a_email_pattern():
         assert preview["body"] == "a greeting"
 
 
+def test_command_center_parses_create_email_pattern():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_name = f"Create Email {uuid4().hex[:6]}"
+        _create_lead(tc, token, lead_name, email=f"{uuid4().hex[:8]}@example.com")
+        session_id = _create_auth_session(tc, token, route="/dashboard")
+
+        response = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": f"create a email for {lead_name} saying: another test cmon!!",
+                "context": {"route": "/dashboard"},
+            },
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["actions"], "Expected at least one action"
+        action = payload["actions"][0]
+        assert action["tool_name"] == "sendLeadMessage"
+        assert action["status"] == "pending_confirmation"
+        preview = action["result_payload"]["preview"]
+        assert preview["lead_reference"] == lead_name
+        assert preview["channel"] == "email"
+        assert preview["body"] == "another test cmon!!"
+
+
+def test_command_center_parses_draft_email_pattern():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_name = f"Draft Email {uuid4().hex[:6]}"
+        _create_lead(tc, token, lead_name, email=f"{uuid4().hex[:8]}@example.com")
+        session_id = _create_auth_session(tc, token, route="/dashboard")
+
+        response = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": f"draft an email for {lead_name} saying another test cmon!!",
+                "context": {"route": "/dashboard"},
+            },
+        )
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["actions"], "Expected at least one action"
+        action = payload["actions"][0]
+        assert action["tool_name"] == "sendLeadMessage"
+        assert action["status"] == "pending_confirmation"
+        preview = action["result_payload"]["preview"]
+        assert preview["lead_reference"] == lead_name
+        assert preview["channel"] == "email"
+        assert preview["body"] == "another test cmon!!"
+
+
 def test_command_center_keeps_resolved_lead_context_for_follow_up_email(monkeypatch):
     class _FakeResponse:
         def json(self):

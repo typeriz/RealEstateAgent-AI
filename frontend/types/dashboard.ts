@@ -624,6 +624,8 @@ export type AgentGoalType =
 export type AgentRunStatus = 'planning' | 'running' | 'waiting_approval' | 'waiting_input' | 'completed' | 'failed' | 'canceled';
 export type AgentStepType = 'inspect' | 'analyze' | 'tool' | 'approval' | 'summary';
 export type AgentStepStatus = 'pending' | 'running' | 'completed' | 'waiting_approval' | 'skipped' | 'failed' | 'canceled';
+export type AgentStepRiskLevel = 'low' | 'medium' | 'high';
+export type AgentExecutionExpectation = 'auto' | 'approval' | 'manual';
 export type AgentDecisionType = 'confirm' | 'edit' | 'skip' | 'cancel' | 'safe_only';
 
 export interface AgentGoal {
@@ -642,6 +644,9 @@ export interface AgentPlanStep {
   tool_name?: string | null;
   tool_arguments: Record<string, unknown>;
   requires_approval: boolean;
+  risk_level?: AgentStepRiskLevel | null;
+  step_group?: string | null;
+  execution_expectation?: AgentExecutionExpectation | null;
   result_payload: Record<string, unknown>;
   error_message?: string | null;
 }
@@ -663,6 +668,12 @@ export interface AgentRunSummary {
   headline: string;
   bullets: string[];
   waiting_for?: string | null;
+  title?: string | null;
+  completed?: string[];
+  auto_actions?: string[];
+  pending_approval?: string[];
+  insights?: string[];
+  next_steps?: string[];
 }
 
 export interface AgentRunStep {
@@ -676,6 +687,9 @@ export interface AgentRunStep {
   tool_arguments: Record<string, unknown>;
   result_payload: Record<string, unknown>;
   requires_approval: boolean;
+  risk_level?: AgentStepRiskLevel | null;
+  step_group?: string | null;
+  execution_expectation?: AgentExecutionExpectation | null;
   approval_action_id?: string | null;
   error_message?: string | null;
   created_at?: string | null;

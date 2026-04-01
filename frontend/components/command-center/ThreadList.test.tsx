@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import ThreadList from './ThreadList';
+import styles from './CommandCenter.module.css';
 
 const sessions = [
   {
@@ -139,6 +140,62 @@ describe('ThreadList', () => {
     await user.click(screen.getByRole('button', { name: 'Client follow-up draft' }));
 
     expect(onOpen).toHaveBeenCalledWith('session-2');
+  });
+
+  it('keeps the active row content aligned with title, summary, and options in the same card', () => {
+    const { container } = render(
+      <ThreadList
+        open
+        sessions={sessions}
+        pinnedIds={['session-1']}
+        threadLabels={{}}
+        onLabelsChange={jest.fn()}
+        onTogglePinned={jest.fn()}
+        activeSessionId="session-1"
+        onOpen={jest.fn()}
+        onNewChat={jest.fn()}
+        onRename={jest.fn().mockResolvedValue(undefined)}
+        onDelete={jest.fn().mockResolvedValue(undefined)}
+        onClose={jest.fn()}
+      />,
+    );
+
+    const activeRow = container.querySelector(`.${styles.threadButtonActive}`);
+    const content = activeRow?.querySelector(`.${styles.threadContent}`);
+
+    expect(activeRow).not.toBeNull();
+    expect(content).not.toBeNull();
+    expect(screen.getByText('Mortgage options for Willow Lane')).toBeInTheDocument();
+    expect(screen.getByText('Compared fixed and ARM scenarios.')).toBeInTheDocument();
+    expect(activeRow?.querySelector(`.${styles.threadPinnedBadge}`)).not.toBeNull();
+    expect(screen.getByRole('button', { name: /Thread options for Mortgage options for Willow Lane/i })).toBeInTheDocument();
+  });
+
+  it('keeps the visible title and summary stable when the active row menu opens', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ThreadList
+        open
+        sessions={sessions}
+        pinnedIds={[]}
+        threadLabels={{}}
+        onLabelsChange={jest.fn()}
+        onTogglePinned={jest.fn()}
+        activeSessionId="session-1"
+        onOpen={jest.fn()}
+        onNewChat={jest.fn()}
+        onRename={jest.fn().mockResolvedValue(undefined)}
+        onDelete={jest.fn().mockResolvedValue(undefined)}
+        onClose={jest.fn()}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: /Thread options for Mortgage options for Willow Lane/i }));
+
+    expect(screen.getByRole('button', { name: 'Pin' })).toBeInTheDocument();
+    expect(screen.getAllByText('Mortgage options for Willow Lane')).toHaveLength(1);
+    expect(screen.getByText('Compared fixed and ARM scenarios.')).toBeInTheDocument();
   });
 
   it('does not render invalid dates for malformed session timestamps', () => {

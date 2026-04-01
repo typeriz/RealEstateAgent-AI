@@ -23,7 +23,7 @@ WEEKDAYS = {
 }
 
 OPS_PATTERN = re.compile(
-    r"\b(task|remind|book a call|send .*text|send .*sms|send .*email|email this lead|text this lead)\b",
+    r"\b(task|remind|book a call|send .*text|send .*sms|(?:send|draft|create|prepare|write) .*email|email this lead|text this lead)\b",
     flags=re.IGNORECASE,
 )
 EMAIL_MESSAGE_STOP_PATTERN = re.compile(
@@ -64,8 +64,14 @@ def _extract_lead_reference(message: str) -> str | None:
 
 def _extract_email_command_lead_reference(message: str) -> str | None:
     patterns = [
+        rf"\b(?:send|draft|create|prepare|write)\s+(?:an?\s+)?email\s+(?:to|for)\s+(.+?)(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
         rf"\bsend\s+(?:an?\s+)?email\s+(?:to|for)\s+(.+?)(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
+        rf"\bdraft\s+(?:an?\s+)?email\s+(?:to|for)\s+(.+?)(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
+        rf"\bcreate\s+(?:an?\s+)?email\s+(?:to|for)\s+(.+?)(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
+        rf"\bprepare\s+(?:an?\s+)?email\s+(?:to|for)\s+(.+?)(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
+        rf"\bwrite\s+(?:an?\s+)?email\s+(?:to|for)\s+(.+?)(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
         rf"\bemail\s+(?:to|for)\s+(.+?)(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
+        rf"\b(?:send|draft|create|prepare|write)\s+(.+?)\s+(?:an?\s+)?email\b(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
         rf"\bsend\s+(.+?)\s+(?:an?\s+)?email\b(?=\s+{EMAIL_MESSAGE_STOP_PATTERN.pattern}|$)",
     ]
     for pattern in patterns:
@@ -316,7 +322,25 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
             "actions": [{"tool_name": "sendLeadMessage", "arguments": arguments}],
         }
 
-    if ("email this lead" in normalized or ("send" in normalized and "email" in normalized)) and "proposal" not in normalized:
+    email_request = (
+        "proposal" not in normalized
+        and "sms" not in normalized
+        and "text" not in normalized
+        and (
+            "email this lead" in normalized
+            or ("send" in normalized and "email" in normalized)
+            or "draft an email" in normalized
+            or "draft a email" in normalized
+            or "create an email" in normalized
+            or "create a email" in normalized
+            or "prepare an email" in normalized
+            or "prepare a email" in normalized
+            or "write an email" in normalized
+            or "write a email" in normalized
+            or normalized.startswith("email ")
+        )
+    )
+    if email_request:
         arguments = build_lead_message_action_arguments(message, context, channel="email")
         return {
             "reply": "I prepared that email.",

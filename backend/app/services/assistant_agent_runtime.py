@@ -30,6 +30,7 @@ from app.schemas.assistant import (
     AgentRunStepResponse,
     AgentRunSummary,
 )
+from app.services.agent_goal_packs import GOAL_PACKS, detect_goal_pack
 from app.services.assistant_auto_mode import get_action_policy, normalize_auto_mode
 from app.services.assistant_context import get_global_assistant_context
 from app.services.assistant_tools import execute_tool
@@ -39,18 +40,13 @@ from app.services.team_control import append_audit_log
 
 
 ACTIVE_RUN_STATUSES = {"planning", "running", "waiting_approval", "waiting_input"}
-HIGH_LEVEL_TEMPLATES: list[tuple[str, tuple[str, ...]]] = [
-    ("handle_lead", ("handle this lead", "take care of this lead", "handle this buyer", "handle this seller", "handle this contact")),
-    ("handle_deal", ("take care of this deal", "handle this deal", "handle this transaction", "take care of this transaction")),
-    ("handle_document", ("handle this disclosure package", "handle this document", "review this document", "handle this loan estimate", "review this packet", "handle this package")),
-    ("prepare_showing", ("prepare everything for tomorrow's showing", "prepare this showing", "get this ready for tomorrow's showing")),
-    ("handle_priorities", ("handle today's priorities", "handle my priorities", "find my hottest buyers", "handle priorities")),
+LEGACY_RUNTIME_TEMPLATES: list[tuple[str, tuple[str, ...]]] = [
     ("review_missing_items", ("figure out what's missing here", "review missing items", "what's missing here", "take care of whatever is missing here")),
     ("create_follow_up_plan", ("create follow-up plan", "create a follow-up plan", "draft the right follow-up", "take care of this lead and draft the right follow-up")),
 ]
 FOLLOW_UP_PATTERNS: list[tuple[AgentDecisionType, tuple[str, ...]]] = [
     ("confirm", ("confirm that", "confirm it", "do it", "send it", "approve it", "yes", "go ahead")),
-    ("skip", ("skip the email", "skip it", "don't send", "do not send", "skip that")),
+    ("skip", ("skip the email", "skip it", "don't send", "do not send", "skip that", "skip that step")),
     ("safe_only", ("run the safe parts only", "only do the internal steps", "don't send anything yet", "safe parts only")),
     ("cancel", ("cancel it", "cancel this", "stop this run", "never mind")),
 ]
@@ -188,23 +184,15 @@ def _append_audit(db: Session, run: AgentRun, event_type: str, summary: str, *, 
 
 
 def _classify_goal_type(message: str, context: dict[str, Any]) -> str | None:
+    pack = detect_goal_pack(message, context)
+    if pack is not None:
+        return pack.goal_type
     normalized = _normalize_text(message)
     if not normalized:
         return None
-    for goal_type, phrases in HIGH_LEVEL_TEMPLATES:
+    for goal_type, phrases in LEGACY_RUNTIME_TEMPLATES:
         if any(phrase in normalized for phrase in phrases):
             return goal_type
-    if normalized in {"handle this", "take care of this", "get this ready for me"}:
-        if context.get("entity_type") == "lead":
-            return "handle_lead"
-        if context.get("entity_type") in {"pipeline", "deal"}:
-            return "handle_deal"
-        if (context.get("attachments") or context.get("session_attachments")):
-            return "handle_document"
-    if "showing" in normalized and "prepare" in normalized:
-        return "prepare_showing"
-    if "document" in normalized and ("next steps" in normalized or "review" in normalized):
-        return "handle_document"
     if "follow-up" in normalized or "follow up" in normalized:
         return "create_follow_up_plan"
     return None
@@ -215,6 +203,8 @@ def _infer_followup_decision(message: str) -> tuple[AgentDecisionType | None, di
     for decision, phrases in FOLLOW_UP_PATTERNS:
         if any(phrase in normalized for phrase in phrases):
             return decision, {}
+    if normalized in {"change it", "edit it", "change that", "edit that"}:
+        return "edit", {"edit_requested": True}
     if normalized.startswith("change it to") or normalized.startswith("move it to") or normalized.startswith("reschedule it to"):
         updates: dict[str, Any] = {}
         parsed = _parse_relative_datetime(message)
@@ -269,7 +259,23 @@ def attach_run_to_message(db: Session, run_id: str, message_id: str) -> None:
     db.commit()
 
 
-def _serialize_step(step: AgentRunStep) -> AgentRunStepResponse:
+def _step_metadata_map(run: AgentRun) -> dict[str, dict[str, Any]]:
+    plan_payload = dict(run.plan_payload or {})
+    raw_steps = plan_payload.get("steps")
+    if not isinstance(raw_steps, list):
+        return {}
+    metadata: dict[str, dict[str, Any]] = {}
+    for item in raw_steps:
+        if not isinstance(item, dict):
+            continue
+        step_id = item.get("id")
+        if isinstance(step_id, str) and step_id:
+            metadata[step_id] = item
+    return metadata
+
+
+def _serialize_step(step: AgentRunStep, metadata: dict[str, Any] | None = None) -> AgentRunStepResponse:
+    metadata = metadata or {}
     return AgentRunStepResponse(
         id=step.id,
         step_index=step.step_index,
@@ -281,6 +287,9 @@ def _serialize_step(step: AgentRunStep) -> AgentRunStepResponse:
         tool_arguments=dict(step.tool_arguments or {}),
         result_payload=dict(step.result_payload or {}),
         requires_approval=bool(step.requires_approval),
+        risk_level=metadata.get("risk_level"),
+        step_group=metadata.get("step_group"),
+        execution_expectation=metadata.get("execution_expectation"),
         approval_action_id=step.approval_action_id,
         error_message=step.error_message,
         created_at=_iso(step.created_at),
@@ -296,6 +305,7 @@ def serialize_agent_run(db: Session, run: AgentRun) -> AgentRunResponse:
         .order_by(AgentRunStep.step_index.asc(), AgentRunStep.created_at.asc())
         .all()
     )
+    metadata_map = _step_metadata_map(run)
     plan_summary = dict(run.plan_payload or {})
     plan = AgentPlan(
         summary=str(plan_summary.get("summary") or "Agent run plan"),
@@ -310,6 +320,9 @@ def serialize_agent_run(db: Session, run: AgentRun) -> AgentRunResponse:
                 tool_name=step.tool_name,
                 tool_arguments=dict(step.tool_arguments or {}),
                 requires_approval=bool(step.requires_approval),
+                risk_level=metadata_map.get(step.id, {}).get("risk_level"),
+                step_group=metadata_map.get(step.id, {}).get("step_group"),
+                execution_expectation=metadata_map.get(step.id, {}).get("execution_expectation"),
                 result_payload=dict(step.result_payload or {}),
                 error_message=step.error_message,
             )
@@ -336,7 +349,7 @@ def serialize_agent_run(db: Session, run: AgentRun) -> AgentRunResponse:
             waiting_on=(run.pending_decision or {}).get("title"),
             last_error=run.last_error,
         ),
-        steps=[_serialize_step(step) for step in steps],
+        steps=[_serialize_step(step, metadata_map.get(step.id)) for step in steps],
         summary=AgentRunSummary(**dict(run.summary_payload)) if run.summary_payload else None,
         pending_decision=dict(run.pending_decision or {}),
         created_at=_iso(run.created_at) or _iso(_now()) or "",
@@ -467,14 +480,43 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
                 "id": item.id,
                 "title": item.title,
                 "starts_at": _iso(item.starts_at),
+                "ends_at": _iso(item.ends_at),
                 "status": item.status,
                 "location": item.location,
+                "appointment_type": item.appointment_type,
+                "description": item.description,
             }
             for item in events
         ]
     if goal_type == "handle_priorities":
         result["global_context"] = get_global_assistant_context(db, user_id=session.user_id, team_id=session.team_id).model_dump()
         result["priority_items"] = [item.model_dump() for item in compute_operational_priorities(db, user_id=session.user_id)[:5]]
+        if lead is None:
+            for item in result["priority_items"]:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("related_entity_type") == "lead" and isinstance(item.get("related_entity_id"), int):
+                    lead = db.query(Lead).filter(Lead.id == int(item["related_entity_id"])).first()
+                    if lead is not None:
+                        result["lead"] = _serialize_context_lead(lead)
+                        break
+                if item.get("related_entity_type") in {"pipeline", "deal"} and isinstance(item.get("related_entity_id"), int):
+                    pipeline = db.query(PipelineItem).filter(PipelineItem.id == int(item["related_entity_id"])).first()
+                    if pipeline is not None:
+                        result["pipeline"] = {
+                            "id": pipeline.id,
+                            "title": pipeline.title,
+                            "stage": pipeline.stage,
+                            "deal_value": pipeline.deal_value,
+                            "lead_id": pipeline.lead_id,
+                            "listing_id": pipeline.listing_id,
+                            "next_action": pipeline.next_action,
+                        }
+                        if pipeline.lead_id is not None:
+                            lead = db.query(Lead).filter(Lead.id == pipeline.lead_id).first()
+                            if lead is not None:
+                                result["lead"] = _serialize_context_lead(lead)
+                                break
     if goal_type in {"handle_document", "review_missing_items"}:
         primary_attachment = result["session_attachments"][-1] if result["session_attachments"] else None
         if primary_attachment is not None:
@@ -483,10 +525,44 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
         lead_id = _primary_lead_id(result)
         if lead_id is not None:
             result["deal_timeline"] = compute_deal_timeline(db, lead_id=lead_id).model_dump()
+    if goal_type == "prepare_showing":
+        lead_events = result.get("lead_events") if isinstance(result.get("lead_events"), list) else []
+        showing_event = None
+        for item in lead_events:
+            if not isinstance(item, dict):
+                continue
+            title = _normalize_text(str(item.get("title") or ""))
+            appointment_type = _normalize_text(str(item.get("appointment_type") or ""))
+            if "showing" in title or appointment_type == "showing":
+                showing_event = item
+                break
+        if showing_event is None and lead_events:
+            showing_event = lead_events[0]
+        if showing_event is not None:
+            result["showing_event"] = showing_event
     return result
 
 
-def _make_step(step_index: int, step_type: str, title: str, description: str, *, tool_name: str | None = None, tool_arguments: dict[str, Any] | None = None, requires_approval: bool = False) -> dict[str, Any]:
+def _make_step(
+    step_index: int,
+    step_type: str,
+    title: str,
+    description: str,
+    *,
+    tool_name: str | None = None,
+    tool_arguments: dict[str, Any] | None = None,
+    requires_approval: bool = False,
+    risk_level: str | None = None,
+    step_group: str | None = None,
+    execution_expectation: str | None = None,
+) -> dict[str, Any]:
+    resolved_arguments = dict(tool_arguments or {})
+    if tool_name:
+        policy = get_action_policy(tool_name, resolved_arguments)
+        risk_level = risk_level or policy.risk
+        execution_expectation = execution_expectation or ("approval" if requires_approval or (policy.is_mutation and (policy.is_external or policy.risk == "high")) else "auto")
+    else:
+        execution_expectation = execution_expectation or "auto"
     return {
         "id": uuid4().hex,
         "step_index": step_index,
@@ -494,8 +570,11 @@ def _make_step(step_index: int, step_type: str, title: str, description: str, *,
         "title": title,
         "description": description,
         "tool_name": tool_name,
-        "tool_arguments": dict(tool_arguments or {}),
+        "tool_arguments": resolved_arguments,
         "requires_approval": requires_approval,
+        "risk_level": risk_level,
+        "step_group": step_group,
+        "execution_expectation": execution_expectation,
     }
 
 
@@ -524,6 +603,71 @@ def _build_plan(goal_type: str, goal_text: str, context: dict[str, Any]) -> tupl
     plan_summary = ""
     success_criteria: list[str] = []
     steps: list[dict[str, Any]] = []
+    goal_pack = GOAL_PACKS.get(goal_type)
+    if goal_pack is not None:
+        success_map: dict[str, list[str]] = {
+            "handle_lead": [
+                "Lead context reviewed",
+                "Missing or risky follow-up items surfaced",
+                "Safe internal work created automatically when allowed",
+                "Outbound follow-up staged only with approval",
+            ],
+            "handle_deal": [
+                "Deal timeline reviewed",
+                "Risks, deadlines, and missing actions surfaced",
+                "Next internal task prepared automatically when allowed",
+                "Risky outreach staged for approval",
+            ],
+            "handle_document": [
+                "Document intelligence completed",
+                "California knowledge comparison run when relevant",
+                "Deadlines and action items extracted",
+                "Follow-up work summarized clearly",
+            ],
+            "prepare_showing": [
+                "Showing context reviewed",
+                "Readiness gaps and checklist generated",
+                "Prep tasks created automatically when allowed",
+                "Confirmation outreach staged safely",
+            ],
+            "handle_priorities": [
+                "Daily intelligence loaded",
+                "Top priorities grouped and ranked",
+                "Low-risk internal actions completed automatically when allowed",
+                "Risky follow-up work staged for approval",
+            ],
+        }
+        static_steps = goal_pack.build_steps(goal_text, context)
+        steps = [
+            _make_step(
+                index,
+                str(item["step_type"]),
+                str(item["title"]),
+                str(item["description"]),
+                tool_name=item.get("tool_name"),
+                tool_arguments=item.get("tool_arguments") if isinstance(item.get("tool_arguments"), dict) else {},
+                requires_approval=bool(item.get("requires_approval")),
+                risk_level=str(item["risk_level"]) if item.get("risk_level") else None,
+                step_group=str(item["step_group"]) if item.get("step_group") else None,
+                execution_expectation=str(item["execution_expectation"]) if item.get("execution_expectation") else None,
+            )
+            for index, item in enumerate(static_steps)
+        ]
+        scope_summary = goal_pack.build_scope(context) or goal_pack.name
+        plan_summary = goal_pack.description
+        success_criteria = success_map.get(goal_type, ["Structured plan generated", "Run summarized clearly"])
+        plan_payload = {
+            "summary": plan_summary,
+            "success_criteria": success_criteria,
+            "goal_pack": {
+                "goal_type": goal_pack.goal_type,
+                "name": goal_pack.name,
+                "description": goal_pack.description,
+                "tool_expectations": list(goal_pack.tool_expectations),
+            },
+            "steps": steps,
+        }
+        return plan_payload, steps, scope_summary
     if goal_type == "handle_lead":
         plan_summary = f"Review {lead_name}, identify what is missing or at risk, prepare the next internal step, and stage outbound follow-up for approval if needed."
         success_criteria = ["Lead context reviewed", "Next-step task or update prepared", "Follow-up drafted or staged", "Run summarized clearly"]
@@ -619,16 +763,199 @@ def _build_plan(goal_type: str, goal_text: str, context: dict[str, Any]) -> tupl
             _make_step(4, "approval", "Stage the outbound follow-up", "Pause before sending any external follow-up.", tool_name="sendLeadMessage", tool_arguments={"lead_reference": str(lead_id) if lead_id is not None else None, "channel": "sms" if lead.get("phone") else "email", "body": _lead_follow_up_body(lead)}, requires_approval=True),
             _make_step(5, "summary", "Summarize the run", "Present completed work, any pending approval, and the next steps."),
         ]
-    return {"summary": plan_summary, "success_criteria": success_criteria}, steps, plan_summary
+    return {"summary": plan_summary, "success_criteria": success_criteria, "steps": steps}, steps, plan_summary
 
 
 def _step_result_summary(step: AgentRunStep) -> str | None:
     payload = dict(step.result_payload or {})
     if isinstance(payload.get("summary"), str) and payload.get("summary"):
         return str(payload["summary"])
+    if isinstance(payload.get("assistant_answer"), str) and payload.get("assistant_answer"):
+        return str(payload["assistant_answer"])
     if step.status == "completed":
         return step.title
     return None
+
+
+def _dedupe_lines(items: list[str], *, limit: int | None = None) -> list[str]:
+    seen: set[str] = set()
+    result: list[str] = []
+    for item in items:
+        normalized = str(item or "").strip()
+        if not normalized:
+            continue
+        if normalized in seen:
+            continue
+        seen.add(normalized)
+        result.append(normalized)
+        if limit is not None and len(result) >= limit:
+            break
+    return result
+
+
+def _summary_title_for_goal(goal_type: str) -> str:
+    titles = {
+        "handle_lead": "Lead handled",
+        "handle_deal": "Deal reviewed",
+        "handle_document": "Document processed",
+        "prepare_showing": "Showing prepared",
+        "handle_priorities": "Priorities handled",
+        "review_missing_items": "Missing items reviewed",
+        "create_follow_up_plan": "Follow-up plan prepared",
+    }
+    return titles.get(goal_type, "Agent run")
+
+
+def _completed_lines(steps: list[AgentRunStep]) -> list[str]:
+    items: list[str] = []
+    for step in steps:
+        if step.status != "completed" or step.step_type == "summary":
+            continue
+        summary = _step_result_summary(step)
+        if summary:
+            items.append(summary)
+    return _dedupe_lines(items, limit=6)
+
+
+def _auto_action_lines(steps: list[AgentRunStep]) -> list[str]:
+    items: list[str] = []
+    for step in steps:
+        if step.status != "completed" or not step.tool_name:
+            continue
+        payload = dict(step.result_payload or {})
+        execution = payload.get("execution")
+        if not isinstance(execution, dict) or not execution.get("auto_executed"):
+            continue
+        policy = get_action_policy(step.tool_name, dict(step.tool_arguments or {}))
+        if not policy.is_mutation or policy.is_external:
+            continue
+        items.append(_step_result_summary(step) or step.title)
+    return _dedupe_lines(items, limit=6)
+
+
+def _pending_approval_lines(steps: list[AgentRunStep]) -> list[str]:
+    items: list[str] = []
+    for step in steps:
+        if step.status != "waiting_approval":
+            continue
+        payload = dict(step.result_payload or {})
+        preview = payload.get("preview")
+        if isinstance(preview, dict):
+            subject = preview.get("subject") or preview.get("title")
+            if isinstance(subject, str) and subject:
+                items.append(f"{step.title}: {subject}")
+                continue
+        items.append(step.title)
+    return _dedupe_lines(items, limit=4)
+
+
+def _insight_lines(run: AgentRun, steps: list[AgentRunStep]) -> list[str]:
+    items: list[str] = []
+    context = dict(run.context_payload or {})
+    for step in steps:
+        if step.status != "completed":
+            continue
+        payload = dict(step.result_payload or {})
+        if step.tool_name == "getDealTimeline":
+            summary = payload.get("summary")
+            if isinstance(summary, dict):
+                headline = summary.get("headline")
+                if isinstance(headline, str) and headline:
+                    items.append(headline)
+            for risk in list(payload.get("risks") or [])[:2]:
+                if isinstance(risk, dict) and risk.get("title") and risk.get("description"):
+                    items.append(f"Risk: {risk['title']}: {risk['description']}")
+            for missing in list(payload.get("missing_actions") or [])[:2]:
+                if isinstance(missing, dict) and missing.get("title") and missing.get("description"):
+                    items.append(f"Missing action: {missing['title']}: {missing['description']}")
+            for action in list(payload.get("next_best_actions") or [])[:2]:
+                if isinstance(action, dict) and action.get("title") and action.get("rationale"):
+                    items.append(f"Next best action: {action['title']}: {action['rationale']}")
+        elif payload.get("type") == "document_intelligence":
+            summary = payload.get("summary")
+            if isinstance(summary, str) and summary:
+                items.append(summary)
+            for deadline in list(payload.get("deadlines") or [])[:2]:
+                if isinstance(deadline, dict) and deadline.get("title"):
+                    date = deadline.get("date") or "date not clear"
+                    items.append(f"Deadline: {deadline['title']} ({date})")
+            for action_item in list(payload.get("action_items") or [])[:2]:
+                if isinstance(action_item, dict) and action_item.get("title") and action_item.get("description"):
+                    items.append(f"Action item: {action_item['title']}: {action_item['description']}")
+            for uncertainty in list(payload.get("risks_or_uncertainties") or [])[:2]:
+                if isinstance(uncertainty, str) and uncertainty:
+                    items.append(f"Needs review: {uncertainty}")
+        elif payload.get("type") == "document_kb_comparison":
+            summary = payload.get("summary")
+            if isinstance(summary, str) and summary:
+                items.append(summary)
+            status_counts = payload.get("status_counts")
+            if isinstance(status_counts, dict):
+                unclear = status_counts.get("unclear")
+                not_found = status_counts.get("not_found")
+                if isinstance(unclear, int) and unclear:
+                    items.append(f"{unclear} California concepts were still unclear.")
+                if isinstance(not_found, int) and not_found:
+                    items.append(f"{not_found} California concepts were not found in the document.")
+            for suggestion in list(payload.get("follow_up_suggestions") or [])[:2]:
+                if isinstance(suggestion, str) and suggestion:
+                    items.append(suggestion)
+        elif step.step_type == "analyze":
+            summary = _step_result_summary(step)
+            if summary:
+                items.append(summary)
+    if run.goal_type == "handle_priorities":
+        top_priority = next((item for item in list(context.get("priority_items") or []) if isinstance(item, dict)), None)
+        if isinstance(top_priority, dict):
+            title = top_priority.get("title")
+            reason = top_priority.get("reason")
+            if isinstance(title, str) and title:
+                if isinstance(reason, str) and reason:
+                    items.append(f"Top priority: {title}: {reason}")
+                else:
+                    items.append(f"Top priority: {title}")
+    if run.goal_type == "prepare_showing":
+        showing_event = context.get("showing_event")
+        if isinstance(showing_event, dict) and showing_event.get("starts_at"):
+            items.append(f"Showing timing: {showing_event.get('starts_at')}")
+    return _dedupe_lines(items, limit=6)
+
+
+def _next_step_lines(run: AgentRun, steps: list[AgentRunStep]) -> list[str]:
+    items: list[str] = []
+    if run.status == "waiting_input":
+        waiting_for = dict(run.summary_payload or {}).get("waiting_for")
+        if isinstance(waiting_for, str) and waiting_for:
+            items.append(waiting_for)
+        return _dedupe_lines(items, limit=3)
+    pending = _pending_approval_lines(steps)
+    if pending:
+        items.append(f"Review the staged approval item: {pending[0]}")
+    for step in steps:
+        if step.status != "completed":
+            continue
+        payload = dict(step.result_payload or {})
+        if step.tool_name == "getDealTimeline":
+            for action in list(payload.get("next_best_actions") or [])[:2]:
+                if isinstance(action, dict) and action.get("title"):
+                    rationale = action.get("rationale")
+                    if isinstance(rationale, str) and rationale:
+                        items.append(f"{action['title']}: {rationale}")
+                    else:
+                        items.append(str(action["title"]))
+        elif payload.get("type") == "document_intelligence":
+            for action in list(payload.get("recommended_actions") or [])[:2]:
+                if isinstance(action, str) and action:
+                    items.append(action)
+        elif payload.get("type") == "document_kb_comparison":
+            for action in list(payload.get("recommended_actions") or [])[:2]:
+                if isinstance(action, str) and action:
+                    items.append(action)
+    if run.status == "failed" and run.last_error:
+        items.append(run.last_error)
+    if not items and run.status == "completed":
+        items.append("Review the completed run summary and move to the next priority.")
+    return _dedupe_lines(items, limit=4)
 
 
 def _refresh_summary(db: Session, run: AgentRun) -> None:
@@ -638,12 +965,18 @@ def _refresh_summary(db: Session, run: AgentRun) -> None:
         .order_by(AgentRunStep.step_index.asc())
         .all()
     )
-    bullets = [item for item in (_step_result_summary(step) for step in steps if step.status == "completed") if item][:6]
+    completed = _completed_lines(steps)
+    auto_actions = _auto_action_lines(steps)
+    pending_approval = _pending_approval_lines(steps)
+    insights = _insight_lines(run, steps)
+    next_steps = _next_step_lines(run, steps)
     waiting_step = next((step for step in steps if step.status == "waiting_approval"), None)
     if run.status == "completed":
         headline = f"Completed: {run.goal_text}"
     elif run.status == "waiting_approval":
         headline = f"Paused: {run.goal_text}"
+    elif run.status == "waiting_input":
+        headline = f"Blocked: {run.goal_text}"
     elif run.status == "failed":
         headline = f"Blocked: {run.goal_text}"
     elif run.status == "canceled":
@@ -652,8 +985,14 @@ def _refresh_summary(db: Session, run: AgentRun) -> None:
         headline = f"In progress: {run.goal_text}"
     run.summary_payload = {
         "headline": headline,
-        "bullets": bullets,
+        "bullets": completed,
         "waiting_for": waiting_step.title if waiting_step else None,
+        "title": _summary_title_for_goal(run.goal_type),
+        "completed": completed,
+        "auto_actions": auto_actions,
+        "pending_approval": pending_approval,
+        "insights": insights,
+        "next_steps": next_steps,
     }
 
 
@@ -741,7 +1080,10 @@ def _execute_step(db: Session, run: AgentRun, step: AgentRunStep, *, confirmed: 
         return True
     result = execute_tool(db, step.tool_name, tool_args, dict(run.context_payload or {}), confirmed=confirmed)
     step.tool_arguments = tool_args
-    step.result_payload = dict(result.result_payload or {})
+    step.result_payload = {
+        **dict(result.result_payload or {}),
+        "summary": dict(result.result_payload or {}).get("summary") or result.description or step.title,
+    }
     step.requires_approval = bool(result.requires_confirmation)
     if result.status == "pending_confirmation":
         step.status = "waiting_approval"
@@ -824,17 +1166,21 @@ def _build_reply(run_response: AgentRunResponse) -> str:
     summary = run_response.summary
     if summary is None:
         return "The agent run is ready."
-    lines = [summary.headline]
-    for bullet in summary.bullets[:5]:
+    lines = [summary.title or summary.headline]
+    for bullet in (summary.completed or summary.bullets)[:3]:
         lines.append(f"- {bullet}")
-    if summary.waiting_for:
+    for insight in summary.insights[:2]:
+        lines.append(f"- {insight}")
+    if summary.pending_approval:
+        lines.append(f"Waiting for approval: {summary.pending_approval[0]}")
+    elif summary.waiting_for:
         lines.append(f"Waiting for approval: {summary.waiting_for}")
     return "\n".join(lines)
 
 
 def _build_suggested_prompts(run_response: AgentRunResponse) -> list[str]:
     if run_response.status == "waiting_approval":
-        return ["Confirm that", "Skip the email", "Run the safe parts only"]
+        return ["Confirm that", "Change it", "Run the safe parts only"]
     if run_response.status == "completed":
         return ["Handle this lead", "Take care of this deal", "Review this document and create next steps"]
     return ["Just summarize instead", "Run the safe parts only"]
@@ -860,7 +1206,17 @@ def _create_run(db: Session, session: AssistantSession, goal_type: str, goal_tex
         },
         context_payload=context,
         plan_payload=plan_payload,
-        summary_payload={"headline": f"Planning: {goal_text}", "bullets": [], "waiting_for": None},
+        summary_payload={
+            "headline": f"Planning: {goal_text}",
+            "bullets": [],
+            "waiting_for": None,
+            "title": _summary_title_for_goal(goal_type),
+            "completed": [],
+            "auto_actions": [],
+            "pending_approval": [],
+            "insights": [],
+            "next_steps": [],
+        },
         pending_decision={},
     )
     db.add(run)
@@ -938,16 +1294,38 @@ def decide_agent_run(
                 if item.step_type == "approval" or (item.tool_name and policy.is_mutation and (policy.is_external or policy.risk == "high")):
                     _skip_step(item, "Skipped because the user requested safe internal steps only.")
         _append_audit(db, run, "assistant_agent_decision", f"Continuing agent run in safe-only mode: {run.goal_text}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
+    elif decision == "edit" and step.status == "waiting_approval":
+        updates = {k: v for k, v in dict(request.updates or {}).items() if k != "edit_requested"}
+        updated_arguments = _adjust_tool_arguments_for_step(run, step, updates)
+        existing_payload = dict(step.result_payload or {})
+        preview = dict(existing_payload.get("preview") or {})
+        preview.update(updated_arguments)
+        step.tool_arguments = updated_arguments
+        step.result_payload = {
+            **existing_payload,
+            "preview": preview,
+            "summary": existing_payload.get("summary") or f"Updated preview for {step.title}",
+        }
+        run.status = "waiting_approval"
+        run.pending_decision = {
+            **dict(run.pending_decision or {}),
+            "target_step_id": step.id,
+            "title": step.title,
+            "tool_name": step.tool_name,
+            "preview": preview,
+            "safe_only": bool((run.pending_decision or {}).get("safe_only")),
+        }
+        _append_audit(db, run, "assistant_agent_decision", f"Updated staged agent step: {step.title}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
+        _refresh_summary(db, run)
+        db.commit()
+        response = serialize_agent_run(db, run)
+        snapshots.append(response)
+        return AgentRuntimeTurnOutcome(reply=_build_reply(response), run=response, suggested_prompts=_build_suggested_prompts(response), snapshots=snapshots)
     else:
         updates = dict(request.updates or {})
         run.status = "running"
-        completed = _execute_step(db, run, step, confirmed=decision in {"confirm", "edit"}, updates=updates, safe_only=safe_only)
+        completed = _execute_step(db, run, step, confirmed=decision == "confirm", updates=updates, safe_only=safe_only)
         if not completed and run.status == "waiting_approval":
-            if decision == "edit":
-                run.pending_decision = {
-                    **dict(run.pending_decision or {}),
-                    "preview": dict(step.result_payload or {}),
-                }
             _append_audit(db, run, "assistant_agent_decision", f"Updated approval step: {step.title}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
             db.commit()
             response = serialize_agent_run(db, run)
@@ -991,20 +1369,32 @@ def execute_agent_runtime_turn(
         context = _build_goal_context(db, session, message, context_payload, goal_type)
         run = _create_run(db, session, goal_type, message, context)
         snapshots.append(serialize_agent_run(db, run))
-    required_context: dict[str, tuple[str, str]] = {
-        "handle_lead": ("lead", "I need an active lead context to handle this lead."),
-        "handle_deal": ("lead", "I need a lead or deal context to take care of this deal."),
-        "handle_document": ("document", "I need an uploaded document to review before I can handle this request."),
-        "prepare_showing": ("lead", "I need the active showing or lead context before I can prepare it."),
-        "create_follow_up_plan": ("lead", "I need a lead context to prepare the follow-up plan."),
-    }
-    key_message = required_context.get(run.goal_type)
-    if key_message is not None and not (run.context_payload or {}).get(key_message[0]):
+    goal_pack = GOAL_PACKS.get(run.goal_type)
+    required_context: tuple[str, str] | None = None
+    if goal_pack is not None:
+        for key in goal_pack.required_context_keys:
+            if not (run.context_payload or {}).get(key):
+                required_context = (key, goal_pack.missing_context_message or f"I need {key.replace('_', ' ')} context before I can continue.")
+                break
+    else:
+        legacy_required_context: dict[str, tuple[str, str]] = {
+            "create_follow_up_plan": ("lead", "I need a lead context to prepare the follow-up plan."),
+        }
+        required_context = legacy_required_context.get(run.goal_type)
+        if required_context is not None and (run.context_payload or {}).get(required_context[0]):
+            required_context = None
+    if required_context is not None:
         run.status = "waiting_input"
         run.summary_payload = {
             "headline": f"Blocked: {run.goal_text}",
             "bullets": [],
-            "waiting_for": key_message[1],
+            "waiting_for": required_context[1],
+            "title": _summary_title_for_goal(run.goal_type),
+            "completed": [],
+            "auto_actions": [],
+            "pending_approval": [],
+            "insights": [],
+            "next_steps": [required_context[1]],
         }
         db.commit()
         response = serialize_agent_run(db, run)
