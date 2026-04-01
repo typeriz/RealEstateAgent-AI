@@ -141,4 +141,16 @@ describe('SystemChrome', () => {
     expect(screen.getByText('REAL ESTATE AI')).toBeInTheDocument();
     expect(container.querySelector('img[src="/logo-mark-wine.png"]')).not.toBeNull();
   });
+
+  it('uses the graphite lockup when the Graphite theme is active', () => {
+    mockTheme = 'graphite';
+
+    const { container } = render(<SystemChrome />);
+
+    expect(screen.getByText('ziza')).toBeInTheDocument();
+    expect(screen.getByText('REAL ESTATE AI')).toBeInTheDocument();
+    expect(container.querySelector('img[src="/logo-mark-orange-amber.png"]')).not.toBeNull();
+    expect(container.querySelector('.logoLockupGraphite')).not.toBeNull();
+    expect(container.querySelector('.pillGraphite')).not.toBeNull();
+  });
 });

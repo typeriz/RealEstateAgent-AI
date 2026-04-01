@@ -67,17 +67,32 @@
     0 18px 40px rgba(0, 0, 0, 0.24);
 }
 
-.pillLight {
-  border-color: rgba(76, 105, 145, 0.18);
+.pillGraphite {
+  border-color: rgba(208, 208, 196, 0.12);
   background:
-    radial-gradient(circle at 50% 50%, rgba(95, 153, 227, 0.10), transparent 54%),
-    linear-gradient(135deg, rgba(230, 237, 247, 0.38), rgba(217, 227, 239, 0.24)),
-    color-mix(in srgb, var(--surface-1) 26%, transparent);
+    radial-gradient(circle at 22% 18%, rgba(243, 122, 31, 0.10), transparent 44%),
+    radial-gradient(circle at 84% 12%, rgba(164, 182, 194, 0.10), transparent 36%),
+    linear-gradient(135deg, rgba(64, 64, 64, 0.42), rgba(33, 33, 33, 0.28)),
+    color-mix(in srgb, var(--surface-1) 68%, transparent);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.82),
-    0 12px 28px rgba(79, 102, 136, 0.12);
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 18px 40px rgba(0, 0, 0, 0.28);
+}
+
+.pillLight {
+  border-color: rgba(86, 96, 110, 0.14);
+  background:
+    radial-gradient(circle at 24% 18%, rgba(222, 106, 31, 0.08), transparent 42%),
+    radial-gradient(circle at 84% 10%, rgba(140, 152, 167, 0.12), transparent 38%),
+    linear-gradient(135deg, rgba(255, 251, 245, 0.72), rgba(241, 232, 219, 0.58)),
+    color-mix(in srgb, var(--surface-1) 62%, transparent);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 14px 30px rgba(74, 85, 104, 0.12);
 }
 
 .pillChrome {
@@ -180,6 +195,26 @@
   color: rgba(200, 213, 236, 0.82);
 }
 
+.logoLockupGraphite .logoMarkTheme {
+  filter:
+    brightness(1.02)
+    saturate(0.96)
+    drop-shadow(0 0 14px rgba(243, 122, 31, 0.18))
+    drop-shadow(0 0 10px rgba(164, 182, 194, 0.14))
+    drop-shadow(0 6px 16px rgba(0, 0, 0, 0.24));
+}
+
+.logoLockupGraphite .logoWordmarkMain {
+  background: linear-gradient(180deg, #ffffff 0%, #d0d0c4 48%, #a4b6c2 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.logoLockupGraphite .logoWordmarkSub {
+  color: rgba(164, 182, 194, 0.84);
+}
+
 .logoLockupChrome .logoMarkTheme {
   filter:
     brightness(1.04)
@@ -222,21 +257,21 @@
 
 .logoLockupLight .logoMarkTheme {
   filter:
-    brightness(0.98)
+    brightness(0.97)
     saturate(0.96)
-    drop-shadow(0 0 10px rgba(95, 153, 227, 0.12))
-    drop-shadow(0 4px 12px rgba(79, 102, 136, 0.14));
+    drop-shadow(0 0 10px rgba(79, 131, 190, 0.12))
+    drop-shadow(0 4px 12px rgba(58, 88, 122, 0.14));
 }
 
 .logoLockupLight .logoWordmarkMain {
-  background: linear-gradient(180deg, #23446e 0%, #1b3d67 52%, #4a7db8 100%);
+  background: linear-gradient(180deg, #1f4f7a 0%, #2f6697 54%, #5b84af 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 
 .logoLockupLight .logoWordmarkSub {
-  color: rgba(71, 85, 105, 0.86);
+  color: rgba(77, 106, 139, 0.86);
 }
 
 .chromeSpacer,
@@ -458,6 +493,41 @@
   border-color: rgba(215, 215, 215, 0.24);
 }
 
+[data-theme='graphite'] .statusBar {
+  background:
+    linear-gradient(135deg, rgba(243, 122, 31, 0.08), color-mix(in srgb, var(--surface-2) 38%, transparent)),
+    color-mix(in srgb, var(--surface-1) 46%, transparent);
+}
+
+[data-theme='graphite'] .statusPrimary,
+[data-theme='graphite'] .statusMetric {
+  background:
+    linear-gradient(135deg, rgba(164, 182, 194, 0.08), rgba(41, 41, 41, 0.92)),
+    color-mix(in srgb, var(--surface-1) 72%, transparent);
+  border-color: rgba(208, 208, 196, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+[data-theme='graphite'] .statusTone_danger,
+[data-theme='graphite'] .statusTone_warn,
+[data-theme='graphite'] .statusTone_info {
+  background:
+    linear-gradient(135deg, rgba(243, 122, 31, 0.08), rgba(41, 41, 41, 0.92)),
+    color-mix(in srgb, var(--surface-1) 72%, transparent);
+}
+
+[data-theme='graphite'] .statusTone_danger {
+  border-color: rgba(223, 106, 83, 0.32);
+}
+
+[data-theme='graphite'] .statusTone_warn {
+  border-color: rgba(243, 122, 31, 0.30);
+}
+
+[data-theme='graphite'] .statusTone_info {
+  border-color: rgba(164, 182, 194, 0.26);
+}
+
 [data-theme='dark'] .statusBar {
   background:
     linear-gradient(135deg, rgba(59, 130, 246, 0.10), color-mix(in srgb, var(--surface-2) 36%, transparent)),
@@ -491,6 +561,53 @@
 
 [data-theme='dark'] .statusTone_info {
   border-color: rgba(78, 178, 205, 0.30);
+}
+
+[data-theme='light'] .statusBar {
+  background:
+    radial-gradient(circle at 18% 50%, rgba(222, 106, 31, 0.06), transparent 34%),
+    linear-gradient(135deg, rgba(255, 250, 244, 0.84), rgba(242, 234, 223, 0.78)),
+    color-mix(in srgb, var(--surface-1) 88%, transparent);
+  border-color: rgba(71, 85, 105, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.84),
+    0 16px 36px rgba(74, 85, 104, 0.10);
+}
+
+[data-theme='light'] .statusPrimary,
+[data-theme='light'] .statusMetric {
+  background:
+    linear-gradient(135deg, rgba(255, 252, 247, 0.96), rgba(244, 236, 226, 0.92)),
+    color-mix(in srgb, var(--surface-1) 92%, transparent);
+  border-color: rgba(71, 85, 105, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 8px 18px rgba(74, 85, 104, 0.06);
+}
+
+[data-theme='light'] .statusPrimaryLabel {
+  color: rgba(85, 98, 115, 0.80);
+}
+
+[data-theme='light'] .statusTone_danger {
+  background:
+    linear-gradient(135deg, rgba(247, 232, 228, 0.96), rgba(244, 236, 226, 0.92)),
+    color-mix(in srgb, var(--surface-1) 92%, transparent);
+  border-color: rgba(201, 77, 66, 0.24);
+}
+
+[data-theme='light'] .statusTone_warn {
+  background:
+    linear-gradient(135deg, rgba(252, 241, 228, 0.96), rgba(244, 236, 226, 0.92)),
+    color-mix(in srgb, var(--surface-1) 92%, transparent);
+  border-color: rgba(201, 130, 33, 0.24);
+}
+
+[data-theme='light'] .statusTone_info {
+  background:
+    linear-gradient(135deg, rgba(237, 241, 246, 0.96), rgba(244, 236, 226, 0.92)),
+    color-mix(in srgb, var(--surface-1) 92%, transparent);
+  border-color: rgba(92, 117, 148, 0.22);
 }
 
 .clockControls {

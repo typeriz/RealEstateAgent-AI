@@ -228,6 +228,8 @@ export default function SystemChrome() {
   const metricItems = useMemo(() => statusMetricItems(brief), [brief]);
   const themeLogoSrc = theme === 'chrome'
     ? logoMarkChrome.src
+    : theme === 'graphite'
+      ? logoMarkOrangeAmber.src
     : theme === 'intero'
       ? logoMarkWine.src
       : theme === 'light'
@@ -235,6 +237,8 @@ export default function SystemChrome() {
         : logoMarkOrangeAmber.src;
   const logoThemeClass = theme === 'chrome'
     ? styles.logoLockupChrome
+    : theme === 'graphite'
+      ? styles.logoLockupGraphite
     : theme === 'intero'
       ? styles.logoLockupIntero
       : theme === 'light'
@@ -242,6 +246,8 @@ export default function SystemChrome() {
         : styles.logoLockupDark;
   const pillThemeClass = theme === 'chrome'
     ? styles.pillChrome
+    : theme === 'graphite'
+      ? styles.pillGraphite
     : theme === 'intero'
       ? styles.pillIntero
       : theme === 'light'

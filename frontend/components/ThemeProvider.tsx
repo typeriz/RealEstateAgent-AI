@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
-export type ThemeMode = 'dark' | 'chrome' | 'intero' | 'light';
+export type ThemeMode = 'dark' | 'graphite' | 'chrome' | 'intero' | 'light';
 
 type ThemeContextValue = {
   theme: ThemeMode;
@@ -24,7 +24,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const stored = window.localStorage.getItem(STORAGE_KEY);
     const initialTheme: ThemeMode =
-      stored === 'light' || stored === 'dark' || stored === 'chrome' || stored === 'intero'
+      stored === 'light' || stored === 'dark' || stored === 'graphite' || stored === 'chrome' || stored === 'intero'
         ? stored
         : window.matchMedia('(prefers-color-scheme: light)').matches
           ? 'light'
@@ -45,7 +45,8 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
       toggleTheme: () => setThemeState((current) => {
         if (current === 'chrome') return 'intero';
         if (current === 'intero') return 'dark';
-        if (current === 'dark') return 'light';
+        if (current === 'dark') return 'graphite';
+        if (current === 'graphite') return 'light';
         return 'chrome';
       }),
     }),
