@@ -21,6 +21,7 @@ from app.services.assistant_llm import (
     parse_json_payload,
     provider_is_configured,
 )
+from app.services.assistant_operator_policy import load_operator_policy
 from app.services.lead_conversion import LeadConversionSnapshot
 
 
@@ -164,10 +165,11 @@ def _refine_with_ai(
         candidates.append(fallback_provider)
 
     system_prompt = (
-        "You generate short, natural real-estate lead reply suggestions. "
+        "You generate short, natural real-estate lead reply suggestions for a real estate AI operator. "
         "Return JSON only in the shape {\"suggestions\":[{\"text\":\"...\",\"strategy\":\"qualify\",\"tone\":\"friendly\",\"confidence\":0.9,\"source_context_summary\":\"...\"}]}. "
         "Rules: keep each suggestion concise, human, and non-robotic; vary the angle across suggestions; never output more than four suggestions; "
-        "do not include greetings if they slow the message down; optimize for conversion, qualification, and next-step momentum."
+        "do not include greetings if they slow the message down; optimize for conversion, qualification, and next-step momentum; frame each option like the next operator move instead of passive chat. "
+        f"Operator policy: {load_operator_policy().compiled_blocks['proactive_behavior']}"
     )
     latest_messages = snapshot.conversation_messages[-6:]
     fallback_payload = [

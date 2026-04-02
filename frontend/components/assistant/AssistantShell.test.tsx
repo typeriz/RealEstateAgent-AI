@@ -225,7 +225,7 @@ describe('AssistantShell', () => {
 
     await user.click(screen.getByRole('button', { name: /assistant/i }));
     expect(screen.getByRole('tab', { name: 'Chat' })).toHaveAttribute('aria-selected', 'true');
-    await user.type(screen.getByPlaceholderText(/Create a task to call John/i), 'Draft an email');
+    await user.type(screen.getByPlaceholderText(/Handle this lead/i), 'Draft an email');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     await waitFor(() => expect(screen.getByText('Drafting your follow-up.')).toBeInTheDocument());
@@ -262,7 +262,7 @@ describe('AssistantShell', () => {
     render(<AssistantShell />);
 
     await user.click(screen.getByRole('button', { name: /assistant/i }));
-    await user.type(screen.getByPlaceholderText(/Create a task to call John/i), 'Handle this lead');
+    await user.type(screen.getByPlaceholderText(/Handle this lead/i), 'Handle this lead');
     await user.click(screen.getByRole('button', { name: 'Send' }));
 
     expect(await screen.findByText('Agent Run')).toBeInTheDocument();
@@ -344,7 +344,7 @@ describe('AssistantShell', () => {
       }));
     });
 
-    await user.type(screen.getByPlaceholderText(/Create a task to call John/i), "what's on this page");
+    await user.type(screen.getByPlaceholderText(/Handle this lead/i), "what's on this page");
     await user.click(await screen.findByRole('button', { name: 'Send' }));
 
     expect(await screen.findByText('Workspace')).toBeInTheDocument();

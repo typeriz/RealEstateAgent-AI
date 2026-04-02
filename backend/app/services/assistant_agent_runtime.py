@@ -39,6 +39,7 @@ from app.services.assistant_learning import (
     record_agent_run_step_outcome,
     reconcile_learning_state,
 )
+from app.services.assistant_operator_policy import format_operator_response
 from app.services.assistant_tools import execute_tool
 from app.services.autopilot_service import compute_operational_priorities
 from app.services.deal_timeline import compute_deal_timeline
@@ -1247,16 +1248,13 @@ def _build_reply(run_response: AgentRunResponse) -> str:
     summary = run_response.summary
     if summary is None:
         return "The agent run is ready."
-    lines = [summary.title or summary.headline]
-    for bullet in (summary.completed or summary.bullets)[:3]:
-        lines.append(f"- {bullet}")
-    for insight in summary.insights[:2]:
-        lines.append(f"- {insight}")
-    if summary.pending_approval:
-        lines.append(f"Waiting for approval: {summary.pending_approval[0]}")
-    elif summary.waiting_for:
-        lines.append(f"Waiting for approval: {summary.waiting_for}")
-    return "\n".join(lines)
+    pending = list(summary.pending_approval[:2]) if summary.pending_approval else ([summary.waiting_for] if summary.waiting_for else [])
+    return format_operator_response(
+        summary=summary.title or summary.headline,
+        what_matters=list((summary.completed or summary.bullets)[:3]) + list(summary.insights[:2]),
+        pending=pending,
+        next_steps=list(summary.next_steps[:3]),
+    )
 
 
 def _build_suggested_prompts(run_response: AgentRunResponse) -> list[str]:

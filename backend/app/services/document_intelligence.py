@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.assistant_attachment import AssistantAttachment
 from app.models.document import Document
+from app.services.assistant_operator_policy import append_legal_disclaimer, format_operator_response
 
 
 DocumentType = Literal[
@@ -615,40 +616,46 @@ def analyze_document_intelligence(db: Session, *, document_id: str, query: str, 
 
 def build_document_intelligence_answer(result: DocumentExtractionSummary, *, query: str, tasks_staged: bool = False) -> str:
     if result.ocr_required:
-        return f"{result.summary}\n\nI can review it more usefully once OCR or cleaner extracted text is available.\n\nThis is informational only, not legal advice."
+        return append_legal_disclaimer(
+            format_operator_response(
+                summary=result.summary,
+                next_steps=["Run OCR or provide cleaner extracted text so I can inspect the document reliably."],
+            )
+        )
     normalized = query.lower()
-    lines = [f"This looks like a {document_type_label(result.document_type).lower()} ({round(result.confidence * 100)}% confidence). {result.summary}"]
+    summary_line = f"This looks like a {document_type_label(result.document_type).lower()} ({round(result.confidence * 100)}% confidence). {result.summary}"
+    what_matters: list[str] = []
+    next_steps: list[str] = []
     if any(term in normalized for term in ("what kind", "what is this", "is this a", "document type")) and result.classification_signals:
-        lines.append(f"Why: {', '.join(result.classification_signals[:3])}.")
+        what_matters.append(f"Type signals: {', '.join(result.classification_signals[:3])}.")
     if result.key_highlights:
-        lines.append("Key details:")
         for item in result.key_highlights[:5]:
-            lines.append(f"- {item.label}: {item.value}")
+            what_matters.append(f"{item.label}: {item.value}")
     if any(term in normalized for term in ("date", "deadline", "contingenc", "closing", "key dates")) and result.deadlines:
-        lines.append("Key dates:")
         for item in result.deadlines[:4]:
-            lines.append(f"- {item.title}: {item.date or 'date not clear'}. {item.description}")
+            what_matters.append(f"{item.title}: {item.date or 'date not clear'}. {item.description}")
     elif result.deadlines and result.document_type in {"purchase_agreement", "addendum"}:
-        lines.append("Notable deadlines:")
         for item in result.deadlines[:3]:
-            lines.append(f"- {item.title}: {item.date or 'date not clear'}")
+            what_matters.append(f"{item.title}: {item.date or 'date not clear'}")
     if any(term in normalized for term in ("repair", "issue", "concern", "pay attention", "matters", "fees", "cost", "disclosure")) and result.action_items:
-        lines.append("What to pay attention to:")
         for item in result.action_items[:3]:
-            lines.append(f"- {item.title}: {item.description}")
+            what_matters.append(f"{item.title}: {item.description}")
     elif result.action_items and not result.deadlines:
-        lines.append("Suggested follow-up:")
         for item in result.action_items[:2]:
-            lines.append(f"- {item.title}: {item.description}")
+            next_steps.append(f"{item.title}: {item.description}")
     if result.risks_or_uncertainties:
-        lines.append("Unclear or worth verifying:")
         for item in result.risks_or_uncertainties[:3]:
-            lines.append(f"- {item}")
+            what_matters.append(f"Verify: {item}")
     if tasks_staged and result.recommended_actions:
-        lines.append("I also staged follow-up tasks for your review before anything is created.")
+        next_steps.append("I staged follow-up tasks for review before anything is created.")
+    answer = format_operator_response(
+        summary=summary_line,
+        what_matters=what_matters[:5],
+        next_steps=next_steps[:4],
+    )
     if result.disclaimer_required:
-        lines.append("This is informational only. Verify time-sensitive, legal, and financial items with the relevant professional.")
-    return "\n".join(lines)
+        answer = append_legal_disclaimer(answer)
+    return answer
 
 
 def serialize_document_intelligence(result: DocumentExtractionSummary) -> dict[str, object]:

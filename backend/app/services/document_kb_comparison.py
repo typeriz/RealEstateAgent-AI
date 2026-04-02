@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.assistant_attachment import AssistantAttachment
 from app.models.document import Document
+from app.services.assistant_operator_policy import append_legal_disclaimer, format_operator_response
 from app.services.california_real_estate_kb import (
     CaliforniaRealEstateKbMatch,
     kb_answer_requires_disclaimer,
@@ -484,26 +485,26 @@ def analyze_document_against_ca_real_estate_kb(
 
 def build_document_kb_comparison_answer(result: DocumentKbComparisonResult) -> str:
     if result.ocr_required:
-        return (
-            f"{result.summary}\n\n"
-            "I can compare it once the text is extractable. Right now, the safest next step is OCR or manual review.\n\n"
-            "This is informational, not legal advice."
+        return append_legal_disclaimer(
+            format_operator_response(
+                summary=result.summary,
+                next_steps=["Run OCR or review the original file manually before relying on a comparison."],
+            )
         )
-
-    lines = [f"Based on the uploaded document and the California real estate knowledge base, {result.summary}"]
+    what_matters: list[str] = []
     if result.coverage:
-        lines.append("Coverage review:")
         for item in result.coverage[:5]:
             label = item.status.replace("_", " ")
             evidence = f' Evidence: "{item.evidence_snippet}"' if item.evidence_snippet else ""
-            lines.append(f"- {item.concept} ({item.topic}): {label}. {item.reason}{evidence}")
-    if result.follow_up_suggestions:
-        lines.append("Next steps:")
-        for suggestion in result.follow_up_suggestions[:3]:
-            lines.append(f"- {suggestion}")
+            what_matters.append(f"{item.concept} ({item.topic}): {label}. {item.reason}{evidence}")
+    answer = format_operator_response(
+        summary=f"Based on the uploaded document and the California real estate knowledge base, {result.summary}",
+        what_matters=what_matters[:5],
+        next_steps=list(result.follow_up_suggestions[:3]),
+    )
     if result.disclaimer_required:
-        lines.append("This is informational, not legal advice.")
-    return "\n".join(lines)
+        answer = append_legal_disclaimer(answer)
+    return answer
 
 
 def serialize_document_kb_comparison(result: DocumentKbComparisonResult) -> dict[str, object]:

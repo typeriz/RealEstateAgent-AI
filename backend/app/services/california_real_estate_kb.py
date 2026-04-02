@@ -7,6 +7,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from app.services.assistant_operator_policy import LEGAL_INFORMATIONAL_DISCLAIMER, format_operator_response
+
 
 KB_SOURCE = "starter_kb_internal"
 KB_ENTRY_COUNT = 500
@@ -347,10 +349,14 @@ def build_grounded_ca_real_estate_answer(query: str, matches: list[CaliforniaRea
         lines.append("Knowledge base grounding:")
         lines.extend(grounding_lines)
 
+    answer = format_operator_response(
+        summary=lines[0],
+        what_matters=[lines[1]] + ([f"Grounded in {line[2:]}" for line in grounding_lines] if grounding_lines else []),
+        next_steps=[],
+    )
     if kb_answer_requires_disclaimer(matches):
-        lines.append("This is informational, not legal advice.")
-
-    return "\n\n".join(lines[:2]) + ("\n\n" + "\n".join(lines[2:]) if len(lines) > 2 else "")
+        answer = f"{answer}\n\n{LEGAL_INFORMATIONAL_DISCLAIMER}"
+    return answer
 
 
 def serialize_ca_real_estate_kb_match(match: CaliforniaRealEstateKbMatch) -> dict[str, object]:

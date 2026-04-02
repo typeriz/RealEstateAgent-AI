@@ -835,7 +835,7 @@ export default function AssistantShell() {
                   className={styles.textarea}
                   value={input}
                   onChange={(event) => setInput(event.target.value)}
-                  placeholder="Create a task to call John tomorrow at 10am. Draft an email. Schedule a showing reminder. Take me to my leads dashboard."
+                  placeholder="Handle this lead. Review this document. Draft the next email. Tell me what matters on this page."
                 />
                 <div className={styles.composerActions}>
                   <div className={styles.contextText}>
@@ -854,7 +854,7 @@ export default function AssistantShell() {
                 <div className={styles.messages} ref={messagesRef}>
                   {!hasMessages ? (
                     <div className={styles.emptyState}>
-                      Ask for tasks, reminders, routing, drafts, summaries, or follow-up help. The assistant uses your current route as context.
+                      Give the operator a goal. It will review the current context, take the safe next steps, and stage anything risky for approval.
                     </div>
                   ) : (
                     orderedMessages.map((message) => {

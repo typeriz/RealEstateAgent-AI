@@ -363,7 +363,7 @@ export default function IntelligenceDrawer({
 
       {(!brief && !lead && !recommendations.length && !loading) && (
         <div className={styles.emptyState}>
-          No active context. Start a conversation to see AI guidance here.
+          Open a workflow or start a conversation. The operator will surface what matters and the next actions here.
         </div>
       )}
     </div>

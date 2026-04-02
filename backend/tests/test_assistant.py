@@ -5,9 +5,12 @@ from fastapi.testclient import TestClient
 
 from app.db import create_listing
 from app.main import app
+from app.models.assistant_preference import AssistantPreference
 from app.services import assistant as assistant_service
 from app.services import assistant_tools
 from app.core.database import SessionLocal
+from app.services.california_real_estate_kb import build_grounded_ca_real_estate_answer, search_ca_real_estate_kb
+from app.services.document_intelligence import analyze_document_text, build_document_intelligence_answer
 from app.services.downloads import create_managed_download
 
 
@@ -285,7 +288,9 @@ def test_assistant_page_review_prompt_returns_structured_page_review_card():
 
     assert message_response.status_code == 200
     payload = message_response.json()
-    assert "visible context" in payload["content"].lower()
+    assert "555 studio lane" in payload["content"].lower()
+    assert "What matters:" in payload["content"]
+    assert "Next steps:" in payload["content"]
     action = next(item for item in payload["actions"] if item["tool_name"] == "reviewCurrentPage")
     assert action["status"] == "completed"
     assert action["result_payload"]["type"] == "page_review"
@@ -332,7 +337,7 @@ def test_assistant_page_review_prompt_routes_what_matters_most_on_this_page():
 
     assert message_response.status_code == 200
     payload = message_response.json()
-    assert "visible context" in payload["content"].lower()
+    assert "555 studio lane" in payload["content"].lower()
     action = next(item for item in payload["actions"] if item["tool_name"] == "reviewCurrentPage")
     assert action["status"] == "completed"
     assert action["result_payload"]["type"] == "page_review"
@@ -376,6 +381,54 @@ def test_assistant_stream_page_review_routes_what_matters_most_on_this_page():
     assert "reviewCurrentPage" in response.text
     assert '"type":"page_review"' in response.text.replace(" ", "")
     assert "I can help with tasks, reminders" not in response.text
+
+
+def test_assistant_llm_prompt_includes_operator_policy_and_disclaimer_rules():
+    preference = AssistantPreference(
+        assistant_name="Ziza",
+        tone_style="confident",
+        confirm_high_risk_actions=True,
+        assistant_auto_mode="assist",
+    )
+
+    system_prompt, user_prompt = assistant_service._llm_prompt(
+        preference,
+        "Workspace is focused on 555 Studio Lane.",
+        [],
+        "Handle this lead",
+    )
+
+    assert "AI Operator" in system_prompt
+    assert "Treat every user input as a goal" in system_prompt
+    assert "Never fabricate missing data." in system_prompt
+    assert "Never claim you cannot read PDFs" in system_prompt
+    assert "This is informational, not legal advice." in system_prompt
+    assert "Today's explicit date is" in system_prompt
+    assert "Handle this lead" in user_prompt
+
+
+def test_document_intelligence_answer_uses_operator_sections_and_exact_disclaimer():
+    result = analyze_document_text(
+        document_id="doc-1",
+        filename="dummy-disclosure-package.pdf",
+        raw_text="Transfer Disclosure Statement Seller Property Questionnaire Natural Hazard Disclosure Agency Relationship Disclosure",
+    )
+
+    answer = build_document_intelligence_answer(result, query="Review this document", tasks_staged=True)
+
+    assert "What matters:" in answer
+    assert "Next steps:" in answer
+    assert "This is informational, not legal advice." in answer
+    assert "cannot read pdfs" not in answer.lower()
+
+
+def test_california_kb_grounded_answer_includes_exact_disclaimer():
+    matches = search_ca_real_estate_kb("What is dual agency in California?", top_k=3)
+
+    answer = build_grounded_ca_real_estate_answer("What is dual agency in California?", matches)
+
+    assert "What matters:" in answer
+    assert "This is informational, not legal advice." in answer
 
 
 def test_assistant_preferences_and_provider_status():

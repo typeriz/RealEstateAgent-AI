@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from app.services.assistant_operator_policy import format_operator_response
+
 
 def _normalize_text(value: Any) -> str:
     return " ".join(str(value or "").split()).strip()
@@ -221,10 +223,14 @@ def review_current_page(context: dict[str, Any], query: str | None = None) -> di
             {"label": "What should I do here", "prompt": "What should I do here?"},
         ]
 
-    assistant_answer = findings[0] if findings else (
+    summary = findings[0] if findings else (
         page_summary or f"I reviewed {page_title} and summarized the visible sections."
     )
-    summary = page_summary or assistant_answer
+    assistant_answer = format_operator_response(
+        summary=summary,
+        what_matters=findings[1:4],
+        next_steps=next_steps[:3],
+    )
 
     return {
         "title": f"{page_title} review",

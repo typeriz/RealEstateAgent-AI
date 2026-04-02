@@ -79,6 +79,7 @@ from app.services.assistant_learning import (
     record_recommendation_feedback,
     reset_learning_profile,
 )
+from app.services.assistant_operator_policy import build_operator_system_prompt
 from app.services.assistant_page_review import build_page_context_summary
 from app.services.assistant_tools import execute_tool, tool_manifest
 from app.services.billing import METRIC_AI_MESSAGES, require_billing_feature_for_team, track_usage_and_enforce_limit
@@ -1765,7 +1766,7 @@ def _kb_followup_plan_from_history(history: list[AssistantMessageResponse]) -> d
 def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> dict[str, Any]:
     normalized = message.lower()
     actions: list[dict[str, Any]] = []
-    reply = "I can help with tasks, reminders, calendar events, drafts, summaries, and routing across the app."
+    reply = "Give me the goal. I will turn it into the next action, draft, task, or review."
     finance_prompts = [
         "Calculate a mortgage payment for $825,000 with 10% down at 6.625%",
         "Compare affordability with $14,500 income, $850 debt, and $4,200 housing",
@@ -1781,7 +1782,7 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
         return daily_ops_plan
     if _is_page_review_request(message, context):
         actions.append({"tool_name": "reviewCurrentPage", "arguments": {"query": message}})
-        reply = "I reviewed the current screen and pulled together the visible context, risks, and next best steps."
+        reply = "I reviewed the current screen and pulled out what matters, what is at risk, and the next best steps."
     elif _is_mail_inbox_search_request(message, context):
         mail_query = _extract_mail_search_query(message) or message
         actions.append({"tool_name": "searchInboxMessages", "arguments": {"query": mail_query, "limit": 10}})
@@ -2339,6 +2340,16 @@ def _llm_prompt(
         "   - To cancel: Use cancelPendingAction with the action_id.\n"
         "   - Always resolve natural language confirmation ('yes', 'do it', 'confirm that') to confirmPendingAction.\n"
         "Do not invent unsupported tools. Prefer deterministic operational help. Keep suggested prompts short."
+    )
+    system_prompt = (
+        build_operator_system_prompt(
+            assistant_name=preference.assistant_name,
+            tone_style=preference.tone_style,
+            today_str=today_str,
+            tool_manifest_text=tool_manifest(),
+        )
+        + "\n\nLEGACY IMPLEMENTATION NOTES:\n"
+        + system_prompt
     )
     if pending_actions:
         pending_str = "\n".join([f"- PENDING_ACTION[{a.id}]: {a.tool_name} ({a.title}). Payload: {a.input_payload}" for a in pending_actions])
