@@ -136,6 +136,7 @@ describe('TasksPage', () => {
     expect(screen.queryByRole('heading', { name: 'Create Task' })).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 2, name: 'Confirm showing time' })).toBeInTheDocument();
     expect(screen.queryByText('Send overdue packet')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: 'Open Origin' })[0]).toHaveAttribute('href', '/command-center');
   });
 
   it('filters the queue from the left rail', async () => {

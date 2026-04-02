@@ -89,6 +89,23 @@ def _create_test_listing() -> int:
         return listing.id
 
 
+def _create_test_lead(name: str, *, email: str | None = None) -> int:
+    response = client.post(
+        "/api/leads",
+        json={
+            "name": name,
+            "lead_message": "Assistant deterministic CRM lookup test",
+            "property_address": "",
+            "agent_name": "Broker",
+            "email": email,
+            "stage": "new",
+            "source": "website",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()["id"]
+
+
 def test_assistant_chat_with_listing_context():
     listing_id = _create_test_listing()
 
@@ -250,6 +267,51 @@ def test_assistant_stream_create_email_phrase_short_circuits_to_pending_email_co
     assert "sendLeadMessage" in response.text
     assert "pending_confirmation" in response.text
     assert "I prepared that email." in response.text
+    assert "Ziza is thinking..." not in response.text
+
+
+def test_assistant_name_only_prompt_short_circuits_to_crm_lookup():
+    suffix = uuid4().hex[:6]
+    lead_name = f"Marin Buyer {suffix}"
+    lead_id = _create_test_lead(lead_name, email=f"marin.{suffix}@example.com")
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={"content": "Marin", "context": {"route": "/command-center"}},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    search_action = next(action for action in payload["actions"] if action["tool_name"] == "searchCRMIntelligence")
+    assert search_action["status"] == "completed"
+    assert payload["provider"] == "fallback"
+    assert payload["model"] == "deterministic-fallback"
+    assert 'CRM matches for "Marin"' in payload["content"]
+    assert any(item["id"] == lead_id for item in search_action["result_payload"]["items"])
+
+
+def test_assistant_stream_name_only_prompt_short_circuits_to_crm_lookup():
+    suffix = uuid4().hex[:6]
+    _create_test_lead(f"Marin Seller {suffix}", email=f"seller.{suffix}@example.com")
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages/stream",
+        json={"content": "Marin", "context": {"route": "/command-center"}},
+    )
+
+    assert response.status_code == 200
+    assert "event: complete" in response.text
+    assert "searchCRMIntelligence" in response.text
+    assert 'CRM matches for \\"Marin\\"' in response.text
+    assert "deterministic-fallback" in response.text
     assert "Ziza is thinking..." not in response.text
 
 

@@ -277,7 +277,16 @@ def test_fetch_messages_reads_gmail_sent_folder(monkeypatch):
                         {"name": "To", "value": "Typeriz <typeriz@gmail.com>"},
                         {"name": "Subject", "value": "Test sent folder"},
                         {"name": "Date", "value": "Tue, 31 Mar 2026 10:15:00 -0700"},
-                    ]
+                    ],
+                    "parts": [
+                        {
+                            "partId": "2",
+                            "filename": "disclosure.pdf",
+                            "mimeType": "application/pdf",
+                            "body": {"attachmentId": "att-1", "size": 2048},
+                            "headers": [{"name": "Content-Disposition", "value": "attachment; filename=disclosure.pdf"}],
+                        }
+                    ],
                 },
             }
         )
@@ -290,6 +299,103 @@ def test_fetch_messages_reads_gmail_sent_folder(monkeypatch):
     assert observed["calls"][0]["params"]["labelIds"] == "SENT"
     assert payload["messages"][0]["from"] == "Typeriz <typeriz@gmail.com>"
     assert payload["messages"][0]["web_link"] == "https://mail.google.com/mail/u/0/#sent/sent-1"
+    assert payload["messages"][0]["attachments"][0]["filename"] == "disclosure.pdf"
+    assert payload["messages"][0]["attachments"][0]["id"] == "gmail-part:2"
+
+
+def test_save_mail_attachment_to_downloads_uses_stable_gmail_attachment_id(monkeypatch):
+    connection = SimpleNamespace(provider="gmail", account_email="ziza.mailer@gmail.com", team_id=12)
+    created: dict[str, object] = {}
+
+    def _fake_provider_request(db, active_connection, *, method, url, action, params=None, **kwargs):
+        if url.endswith("/attachments/provider-att-2"):
+            return SimpleNamespace(json=lambda: {"data": "cGRmLWRhdGE"})
+        if url.endswith("/users/me/messages/msg-1"):
+            return SimpleNamespace(
+                json=lambda: {
+                    "id": "msg-1",
+                    "threadId": "thread-1",
+                    "payload": {
+                        "headers": [
+                            {"name": "From", "value": "Rzwan Aziz <typeriz@gmail.com>"},
+                            {"name": "Subject", "value": "Testing download"},
+                        ],
+                        "parts": [
+                            {
+                                "partId": "2",
+                                "filename": "disclosure.pdf",
+                                "mimeType": "application/pdf",
+                                "body": {"attachmentId": "provider-att-2", "size": 2048},
+                                "headers": [{"name": "Content-Disposition", "value": "attachment; filename=disclosure.pdf"}],
+                            }
+                        ],
+                    },
+                }
+            )
+        raise AssertionError(f"Unexpected provider request: {url}")
+
+    monkeypatch.setattr(mail_integrations, "get_active_connection", lambda db, provider=None, user_id=None: connection)
+    monkeypatch.setattr(mail_integrations, "_provider_request", _fake_provider_request)
+    monkeypatch.setattr(mail_integrations, "_find_existing_saved_mail_attachment", lambda *args, **kwargs: None)
+
+    def _fake_create_managed_download(db, **kwargs):
+        created.update(kwargs)
+        return SimpleNamespace(id="download-1")
+
+    monkeypatch.setattr(mail_integrations, "create_managed_download", _fake_create_managed_download)
+    monkeypatch.setattr(
+        mail_integrations,
+        "serialize_managed_download",
+        lambda download: {"id": download.id, "filename": created["filename"], "app_url": "/downloads?download=download-1"},
+    )
+
+    payload = mail_integrations.save_mail_attachment_to_downloads(
+        None,
+        message_id="msg-1",
+        attachment_id="gmail-part:2",
+        provider="gmail",
+        user_id=77,
+        team_id=12,
+    )
+
+    assert payload["already_saved"] is False
+    assert payload["attachment_id"] == "gmail-part:2"
+    assert created["filename"] == "disclosure.pdf"
+    assert "mail_attachment_id:gmail-part:2" in created["tags"]
+
+
+def test_save_mail_message_attachment_route_returns_managed_download(monkeypatch):
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
+    monkeypatch.setattr(
+        integrations_route,
+        "save_mail_attachment_to_downloads",
+        lambda db, message_id, attachment_id, provider=None, user_id=None, team_id=None: {
+            "provider": "gmail",
+            "account_email": "ziza.mailer@gmail.com",
+            "message_id": message_id,
+            "attachment_id": attachment_id,
+            "already_saved": False,
+            "download": {
+                "id": "download-1",
+                "filename": "disclosure.pdf",
+                "app_url": "/downloads?download=download-1",
+            },
+        },
+    )
+
+    response = client.post(
+        "/api/integrations/mail/messages/msg-1/attachments/att-1/save",
+        headers=headers,
+        json={},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["message_id"] == "msg-1"
+    assert payload["attachment_id"] == "att-1"
+    assert payload["download"]["id"] == "download-1"
 
 
 def test_calendar_event_create(monkeypatch):

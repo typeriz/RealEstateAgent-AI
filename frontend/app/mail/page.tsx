@@ -43,6 +43,17 @@ type MailMessage = {
   categories: MailMessageCategory[];
   sourceLabel: string;
   webLink?: string | null;
+  attachments: MailAttachment[];
+};
+
+type MailAttachment = {
+  id: string;
+  filename: string;
+  mime_type?: string | null;
+  size?: number | null;
+  is_inline?: boolean;
+  saved_download_id?: string | null;
+  saved_download_app_url?: string | null;
 };
 
 type ExternalMailMessage = {
@@ -53,6 +64,7 @@ type ExternalMailMessage = {
   preview?: string | null;
   received_at?: string | null;
   web_link?: string | null;
+  attachments?: MailAttachment[] | null;
 };
 
 type ExternalMailPayload = {
@@ -98,6 +110,19 @@ type MailSendResponse = {
   account_email?: string | null;
   external_id?: string | null;
   web_link?: string | null;
+};
+
+type MailAttachmentSaveResponse = {
+  provider?: string | null;
+  account_email?: string | null;
+  message_id: string;
+  attachment_id: string;
+  already_saved: boolean;
+  download: {
+    id: string;
+    filename: string;
+    app_url: string;
+  };
 };
 
 const EMPTY_COMPOSER = {
@@ -364,7 +389,41 @@ function buildProviderMessage(
     categories,
     sourceLabel,
     webLink: message.web_link,
+    attachments: (message.attachments || []).map((attachment) => ({
+      id: String(attachment.id || ''),
+      filename: String(attachment.filename || 'attachment'),
+      mime_type: attachment.mime_type || 'application/octet-stream',
+      size: typeof attachment.size === 'number' ? attachment.size : null,
+      is_inline: Boolean(attachment.is_inline),
+      saved_download_id: attachment.saved_download_id || null,
+      saved_download_app_url: attachment.saved_download_app_url || null,
+    })),
   } satisfies MailMessage;
+}
+
+function formatAttachmentSize(value: number | null | undefined): string {
+  if (!value || value <= 0) return '';
+  if (value < 1024) return `${value} B`;
+  if (value < 1024 * 1024) return `${Math.round(value / 102.4) / 10} KB`;
+  return `${Math.round(value / (1024 * 102.4)) / 10} MB`;
+}
+
+function shouldDisplayMessageAttachment(attachment: MailAttachment): boolean {
+  const filename = (attachment.filename || '').trim();
+  if (!filename) return false;
+  const loweredName = filename.toLowerCase();
+  const mimeType = (attachment.mime_type || '').toLowerCase();
+  if (attachment.is_inline && mimeType.startsWith('image/')) {
+    return false;
+  }
+  if (
+    attachment.is_inline &&
+    /\.(png|jpe?g|gif|webp|svg)$/i.test(loweredName) &&
+    /(logo|signature|image\d*|icon|banner)/i.test(loweredName)
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export default function MailPage() {
@@ -377,6 +436,8 @@ export default function MailPage() {
   const [composer, setComposer] = useState(EMPTY_COMPOSER);
   const [composerOpen, setComposerOpen] = useState(false);
   const [busy, setBusy] = useState<'save' | 'send' | 'attach' | 'delete' | null>(null);
+  const [savingAttachmentId, setSavingAttachmentId] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeFolder, setActiveFolder] = useState<MailFolder | null>(null);
   const [showRecipientValidation, setShowRecipientValidation] = useState(false);
@@ -395,6 +456,35 @@ export default function MailPage() {
     setDrafts((current) => current.filter((item) => item.id !== draftId));
   }
 
+  function markMessageAttachmentSaved(messageId: string, attachmentId: string, download: { id: string; app_url: string }) {
+    const updatePayload = (payload: ExternalMailPayload | null) => {
+      if (!payload) return payload;
+      return {
+        ...payload,
+        messages: payload.messages.map((message) => {
+          if (message.id !== messageId) {
+            return message;
+          }
+          return {
+            ...message,
+            attachments: (message.attachments || []).map((attachment) =>
+              attachment.id !== attachmentId
+                ? attachment
+                : {
+                    ...attachment,
+                    saved_download_id: download.id,
+                    saved_download_app_url: `${download.app_url}&preview=1`,
+                  },
+            ),
+          };
+        }),
+      };
+    };
+
+    setExternalMail((current) => updatePayload(current));
+    setSentMail((current) => updatePayload(current));
+  }
+
   async function loadMailData() {
     const [integrationData, dashboardData, externalMailData, sentMailData, draftData] = await Promise.all([
       fetchJson<MailIntegrationSummary>('/integrations/mail'),
@@ -408,6 +498,18 @@ export default function MailPage() {
     setExternalMail(externalMailData);
     setSentMail(sentMailData);
     setDrafts(draftData.drafts);
+  }
+
+  async function refreshMailData() {
+    setRefreshing(true);
+    try {
+      await loadMailData();
+      notifySuccess('Mail refreshed.');
+    } catch (refreshError) {
+      notifyError(refreshError instanceof Error ? refreshError.message : 'Unable to refresh mail.');
+    } finally {
+      setRefreshing(false);
+    }
   }
 
   function applyDraftToComposer(draft: MailDraft) {
@@ -509,6 +611,7 @@ export default function MailPage() {
             receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
             categories: ['priority'],
             sourceLabel: 'Assistant',
+            attachments: [],
           } satisfies MailMessage;
         }),
       );
@@ -527,6 +630,7 @@ export default function MailPage() {
             receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
             categories: ['followups'],
             sourceLabel: 'Lead',
+            attachments: [],
           } satisfies MailMessage;
         }),
       );
@@ -545,6 +649,7 @@ export default function MailPage() {
             receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
             categories: ['priority'],
             sourceLabel: 'Pipeline',
+            attachments: [],
           } satisfies MailMessage;
         }),
       );
@@ -803,6 +908,28 @@ export default function MailPage() {
     }
   }
 
+  async function saveMessageAttachment(messageId: string, attachment: MailAttachment) {
+    if (!attachment.id || attachment.saved_download_app_url) {
+      return;
+    }
+    setSavingAttachmentId(attachment.id);
+    try {
+      const payload = await sendJson<MailAttachmentSaveResponse>(
+        `/integrations/mail/messages/${messageId}/attachments/${attachment.id}/save`,
+        {},
+      );
+      markMessageAttachmentSaved(messageId, attachment.id, {
+        id: payload.download.id,
+        app_url: payload.download.app_url,
+      });
+      notifySuccess(payload.already_saved ? 'Attachment already saved to Downloads.' : 'Attachment saved to Downloads.');
+    } catch (saveError) {
+      notifyError(saveError instanceof Error ? saveError.message : 'Unable to save attachment to Downloads.');
+    } finally {
+      setSavingAttachmentId(null);
+    }
+  }
+
   return (
     <main className={styles.page}>
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
@@ -946,7 +1073,12 @@ export default function MailPage() {
               <h2>{getFolderLabel(resolvedActiveFolder)}</h2>
               <span>{getFolderSubtitle(resolvedActiveFolder, Boolean(connectedProvider), hasProviderMail)}</span>
             </div>
-            <span className={styles.countPill}>{formatFolderCount(resolvedActiveFolder, listCount)}</span>
+            <div className={styles.actions}>
+              <button type="button" className={styles.secondaryButton} onClick={refreshMailData} disabled={refreshing}>
+                {refreshing ? 'Refreshing...' : 'Refresh'}
+              </button>
+              <span className={styles.countPill}>{formatFolderCount(resolvedActiveFolder, listCount)}</span>
+            </div>
           </div>
           <div className={styles.messagePane}>
             {resolvedActiveFolder === 'drafts' ? (
@@ -1180,6 +1312,45 @@ export default function MailPage() {
                 <strong>{formatMailTimestamp(selected.receivedAt, 'full')}</strong>
               </div>
               <p className={styles.readerCopy}>{selected.preview}</p>
+              {selected.attachments.filter(shouldDisplayMessageAttachment).length ? (
+                <div className={styles.attachmentPanel}>
+                  <div className={styles.composerLabel}>Message attachments</div>
+                  <div className={styles.attachmentList}>
+                    {selected.attachments
+                      .filter(shouldDisplayMessageAttachment)
+                      .map((attachment) => (
+                        <div key={attachment.id} className={styles.attachmentCard}>
+                          <div>
+                            <strong>{attachment.filename}</strong>
+                            <div className={styles.attachmentSummary}>
+                              {[attachment.mime_type || 'file', formatAttachmentSize(attachment.size)].filter(Boolean).join(' | ')}
+                            </div>
+                          </div>
+                          <div className={styles.attachmentActions}>
+                            {attachment.saved_download_app_url ? (
+                              <button
+                                type="button"
+                                className={styles.secondaryButton}
+                                onClick={() => window.location.assign(attachment.saved_download_app_url || '/downloads')}
+                              >
+                                Open in Downloads
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className={styles.secondaryButton}
+                                onClick={() => saveMessageAttachment(selected.id, attachment)}
+                                disabled={savingAttachmentId === attachment.id}
+                              >
+                                {savingAttachmentId === attachment.id ? 'Saving...' : 'Save to Downloads'}
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                </div>
+              ) : null}
               <div className={styles.actions}>
                 <button
                   type="button"

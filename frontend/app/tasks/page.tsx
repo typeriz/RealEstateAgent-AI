@@ -87,6 +87,22 @@ function taskPath(task: TaskItem) {
   return null;
 }
 
+function taskOriginPath(task: TaskItem) {
+  const originPath = (task.origin_action_path || '').trim();
+  if (!originPath) return null;
+  if (originPath === '/assistant' || originPath.startsWith('/assistant?') || originPath.startsWith('/assistant/')) {
+    return '/command-center';
+  }
+  return originPath;
+}
+
+function normalizeTask(task: TaskItem): TaskItem {
+  return {
+    ...task,
+    origin_action_path: taskOriginPath(task),
+  };
+}
+
 function startOfLocalDay(value: Date) {
   const date = new Date(value);
   date.setHours(0, 0, 0, 0);
@@ -182,7 +198,7 @@ export default function TasksPage() {
 
   async function loadTasks(preferredTaskId?: number | null) {
     const data = await fetchJson<TaskItem[]>('/tasks');
-    setTasks(data);
+    setTasks(data.map(normalizeTask));
     if (preferredTaskId) {
       setSelectedTaskId(preferredTaskId);
     }
@@ -357,7 +373,7 @@ export default function TasksPage() {
         origin_type: selectedTask.origin_type,
         origin_id: selectedTask.origin_id,
         origin_title: selectedTask.origin_title,
-        origin_action_path: selectedTask.origin_action_path,
+        origin_action_path: taskOriginPath(selectedTask),
         notes: selectedTask.notes,
       });
       await loadTasks(selectedTask.id);
@@ -626,8 +642,8 @@ export default function TasksPage() {
                       <p className={styles.notesPreview}>{task.notes || 'No notes yet.'}</p>
 
                       <div className={styles.rowActions}>
-                        {task.origin_action_path ? (
-                          <Link href={task.origin_action_path} className={styles.buttonSecondary} onClick={(event) => event.stopPropagation()}>
+                        {taskOriginPath(task) ? (
+                          <Link href={taskOriginPath(task) || '#'} className={styles.buttonSecondary} onClick={(event) => event.stopPropagation()}>
                             Open Origin
                           </Link>
                         ) : null}
@@ -829,7 +845,7 @@ export default function TasksPage() {
                     </div>
                   </details>
                   <div className={styles.secondaryLinks}>
-                    {selectedTask.origin_action_path ? <Link href={selectedTask.origin_action_path} className={styles.buttonSecondary}>Open Origin</Link> : null}
+                    {taskOriginPath(selectedTask) ? <Link href={taskOriginPath(selectedTask) || '#'} className={styles.buttonSecondary}>Open Origin</Link> : null}
                     {taskPath(selectedTask) ? <Link href={taskPath(selectedTask) || '#'} className={styles.buttonSecondary}>Open Related Record</Link> : null}
                   </div>
                   <div className={styles.toolbar}>

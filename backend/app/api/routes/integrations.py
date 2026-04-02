@@ -14,6 +14,7 @@ from app.schemas.integrations import (
     CalendarEventCreateResponse,
     CalendarEventDeleteResponse,
     CalendarEventsResponse,
+    MailAttachmentSaveResponse,
     MailAuthorizeResponse,
     MailDraftDeleteResponse,
     MailDraftListResponse,
@@ -47,6 +48,7 @@ from app.services.mail_integrations import (
     list_provider_statuses,
     list_email_drafts,
     save_email_draft,
+    save_mail_attachment_to_downloads,
     serialize_email_draft,
     send_email_draft,
     upsert_connection,
@@ -125,10 +127,30 @@ def get_mail_messages(
             "preview": item.get("preview"),
             "received_at": item.get("received_at"),
             "web_link": item.get("web_link"),
+            "attachments": item.get("attachments", []),
         }
         for item in payload["messages"]
     ]
     return MailMessagesResponse(provider=payload.get("provider"), account_email=payload.get("account_email"), messages=messages)
+
+
+@router.post("/mail/messages/{message_id}/attachments/{attachment_id}/save", response_model=MailAttachmentSaveResponse)
+def save_mail_message_attachment(
+    message_id: str,
+    attachment_id: str,
+    provider: ProviderName | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    payload = save_mail_attachment_to_downloads(
+        db,
+        message_id=message_id,
+        attachment_id=attachment_id,
+        provider=provider,
+        user_id=current_user.id,
+        team_id=current_user.team_id,
+    )
+    return MailAttachmentSaveResponse(**payload)
 
 
 @router.get("/mail/drafts", response_model=MailDraftListResponse)

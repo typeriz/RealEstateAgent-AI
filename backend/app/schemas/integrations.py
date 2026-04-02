@@ -33,12 +33,22 @@ class ExternalMailMessageResponse(BaseModel):
     preview: str | None = None
     received_at: str | None = None
     web_link: str | None = None
+    attachments: list[dict[str, object]] = Field(default_factory=list)
 
 
 class MailMessagesResponse(BaseModel):
     provider: str | None = None
     account_email: str | None = None
     messages: list[ExternalMailMessageResponse]
+
+
+class MailAttachmentSaveResponse(BaseModel):
+    provider: str | None = None
+    account_email: str | None = None
+    message_id: str
+    attachment_id: str
+    already_saved: bool = False
+    download: dict[str, object]
 
 
 class MailDraftRequest(BaseModel):

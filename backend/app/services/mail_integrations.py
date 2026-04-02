@@ -20,10 +20,11 @@ from app.db.lead_interactions_dao import create_lead_interaction, get_interactio
 from app.models.assistant_calendar_event import AssistantCalendarEvent
 from app.models.assistant_email_draft import AssistantEmailDraft
 from app.models.assistant_proposal_sheet import AssistantProposalSheet
+from app.models.managed_download import ManagedDownload
 from app.models.lead import Lead
 from app.models.integration_connection import IntegrationConnection
 from app.services.finance_workspace import get_proposal_sheet, list_proposal_sheets_for_draft, serialize_proposal_sheet
-from app.services.downloads import attach_download_to_draft, build_email_attachment_payload, list_draft_downloads, serialize_managed_download
+from app.services.downloads import attach_download_to_draft, build_email_attachment_payload, create_managed_download, list_draft_downloads, serialize_managed_download
 from app.services.lead_conversion import build_conversion_snapshot, persist_conversion_snapshot
 
 ProviderName = Literal["gmail", "outlook"]
@@ -217,6 +218,211 @@ def _integration_error(provider: str, action: str, status_code: int) -> HTTPExce
     if status_code == 403:
         return HTTPException(status_code=409, detail=f"{title} account is missing permission for {action}. Reconnect and approve the requested scopes.")
     return HTTPException(status_code=502, detail=f"{title} could not complete {action} right now.")
+
+
+def _decode_gmail_body_data(value: str | None) -> bytes:
+    if not value:
+        return b""
+    padding = "=" * (-len(value) % 4)
+    return base64.urlsafe_b64decode(f"{value}{padding}".encode("utf-8"))
+
+
+def _mail_attachment_tags(
+    *,
+    provider: ProviderName,
+    message_id: str,
+    attachment_id: str,
+    thread_id: str | None = None,
+) -> list[str]:
+    tags = [
+        "mail_attachment",
+        f"provider:{provider}",
+        f"mail_message:{message_id}",
+        f"mail_attachment_id:{attachment_id}",
+    ]
+    if thread_id:
+        tags.append(f"mail_thread:{thread_id}")
+    return tags
+
+
+def _stable_gmail_attachment_id(
+    *,
+    part_id: str | None,
+    filename: str,
+    mime_type: str | None,
+    size: int | None,
+) -> str:
+    candidate = (part_id or "").strip()
+    if candidate:
+        return f"gmail-part:{candidate}"
+    fingerprint = "|".join(
+        [
+            filename.strip().lower(),
+            (mime_type or "application/octet-stream").strip().lower(),
+            str(int(size or 0)),
+        ]
+    )
+    return f"gmail-file:{hashlib.sha256(fingerprint.encode('utf-8')).hexdigest()[:24]}"
+
+
+def _find_existing_saved_mail_attachment(
+    db: Session,
+    *,
+    filename: str,
+    provider: ProviderName,
+    message_id: str,
+    attachment_id: str,
+    team_id: int | None,
+    user_id: int | None,
+) -> ManagedDownload | None:
+    if db is None:
+        return None
+    query = db.query(ManagedDownload).filter(
+        ManagedDownload.source_label == "mail_attachment",
+        ManagedDownload.filename == filename,
+    )
+    if team_id is not None:
+        query = query.filter(ManagedDownload.team_id == team_id)
+    elif user_id is not None:
+        query = query.filter(ManagedDownload.user_id == user_id)
+    candidates = query.order_by(ManagedDownload.created_at.desc()).limit(20).all()
+    expected_tags = {
+        f"provider:{provider}",
+        f"mail_message:{message_id}",
+        f"mail_attachment_id:{attachment_id}",
+    }
+    for candidate in candidates:
+        tag_set = set(candidate.tags or [])
+        if expected_tags.issubset(tag_set):
+            return candidate
+    return None
+
+
+def _build_saved_attachment_lookup(
+    db: Session,
+    *,
+    attachments: list[dict[str, Any]],
+    team_id: int | None,
+    user_id: int | None,
+    provider: ProviderName,
+    message_id: str,
+) -> dict[str, dict[str, str]]:
+    saved_lookup: dict[str, dict[str, str]] = {}
+    for attachment in attachments:
+        attachment_id = str(attachment.get("id") or "").strip()
+        filename = str(attachment.get("filename") or "").strip()
+        if not attachment_id or not filename:
+            continue
+        existing = _find_existing_saved_mail_attachment(
+            db,
+            filename=filename,
+            provider=provider,
+            message_id=message_id,
+            attachment_id=attachment_id,
+            team_id=team_id,
+            user_id=user_id,
+        )
+        if existing is not None:
+            saved_lookup[attachment_id] = {
+                "saved_download_id": existing.id,
+                "saved_download_app_url": f"/downloads?download={existing.id}&preview=1",
+            }
+    return saved_lookup
+
+
+def _collect_gmail_attachments(
+    payload: dict[str, Any] | None,
+    *,
+    provider: ProviderName,
+    message_id: str,
+    team_id: int | None,
+    user_id: int | None,
+    db: Session,
+) -> list[dict[str, Any]]:
+    collected: list[dict[str, Any]] = []
+
+    def _walk(parts: list[dict[str, Any]] | None):
+        for part in parts or []:
+            filename = (part.get("filename") or "").strip()
+            body = part.get("body") or {}
+            provider_attachment_id = body.get("attachmentId")
+            stable_attachment_id = _stable_gmail_attachment_id(
+                part_id=str(part.get("partId") or "") or None,
+                filename=filename,
+                mime_type=part.get("mimeType"),
+                size=int(body.get("size") or 0),
+            )
+            headers = {str(item.get("name") or "").lower(): str(item.get("value") or "") for item in part.get("headers") or []}
+            disposition = headers.get("content-disposition", "").lower()
+            is_inline = "inline" in disposition or bool(headers.get("content-id"))
+            if filename and provider_attachment_id:
+                collected.append(
+                    {
+                        "id": stable_attachment_id,
+                        "provider_attachment_id": str(provider_attachment_id),
+                        "filename": filename,
+                        "mime_type": part.get("mimeType") or "application/octet-stream",
+                        "size": int(body.get("size") or 0),
+                        "is_inline": is_inline,
+                    }
+                )
+            nested_parts = part.get("parts")
+            if isinstance(nested_parts, list) and nested_parts:
+                _walk(nested_parts)
+
+    _walk((payload or {}).get("parts"))
+    saved_lookup = _build_saved_attachment_lookup(
+        db,
+        attachments=collected,
+        team_id=team_id,
+        user_id=user_id,
+        provider=provider,
+        message_id=message_id,
+    )
+    for item in collected:
+        item.update(saved_lookup.get(item["id"], {}))
+    return collected
+
+
+def _fetch_outlook_attachment_metadata(
+    db: Session,
+    connection: IntegrationConnection,
+    *,
+    message_id: str,
+    team_id: int | None,
+    user_id: int | None,
+) -> list[dict[str, Any]]:
+    response = _provider_request(
+        db,
+        connection,
+        method="GET",
+        url=f"https://graph.microsoft.com/v1.0/me/messages/{message_id}/attachments",
+        action="load mail attachments",
+        params={"$select": "id,name,contentType,size,isInline,@odata.type"},
+        retry_on_refresh=False,
+    )
+    attachments = [
+        {
+            "id": item.get("id"),
+            "filename": item.get("name"),
+            "mime_type": item.get("contentType") or "application/octet-stream",
+            "size": int(item.get("size") or 0),
+            "is_inline": bool(item.get("isInline")),
+        }
+        for item in response.json().get("value", [])
+        if item.get("@odata.type") in {None, "#microsoft.graph.fileAttachment"} and item.get("name")
+    ]
+    saved_lookup = _build_saved_attachment_lookup(
+        db,
+        attachments=attachments,
+        team_id=team_id,
+        user_id=user_id,
+        provider="outlook",
+        message_id=message_id,
+    )
+    for item in attachments:
+        item.update(saved_lookup.get(item["id"], {}))
+    return attachments
 
 
 def _provider_request(
@@ -805,13 +1011,21 @@ def fetch_messages(
                 method="GET",
                 url=f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message['id']}",
                 action="load sent message" if is_sent_folder else "load inbox message",
-                params={"format": "metadata", "metadataHeaders": ["To", "Subject", "Date"] if is_sent_folder else ["From", "Subject", "Date"]},
+                params={"format": "full"},
                 retry_on_refresh=False,
             )
             payload = detail.json()
             headers = {entry.get("name", "").lower(): entry.get("value", "") for entry in payload.get("payload", {}).get("headers", [])}
             snippet = payload.get("snippet", "")
             party_label = headers.get("to" if is_sent_folder else "from", "Unknown recipient" if is_sent_folder else "Unknown sender")
+            attachments = _collect_gmail_attachments(
+                payload.get("payload"),
+                provider="gmail",
+                message_id=str(payload.get("id") or message["id"]),
+                team_id=getattr(connection, "team_id", None),
+                user_id=user_id,
+                db=db,
+            )
             items.append(
                 {
                     "id": payload.get("id"),
@@ -821,6 +1035,7 @@ def fetch_messages(
                     "preview": snippet,
                     "received_at": headers.get("date"),
                     "web_link": f"https://mail.google.com/mail/u/0/#{'sent' if is_sent_folder else 'inbox'}/{payload.get('id')}",
+                    "attachments": attachments,
                 }
             )
         return {
@@ -869,6 +1084,15 @@ def fetch_messages(
             "preview": message.get("bodyPreview") or "",
             "received_at": message.get("sentDateTime") if is_sent_folder else message.get("receivedDateTime"),
             "web_link": message.get("webLink"),
+            "attachments": _fetch_outlook_attachment_metadata(
+                db,
+                connection,
+                message_id=str(message.get("id") or ""),
+                team_id=getattr(connection, "team_id", None),
+                user_id=user_id,
+            )
+            if message.get("id")
+            else [],
         }
         for message in response.json().get("value", [])
     ]
@@ -877,6 +1101,190 @@ def fetch_messages(
         "account_email": connection.account_email,
         "messages": items,
         "search_query": normalized_query or None,
+    }
+
+
+def save_mail_attachment_to_downloads(
+    db: Session,
+    *,
+    message_id: str,
+    attachment_id: str,
+    provider: ProviderName | None = None,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> dict[str, Any]:
+    connection = get_active_connection(db, provider, user_id=user_id)
+    if not connection:
+        raise HTTPException(status_code=404, detail="No connected mail provider is available.")
+
+    if connection.provider == "gmail":
+        detail = _provider_request(
+            db,
+            connection,
+            method="GET",
+            url=f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}",
+            action="load mail message",
+            params={"format": "full"},
+            retry_on_refresh=False,
+        )
+        payload = detail.json()
+        headers = {entry.get("name", "").lower(): entry.get("value", "") for entry in payload.get("payload", {}).get("headers", [])}
+        attachments = _collect_gmail_attachments(
+            payload.get("payload"),
+            provider="gmail",
+            message_id=message_id,
+            team_id=team_id,
+            user_id=user_id,
+            db=db,
+        )
+        attachment_meta = next((item for item in attachments if item.get("id") == attachment_id), None)
+        if attachment_meta is None:
+            raise HTTPException(status_code=404, detail="Attachment not found")
+        provider_attachment_id = str(attachment_meta.get("provider_attachment_id") or "").strip()
+        if not provider_attachment_id:
+            raise HTTPException(status_code=404, detail="Attachment not found")
+        existing = _find_existing_saved_mail_attachment(
+            db,
+            filename=str(attachment_meta.get("filename") or "attachment"),
+            provider="gmail",
+            message_id=message_id,
+            attachment_id=attachment_id,
+            team_id=team_id,
+            user_id=user_id,
+        )
+        if existing is not None:
+            return {
+                "provider": connection.provider,
+                "account_email": connection.account_email,
+                "message_id": message_id,
+                "attachment_id": attachment_id,
+                "already_saved": True,
+                "download": serialize_managed_download(existing),
+            }
+        attachment_response = _provider_request(
+            db,
+            connection,
+            method="GET",
+            url=f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}/attachments/{provider_attachment_id}",
+            action="download mail attachment",
+            retry_on_refresh=False,
+        )
+        attachment_bytes = _decode_gmail_body_data(attachment_response.json().get("data"))
+        if not attachment_bytes:
+            raise HTTPException(status_code=409, detail="This attachment could not be downloaded from Gmail.")
+        download = create_managed_download(
+            db,
+            filename=str(attachment_meta.get("filename") or "attachment"),
+            original_filename=str(attachment_meta.get("filename") or "attachment"),
+            content=attachment_bytes,
+            mime_type=str(attachment_meta.get("mime_type") or "application/octet-stream"),
+            source_label="mail_attachment",
+            created_by="mail_attachment_save",
+            category=None,
+            team_id=team_id,
+            user_id=user_id,
+            related_entity_type="mail_message",
+            tags=_mail_attachment_tags(
+                provider="gmail",
+                message_id=message_id,
+                attachment_id=attachment_id,
+                thread_id=str(payload.get("threadId") or "") or None,
+            )
+            + [
+                f"mail_sender:{headers.get('from', headers.get('to', 'unknown'))}",
+                f"mail_subject:{headers.get('subject', 'No subject')}",
+            ],
+            assistant_accessible=True,
+        )
+        return {
+            "provider": connection.provider,
+            "account_email": connection.account_email,
+            "message_id": message_id,
+            "attachment_id": attachment_id,
+            "already_saved": False,
+            "download": serialize_managed_download(download),
+        }
+
+    detail = _provider_request(
+        db,
+        connection,
+        method="GET",
+        url=f"https://graph.microsoft.com/v1.0/me/messages/{message_id}",
+        action="load mail message",
+        params={"$select": "id,subject,internetMessageId,webLink,conversationId,from,toRecipients"},
+        retry_on_refresh=False,
+    )
+    payload = detail.json()
+    attachments = _fetch_outlook_attachment_metadata(db, connection, message_id=message_id, team_id=team_id, user_id=user_id)
+    attachment_meta = next((item for item in attachments if item.get("id") == attachment_id), None)
+    if attachment_meta is None:
+        raise HTTPException(status_code=404, detail="Attachment not found")
+    existing = _find_existing_saved_mail_attachment(
+        db,
+        filename=str(attachment_meta.get("filename") or "attachment"),
+        provider="outlook",
+        message_id=message_id,
+        attachment_id=attachment_id,
+        team_id=team_id,
+        user_id=user_id,
+    )
+    if existing is not None:
+        return {
+            "provider": connection.provider,
+            "account_email": connection.account_email,
+            "message_id": message_id,
+            "attachment_id": attachment_id,
+            "already_saved": True,
+            "download": serialize_managed_download(existing),
+        }
+    attachment_response = _provider_request(
+        db,
+        connection,
+        method="GET",
+        url=f"https://graph.microsoft.com/v1.0/me/messages/{message_id}/attachments/{attachment_id}",
+        action="download mail attachment",
+        params={"$select": "id,name,contentType,size,isInline,contentBytes,@odata.type"},
+        retry_on_refresh=False,
+    )
+    attachment_payload = attachment_response.json()
+    if attachment_payload.get("@odata.type") not in {None, "#microsoft.graph.fileAttachment"}:
+        raise HTTPException(status_code=409, detail="Only file attachments can be saved to Downloads.")
+    content_b64 = attachment_payload.get("contentBytes")
+    if not content_b64:
+        raise HTTPException(status_code=409, detail="This attachment could not be downloaded from Outlook.")
+    attachment_bytes = base64.b64decode(content_b64)
+    sender = (((payload.get("from") or {}).get("emailAddress") or {}).get("address")) or (((payload.get("toRecipients") or [{}])[0].get("emailAddress") or {}).get("address")) or "unknown"
+    download = create_managed_download(
+        db,
+        filename=str(attachment_meta.get("filename") or "attachment"),
+        original_filename=str(attachment_meta.get("filename") or "attachment"),
+        content=attachment_bytes,
+        mime_type=str(attachment_meta.get("mime_type") or "application/octet-stream"),
+        source_label="mail_attachment",
+        created_by="mail_attachment_save",
+        category=None,
+        team_id=team_id,
+        user_id=user_id,
+        related_entity_type="mail_message",
+        tags=_mail_attachment_tags(
+            provider="outlook",
+            message_id=message_id,
+            attachment_id=attachment_id,
+            thread_id=str(payload.get("conversationId") or "") or None,
+        )
+        + [
+            f"mail_sender:{sender}",
+            f"mail_subject:{payload.get('subject') or 'No subject'}",
+        ],
+        assistant_accessible=True,
+    )
+    return {
+        "provider": connection.provider,
+        "account_email": connection.account_email,
+        "message_id": message_id,
+        "attachment_id": attachment_id,
+        "already_saved": False,
+        "download": serialize_managed_download(download),
     }
 
 

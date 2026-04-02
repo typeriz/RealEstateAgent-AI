@@ -1090,6 +1090,44 @@ def _is_crm_search_request(message: str, context: dict[str, Any]) -> bool:
     )
 
 
+def _crm_name_lookup_query(db: Session, message: str, context: dict[str, Any]) -> str | None:
+    normalized = re.sub(r"\s+", " ", (message or "").strip())
+    if not normalized or len(normalized) > 60:
+        return None
+    if not re.fullmatch(r"[A-Za-z][A-Za-z'’.\-]*(?:\s+[A-Za-z][A-Za-z'’.\-]*){0,2}", normalized):
+        return None
+
+    lowered = normalized.lower()
+    blocked_terms = {
+        "help",
+        "hello",
+        "hi",
+        "hey",
+        "thanks",
+        "thank you",
+        "yes",
+        "no",
+        "okay",
+        "ok",
+    }
+    if lowered in blocked_terms:
+        return None
+
+    team_id = context.get("team_id")
+    if team_id is None:
+        return None
+
+    tokens = [token for token in re.split(r"\s+", normalized) if token]
+    if not tokens:
+        return None
+
+    query = db.query(Lead).filter(Lead.team_id == team_id)
+    for token in tokens:
+        query = query.filter(Lead.lead_name.ilike(f"%{token}%"))
+    match = query.order_by(Lead.updated_at.desc(), Lead.created_at.desc()).first()
+    return normalized if match is not None else None
+
+
 def _extract_mail_search_query(message: str) -> str | None:
     patterns = (
         r"(?:emails?|messages?|mail)\s+from\s+(.+)$",
@@ -1767,6 +1805,7 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     normalized = message.lower()
     actions: list[dict[str, Any]] = []
     reply = "Give me the goal. I will turn it into the next action, draft, task, or review."
+    crm_name_lookup = _crm_name_lookup_query(db, message, context)
     finance_prompts = [
         "Calculate a mortgage payment for $825,000 with 10% down at 6.625%",
         "Compare affordability with $14,500 income, $850 debt, and $4,200 housing",
@@ -1821,9 +1860,12 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             reply = f'I searched your connected calendar for what is scheduled {label}.'
         else:
             reply = "I searched your connected calendar for matching meetings and events."
-    elif _is_crm_search_request(message, context):
+    elif crm_name_lookup or _is_crm_search_request(message, context):
         actions.append({"tool_name": "searchCRMIntelligence", "arguments": {"query": message}})
-        reply = "I searched your CRM intelligence to find the strongest matching leads."
+        if crm_name_lookup:
+            reply = f'I pulled the strongest CRM matches for "{crm_name_lookup}" and surfaced what matters most.'
+        else:
+            reply = "I searched your CRM intelligence to find the strongest matching leads."
     elif _is_deal_timeline_request(message, context):
         lead_id = context.get("entity_id") if str(context.get("entity_type") or "") == "lead" else None
         if lead_id is None:
@@ -2341,15 +2383,11 @@ def _llm_prompt(
         "   - Always resolve natural language confirmation ('yes', 'do it', 'confirm that') to confirmPendingAction.\n"
         "Do not invent unsupported tools. Prefer deterministic operational help. Keep suggested prompts short."
     )
-    system_prompt = (
-        build_operator_system_prompt(
-            assistant_name=preference.assistant_name,
-            tone_style=preference.tone_style,
-            today_str=today_str,
-            tool_manifest_text=tool_manifest(),
-        )
-        + "\n\nLEGACY IMPLEMENTATION NOTES:\n"
-        + system_prompt
+    system_prompt = build_operator_system_prompt(
+        assistant_name=preference.assistant_name,
+        tone_style=preference.tone_style,
+        today_str=today_str,
+        tool_manifest_text=tool_manifest(),
     )
     if pending_actions:
         pending_str = "\n".join([f"- PENDING_ACTION[{a.id}]: {a.tool_name} ({a.title}). Payload: {a.input_payload}" for a in pending_actions])
@@ -2649,7 +2687,7 @@ def _finalize_assistant_turn(db: Session, session: AssistantSession, assistant_m
                 logger.error(f"Intelligence sync error: {e}")
     db.refresh(session)
 
-def _should_use_deterministic_plan(message: str, context_payload: dict[str, Any]) -> bool:
+def _should_use_deterministic_plan(db: Session, message: str, context_payload: dict[str, Any]) -> bool:
     return bool(
         is_crm_update_request(message)
         or is_daily_ops_request(message)
@@ -2666,13 +2704,15 @@ def _should_use_deterministic_plan(message: str, context_payload: dict[str, Any]
         or _is_document_kb_comparison_without_document(message, context_payload)
         or _is_document_intelligence_request(message, context_payload)
         or _is_document_intelligence_without_document(message, context_payload)
+        or _is_crm_search_request(message, context_payload)
+        or _crm_name_lookup_query(db, message, context_payload)
     )
 
 def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | None, context_payload: dict[str, Any], preference: AssistantPreference, history: list[AssistantMessageResponse], selected_provider: str | None, selected_model: str | None) -> tuple[str, str, dict[str, Any]]:
     kb_followup_plan = _kb_followup_plan_from_history(history)
     if kb_followup_plan is not None:
         return "fallback", "deterministic-fallback", kb_followup_plan
-    if _should_use_deterministic_plan(message, context_payload):
+    if _should_use_deterministic_plan(db, message, context_payload):
         return "fallback", "deterministic-fallback", _deterministic_plan(db, message, context_payload)
     requested_provider = selected_provider.strip().lower() if isinstance(selected_provider, str) and selected_provider.strip() else None
     provider = _normalize_preferred_provider(selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
@@ -2939,7 +2979,7 @@ async def stream_session_message(
             plan = kb_followup_plan
             used_provider = "fallback"
             used_model = "deterministic-fallback"
-        elif is_first_step and _should_use_deterministic_plan(request.content, context_payload):
+        elif is_first_step and _should_use_deterministic_plan(db, request.content, context_payload):
              plan = _deterministic_plan(db, request.content, context_payload)
              used_provider = "fallback"
              used_model = "deterministic-fallback"

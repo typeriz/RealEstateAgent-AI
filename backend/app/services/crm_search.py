@@ -107,10 +107,28 @@ def _heuristic_search_intent(query: str) -> Optional[CRMSearchIntent]:
 
     return CRMSearchIntent(query=query, note_keywords=note_keywords, constraints=constraints, limit=5)
 
+
+def _simple_name_search_intent(query: str) -> Optional[CRMSearchIntent]:
+    normalized = re.sub(r"\s+", " ", (query or "").strip())
+    if not normalized or len(normalized) > 60:
+        return None
+    if not re.fullmatch(r"[A-Za-z][A-Za-z'’.\-]*(?:\s+[A-Za-z][A-Za-z'’.\-]*){0,2}", normalized):
+        return None
+    tokens = [token for token in normalized.split(" ") if token]
+    if not tokens:
+        return None
+    blocked_terms = {"help", "hello", "hi", "hey", "thanks", "thank you", "yes", "no", "okay", "ok"}
+    if normalized.lower() in blocked_terms:
+        return None
+    return CRMSearchIntent(query=query, entities=["lead"], note_keywords=tokens, constraints=[], limit=5)
+
 def parse_search_intent(query: str) -> Optional[CRMSearchIntent]:
     """
     Uses LLM to parse natural language query into a structured search intent.
     """
+    name_intent = _simple_name_search_intent(query)
+    if name_intent is not None:
+        return name_intent
     heuristic_intent = _heuristic_search_intent(query)
     if heuristic_intent is not None:
         return heuristic_intent
@@ -225,6 +243,18 @@ def score_lead(db: Session, lead: Lead, intent: CRMSearchIntent) -> Tuple[float,
     
     # 1. Note / Memory Matches (High Signal)
     for kw in intent.note_keywords:
+        if lead.lead_name and kw.lower() in lead.lead_name.lower():
+            exactish = lead.lead_name.lower() == kw.lower() or kw.lower() in lead.lead_name.lower().split()
+            score_boost = 18.0 if exactish else 14.0
+            reasons.append(
+                CRMMatchReason(
+                    signal="lead_name",
+                    reason=f"Lead name matches '{kw}'",
+                    snippet=lead.lead_name,
+                    score_contribution=score_boost,
+                )
+            )
+            score += score_boost
         if lead.notes and kw.lower() in lead.notes.lower():
             reason = f"Note mentioned '{kw}'"
             score += 10.0

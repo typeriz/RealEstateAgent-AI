@@ -625,7 +625,7 @@ def _handle_create_task(db: Session, payload: CreateTaskToolInput, context: dict
             "origin_type": "assistant",
             "origin_id": context.get("session_id"),
             "origin_title": "Assistant task",
-            "origin_action_path": "/assistant",
+            "origin_action_path": "/command-center",
         },
     )
     if resolved_related_type == "lead" and resolved_related_id is not None:
