@@ -33,6 +33,12 @@ from app.schemas.assistant import (
 from app.services.agent_goal_packs import GOAL_PACKS, detect_goal_pack
 from app.services.assistant_auto_mode import get_action_policy, normalize_auto_mode
 from app.services.assistant_context import get_global_assistant_context
+from app.services.assistant_learning import (
+    learning_guidance_for_message,
+    record_agent_run_feedback,
+    record_agent_run_step_outcome,
+    reconcile_learning_state,
+)
 from app.services.assistant_tools import execute_tool
 from app.services.autopilot_service import compute_operational_priorities
 from app.services.deal_timeline import compute_deal_timeline
@@ -1029,7 +1035,7 @@ def _complete_non_tool_step(run: AgentRun, step: AgentRunStep) -> None:
     _mark_step_completed(step, {"summary": step.description})
 
 
-def _adjust_tool_arguments_for_step(run: AgentRun, step: AgentRunStep, updates: dict[str, Any] | None = None) -> dict[str, Any]:
+def _adjust_tool_arguments_for_step(db: Session, run: AgentRun, step: AgentRunStep, updates: dict[str, Any] | None = None) -> dict[str, Any]:
     args = dict(step.tool_arguments or {})
     if updates:
         args.update(updates)
@@ -1049,6 +1055,23 @@ def _adjust_tool_arguments_for_step(run: AgentRun, step: AgentRunStep, updates: 
                     pass
         elif "due_date" in args:
             args["due_date"] = reschedule_to
+    if step.tool_name in {"createLeadFollowup", "sendLeadMessage", "sendEmail", "sendSms"}:
+        guidance = learning_guidance_for_message(db, team_id=run.team_id, user_id=run.user_id)
+        preferred_tone = guidance.get("preferred_tone")
+        preferred_length_bucket = guidance.get("preferred_length_bucket")
+        if preferred_tone and "tone" not in args:
+            args["tone"] = preferred_tone
+        if preferred_length_bucket and isinstance(args.get("body"), str):
+            body = str(args["body"]).strip()
+            if preferred_length_bucket == "short":
+                first_sentence = next((segment.strip() for segment in re.split(r"(?<=[.!?])\s+", body) if segment.strip()), body)
+                args["body"] = first_sentence
+            elif preferred_length_bucket == "medium":
+                sentences = [segment.strip() for segment in re.split(r"(?<=[.!?])\s+", body) if segment.strip()]
+                if len(sentences) > 2:
+                    args["body"] = " ".join(sentences[:2])
+        if guidance:
+            args["learning_guidance"] = guidance
     return args
 
 
@@ -1072,10 +1095,22 @@ def _execute_step(db: Session, run: AgentRun, step: AgentRunStep, *, confirmed: 
         run.status = "failed"
         run.last_error = step.error_message
         return False
-    tool_args = _adjust_tool_arguments_for_step(run, step, updates)
+    tool_args = _adjust_tool_arguments_for_step(db, run, step, updates)
     policy = get_action_policy(step.tool_name, tool_args)
     if safe_only and policy.is_mutation and (policy.is_external or policy.risk == "high"):
         _skip_step(step, f"Skipped {step.title.lower()} because the run is limited to safe internal steps.")
+        record_agent_run_feedback(
+            db,
+            run_id=run.id,
+            run_step_id=step.id,
+            session_id=run.session_id,
+            team_id=run.team_id,
+            user_id=run.user_id,
+            action_type=step.tool_name,
+            context=dict(run.context_payload or {}),
+            signal="skipped",
+            metadata={"reason": "safe_only"},
+        )
         run.current_step_index = step.step_index + 1
         return True
     result = execute_tool(db, step.tool_name, tool_args, dict(run.context_payload or {}), confirmed=confirmed)
@@ -1098,6 +1133,20 @@ def _execute_step(db: Session, run: AgentRun, step: AgentRunStep, *, confirmed: 
             "safe_only": bool((run.pending_decision or {}).get("safe_only")),
         }
         run.current_step_index = step.step_index
+        record_agent_run_step_outcome(
+            db,
+            run_id=run.id,
+            run_step_id=step.id,
+            session_id=run.session_id,
+            message_id=None,
+            action_type=step.tool_name,
+            team_id=run.team_id,
+            user_id=run.user_id,
+            raw_input=tool_args,
+            result_payload=step.result_payload,
+            context=dict(run.context_payload or {}),
+            status="waiting_approval",
+        )
         _append_audit(db, run, "assistant_agent_waiting_approval", f"Paused agent run for approval: {step.title}", payload={"run_id": run.id, "step_id": step.id, "tool_name": step.tool_name})
         return False
     if result.status == "failed":
@@ -1106,12 +1155,40 @@ def _execute_step(db: Session, run: AgentRun, step: AgentRunStep, *, confirmed: 
         run.status = "failed"
         run.last_error = result.description
         run.pending_decision = {}
+        record_agent_run_step_outcome(
+            db,
+            run_id=run.id,
+            run_step_id=step.id,
+            session_id=run.session_id,
+            message_id=None,
+            action_type=step.tool_name,
+            team_id=run.team_id,
+            user_id=run.user_id,
+            raw_input=tool_args,
+            result_payload=step.result_payload,
+            context=dict(run.context_payload or {}),
+            status="failed",
+        )
         _append_audit(db, run, "assistant_agent_step_failed", f"Agent step failed: {step.title}", payload={"run_id": run.id, "step_id": step.id, "tool_name": step.tool_name, "error": result.description})
         return False
     step.status = "completed"
     step.completed_at = _now()
     run.current_step_index = step.step_index + 1
     run.pending_decision = {k: v for k, v in dict(run.pending_decision or {}).items() if k == "safe_only"}
+    record_agent_run_step_outcome(
+        db,
+        run_id=run.id,
+        run_step_id=step.id,
+        session_id=run.session_id,
+        message_id=None,
+        action_type=step.tool_name,
+        team_id=run.team_id,
+        user_id=run.user_id,
+        raw_input=tool_args,
+        result_payload=step.result_payload,
+        context=dict(run.context_payload or {}),
+        status="completed",
+    )
     _append_audit(db, run, "assistant_agent_step_completed", f"Completed agent step: {step.title}", payload={"run_id": run.id, "step_id": step.id, "tool_name": step.tool_name})
     return True
 
@@ -1151,6 +1228,8 @@ def _run_execution_loop(db: Session, run: AgentRun, snapshots: list[AgentRunResp
         _refresh_summary(db, run)
         db.commit()
         snapshots.append(serialize_agent_run(db, run))
+        if run.team_id is not None:
+            reconcile_learning_state(db, team_id=run.team_id, user_id=run.user_id)
         if not completed:
             return
     if all(step.status in {"completed", "skipped"} for step in steps):
@@ -1159,6 +1238,8 @@ def _run_execution_loop(db: Session, run: AgentRun, snapshots: list[AgentRunResp
         run.pending_decision = {k: v for k, v in dict(run.pending_decision or {}).items() if k == "safe_only"}
         _refresh_summary(db, run)
         db.commit()
+        if run.team_id is not None:
+            reconcile_learning_state(db, team_id=run.team_id, user_id=run.user_id)
         _append_audit(db, run, "assistant_agent_completed", f"Completed agent run: {run.goal_text}", payload={"run_id": run.id})
 
 
@@ -1263,8 +1344,22 @@ def decide_agent_run(
         for item in db.query(AgentRunStep).filter(AgentRunStep.run_id == run.id, AgentRunStep.status.in_(["pending", "running", "waiting_approval"])).all():
             item.status = "canceled"
             item.completed_at = _now()
+            if item.tool_name:
+                record_agent_run_feedback(
+                    db,
+                    run_id=run.id,
+                    run_step_id=item.id,
+                    session_id=run.session_id,
+                    team_id=run.team_id,
+                    user_id=run.user_id,
+                    action_type=item.tool_name,
+                    context=dict(run.context_payload or {}),
+                    signal="canceled",
+                )
         run.pending_decision = {}
         _refresh_summary(db, run)
+        if run.team_id is not None:
+            reconcile_learning_state(db, team_id=run.team_id, user_id=run.user_id)
         db.commit()
         _append_audit(db, run, "assistant_agent_canceled", f"Canceled agent run: {run.goal_text}", decision=decision, payload={"run_id": run.id})
         response = serialize_agent_run(db, run)
@@ -1275,6 +1370,18 @@ def decide_agent_run(
         return AgentRuntimeTurnOutcome(reply=_build_reply(response), run=response, suggested_prompts=_build_suggested_prompts(response), snapshots=snapshots)
     if decision == "skip":
         _skip_step(step, f"Skipped by user: {step.title}")
+        if step.tool_name:
+            record_agent_run_feedback(
+                db,
+                run_id=run.id,
+                run_step_id=step.id,
+                session_id=run.session_id,
+                team_id=run.team_id,
+                user_id=run.user_id,
+                action_type=step.tool_name,
+                context=dict(run.context_payload or {}),
+                signal="skipped",
+            )
         run.status = "running"
         run.current_step_index = step.step_index + 1
         run.pending_decision = {k: v for k, v in dict(run.pending_decision or {}).items() if k == "safe_only"}
@@ -1286,6 +1393,19 @@ def decide_agent_run(
         }
         if step.status == "waiting_approval":
             _skip_step(step, f"Skipped {step.title.lower()} because the user requested safe internal steps only.")
+            if step.tool_name:
+                record_agent_run_feedback(
+                    db,
+                    run_id=run.id,
+                    run_step_id=step.id,
+                    session_id=run.session_id,
+                    team_id=run.team_id,
+                    user_id=run.user_id,
+                    action_type=step.tool_name,
+                    context=dict(run.context_payload or {}),
+                    signal="skipped",
+                    metadata={"reason": "safe_only"},
+                )
             run.current_step_index = step.step_index + 1
         run.status = "running"
         if request.updates.get("complete_when_safe"):
@@ -1293,10 +1413,23 @@ def decide_agent_run(
                 policy = get_action_policy(item.tool_name or "", dict(item.tool_arguments or {}))
                 if item.step_type == "approval" or (item.tool_name and policy.is_mutation and (policy.is_external or policy.risk == "high")):
                     _skip_step(item, "Skipped because the user requested safe internal steps only.")
+                    if item.tool_name:
+                        record_agent_run_feedback(
+                            db,
+                            run_id=run.id,
+                            run_step_id=item.id,
+                            session_id=run.session_id,
+                            team_id=run.team_id,
+                            user_id=run.user_id,
+                            action_type=item.tool_name,
+                            context=dict(run.context_payload or {}),
+                            signal="skipped",
+                            metadata={"reason": "safe_only"},
+                        )
         _append_audit(db, run, "assistant_agent_decision", f"Continuing agent run in safe-only mode: {run.goal_text}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
     elif decision == "edit" and step.status == "waiting_approval":
         updates = {k: v for k, v in dict(request.updates or {}).items() if k != "edit_requested"}
-        updated_arguments = _adjust_tool_arguments_for_step(run, step, updates)
+        updated_arguments = _adjust_tool_arguments_for_step(db, run, step, updates)
         existing_payload = dict(step.result_payload or {})
         preview = dict(existing_payload.get("preview") or {})
         preview.update(updated_arguments)
@@ -1315,8 +1448,23 @@ def decide_agent_run(
             "preview": preview,
             "safe_only": bool((run.pending_decision or {}).get("safe_only")),
         }
+        if step.tool_name:
+            record_agent_run_feedback(
+                db,
+                run_id=run.id,
+                run_step_id=step.id,
+                session_id=run.session_id,
+                team_id=run.team_id,
+                user_id=run.user_id,
+                action_type=step.tool_name,
+                context=dict(run.context_payload or {}),
+                signal="edited_heavily" if updates else "edited",
+                metadata={"fields": sorted(updates.keys())},
+            )
         _append_audit(db, run, "assistant_agent_decision", f"Updated staged agent step: {step.title}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
         _refresh_summary(db, run)
+        if run.team_id is not None:
+            reconcile_learning_state(db, team_id=run.team_id, user_id=run.user_id)
         db.commit()
         response = serialize_agent_run(db, run)
         snapshots.append(response)
@@ -1333,6 +1481,8 @@ def decide_agent_run(
             return AgentRuntimeTurnOutcome(reply=_build_reply(response), run=response, suggested_prompts=_build_suggested_prompts(response), snapshots=snapshots)
         _append_audit(db, run, "assistant_agent_decision", f"Applied decision to agent step: {step.title}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
     _refresh_summary(db, run)
+    if run.team_id is not None:
+        reconcile_learning_state(db, team_id=run.team_id, user_id=run.user_id)
     db.commit()
     snapshots.append(serialize_agent_run(db, run))
     _run_execution_loop(db, run, snapshots)

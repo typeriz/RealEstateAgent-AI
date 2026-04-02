@@ -37,6 +37,9 @@ export default function RecommendationCard({
       {recommendation.source_signals?.length ? (
         <div className={styles.meta}>{recommendation.source_signals.slice(0, 3).join(' · ')}</div>
       ) : null}
+      {recommendation.learning_explanation ? (
+        <div className={styles.learningNote}>{recommendation.learning_explanation}</div>
+      ) : null}
       <div className={styles.footer}>
         <div className={styles.meta}>{recommendation.entity_label || recommendation.related_entity_type || 'general'}</div>
         <div className={styles.actions}>

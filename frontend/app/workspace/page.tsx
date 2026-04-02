@@ -10,8 +10,10 @@ import ScoreBadge from '@/components/ui/ScoreBadge';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
+import { registerAssistantPageContext } from '@/lib/assistantPageContext';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import type {
+  AssistantPageContext,
   DashboardStats,
   GeneratedMessage,
   HistoryEntry,
@@ -345,6 +347,91 @@ export default function WorkspacePage() {
       ]
     : [];
 
+  const assistantPageContext = useMemo<AssistantPageContext>(() => {
+    const selectedEntity = selectedListingDetail
+      ? {
+          type: 'listing',
+          id: selectedListingDetail.id,
+          label: selectedListingDetail.address,
+          route: `/listings/${selectedListingDetail.id}`,
+          status: selectedListingDetail.status,
+          meta: [
+            selectedListingDetail.city,
+            selectedListingDetail.neighborhood,
+            `${selectedListingDetail.beds} bd`,
+            `${selectedListingDetail.baths} ba`,
+          ],
+        }
+      : null;
+
+    const panels = [
+      {
+        id: 'listing-context',
+        title: 'Listing context',
+        summary: selectedListingDetail
+          ? `${selectedListingDetail.city} · ${selectedListingDetail.neighborhood}`
+          : 'No listing selected yet.',
+        items: selectedListingDetail
+          ? [
+              `${selectedListingDetail.property_type}`,
+              `${selectedListingDetail.beds} bd · ${selectedListingDetail.baths} ba · ${selectedListingDetail.sqft.toLocaleString()} sqft`,
+              `${currency.format(selectedListingDetail.price)}`,
+            ]
+          : [`${filteredListings.length} listings loaded`, `${leads.length} leads loaded`],
+      },
+      {
+        id: 'studio-draft',
+        title: 'Draft workspace',
+        summary: studioDraft ? 'Draft copy is ready for review.' : 'Listing draft form is open and ready for generation.',
+        items: [
+          studioDraft?.headline || studioForm.address || 'Listing form ready',
+          studioDraft?.facts.confidence_summary || 'Facts still need review before publishing.',
+          `${studioFiles.length} file${studioFiles.length === 1 ? '' : 's'} selected`,
+        ],
+      },
+      {
+        id: 'saved-assets',
+        title: 'Saved kit',
+        summary: `${selectedListingDetail?.generated_assets.length ?? 0} saved assets available.`,
+        items: (selectedListingDetail?.generated_assets || []).slice(0, 3).map((item) => item.subject || item.type),
+      },
+      {
+        id: 'recommendations',
+        title: 'AI recommendations',
+        summary: `${listingRecommendations.length} recommendation${listingRecommendations.length === 1 ? '' : 's'} shown.`,
+        items: listingRecommendations.slice(0, 3).map((item) => `${item.title}: ${item.reason}`),
+      },
+    ];
+
+    return {
+      page_key: 'workspace',
+      page_title: 'Workspace',
+      page_summary: selectedListingDetail
+        ? `Workspace is focused on ${selectedListingDetail.address} with the listing studio open.`
+        : `Workspace shows ${filteredListings.length} listings, ${leads.length} leads, and the studio draft form.`,
+      selected_entities: selectedEntity ? [selectedEntity] : [],
+      panels,
+      visible_actions: [
+        'Load Listing',
+        'Ask Assistant',
+        'Generate Draft',
+        'Save to Inventory',
+        'Open Listing',
+        'Open Studio',
+      ],
+      visible_text: [
+        selectedListingDetail?.address || '',
+        selectedListingDetail?.description || '',
+        studioDraft?.mls_description || '',
+        studioDraft?.zillow_description || '',
+        summary.map((item) => `${item.label}: ${item.value}`).join(' | '),
+      ].filter(Boolean),
+      route_hints: ['workspace', 'listing studio', 'inventory', activeWorkspaceQueue.replace('_', ' ')],
+    };
+  }, [activeWorkspaceQueue, filteredListings.length, leads.length, listingRecommendations, selectedListingDetail, studioDraft, studioFiles.length, studioForm.address, summary]);
+
+  useEffect(() => registerAssistantPageContext(() => assistantPageContext), [assistantPageContext]);
+
   function launchAssistant(prompt: string) {
     window.dispatchEvent(
       new CustomEvent('assistant:set-context', {
@@ -352,8 +439,8 @@ export default function WorkspacePage() {
           open: true,
           prompt,
           context: assistantListingId
-            ? { route: '/workspace', entity_type: 'listing', entity_id: assistantListingId }
-            : { route: '/workspace' },
+            ? { route: '/workspace', entity_type: 'listing', entity_id: assistantListingId, page_context: assistantPageContext }
+            : { route: '/workspace', page_context: assistantPageContext },
         },
       }),
     );

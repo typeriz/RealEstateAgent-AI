@@ -15,6 +15,10 @@ from app.middleware.csrf import CSRFMiddleware
 from app.middleware.auth_context import AuthContextMiddleware
 from app.middleware.security import RateLimitMiddleware
 from app.models import (
+    ActionConfidenceScore,
+    ActionFeedbackEvent,
+    AgentActionOutcome,
+    AgentLearningProfile,
     AssistantAction,
     AssistantAttachment,
     AssistantCalendarEvent,
@@ -28,8 +32,10 @@ from app.models import (
     AgentRunStep,
     Investment,
     Lead,
+    LeadInteractionProfile,
     LeadInteraction,
     LeadSequenceTemplate,
+    MessagePatternStats,
     Team,
     AgentUser,
     AutomationPolicy,

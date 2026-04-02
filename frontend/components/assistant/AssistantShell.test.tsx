@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { within } from '@testing-library/react';
 
@@ -151,6 +151,19 @@ describe('AssistantShell', () => {
           assistant_name: 'Avery',
           tone_style: 'executive',
           confirm_high_risk_actions: true,
+          learning_enabled: true,
+        });
+      }
+      if (path === '/assistant/learning/insights') {
+        return Promise.resolve({
+          learning_enabled: true,
+          summary: 'The assistant is still gathering outcome data.',
+          highlights: [],
+          message_insights: [],
+          priority_insights: [],
+          auto_mode_insights: [],
+          sample_count: 0,
+          updated_at: null,
         });
       }
       if (path === '/assistant/daily-brief') {
@@ -257,6 +270,88 @@ describe('AssistantShell', () => {
     expect(screen.getByRole('button', { name: 'Confirm' })).toBeInTheDocument();
   });
 
+  it('sends page_context and renders a page review card for current-screen prompts', async () => {
+    const user = userEvent.setup();
+    streamJsonEvents.mockImplementation(async (
+      _path: string,
+      body: { context?: { page_context?: { page_title?: string } } },
+      handlers: {
+        onComplete: (payload: unknown) => void;
+      },
+    ) => {
+      expect(body.context?.page_context?.page_title).toBe('Workspace');
+      handlers.onComplete({
+        id: 'assistant-page-review',
+        role: 'assistant',
+        content: 'Workspace is focused on 555 Studio Lane.',
+        suggested_prompts: [],
+        attachments: [],
+        actions: [
+          {
+            id: 'page-review',
+            tool_name: 'reviewCurrentPage',
+            title: 'Workspace review',
+            description: 'Workspace is focused on 555 Studio Lane.',
+            status: 'completed',
+            requires_confirmation: false,
+            route: '/workspace',
+            result_payload: {
+              type: 'page_review',
+              assistant_answer: 'Workspace is focused on 555 Studio Lane.',
+              page: {
+                title: 'Workspace',
+                route: '/workspace',
+                focus: '555 Studio Lane',
+              },
+              key_sections: [
+                { title: 'Listing context', summary: '555 Studio Lane · Fremont' },
+              ],
+              findings: ['The workspace is focused on 555 Studio Lane.'],
+              recommended_next_steps: ['Review the selected listing for missing facts or verification gaps.'],
+              suggested_prompts: [
+                { label: 'Prepare listing copy', prompt: 'Prepare listing copy from what is on this page.' },
+              ],
+            },
+          },
+        ],
+        created_at: new Date().toISOString(),
+      });
+    });
+
+    render(<AssistantShell />);
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('assistant:set-context', {
+        detail: {
+          open: true,
+          prompt: "what's on this page",
+          context: {
+            route: '/workspace',
+            entity_type: 'listing',
+            entity_id: 55,
+            page_context: {
+              page_key: 'workspace',
+              page_title: 'Workspace',
+              page_summary: 'Workspace is focused on 555 Studio Lane with the listing studio open.',
+              selected_entities: [{ type: 'listing', id: 55, label: '555 Studio Lane' }],
+              panels: [{ id: 'listing-context', title: 'Listing context', summary: '555 Studio Lane · Fremont' }],
+              visible_actions: ['Generate Draft', 'Save to Inventory'],
+              visible_text: ['555 Studio Lane', 'Reusable listing assets'],
+              route_hints: ['workspace'],
+            },
+          },
+        },
+      }));
+    });
+
+    await user.type(screen.getByPlaceholderText(/Create a task to call John/i), "what's on this page");
+    await user.click(await screen.findByRole('button', { name: 'Send' }));
+
+    expect(await screen.findByText('Workspace')).toBeInTheDocument();
+    expect(screen.getByText('The workspace is focused on 555 Studio Lane.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Prepare listing copy' })).toBeInTheDocument();
+  });
+
   it('confirms an assistant action and updates the action card status', async () => {
     fetchJson.mockImplementation((path: string) => {
       if (path === '/assistant/sessions/session-1') {
@@ -303,6 +398,19 @@ describe('AssistantShell', () => {
           assistant_name: 'Avery',
           tone_style: 'executive',
           confirm_high_risk_actions: true,
+          learning_enabled: true,
+        });
+      }
+      if (path === '/assistant/learning/insights') {
+        return Promise.resolve({
+          learning_enabled: true,
+          summary: 'The assistant is still gathering outcome data.',
+          highlights: [],
+          message_insights: [],
+          priority_insights: [],
+          auto_mode_insights: [],
+          sample_count: 0,
+          updated_at: null,
         });
       }
       if (path === '/assistant/daily-brief') {
@@ -369,6 +477,19 @@ describe('AssistantShell', () => {
           assistant_name: 'Avery',
           tone_style: 'executive',
           confirm_high_risk_actions: true,
+          learning_enabled: true,
+        });
+      }
+      if (path === '/assistant/learning/insights') {
+        return Promise.resolve({
+          learning_enabled: true,
+          summary: 'The assistant is still gathering outcome data.',
+          highlights: [],
+          message_insights: [],
+          priority_insights: [],
+          auto_mode_insights: [],
+          sample_count: 0,
+          updated_at: null,
         });
       }
       if (path === '/assistant/daily-brief') {
@@ -459,6 +580,19 @@ describe('AssistantShell', () => {
           assistant_name: 'Avery',
           tone_style: 'executive',
           confirm_high_risk_actions: true,
+          learning_enabled: true,
+        });
+      }
+      if (path === '/assistant/learning/insights') {
+        return Promise.resolve({
+          learning_enabled: true,
+          summary: 'The assistant is still gathering outcome data.',
+          highlights: [],
+          message_insights: [],
+          priority_insights: [],
+          auto_mode_insights: [],
+          sample_count: 0,
+          updated_at: null,
         });
       }
       if (path === '/assistant/daily-brief') {
@@ -510,6 +644,8 @@ describe('AssistantShell', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Settings' }));
     expect(await screen.findByRole('button', { name: 'Save Settings' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Learning loop enabled')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset Learning' })).toBeInTheDocument();
   });
 
   it('starts a fresh popup chat when New Chat is pressed', async () => {
@@ -547,6 +683,19 @@ describe('AssistantShell', () => {
           assistant_name: 'Avery',
           tone_style: 'executive',
           confirm_high_risk_actions: true,
+          learning_enabled: true,
+        });
+      }
+      if (path === '/assistant/learning/insights') {
+        return Promise.resolve({
+          learning_enabled: true,
+          summary: 'The assistant is still gathering outcome data.',
+          highlights: [],
+          message_insights: [],
+          priority_insights: [],
+          auto_mode_insights: [],
+          sample_count: 0,
+          updated_at: null,
         });
       }
       if (path === '/assistant/daily-brief') {

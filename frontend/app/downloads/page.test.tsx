@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import DownloadsPage from './page';
@@ -13,11 +13,9 @@ const mockReplace = jest.fn();
 const mockPush = jest.fn();
 const mockNotifyError = jest.fn();
 const mockNotifySuccess = jest.fn();
-let searchParamValues: Record<string, string | null> = {};
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ replace: mockReplace, push: mockPush }),
-  useSearchParams: () => ({ get: (key: string) => searchParamValues[key] ?? null }),
 }));
 
 jest.mock('@/lib/api', () => ({
@@ -120,9 +118,9 @@ describe('DownloadsPage', () => {
     mockPush.mockReset();
     mockNotifyError.mockReset();
     mockNotifySuccess.mockReset();
-    searchParamValues = {};
     mockOpenBlobFile.mockResolvedValue('opened');
     mockDownloadBlobFile.mockResolvedValue(undefined);
+    window.history.replaceState({}, '', '/downloads');
 
     mockFetchJson.mockImplementation((path: string) => {
       if (path.startsWith('/downloads?')) {
@@ -185,6 +183,8 @@ describe('DownloadsPage', () => {
 
     expect(await screen.findByRole('columnheader', { name: 'buyer_name' })).toBeInTheDocument();
     expect(screen.getByText('Mia Thompson')).toBeInTheDocument();
+    expect(mockReplace).not.toHaveBeenCalled();
+    expect(window.location.search).toBe('?download=csv-1&preview=1');
   });
 
   it('renders CSV previews as a table', async () => {
@@ -258,13 +258,55 @@ describe('DownloadsPage', () => {
     expect(mockOpenBlobFile).toHaveBeenCalledWith('/api/downloads/pdf-1/file?disposition=inline', 'dummy-disclosure-package.pdf');
   });
 
+  it('preserves preview mode in the URL when switching between selected files', async () => {
+    window.history.replaceState({}, '', '/downloads?download=image-1&preview=1');
+    mockFetchBlob.mockResolvedValue({
+      type: 'text/markdown',
+      text: async () => '# Escrow Notes\nRepair request still pending.',
+    });
+    const user = userEvent.setup();
+
+    render(<DownloadsPage />);
+
+    await screen.findByRole('button', { name: /dummy-deal-missing-items\.md/i });
+    await user.click(screen.getByRole('button', { name: /dummy-deal-missing-items\.md/i }));
+
+    expect(await screen.findByText(/Escrow Notes/i)).toBeInTheDocument();
+    expect(window.location.search).toBe('?download=text-1&preview=1');
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
   it('auto-opens a preview when the page is deep-linked with preview=1', async () => {
-    searchParamValues = { download: 'image-1', preview: '1' };
+    window.history.replaceState({}, '', '/downloads?download=image-1&preview=1');
     mockFetchBlob.mockResolvedValue({ type: 'image/jpeg' });
 
     render(<DownloadsPage />);
 
     expect(await screen.findByAltText('listing-front.jpg preview')).toBeInTheDocument();
     expect(mockFetchBlob).toHaveBeenCalledWith('/api/downloads/image-1/file?disposition=inline');
+  });
+
+  it('updates selection from browser history changes without Next navigation', async () => {
+    mockFetchBlob.mockResolvedValue({
+      type: 'text/csv',
+      text: async () => 'buyer_name,stage,last_contact\nMia Thompson,preapproval,2026-03-27',
+    });
+    const user = userEvent.setup();
+
+    render(<DownloadsPage />);
+
+    await screen.findByRole('button', { name: /dummy-disclosure-package\.pdf/i });
+    await user.click(screen.getByRole('button', { name: /dummy-buyer-follow-up-plan\.csv/i }));
+    expect(screen.getByRole('heading', { name: 'dummy-buyer-follow-up-plan.csv' })).toBeInTheDocument();
+
+    await act(async () => {
+      window.history.pushState({}, '', '/downloads?download=text-1');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'dummy-deal-missing-items.md' })).toBeInTheDocument();
+    });
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 });

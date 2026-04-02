@@ -667,7 +667,14 @@ def generate_reply_suggestions_route(
 
     interactions = get_interactions_for_lead(db, lead_id)
     snapshot = build_conversion_snapshot(lead, interactions)
-    return generate_reply_suggestions(lead=lead, snapshot=snapshot, request=request)
+    return generate_reply_suggestions(
+        db=db,
+        lead=lead,
+        snapshot=snapshot,
+        request=request,
+        team_id=current_user.team_id,
+        user_id=current_user.id,
+    )
 
 
 @router.get("/{lead_id}/followup-drafts", response_model=list[GeneratedMessageResponse])

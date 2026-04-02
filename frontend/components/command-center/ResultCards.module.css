@@ -275,3 +275,47 @@
   color: var(--text-1);
   margin-right: 6px;
 }
+
+.pageReviewCard {
+  border-left: 4px solid var(--accent-solid);
+}
+
+.pageReviewSummary {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--text-1);
+}
+
+.pageSectionList {
+  display: grid;
+  gap: 10px;
+}
+
+.pageSection {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-1);
+  border-radius: 12px;
+  background: var(--surface-1);
+}
+
+.pageSection span {
+  color: var(--text-2);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.pageBulletGroup {
+  display: grid;
+  gap: 6px;
+}
+
+.pageBulletList {
+  margin: 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: 0.88rem;
+}

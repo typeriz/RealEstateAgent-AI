@@ -36,6 +36,9 @@ class RecommendationResponse(BaseModel):
     resolved_task_id: int | None = None
     resolved_task_title: str | None = None
     resolution_path: str | None = None
+    learning_applied: bool = False
+    learning_explanation: str | None = None
+    learning_confidence: float | None = None
 
 
 class RecommendationStateUpdateRequest(BaseModel):

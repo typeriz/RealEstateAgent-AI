@@ -253,6 +253,26 @@ describe('WorkspacePage', () => {
     expect(screen.queryByText('Build listing copy without leaving the workspace')).not.toBeInTheDocument();
   });
 
+  it('launches the assistant with a structured workspace page snapshot', async () => {
+    const user = userEvent.setup();
+    const handler = jest.fn();
+    window.addEventListener('assistant:set-context', handler as EventListener);
+
+    render(<WorkspacePage />);
+
+    await screen.findByRole('heading', { name: 'Hybrid operations desk' });
+    const askAssistant = await screen.findByRole('button', { name: 'Ask Assistant' });
+    await user.click(askAssistant);
+
+    expect(handler).toHaveBeenCalled();
+    const event = handler.mock.calls[0][0] as CustomEvent;
+    expect(event.detail.context.route).toBe('/workspace');
+    expect(event.detail.context.page_context.page_title).toBe('Workspace');
+    expect(event.detail.context.page_context.selected_entities[0].label).toBe('123 Ocean View Ave');
+
+    window.removeEventListener('assistant:set-context', handler as EventListener);
+  });
+
   it('switches into Studio mode and hides operations queue content', async () => {
     const user = userEvent.setup();
     render(<WorkspacePage />);

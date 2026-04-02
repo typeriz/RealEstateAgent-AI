@@ -1,0 +1,56 @@
+.card {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.eyebrow,
+.sectionTitle {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-size: 0.72rem;
+}
+
+.summary {
+  color: var(--text-1);
+  line-height: 1.5;
+}
+
+.meta {
+  color: var(--text-3);
+  font-size: 0.8rem;
+  margin-top: 4px;
+}
+
+.section {
+  display: grid;
+  gap: 6px;
+}
+
+.list {
+  margin: 0;
+  padding-left: 18px;
+  color: var(--text-2);
+  display: grid;
+  gap: 6px;
+}
+
+.refreshButton {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-3);
+  color: var(--text-1);
+}

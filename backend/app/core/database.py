@@ -53,6 +53,12 @@ def ensure_postgres_runtime_columns() -> None:
                 "ADD COLUMN IF NOT EXISTS external_event_id VARCHAR(255)"
             )
         )
+        connection.execute(
+            text(
+                "ALTER TABLE assistant_preferences "
+                "ADD COLUMN IF NOT EXISTS learning_enabled BOOLEAN DEFAULT TRUE"
+            )
+        )
 
 
 def initialize_database() -> None:

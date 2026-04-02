@@ -3,10 +3,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { fetchJson, sendFormData, sendJson, streamJsonEvents } from '@/lib/api';
+import { captureAssistantContext } from '@/lib/assistantPageContext';
 import { consumePendingAssistantContext, persistPendingAssistantContext } from '@/lib/assistantContext';
 import { normalizeAssistantPreferences, normalizeAssistantProviderStatus } from '@/lib/assistantProvider';
 import { createDraftAttachment, type DraftAttachment } from '@/lib/commandCenter';
 import type {
+  AssistantContext,
   AgentDecisionType,
   AgentRun,
   AssistantActionCard,
@@ -21,6 +23,24 @@ import type {
 } from '@/types/dashboard';
 
 const STORAGE_KEY = 'assistant-session-id';
+
+function buildCommandCenterContext(baseContext?: AssistantContext | null): AssistantContext {
+  if (baseContext?.route && baseContext.route !== '/command-center') {
+    return {
+      route: baseContext.route,
+      entity_type: baseContext.entity_type ?? null,
+      entity_id: baseContext.entity_id ?? null,
+      page_context: baseContext.page_context ?? null,
+    };
+  }
+
+  return captureAssistantContext({
+    route: '/command-center',
+    entity_type: baseContext?.entity_type ?? null,
+    entity_id: baseContext?.entity_id ?? null,
+    page_context: baseContext?.page_context ?? null,
+  });
+}
 
 export function useCommandCenter() {
   const [session, setSession] = useState<AssistantSession | null>(null);
@@ -69,11 +89,12 @@ export function useCommandCenter() {
     return existing;
   }
 
-  async function createSession(entityContext?: Record<string, unknown>, title?: string) {
+  async function createSession(entityContext?: AssistantContext, title?: string) {
+    const initialContext = buildCommandCenterContext(entityContext);
     const created = await sendJson<AssistantSession>('/assistant/sessions', {
       title: title || 'New command center conversation',
       route: '/command-center',
-      entity_context: entityContext || { route: '/command-center' },
+      entity_context: initialContext,
     });
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(STORAGE_KEY, created.id);
@@ -93,10 +114,12 @@ export function useCommandCenter() {
       setSessions(sessionList);
       setPreferences(normalizeAssistantPreferences(await fetchJson<AssistantPreferencePayload>('/assistant/preferences')));
       const pending = consumePendingAssistantContext();
-      const loaded = pending?.context?.entity_type === 'lead' && pending.context.entity_id
+      const loaded = pending?.context
         ? await createSession(
-          { route: pending.context.route || '/command-center', entity_type: 'lead', entity_id: pending.context.entity_id },
-          `Lead ${pending.context.entity_id}`,
+          pending.context,
+          pending.context.entity_type === 'lead' && pending.context.entity_id
+            ? `Lead ${pending.context.entity_id}`
+            : pending.context.page_context?.page_title || 'New command center conversation',
         )
         : await loadSession();
       if (pending?.prompt) {
@@ -139,7 +162,7 @@ export function useCommandCenter() {
       const customEvent = event as CustomEvent<{
         open?: boolean;
         prompt?: string;
-        context?: { route: string; entity_type?: string; entity_id?: number };
+        context?: AssistantContext;
       }>;
       if (!customEvent.detail) return;
       persistPendingAssistantContext({
@@ -353,14 +376,15 @@ export function useCommandCenter() {
         url: `/assistant/sessions/${activeSession.id}/messages/stream`,
         payload: {
           content: trimmed || 'Review the uploaded attachments and tell me what stands out.',
-          context: { route: '/command-center' },
+          context: buildCommandCenterContext((activeSession.entity_context || {}) as AssistantContext),
           attachment_ids: attachmentIds,
         }
       });
 
+      const messageContext = buildCommandCenterContext((activeSession.entity_context || {}) as AssistantContext);
       await streamJsonEvents(`/assistant/sessions/${activeSession.id}/messages/stream`, {
         content: trimmed || 'Review the uploaded attachments and tell me what stands out.',
-        context: { route: '/command-center' },
+        context: messageContext,
         attachment_ids: attachmentIds,
         selected_provider: preferences?.preferred_provider ?? providerStatus?.selected_provider ?? undefined,
         selected_model: preferences?.preferred_model ?? providerStatus?.selected_model ?? undefined,

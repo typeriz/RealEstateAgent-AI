@@ -15,6 +15,14 @@ from .assistant_action import AssistantAction
 from .agent_run import AgentRun
 from .agent_run_step import AgentRunStep
 from .assistant_preference import AssistantPreference
+from .agent_learning import (
+    ActionConfidenceScore,
+    ActionFeedbackEvent,
+    AgentActionOutcome,
+    AgentLearningProfile,
+    LeadInteractionProfile,
+    MessagePatternStats,
+)
 from .assistant_calendar_event import AssistantCalendarEvent
 from .assistant_email_draft import AssistantEmailDraft
 from .assistant_email_draft_attachment import AssistantEmailDraftAttachment
@@ -50,6 +58,12 @@ __all__ = [
     "AgentRun",
     "AgentRunStep",
     "AssistantPreference",
+    "AgentActionOutcome",
+    "ActionFeedbackEvent",
+    "AgentLearningProfile",
+    "LeadInteractionProfile",
+    "MessagePatternStats",
+    "ActionConfidenceScore",
     "AssistantCalendarEvent",
     "AssistantEmailDraft",
     "AssistantEmailDraftAttachment",

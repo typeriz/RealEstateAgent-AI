@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from uuid import uuid4
 
+from sqlalchemy.orm import Session
+
 from app.models.lead import Lead
 from app.schemas.leads import (
     ReplySuggestionRequest,
@@ -10,6 +12,7 @@ from app.schemas.leads import (
     ReplySuggestionStrategy,
     ReplySuggestionTone,
 )
+from app.services.assistant_learning import apply_learning_to_reply_suggestions
 from app.services.assistant_llm import (
     configured_provider_name,
     fallback_provider_name,
@@ -23,13 +26,21 @@ from app.services.lead_conversion import LeadConversionSnapshot
 
 def generate_reply_suggestions(
     *,
+    db: Session,
     lead: Lead,
     snapshot: LeadConversionSnapshot,
     request: ReplySuggestionRequest,
+    team_id: int | None = None,
+    user_id: int | None = None,
 ) -> list[ReplySuggestionResponse]:
     fallback = _build_fallback_suggestions(lead=lead, snapshot=snapshot, request=request)
     refined = _refine_with_ai(lead=lead, snapshot=snapshot, request=request, fallback=fallback)
-    return refined or fallback
+    return apply_learning_to_reply_suggestions(
+        db,
+        refined or fallback,
+        team_id=team_id,
+        user_id=user_id,
+    )
 
 
 def _build_fallback_suggestions(

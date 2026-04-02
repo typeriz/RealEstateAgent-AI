@@ -83,6 +83,12 @@
   line-height: 1.45;
 }
 
+.learningNote {
+  color: var(--accent-solid);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
 .select,
 .primaryButton,
 .secondaryButton,

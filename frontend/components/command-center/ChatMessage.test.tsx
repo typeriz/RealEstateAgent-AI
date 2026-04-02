@@ -282,6 +282,47 @@ describe('ChatMessage mortgage rendering', () => {
     expect(screen.getByText(/Disclosure package includes Transfer Disclosure Statement/)).toBeInTheDocument();
   });
 
+  it('renders page review cards with next-step prompt buttons', async () => {
+    const user = userEvent.setup();
+    const onAttachmentPrompt = jest.fn();
+    const message = baseMessage([
+      {
+        id: 'page-review',
+        tool_name: 'reviewCurrentPage',
+        title: 'Workspace review',
+        description: 'Workspace is focused on 555 Studio Lane.',
+        status: 'completed',
+        requires_confirmation: false,
+        route: '/workspace',
+        result_payload: {
+          type: 'page_review',
+          assistant_answer: 'Workspace is focused on 555 Studio Lane.',
+          page: {
+            title: 'Workspace',
+            route: '/workspace',
+            focus: '555 Studio Lane',
+          },
+          key_sections: [
+            { title: 'Listing context', summary: '555 Studio Lane · Fremont' },
+            { title: 'Draft workspace', summary: 'Draft copy is ready for review.' },
+          ],
+          findings: ['The workspace is focused on 555 Studio Lane.'],
+          recommended_next_steps: ['Review the selected listing for missing facts or verification gaps.'],
+          suggested_prompts: [
+            { label: 'Prepare listing copy', prompt: 'Prepare listing copy from what is on this page.' },
+          ],
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={onAttachmentPrompt} />);
+
+    expect(screen.getByText('Workspace')).toBeInTheDocument();
+    expect(screen.getByText('Draft workspace')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Prepare listing copy' }));
+    expect(onAttachmentPrompt).toHaveBeenCalledWith('Prepare listing copy from what is on this page.');
+  });
+
   it('renders type-aware document analysis card with highlights and deadlines', () => {
     const message = baseMessage([
       {

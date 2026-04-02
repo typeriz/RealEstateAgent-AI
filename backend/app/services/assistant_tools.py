@@ -30,6 +30,8 @@ from app.services.assistant_auto_mode import (
     normalize_auto_mode,
     should_auto_execute,
 )
+from app.services.assistant_learning import can_auto_execute_with_learning
+from app.services.assistant_page_review import review_current_page
 from app.services.assistant_lead_creation import create_lead_from_assistant_action
 from app.services.assistant_download_review import review_managed_download
 from app.services.california_real_estate_kb import (
@@ -157,6 +159,10 @@ class ReviewManagedDownloadToolInput(BaseModel):
     download_id: str | None = None
     mode: Literal["auto", "summary", "compare"] = "auto"
     category_hint: str | None = None
+
+
+class ReviewCurrentPageToolInput(BaseModel):
+    query: str | None = None
 
 
 class NavigationToolInput(BaseModel):
@@ -2236,6 +2242,20 @@ def _handle_review_managed_download(db: Session, payload: ReviewManagedDownloadT
     )
 
 
+def _handle_review_current_page(db: Session, payload: ReviewCurrentPageToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    result = review_current_page(context, query=payload.query)
+    return ToolExecutionResult(
+        tool_name="reviewCurrentPage",
+        title=str(result["title"]),
+        description=str(result["description"]),
+        status=result["status"],  # type: ignore[arg-type]
+        route=result.get("route"),
+        entity_type=result.get("entity_type"),
+        entity_id=result.get("entity_id"),
+        result_payload=result.get("result_payload") or {},
+    )
+
+
 def _resolve_download_for_attachment(db: Session, payload: AttachDownloadToEmailToolInput, context: dict[str, Any]):
     if payload.download_id:
         return get_managed_download(db, payload.download_id, team_id=context.get("team_id"), user_id=context.get("user_id"))
@@ -2348,6 +2368,7 @@ TOOLS: dict[str, ToolDefinition] = {
     "getLatestDownload": ToolDefinition("getLatestDownload", GetLatestDownloadToolInput, _handle_get_latest_download, False),
     "getDownloadMetadata": ToolDefinition("getDownloadMetadata", GetDownloadMetadataToolInput, _handle_get_download_metadata, False),
     "reviewManagedDownload": ToolDefinition("reviewManagedDownload", ReviewManagedDownloadToolInput, _handle_review_managed_download, False),
+    "reviewCurrentPage": ToolDefinition("reviewCurrentPage", ReviewCurrentPageToolInput, _handle_review_current_page, False),
     "attachDownloadToEmail": ToolDefinition("attachDownloadToEmail", AttachDownloadToEmailToolInput, _handle_attach_download_to_email, False),
     "createListing": ToolDefinition("createListing", CreateListingToolInput, _handle_create_listing, False),
     "navigateToRoute": ToolDefinition("navigateToRoute", NavigationToolInput, _handle_navigate, False),
@@ -2410,7 +2431,17 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
     payload = definition.input_model(**raw_input)
     policy = get_action_policy(tool_name, raw_input)
     auto_mode = normalize_auto_mode(context.get("assistant_auto_mode"))
-    if not confirmed and should_auto_execute(tool_name, raw_input, auto_mode=auto_mode):
+    base_auto_allowed = should_auto_execute(tool_name, raw_input, auto_mode=auto_mode)
+    learning_decision = can_auto_execute_with_learning(
+        db,
+        team_id=context.get("team_id"),
+        user_id=context.get("user_id"),
+        action_type=tool_name,
+        payload=raw_input,
+        context=context,
+        base_allowed=base_auto_allowed,
+    )
+    if not confirmed and learning_decision.allowed:
         try:
             result = definition.handler(db, payload, context)
         except Exception as e:
@@ -2427,6 +2458,9 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
                         "auto_mode": auto_mode,
                         "auto_executed": False,
                         "label": execution_label(auto_mode=auto_mode, auto_executed=False, risk=policy.risk),
+                        "learning_applied": learning_decision.explanation is not None,
+                        "learning_explanation": learning_decision.explanation,
+                        "learning_confidence": learning_decision.confidence,
                     },
                 },
             )
@@ -2437,10 +2471,22 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
                 "auto_mode": auto_mode,
                 "auto_executed": policy.is_mutation,
                 "label": execution_label(auto_mode=auto_mode, auto_executed=policy.is_mutation, risk=policy.risk),
+                "learning_applied": learning_decision.explanation is not None,
+                "learning_explanation": learning_decision.explanation,
+                "learning_confidence": learning_decision.confidence,
             },
         }
         return result
     if policy.is_mutation and not confirmed:
+        preview_execution = {
+            "risk": policy.risk,
+            "auto_mode": auto_mode,
+            "auto_executed": False,
+            "label": execution_label(auto_mode=auto_mode, auto_executed=False, risk=policy.risk),
+            "learning_applied": learning_decision.explanation is not None,
+            "learning_explanation": learning_decision.explanation,
+            "learning_confidence": learning_decision.confidence,
+        }
         preview_title = str(raw_input.get("title") or raw_input.get("subject") or tool_name)
         return ToolExecutionResult(
             tool_name=tool_name,
@@ -2449,12 +2495,7 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
             status="pending_confirmation",
             requires_confirmation=True,
             route=normalize_route(str(raw_input.get("route"))) if raw_input.get("route") else ("/tasks" if tool_name in {"createTask", "updateTask", "createReminder"} else "/mail" if tool_name in {"sendEmail", "sendProposalEmail"} else "/calendar" if tool_name == "createCalendarEvent" else "/leads" if tool_name == "attachNoteToContact" else None),
-            result_payload={"preview": raw_input, "execution": {
-                "risk": policy.risk,
-                "auto_mode": auto_mode,
-                "auto_executed": False,
-                "label": execution_label(auto_mode=auto_mode, auto_executed=False, risk=policy.risk),
-            }, **({
+            result_payload={"preview": raw_input, "execution": preview_execution, **({
                 "workflow": {
                     "type": "task.create",
                     "title": raw_input.get("title"),
@@ -2605,6 +2646,7 @@ def tool_manifest() -> list[dict[str, Any]]:
         "getLatestDownload": "Resolve the newest managed file, optionally filtered by category, source, or related entity.",
         "getDownloadMetadata": "Fetch metadata for a managed download by id.",
         "reviewManagedDownload": "Resolve a managed download from the downloads shelf, read supported contents, and return a lightweight chat review or shortlist of likely matches.",
+        "reviewCurrentPage": "Review the user's current visible app page using the captured page snapshot and return a concise summary, findings, and next best actions.",
         "attachDownloadToEmail": "Attach a managed download to an existing or new email draft without exposing raw storage paths.",
     }
     return [

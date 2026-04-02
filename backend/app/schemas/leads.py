@@ -212,6 +212,9 @@ class ReplySuggestionResponse(BaseModel):
     tone: ReplySuggestionTone
     confidence: float = 0.0
     source_context_summary: str | None = None
+    learning_applied: bool = False
+    learning_explanation: str | None = None
+    learning_confidence: float | None = None
     generated_at: str
 
 

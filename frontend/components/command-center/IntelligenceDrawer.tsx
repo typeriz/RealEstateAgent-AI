@@ -2,13 +2,17 @@
 
 import React, { useState } from 'react';
 import styles from './IntelligenceDrawer.module.css';
-import type { LeadDetail, Recommendation } from '@/types/dashboard';
+import LearningInsightsPanel from '@/components/assistant/LearningInsightsPanel';
+import type { AssistantLearningInsights, LeadDetail, Recommendation } from '@/types/dashboard';
 import { useDailyBrief, type IntelligenceItem } from '@/hooks/useDailyBrief';
 
 type Props = {
   sessionId?: string | null;
   lead?: LeadDetail | null;
   recommendations: Recommendation[];
+  learningInsights?: AssistantLearningInsights | null;
+  learningLoading?: boolean;
+  onRefreshLearning?: () => void;
   onApplyPrompt: (prompt: string) => void;
   onUpdateRecommendation: (rec: Recommendation, status: 'snoozed' | 'not_relevant' | 'done') => void;
   onActionPrepared?: (message: any) => void;
@@ -93,6 +97,9 @@ export default function IntelligenceDrawer({
   sessionId, 
   lead, 
   recommendations, 
+  learningInsights,
+  learningLoading = false,
+  onRefreshLearning,
   onApplyPrompt, 
   onUpdateRecommendation, 
   onActionPrepared,
@@ -145,6 +152,10 @@ export default function IntelligenceDrawer({
   return (
     <div className={styles.drawer}>
       {/* ── Daily Brief ── */}
+      <section className={styles.section}>
+        <LearningInsightsPanel insights={learningInsights ?? null} loading={learningLoading} onRefresh={onRefreshLearning} />
+      </section>
+
       <section className={styles.section}>
         <div className={styles.briefHeader}>
           <span className={styles.sectionTitle}>System Brief</span>

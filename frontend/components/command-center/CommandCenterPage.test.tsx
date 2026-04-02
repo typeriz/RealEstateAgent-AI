@@ -8,6 +8,15 @@ jest.mock('@/hooks/useCommandCenter', () => ({
   useCommandCenter: jest.fn(),
 }));
 
+const fetchJson = jest.fn();
+const sendJson = jest.fn();
+
+jest.mock('@/lib/api', () => ({
+  fetchJson: (...args: unknown[]) => fetchJson(...args),
+  sendJson: (...args: unknown[]) => sendJson(...args),
+  updateJson: jest.fn(),
+}));
+
 jest.mock('@/lib/commandCenterThreads', () => ({
   loadPinnedThreads: jest.fn(() => []),
   loadThreadLabels: jest.fn(() => ({})),
@@ -30,6 +39,38 @@ const savePreferences = jest.fn().mockResolvedValue(undefined);
 
 describe('CommandCenterPage', () => {
   beforeEach(() => {
+    fetchJson.mockReset();
+    sendJson.mockReset();
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/assistant/learning/insights') {
+        return Promise.resolve({
+          learning_enabled: true,
+          summary: 'The assistant is still gathering outcome data.',
+          highlights: [],
+          message_insights: [],
+          priority_insights: [],
+          auto_mode_insights: [],
+          sample_count: 0,
+          updated_at: null,
+        });
+      }
+      return Promise.reject(new Error(`unexpected fetch ${path}`));
+    });
+    sendJson.mockImplementation((path: string) => {
+      if (path === '/assistant/learning/reset') {
+        return Promise.resolve({
+          learning_enabled: true,
+          summary: 'The assistant is still gathering outcome data.',
+          highlights: [],
+          message_insights: [],
+          priority_insights: [],
+          auto_mode_insights: [],
+          sample_count: 0,
+          updated_at: null,
+        });
+      }
+      return Promise.reject(new Error(`unexpected send ${path}`));
+    });
     savePreferences.mockClear();
     mockedUseCommandCenter.mockReturnValue({
       session: {
@@ -81,6 +122,7 @@ describe('CommandCenterPage', () => {
         tone_style: 'warm',
         confirm_high_risk_actions: true,
         assistant_auto_mode: 'assist',
+        learning_enabled: true,
       },
       composerValue: '',
       setComposerValue: jest.fn(),
@@ -168,6 +210,8 @@ describe('CommandCenterPage', () => {
     expect(screen.getByText('Send pricing recap')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Session' }));
+    expect(screen.getByLabelText('Learning loop enabled')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset Learning' })).toBeInTheDocument();
     fireEvent.change(screen.getByDisplayValue('Ziza'), { target: { value: 'Intero Agent' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 

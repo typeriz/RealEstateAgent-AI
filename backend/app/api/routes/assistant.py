@@ -10,6 +10,7 @@ from app.core.auth import require_current_user
 from app.core.database import get_db
 from app.models.assistant_message import AssistantMessage
 from app.schemas.assistant import (
+    AssistantLearningInsightsResponse,
     AgentRunDecisionRequest,
     AgentRunResponse,
     AssistantActionCardResponse,
@@ -31,6 +32,7 @@ from app.schemas.assistant import (
     ConfirmAppointmentSlotRequest,
 )
 from app.services.assistant import (
+    get_learning_insights,
     confirm_action,
     create_session,
     delete_session,
@@ -46,6 +48,7 @@ from app.services.assistant import (
     stream_session_message,
     update_session,
     update_preferences,
+    reset_learning,
 )
 from app.services.assistant_agent_runtime import decide_agent_run, get_active_run_response, get_run_response
 from app.services.assistant_attachments import create_attachment, list_session_attachments
@@ -360,3 +363,15 @@ def update_assistant_preferences(
 ):
     require_billing_feature(db, current_user, "ai_assistant")
     return update_preferences(db, request, current_user.team_id, current_user.id)
+
+
+@router.get("/learning/insights", response_model=AssistantLearningInsightsResponse)
+def get_assistant_learning_insights(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return get_learning_insights(db, current_user.team_id, current_user.id)
+
+
+@router.post("/learning/reset", response_model=AssistantLearningInsightsResponse)
+def reset_assistant_learning(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    return reset_learning(db, current_user.team_id, current_user.id)

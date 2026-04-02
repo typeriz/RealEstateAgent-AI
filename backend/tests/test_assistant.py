@@ -250,6 +250,134 @@ def test_assistant_stream_create_email_phrase_short_circuits_to_pending_email_co
     assert "Ziza is thinking..." not in response.text
 
 
+def test_assistant_page_review_prompt_returns_structured_page_review_card():
+    listing_id = _create_test_listing()
+    session_response = client.post("/api/assistant/sessions", json={"route": "/workspace"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "what's on this page",
+            "context": {
+                "route": "/workspace",
+                "entity_type": "listing",
+                "entity_id": listing_id,
+                "page_context": {
+                    "page_key": "workspace",
+                    "page_title": "Workspace",
+                    "page_summary": "Workspace is focused on 555 Studio Lane with the listing studio open.",
+                    "selected_entities": [
+                        {"type": "listing", "id": listing_id, "label": "555 Studio Lane", "route": f"/listings/{listing_id}"}
+                    ],
+                    "panels": [
+                        {"id": "listing-context", "title": "Listing context", "summary": "555 Studio Lane · Fremont"},
+                        {"id": "draft-workspace", "title": "Draft workspace", "summary": "Draft copy is ready for review."},
+                    ],
+                    "visible_actions": ["Generate Draft", "Save to Inventory", "Ask Assistant"],
+                    "visible_text": ["555 Studio Lane", "Reusable listing assets", "Good studio listing."],
+                    "route_hints": ["workspace", "listing studio"],
+                },
+            },
+        },
+    )
+
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    assert "visible context" in payload["content"].lower()
+    action = next(item for item in payload["actions"] if item["tool_name"] == "reviewCurrentPage")
+    assert action["status"] == "completed"
+    assert action["result_payload"]["type"] == "page_review"
+    assert action["result_payload"]["page"]["title"] == "Workspace"
+    assert action["result_payload"]["page"]["focus"] == "555 Studio Lane"
+    assert action["result_payload"]["recommended_next_steps"]
+    assert any(prompt["prompt"] == "Prepare listing copy from what is on this page." for prompt in action["result_payload"]["suggested_prompts"])
+
+
+def test_assistant_page_review_prompt_routes_what_matters_most_on_this_page():
+    listing_id = _create_test_listing()
+    session_response = client.post("/api/assistant/sessions", json={"route": "/workspace"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    page_context = {
+        "page_key": "workspace",
+        "page_title": "Workspace",
+        "page_summary": "Workspace is focused on 555 Studio Lane with the listing studio open.",
+        "selected_entities": [
+            {"type": "listing", "id": listing_id, "label": "555 Studio Lane", "route": f"/listings/{listing_id}"}
+        ],
+        "panels": [
+            {"id": "listing-context", "title": "Listing context", "summary": "555 Studio Lane · Fremont"},
+            {"id": "draft-workspace", "title": "Draft workspace", "summary": "Draft copy is ready for review."},
+        ],
+        "visible_actions": ["Generate Draft", "Save to Inventory", "Ask Assistant"],
+        "visible_text": ["555 Studio Lane", "Reusable listing assets", "Good studio listing."],
+        "route_hints": ["workspace", "listing studio"],
+    }
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "What matters most on this page?",
+            "context": {
+                "route": "/workspace",
+                "entity_type": "listing",
+                "entity_id": listing_id,
+                "page_context": page_context,
+            },
+        },
+    )
+
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    assert "visible context" in payload["content"].lower()
+    action = next(item for item in payload["actions"] if item["tool_name"] == "reviewCurrentPage")
+    assert action["status"] == "completed"
+    assert action["result_payload"]["type"] == "page_review"
+    assert action["result_payload"]["page"]["title"] == "Workspace"
+
+
+def test_assistant_stream_page_review_routes_what_matters_most_on_this_page():
+    listing_id = _create_test_listing()
+    session_response = client.post("/api/assistant/sessions", json={"route": "/workspace"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages/stream",
+        json={
+            "content": "What matters most on this page?",
+            "context": {
+                "route": "/workspace",
+                "entity_type": "listing",
+                "entity_id": listing_id,
+                "page_context": {
+                    "page_key": "workspace",
+                    "page_title": "Workspace",
+                    "page_summary": "Workspace is focused on 555 Studio Lane with the listing studio open.",
+                    "selected_entities": [
+                        {"type": "listing", "id": listing_id, "label": "555 Studio Lane", "route": f"/listings/{listing_id}"}
+                    ],
+                    "panels": [
+                        {"id": "listing-context", "title": "Listing context", "summary": "555 Studio Lane · Fremont"},
+                    ],
+                    "visible_actions": ["Generate Draft", "Save to Inventory", "Ask Assistant"],
+                    "visible_text": ["555 Studio Lane", "Reusable listing assets"],
+                    "route_hints": ["workspace", "listing studio"],
+                },
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert "event: complete" in response.text
+    assert "reviewCurrentPage" in response.text
+    assert '"type":"page_review"' in response.text.replace(" ", "")
+    assert "I can help with tasks, reminders" not in response.text
+
+
 def test_assistant_preferences_and_provider_status():
     preferences_response = client.get("/api/assistant/preferences")
     assert preferences_response.status_code == 200

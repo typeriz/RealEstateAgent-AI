@@ -298,3 +298,77 @@ export const DownloadMatchChooserCard = ({ query, candidates, onChoose, onOpen }
     </div>
   </BaseCard>
 );
+
+type PageReviewCardProps = {
+  pageTitle: string;
+  routeLabel?: string;
+  focus?: string | null;
+  summary: string;
+  sections?: Array<{ title: string; summary: string }>;
+  findings?: string[];
+  nextSteps?: string[];
+  onOpen?: () => void;
+  onPromptSelect?: (prompt: string) => void;
+  suggestedPrompts?: DownloadCardAction[];
+};
+
+export const PageReviewCard = ({
+  pageTitle,
+  routeLabel,
+  focus,
+  summary,
+  sections = [],
+  findings = [],
+  nextSteps = [],
+  onOpen,
+  onPromptSelect,
+  suggestedPrompts = [],
+}: PageReviewCardProps) => (
+  <BaseCard
+    title={pageTitle}
+    type="Page Review"
+    typeClass={styles.pageReviewCard}
+    actions={onOpen ? [{ label: 'Open page', onClick: onOpen, variant: 'secondary' }] : undefined}
+  >
+    <div className={styles.fieldGroup}>
+      {routeLabel ? <div className={styles.field}><span className={styles.fieldLabel}>Route</span><span className={styles.fieldValue}>{routeLabel}</span></div> : null}
+      {focus ? <div className={styles.field}><span className={styles.fieldLabel}>Focus</span><span className={styles.fieldValue}>{focus}</span></div> : null}
+    </div>
+    <div className={styles.pageReviewSummary}>{summary}</div>
+    {sections.length ? (
+      <div className={styles.pageSectionList}>
+        {sections.slice(0, 4).map((section) => (
+          <div key={`${section.title}-${section.summary}`} className={styles.pageSection}>
+            <strong>{section.title}</strong>
+            <span>{section.summary}</span>
+          </div>
+        ))}
+      </div>
+    ) : null}
+    {findings.length ? (
+      <div className={styles.pageBulletGroup}>
+        <span className={styles.fieldLabel}>Findings</span>
+        <ul className={styles.pageBulletList}>
+          {findings.slice(0, 4).map((item) => <li key={item}>{item}</li>)}
+        </ul>
+      </div>
+    ) : null}
+    {nextSteps.length ? (
+      <div className={styles.pageBulletGroup}>
+        <span className={styles.fieldLabel}>Next Steps</span>
+        <ul className={styles.pageBulletList}>
+          {nextSteps.slice(0, 4).map((item) => <li key={item}>{item}</li>)}
+        </ul>
+      </div>
+    ) : null}
+    {suggestedPrompts.length && onPromptSelect ? (
+      <div className={styles.downloadActionRow}>
+        {suggestedPrompts.slice(0, 3).map((item) => (
+          <button key={item.prompt} type="button" className={styles.secondaryBtn} onClick={() => onPromptSelect(item.prompt)}>
+            {item.label}
+          </button>
+        ))}
+      </div>
+    ) : null}
+  </BaseCard>
+);

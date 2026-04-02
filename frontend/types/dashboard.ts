@@ -41,6 +41,9 @@ export interface Recommendation {
   resolved_task_id?: number | null;
   resolved_task_title?: string | null;
   resolution_path?: string | null;
+  learning_applied?: boolean;
+  learning_explanation?: string | null;
+  learning_confidence?: number | null;
 }
 
 export interface RecommendationHistoryItem {
@@ -345,6 +348,9 @@ export interface ReplySuggestion {
   tone: ReplySuggestionTone;
   confidence: number;
   source_context_summary?: string | null;
+  learning_applied?: boolean;
+  learning_explanation?: string | null;
+  learning_confidence?: number | null;
   generated_at: string;
 }
 
@@ -612,6 +618,41 @@ export interface AssistantActionCard {
   created_at?: string | null;
 }
 
+export interface AssistantPageSelectedEntity {
+  type: string;
+  id?: string | number | null;
+  label: string;
+  route?: string | null;
+  status?: string | null;
+  meta?: string[];
+}
+
+export interface AssistantPagePanel {
+  id: string;
+  title: string;
+  summary?: string | null;
+  items?: string[];
+  status?: string | null;
+}
+
+export interface AssistantPageContext {
+  page_key: string;
+  page_title?: string | null;
+  page_summary?: string | null;
+  selected_entities: AssistantPageSelectedEntity[];
+  panels: AssistantPagePanel[];
+  visible_actions: string[];
+  visible_text: string[];
+  route_hints: string[];
+}
+
+export interface AssistantContext {
+  route?: string | null;
+  entity_type?: string | null;
+  entity_id?: number | null;
+  page_context?: AssistantPageContext | null;
+}
+
 export type AgentGoalType =
   | 'handle_lead'
   | 'handle_deal'
@@ -756,7 +797,7 @@ export interface AssistantSession {
   id: string;
   title?: string | null;
   route?: string | null;
-  entity_context: Record<string, unknown>;
+  entity_context: Record<string, unknown> & AssistantContext;
   summary?: string | null;
   active_run_id?: string | null;
   active_run_status?: AgentRunStatus | null;
@@ -774,6 +815,18 @@ export interface AssistantPreferencePayload {
   tone_style: string;
   confirm_high_risk_actions: boolean;
   assistant_auto_mode: 'manual' | 'assist' | 'auto';
+  learning_enabled: boolean;
+}
+
+export interface AssistantLearningInsights {
+  learning_enabled: boolean;
+  summary: string;
+  highlights: string[];
+  message_insights: string[];
+  priority_insights: string[];
+  auto_mode_insights: string[];
+  updated_at?: string | null;
+  sample_count: number;
 }
 
 export interface AssistantProviderStatus {

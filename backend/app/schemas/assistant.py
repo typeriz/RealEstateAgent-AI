@@ -78,10 +78,39 @@ class AssistantSessionSummaryResponse(BaseModel):
     updated_at: str | None = None
 
 
+class AssistantPageSelectedEntity(BaseModel):
+    type: str
+    id: str | int | None = None
+    label: str
+    route: str | None = None
+    status: str | None = None
+    meta: list[str] = Field(default_factory=list)
+
+
+class AssistantPagePanel(BaseModel):
+    id: str
+    title: str
+    summary: str | None = None
+    items: list[str] = Field(default_factory=list)
+    status: str | None = None
+
+
+class AssistantPageContext(BaseModel):
+    page_key: str
+    page_title: str | None = None
+    page_summary: str | None = None
+    selected_entities: list[AssistantPageSelectedEntity] = Field(default_factory=list)
+    panels: list[AssistantPagePanel] = Field(default_factory=list)
+    visible_actions: list[str] = Field(default_factory=list)
+    visible_text: list[str] = Field(default_factory=list)
+    route_hints: list[str] = Field(default_factory=list)
+
+
 class AssistantContext(BaseModel):
     route: str | None = None
     entity_type: str | None = None
     entity_id: int | None = None
+    page_context: AssistantPageContext | None = None
 
 
 class LeadDuplicateCheckResult(BaseModel):
@@ -324,6 +353,7 @@ class AssistantPreferenceResponse(BaseModel):
     tone_style: str
     confirm_high_risk_actions: bool
     assistant_auto_mode: Literal["manual", "assist", "auto"] = "assist"
+    learning_enabled: bool = True
 
 
 class AssistantPreferenceUpdateRequest(BaseModel):
@@ -334,6 +364,18 @@ class AssistantPreferenceUpdateRequest(BaseModel):
     tone_style: str | None = Field(default=None, min_length=2, max_length=128)
     confirm_high_risk_actions: bool | None = None
     assistant_auto_mode: Literal["manual", "assist", "auto"] | None = None
+    learning_enabled: bool | None = None
+
+
+class AssistantLearningInsightsResponse(BaseModel):
+    learning_enabled: bool = True
+    summary: str
+    highlights: list[str] = Field(default_factory=list)
+    message_insights: list[str] = Field(default_factory=list)
+    priority_insights: list[str] = Field(default_factory=list)
+    auto_mode_insights: list[str] = Field(default_factory=list)
+    updated_at: str | None = None
+    sample_count: int = 0
 
 
 class AssistantProviderStatusResponse(BaseModel):

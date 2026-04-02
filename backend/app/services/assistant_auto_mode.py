@@ -43,6 +43,7 @@ READ_ONLY_TOOLS = {
     "getLatestDownload",
     "getDownloadsForEntity",
     "reviewManagedDownload",
+    "reviewCurrentPage",
     "getDealTimeline",
     "analyzeDocumentIntelligence",
     "compareDocumentToKnowledgeBase",

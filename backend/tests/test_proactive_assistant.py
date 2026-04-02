@@ -1,4 +1,5 @@
 from fastapi.testclient import TestClient
+from uuid import uuid4
 
 from app.main import app
 
@@ -6,9 +7,39 @@ from app.main import app
 client = TestClient(app)
 
 
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _login(email: str, password: str) -> dict:
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()
+
+
+def _register_broker(prefix: str) -> dict:
+    suffix = uuid4().hex[:8]
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"{prefix}_{suffix}",
+            "full_name": f"{prefix.title()} Broker",
+            "email": f"{prefix}.{suffix}@example.com",
+            "password": "Password123!",
+            "team_name": f"{prefix.title()} Realty",
+            "role": "admin",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
 def test_proactive_recommendations_for_lead_and_snooze():
+    auth = _register_broker("proactive")
+    headers = _auth_headers(auth["access_token"])
     created = client.post(
         "/api/leads/intake",
+        headers=headers,
         json={
             "source": "website",
             "payload": {
@@ -24,7 +55,10 @@ def test_proactive_recommendations_for_lead_and_snooze():
     assert created.status_code == 200
     lead = created.json()
 
-    response = client.get(f"/api/proactive/recommendations?surface=leads&entity_type=lead&entity_id={lead['id']}")
+    response = client.get(
+        f"/api/proactive/recommendations?surface=leads&entity_type=lead&entity_id={lead['id']}",
+        headers=headers,
+    )
     assert response.status_code == 200
     recommendations = response.json()
     assert recommendations
@@ -34,6 +68,7 @@ def test_proactive_recommendations_for_lead_and_snooze():
     recommendation = recommendations[0]
     update = client.put(
         f"/api/recommendations/{recommendation['id']}/state",
+        headers=headers,
         json={
             "status": "snoozed",
             "snooze_hours": 4,
@@ -50,14 +85,18 @@ def test_proactive_recommendations_for_lead_and_snooze():
     )
     assert update.status_code == 200
 
-    refreshed = client.get(f"/api/proactive/recommendations?surface=leads&entity_type=lead&entity_id={lead['id']}")
+    refreshed = client.get(
+        f"/api/proactive/recommendations?surface=leads&entity_type=lead&entity_id={lead['id']}",
+        headers=headers,
+    )
     assert refreshed.status_code == 200
     refreshed_ids = {item["id"] for item in refreshed.json()}
     assert recommendation["id"] not in refreshed_ids
 
 
 def test_dashboard_stats_include_proactive_recommendations():
-    response = client.get("/api/dashboard/stats")
+    auth = _register_broker("dashboard")
+    response = client.get("/api/dashboard/stats", headers=_auth_headers(auth["access_token"]))
     assert response.status_code == 200
     payload = response.json()
     assert "recommendations" in payload

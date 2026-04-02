@@ -1,13 +1,17 @@
+import { captureAssistantContext } from '@/lib/assistantPageContext';
+import type { AssistantContext } from '@/types/dashboard';
+
 type PendingAssistantContext = {
   prompt?: string;
-  context?: { route: string; entity_type?: string; entity_id?: number };
+  context?: AssistantContext;
 };
 
 const STORAGE_KEY = 'command-center-pending-context';
 
 export function persistPendingAssistantContext(payload: PendingAssistantContext) {
   if (typeof window === 'undefined') return;
-  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+  const enriched = payload.context ? { ...payload, context: captureAssistantContext(payload.context) } : payload;
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(enriched));
 }
 
 export function consumePendingAssistantContext(): PendingAssistantContext | null {

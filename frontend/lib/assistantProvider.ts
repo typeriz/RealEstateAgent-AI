@@ -15,6 +15,7 @@ export function normalizeAssistantPreferences(preferences: AssistantPreferencePa
     ...preferences,
     preferred_provider: ASSISTANT_DEFAULT_PROVIDER,
     preferred_model: isLegacyRemoteModel(preferences.preferred_model) ? ASSISTANT_DEFAULT_MODEL : (preferences.preferred_model || ASSISTANT_DEFAULT_MODEL),
+    learning_enabled: preferences.learning_enabled ?? true,
   };
 }
 

@@ -95,6 +95,7 @@ export default function ReplySuggestions({
             </div>
             <p className={styles.text}>{suggestion.text}</p>
             {suggestion.source_context_summary ? <div className={styles.context}>{suggestion.source_context_summary}</div> : null}
+            {suggestion.learning_explanation ? <div className={styles.learningNote}>{suggestion.learning_explanation}</div> : null}
             <div className={styles.actions}>
               <button type="button" className={styles.primaryButton} onClick={() => onInsert(suggestion.text, 'replace')}>
                 Use reply

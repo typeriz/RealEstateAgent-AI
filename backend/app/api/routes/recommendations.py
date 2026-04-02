@@ -2,10 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.orm import Session
 
+from app.core.auth import require_current_user
+from app.core.database import get_db
 from app.db.recommendation_state import get_recommendation_state, update_recommendation_state
 from app.schemas.recommendations import RecommendationHistoryItemResponse, RecommendationStateUpdateRequest
+from app.services.assistant_learning import record_recommendation_feedback, reconcile_learning_state
 
 
 router = APIRouter(prefix="/recommendations", tags=["recommendations"])
@@ -55,7 +59,12 @@ def list_recommendation_history_route(
 
 
 @router.put("/{recommendation_id}/state")
-def update_recommendation_state_route(recommendation_id: str, request: RecommendationStateUpdateRequest):
+def update_recommendation_state_route(
+    recommendation_id: str,
+    request: RecommendationStateUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
     now = datetime.now(timezone.utc)
     payload: dict[str, str | None] = {
         "status": request.status,
@@ -88,4 +97,26 @@ def update_recommendation_state_route(recommendation_id: str, request: Recommend
     else:
         payload["snoozed_until"] = None
         payload["suppressed_until"] = None
-    return update_recommendation_state(recommendation_id, payload)
+    updated = update_recommendation_state(recommendation_id, payload)
+    signal = {
+        "done": "recommendation_done",
+        "snoozed": "recommendation_snoozed",
+        "not_relevant": "recommendation_dismissed",
+    }.get(request.status, "recommendation_open")
+    record_recommendation_feedback(
+        db,
+        recommendation_id=recommendation_id,
+        team_id=current_user.team_id,
+        user_id=current_user.id,
+        action_type=request.recommendation_type or "recommendation",
+        signal=signal,
+        metadata={
+            "title": request.title,
+            "related_entity_type": request.related_entity_type,
+            "related_entity_id": request.related_entity_id,
+            "source_signals": request.source_signals,
+        },
+    )
+    reconcile_learning_state(db, team_id=current_user.team_id, user_id=current_user.id)
+    db.commit()
+    return updated

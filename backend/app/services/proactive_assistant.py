@@ -13,6 +13,7 @@ from app.models.lead import Lead
 from app.models.pipeline import PipelineItem
 from app.models.task import Task
 from app.schemas.recommendations import RecommendationResponse
+from app.services.assistant_learning import apply_learning_to_recommendation
 from app.services.lead_conversion import build_conversion_snapshot
 from app.services.pipeline_scoring import compute_probability
 
@@ -36,6 +37,8 @@ def _lead_salutation_name(lead: Lead) -> str:
 def build_proactive_recommendations(
     db: Session,
     *,
+    team_id: int | None = None,
+    user_id: int | None = None,
     surface: str | None = None,
     entity_type: str | None = None,
     entity_id: int | None = None,
@@ -444,6 +447,15 @@ def build_proactive_recommendations(
         entity_type=entity_type,
         entity_id=entity_id,
     )
+    filtered = [
+        apply_learning_to_recommendation(
+            db,
+            item,
+            team_id=team_id,
+            user_id=user_id,
+        )
+        for item in filtered
+    ]
     filtered.sort(key=lambda item: (-item.score, item.title))
     return _cap_per_entity(filtered, limit=limit)
 

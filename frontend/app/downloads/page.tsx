@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 
 import DownloadsPanel, { type DownloadPreviewKind, type DownloadPreviewState, type ManagedDownloadItem } from '@/components/downloads/DownloadsPanel';
 import ToastStack from '@/components/ui/ToastStack';
@@ -13,6 +13,11 @@ import styles from './page.module.css';
 type DownloadsResponse = { items: ManagedDownloadItem[] };
 type MailDraft = { id: string };
 type PreviewState = DownloadPreviewState;
+
+type DownloadUrlState = {
+  downloadId: string | null;
+  previewRequested: boolean;
+};
 
 function createEmptyPreview(): PreviewState {
   return {
@@ -27,6 +32,33 @@ function createEmptyPreview(): PreviewState {
 }
 
 const EMPTY_PREVIEW: PreviewState = createEmptyPreview();
+
+function readDownloadUrlState(): DownloadUrlState {
+  if (typeof window === 'undefined') {
+    return { downloadId: null, previewRequested: false };
+  }
+  const params = new URLSearchParams(window.location.search);
+  return {
+    downloadId: params.get('download'),
+    previewRequested: params.get('preview') === '1',
+  };
+}
+
+function replaceDownloadUrlState(downloadId: string | null, previewRequested: boolean) {
+  if (typeof window === 'undefined') return;
+  const url = new URL(window.location.href);
+  if (downloadId) {
+    url.searchParams.set('download', downloadId);
+  } else {
+    url.searchParams.delete('download');
+  }
+  if (previewRequested) {
+    url.searchParams.set('preview', '1');
+  } else {
+    url.searchParams.delete('preview');
+  }
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+}
 
 function getExtension(filename: string) {
   const parts = filename.split('.');
@@ -118,7 +150,6 @@ function relatedHrefForItem(item: ManagedDownloadItem | null) {
 
 export default function DownloadsPage() {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const [items, setItems] = useState<ManagedDownloadItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -127,6 +158,7 @@ export default function DownloadsPage() {
   const [sort, setSort] = useState<'newest' | 'oldest'>('newest');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [preview, setPreview] = useState<PreviewState>(createEmptyPreview);
+  const [urlPreviewRequested, setUrlPreviewRequested] = useState(false);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const previewUrlRef = useRef<string | null>(null);
   const previewRequestRef = useRef(0);
@@ -157,9 +189,7 @@ export default function DownloadsPage() {
       const payload = await fetchJson<DownloadsResponse>(`/downloads?${query.toString()}`);
       setItems(payload.items);
       setError(null);
-      if (!selectedId && payload.items[0]) {
-        setSelectedId(payload.items[0].id);
-      }
+      setSelectedId((currentSelectedId) => currentSelectedId || payload.items[0]?.id || null);
     } catch (loadError) {
       const message = loadError instanceof Error ? loadError.message : 'Unable to load downloads.';
       setError(message);
@@ -170,11 +200,16 @@ export default function DownloadsPage() {
   }
 
   useEffect(() => {
-    const requestedId = searchParams.get('download');
-    if (requestedId) {
-      setSelectedId(requestedId);
+    function syncFromUrl() {
+      const next = readDownloadUrlState();
+      setSelectedId(next.downloadId);
+      setUrlPreviewRequested(next.previewRequested);
     }
-  }, [searchParams]);
+
+    syncFromUrl();
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
+  }, []);
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
@@ -197,13 +232,14 @@ export default function DownloadsPage() {
   const relatedHref = relatedHrefForItem(selected);
 
   useEffect(() => {
-    if (searchParams.get('preview') !== '1') return;
-    if (!selected) return;
+    if (!urlPreviewRequested) return;
+    if (!selected || !selectedId || selected.id !== selectedId) return;
+    setUrlPreviewRequested(false);
     if (preview.itemId === selected.id && (preview.status === 'loading' || preview.status === 'ready' || preview.status === 'unsupported')) {
       return;
     }
     void previewItem(selected).catch(() => undefined);
-  }, [searchParams, selected, preview.itemId, preview.status]);
+  }, [urlPreviewRequested, selected, selectedId, preview.itemId, preview.status]);
 
   async function previewItem(item: ManagedDownloadItem) {
     const nextRequest = previewRequestRef.current + 1;
@@ -388,10 +424,13 @@ export default function DownloadsPage() {
         onSortChange={setSort}
         onSelect={(downloadId, item) => {
           setSelectedId(downloadId);
-          router.replace(`/downloads?download=${downloadId}`);
+          replaceDownloadUrlState(downloadId, true);
           void previewItem(item).catch(() => undefined);
         }}
-        onPreview={(item) => { void previewItem(item).catch(() => undefined); }}
+        onPreview={(item) => {
+          replaceDownloadUrlState(item.id, true);
+          void previewItem(item).catch(() => undefined);
+        }}
         onOpenExternal={(item) => {
           void Promise.resolve(openBlobFile(`${item.file_url}?disposition=inline`, item.filename)).catch((openError) =>
             notifyError(openError instanceof Error ? openError.message : 'Unable to open file.'),

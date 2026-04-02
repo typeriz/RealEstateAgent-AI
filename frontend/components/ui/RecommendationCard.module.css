@@ -45,6 +45,12 @@
   text-transform: capitalize;
 }
 
+.learningNote {
+  color: var(--accent-solid);
+  font-size: 0.8rem;
+  line-height: 1.45;
+}
+
 .action {
   min-height: 34px;
   padding: 0 12px;

@@ -4,9 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
 import AgentRunCard from '@/components/assistant-runtime/AgentRunCard';
+import LearningInsightsPanel from '@/components/assistant/LearningInsightsPanel';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, streamJsonEvents, updateJson } from '@/lib/api';
+import { captureAssistantContext } from '@/lib/assistantPageContext';
 import {
   ASSISTANT_DEFAULT_MODEL,
   ASSISTANT_DISPLAY_NAME,
@@ -19,12 +21,14 @@ import type {
   AgentDecisionType,
   AgentRun,
   AssistantActionCard,
+  AssistantContext,
+  AssistantLearningInsights,
   AssistantPreferencePayload,
   AssistantProviderStatus,
   AssistantSession,
   AssistantTranscriptMessage,
 } from '@/types/dashboard';
-import { DownloadMatchChooserCard, DownloadReviewCard } from '@/components/command-center/ResultCards';
+import { DownloadMatchChooserCard, DownloadReviewCard, PageReviewCard } from '@/components/command-center/ResultCards';
 
 import { AppointmentCard } from './AppointmentCard';
 import { LeadRecallResultCard } from './LeadRecallResultCard';
@@ -69,11 +73,15 @@ function formatMessageTime(value?: string | null) {
   return parsed.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 }
 
-function formatContextLabel(context: { route: string; entity_type?: string; entity_id?: number }) {
+function formatContextLabel(context: AssistantContext) {
+  const selectedEntity = context.page_context?.selected_entities?.[0];
+  if (selectedEntity?.label) {
+    return selectedEntity.label;
+  }
   if (context.entity_type && context.entity_id) {
     return `${context.entity_type} ${context.entity_id}`;
   }
-  return context.route;
+  return context.page_context?.page_title || context.route || 'Current page';
 }
 
 function isFinanceAction(action: AssistantActionCard) {
@@ -152,7 +160,7 @@ function isModalWorkflow(workflow?: AssistantWorkflow) {
     || workflow?.type === 'proposal.compose';
 }
 
-function deriveEntityContext(pathname: string): { route: string; entity_type?: string; entity_id?: number } {
+function deriveEntityContext(pathname: string): AssistantContext {
   const listingMatch = pathname.match(/^\/listings\/(\d+)/);
   if (listingMatch) {
     return { route: pathname, entity_type: 'listing', entity_id: Number(listingMatch[1]) };
@@ -164,15 +172,21 @@ function deriveEntityContext(pathname: string): { route: string; entity_type?: s
   return { route: pathname };
 }
 
+function buildCurrentAssistantContext(pathname: string, context?: AssistantContext | null): AssistantContext {
+  return captureAssistantContext(context ?? deriveEntityContext(pathname));
+}
+
 export default function AssistantShell() {
   const pathname = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [session, setSession] = useState<AssistantSession | null>(null);
   const [messages, setMessages] = useState<AssistantTranscriptMessage[]>([]);
-  const [contextOverride, setContextOverride] = useState<{ route: string; entity_type?: string; entity_id?: number } | null>(null);
+  const [contextOverride, setContextOverride] = useState<AssistantContext | null>(null);
   const [providerStatus, setProviderStatus] = useState<AssistantProviderStatus | null>(null);
   const [preferences, setPreferences] = useState<AssistantPreferencePayload | null>(null);
+  const [learningInsights, setLearningInsights] = useState<AssistantLearningInsights | null>(null);
+  const [learningLoading, setLearningLoading] = useState(false);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [streamingMessageId, setStreamingMessageId] = useState<string | null>(null);
@@ -183,9 +197,10 @@ export default function AssistantShell() {
   const orderedMessages = useMemo(() => messages, [messages]);
 
   async function createFreshSession() {
+    const initialContext = buildCurrentAssistantContext(pathname, contextOverride ?? deriveEntityContext(pathname));
     const created = await sendJson<AssistantSession>('/assistant/sessions', {
       route: pathname,
-      entity_context: deriveEntityContext(pathname),
+      entity_context: initialContext,
     });
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(STORAGE_KEY, created.id);
@@ -223,6 +238,18 @@ export default function AssistantShell() {
     setPreferences(normalizeAssistantPreferences(prefs));
   }
 
+  async function refreshLearningInsights() {
+    try {
+      setLearningLoading(true);
+      const insights = await fetchJson<AssistantLearningInsights>('/assistant/learning/insights');
+      setLearningInsights(insights);
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to load learning insights.');
+    } finally {
+      setLearningLoading(false);
+    }
+  }
+
   async function startNewChat() {
     try {
       await createFreshSession();
@@ -235,6 +262,7 @@ export default function AssistantShell() {
   useEffect(() => {
     ensureSession().catch((error: Error) => notifyError(error.message));
     refreshAssistantMeta().catch((error: Error) => notifyError(error.message));
+    refreshLearningInsights().catch((error: Error) => notifyError(error.message));
   }, []);
 
   useEffect(() => {
@@ -252,7 +280,7 @@ export default function AssistantShell() {
       const customEvent = event as CustomEvent<{
         open?: boolean;
         prompt?: string;
-        context?: { route: string; entity_type?: string; entity_id?: number };
+        context?: AssistantContext;
       }>;
       if (customEvent.detail?.open) {
         setOpen(true);
@@ -277,7 +305,7 @@ export default function AssistantShell() {
     let placeholderId: string | null = null;
     try {
       const activeSession = session ?? await ensureSession();
-      const messageContext = contextOverride ?? deriveEntityContext(pathname);
+      const messageContext = buildCurrentAssistantContext(pathname, contextOverride ?? deriveEntityContext(pathname));
       const userMessage: AssistantTranscriptMessage = {
         id: `optimistic-user-${Date.now()}`,
         role: 'user',
@@ -366,7 +394,7 @@ export default function AssistantShell() {
         {
           label: primaryAction.title,
           description: primaryAction.description,
-          route: primaryAction.route || activeContext.route,
+          route: primaryAction.route || activeContext.route || pathname,
           workflow,
           meta: 'Assistant',
         },
@@ -402,7 +430,7 @@ export default function AssistantShell() {
             : message,
         ),
       );
-      recordRecentAction({ label: updated.title, description: updated.description, route: updated.route || activeContext.route, workflow: updated.result_payload?.workflow as AssistantWorkflow | undefined, meta: 'Assistant' }, 'action');
+      recordRecentAction({ label: updated.title, description: updated.description, route: updated.route || activeContext.route || pathname, workflow: updated.result_payload?.workflow as AssistantWorkflow | undefined, meta: 'Assistant' }, 'action');
       notifySuccess(updated.title);
       handleAutoNavigation([updated]);
     } catch (error) {
@@ -421,7 +449,7 @@ export default function AssistantShell() {
             : message,
         ),
       );
-      recordRecentAction({ label: updated.title, description: updated.description, route: updated.route || activeContext.route, workflow: updated.result_payload?.workflow as AssistantWorkflow | undefined, meta: 'Assistant' }, 'action');
+      recordRecentAction({ label: updated.title, description: updated.description, route: updated.route || activeContext.route || pathname, workflow: updated.result_payload?.workflow as AssistantWorkflow | undefined, meta: 'Assistant' }, 'action');
       notifySuccess(updated.title);
       handleAutoNavigation([updated]);
     } catch (error) {
@@ -460,13 +488,24 @@ export default function AssistantShell() {
       setPreferences(normalizeAssistantPreferences(updated));
       const status = await fetchJson<AssistantProviderStatus>('/assistant/providers/status');
       setProviderStatus(normalizeAssistantProviderStatus(status));
+      await refreshLearningInsights();
       notifySuccess('Assistant settings saved.');
     } catch (error) {
       notifyError(error instanceof Error ? error.message : 'Unable to save assistant settings.');
     }
   }
 
-  const activeContext = contextOverride ?? deriveEntityContext(pathname);
+  async function resetLearning() {
+    try {
+      const reset = await sendJson<AssistantLearningInsights>('/assistant/learning/reset', {});
+      setLearningInsights(reset);
+      notifySuccess('Assistant learning has been reset for your profile.');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to reset assistant learning.');
+    }
+  }
+
+  const activeContext = buildCurrentAssistantContext(pathname, contextOverride ?? deriveEntityContext(pathname));
   const hasMessages = orderedMessages.length > 0;
   const providerSummary = providerStatus
     ? `${providerDisplayLabel(providerStatus)} | ${providerStatus.selected_model}`
@@ -560,6 +599,43 @@ export default function AssistantShell() {
               }
             }}
             onAttach={() => { void sendMessage('Attach that to an email draft'); }}
+            onPromptSelect={(prompt) => { void sendMessage(prompt); }}
+            suggestedPrompts={suggestedPrompts}
+          />
+        </div>
+      );
+    }
+
+    if (payload.type === 'page_review') {
+      const page = payload.page && typeof payload.page === 'object' ? payload.page as Record<string, any> : {};
+      const sections = Array.isArray(payload.key_sections)
+        ? (payload.key_sections as Array<Record<string, unknown>>).map((item) => ({
+            title: String(item.title || 'Section'),
+            summary: String(item.summary || 'Visible on screen.'),
+          }))
+        : [];
+      const suggestedPrompts = Array.isArray(payload.suggested_prompts)
+        ? (payload.suggested_prompts as Array<Record<string, unknown>>).map((item) => ({
+            label: String(item.label || 'Try this'),
+            prompt: String(item.prompt || ''),
+          })).filter((item) => item.prompt)
+        : [];
+      return (
+        <div key={action.id} className={styles.searchResultGroup}>
+          <PageReviewCard
+            pageTitle={String(page.title || action.title)}
+            routeLabel={typeof page.route === 'string' ? page.route : undefined}
+            focus={typeof page.focus === 'string' ? page.focus : null}
+            summary={String(payload.assistant_answer || payload.summary || action.description)}
+            sections={sections}
+            findings={Array.isArray(payload.findings) ? (payload.findings as string[]) : []}
+            nextSteps={Array.isArray(payload.recommended_next_steps) ? (payload.recommended_next_steps as string[]) : []}
+            onOpen={() => {
+              if (action.route) {
+                router.push(action.route);
+                setOpen(false);
+              }
+            }}
             onPromptSelect={(prompt) => { void sendMessage(prompt); }}
             suggestedPrompts={suggestedPrompts}
           />
@@ -816,6 +892,7 @@ export default function AssistantShell() {
 
           {activeTab === 'intelligence' ? (
             <section id="assistant-panel-intelligence" role="tabpanel" aria-labelledby="assistant-tab-intelligence" className={styles.utilityPanel}>
+              <LearningInsightsPanel insights={learningInsights} loading={learningLoading} onRefresh={() => { void refreshLearningInsights(); }} />
               {session ? (
                 <DailyIntelligencePanel
                   sessionId={session.id}
@@ -868,6 +945,15 @@ export default function AssistantShell() {
                     <input type="checkbox" checked={preferences.confirm_high_risk_actions} onChange={(event) => setPreferences((current) => current ? { ...current, confirm_high_risk_actions: event.target.checked } : current)} />
                     <span>Confirm high-risk actions</span>
                   </label>
+                  <label className={styles.checkboxRow}>
+                    <input type="checkbox" checked={preferences.learning_enabled} onChange={(event) => setPreferences((current) => current ? { ...current, learning_enabled: event.target.checked } : current)} />
+                    <span>Learning loop enabled</span>
+                  </label>
+                  <div className={styles.actionButtons}>
+                    <button type="button" className={styles.secondaryButton} onClick={resetLearning}>
+                      Reset Learning
+                    </button>
+                  </div>
                   <button type="button" className={styles.primaryButton} onClick={savePreferences}>Save Settings</button>
                 </div>
               ) : (

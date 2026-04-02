@@ -17,6 +17,9 @@ class OperationalPriority(BaseModel):
     confidence_score: float = 0.0
     supporting_signals: list[str] = Field(default_factory=list)
     priority_score: float = 0.0
+    learning_applied: bool = False
+    learning_explanation: str | None = None
+    learning_confidence: float | None = None
 
 class PriorityGroup(BaseModel):
     type: str # e.g. "Leads needing replies", "Hot leads"

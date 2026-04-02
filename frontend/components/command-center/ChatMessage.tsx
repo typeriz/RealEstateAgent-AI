@@ -17,6 +17,7 @@ import {
   DocumentCard,
   DownloadMatchChooserCard,
   DownloadReviewCard,
+  PageReviewCard,
 } from './ResultCards';
 import { ActionPreviewCard } from './ActionPreviewCard';
 
@@ -786,6 +787,39 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
           unavailable={payload.type === 'download_review_unavailable'}
           onOpen={handleOpen}
           onAttach={onAttachmentPrompt ? () => onAttachmentPrompt('Attach that to an email draft') : undefined}
+          onPromptSelect={onAttachmentPrompt}
+          suggestedPrompts={suggestedPrompts}
+        />
+        {renderActionExecution(action)}
+      </div>
+    );
+  }
+
+  if (payload.type === 'page_review') {
+    const page = payload.page && typeof payload.page === 'object' ? payload.page as Record<string, any> : {};
+    const sections = Array.isArray(payload.key_sections)
+      ? (payload.key_sections as Array<Record<string, unknown>>).map((item) => ({
+          title: String(item.title || 'Section'),
+          summary: String(item.summary || 'Visible on screen.'),
+        }))
+      : [];
+    const suggestedPrompts = Array.isArray(payload.suggested_prompts)
+      ? (payload.suggested_prompts as Array<Record<string, unknown>>).map((item) => ({
+          label: String(item.label || 'Try this'),
+          prompt: String(item.prompt || ''),
+        })).filter((item) => item.prompt)
+      : [];
+    return (
+      <div>
+        <PageReviewCard
+          pageTitle={String(page.title || action.title)}
+          routeLabel={typeof page.route === 'string' ? page.route : undefined}
+          focus={typeof page.focus === 'string' ? page.focus : null}
+          summary={String(payload.assistant_answer || payload.summary || action.description)}
+          sections={sections}
+          findings={Array.isArray(payload.findings) ? (payload.findings as string[]) : []}
+          nextSteps={Array.isArray(payload.recommended_next_steps) ? (payload.recommended_next_steps as string[]) : []}
+          onOpen={handleOpen}
           onPromptSelect={onAttachmentPrompt}
           suggestedPrompts={suggestedPrompts}
         />

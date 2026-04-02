@@ -7,6 +7,7 @@ from collections import defaultdict
 from app.models.lead import Lead
 from app.models.task import Task
 from app.models.pipeline import PipelineItem
+from app.db.models import User
 from app.db.lead_interactions_dao import get_interactions_for_lead
 from app.schemas.assistant_intelligence import (
     OperationalPriority, 
@@ -15,6 +16,7 @@ from app.schemas.assistant_intelligence import (
     AutopilotSettings
 )
 from app.services.proactive_assistant import _parse_datetime
+from app.services.assistant_learning import apply_learning_to_priority
 from app.services.lead_conversion import build_conversion_snapshot
 
 logger = logging.getLogger(__name__)
@@ -27,6 +29,10 @@ def compute_operational_priorities(db: Session, user_id: int | None = None) -> L
     Scans entire workspace for operational signals and returns prioritized actions.
     """
     now = datetime.now(timezone.utc)
+    team_id = None
+    if user_id is not None:
+        actor = db.query(User).filter(User.id == user_id).first()
+        team_id = actor.team_id if actor is not None else None
     priorities = []
 
     # 1. SCAN LEADS
@@ -197,7 +203,10 @@ def compute_operational_priorities(db: Session, user_id: int | None = None) -> L
             supporting_signals=["new_pdf_upload"]
         ))
 
-    return priorities
+    return [
+        apply_learning_to_priority(db, item, team_id=team_id, user_id=user_id)
+        for item in priorities
+    ]
 
 def build_daily_intelligence_brief(db: Session, user_id: int | None = None) -> DailyIntelligenceBrief:
     """

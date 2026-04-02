@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from 'react';
 
-import { updateJson } from '@/lib/api';
+import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import { loadPinnedThreads, loadThreadLabels, togglePinnedThread } from '@/lib/commandCenterThreads';
 import { formatDateValue } from '@/lib/dates';
-import type { AssistantPreferencePayload, Recommendation } from '@/types/dashboard';
+import type { AssistantLearningInsights, AssistantPreferencePayload, Recommendation } from '@/types/dashboard';
 import { useCommandCenter } from '@/hooks/useCommandCenter';
 
 import ChatComposer from './ChatComposer';
@@ -43,6 +43,8 @@ export default function CommandCenterPage() {
   const [threadLabels, setThreadLabels] = useState<Record<string, 'general' | 'client' | 'listing' | 'transaction'>>({});
   const [activeContextTab, setActiveContextTab] = useState<CommandCenterContextTab>('brief');
   const [sessionDraft, setSessionDraft] = useState<AssistantPreferencePayload | null>(null);
+  const [learningInsights, setLearningInsights] = useState<AssistantLearningInsights | null>(null);
+  const [learningLoading, setLearningLoading] = useState(false);
   const {
     session,
     sessions,
@@ -83,6 +85,25 @@ export default function CommandCenterPage() {
   useEffect(() => {
     setSessionDraft(preferences);
   }, [preferences]);
+
+  useEffect(() => {
+    void refreshLearningInsights();
+  }, []);
+
+  async function refreshLearningInsights() {
+    try {
+      setLearningLoading(true);
+      const insights = await fetchJson<AssistantLearningInsights>('/assistant/learning/insights');
+      setLearningInsights(insights);
+    } finally {
+      setLearningLoading(false);
+    }
+  }
+
+  async function resetLearning() {
+    const reset = await sendJson<AssistantLearningInsights>('/assistant/learning/reset', {});
+    setLearningInsights(reset);
+  }
 
   function toggleCurrentPin() {
     if (!session?.id) return;
@@ -224,6 +245,11 @@ export default function CommandCenterPage() {
                 sessionId={session?.id}
                 lead={null}
                 recommendations={proactiveRecommendations}
+                learningInsights={learningInsights}
+                learningLoading={learningLoading}
+                onRefreshLearning={() => {
+                  void refreshLearningInsights();
+                }}
                 onApplyPrompt={setComposerValue}
                 onUpdateRecommendation={(recommendation, status) => {
                   void updateRecommendationState(recommendation, status);
@@ -343,12 +369,33 @@ export default function CommandCenterPage() {
                           <option value="auto">Auto Mode</option>
                         </select>
                       </label>
+                      <label className={styles.toggleRow}>
+                        <input
+                          type="checkbox"
+                          checked={sessionDraft.learning_enabled}
+                          onChange={(event) =>
+                            setSessionDraft((current) =>
+                              current ? { ...current, learning_enabled: event.target.checked } : current,
+                            )
+                          }
+                        />
+                        <span>Learning loop enabled</span>
+                      </label>
+                      <button
+                        type="button"
+                        className={styles.secondaryButton}
+                        onClick={() => {
+                          void resetLearning();
+                        }}
+                      >
+                        Reset Learning
+                      </button>
                       <button
                         type="button"
                         className={styles.primaryButton}
                         onClick={() => {
                           if (!sessionDraft) return;
-                          void savePreferences(sessionDraft);
+                          void savePreferences(sessionDraft).then(() => refreshLearningInsights());
                         }}
                       >
                         Save

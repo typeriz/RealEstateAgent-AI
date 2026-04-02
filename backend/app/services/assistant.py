@@ -71,6 +71,15 @@ from app.services.assistant_daily_ops import build_daily_ops_plan, build_lead_me
 from app.services.assistant_download_review import infer_download_category_hint, infer_review_mode
 from app.services.assistant_lead_creation import build_lead_creation_plan, is_lead_creation_request
 from app.services.assistant_auto_mode import execution_label, get_action_policy, normalize_auto_mode
+from app.services.assistant_learning import (
+    build_learning_insights,
+    reconcile_learning_state,
+    record_assistant_action_confirmation,
+    record_assistant_action_created,
+    record_recommendation_feedback,
+    reset_learning_profile,
+)
+from app.services.assistant_page_review import build_page_context_summary
 from app.services.assistant_tools import execute_tool, tool_manifest
 from app.services.billing import METRIC_AI_MESSAGES, require_billing_feature_for_team, track_usage_and_enforce_limit
 from app.services.intelligence_service import sync_lead_intelligence, sync_document_intelligence
@@ -189,6 +198,7 @@ def _get_or_create_preferences(
             tone_style=seed.tone_style if seed else settings.assistant_default_tone,
             confirm_high_risk_actions=seed.confirm_high_risk_actions if seed else True,
             assistant_auto_mode=normalize_auto_mode(seed.assistant_auto_mode if seed else "assist"),
+            learning_enabled=seed.learning_enabled if seed else True,
         )
         db.add(preference)
         db.commit()
@@ -415,6 +425,7 @@ def get_preferences(db: Session, team_id: int | None = None, user_id: int | None
         tone_style=preference.tone_style,
         confirm_high_risk_actions=preference.confirm_high_risk_actions,
         assistant_auto_mode=normalize_auto_mode(preference.assistant_auto_mode),
+        learning_enabled=bool(getattr(preference, "learning_enabled", True)),
     )
 
 
@@ -443,6 +454,18 @@ def update_preferences(
     db.commit()
     db.refresh(preference)
     return get_preferences(db, team_id, user_id)
+
+
+def get_learning_insights(db: Session, team_id: int | None = None, user_id: int | None = None):
+    if team_id is None:
+        raise HTTPException(status_code=400, detail="Learning insights require a team context.")
+    return build_learning_insights(db, team_id=team_id, user_id=user_id)
+
+
+def reset_learning(db: Session, team_id: int | None = None, user_id: int | None = None):
+    if team_id is None or user_id is None:
+        raise HTTPException(status_code=400, detail="Learning reset requires a user context.")
+    return reset_learning_profile(db, team_id=team_id, user_id=user_id)
 
 
 def get_provider_status(db: Session, team_id: int | None = None, user_id: int | None = None) -> AssistantProviderStatusResponse:
@@ -497,6 +520,7 @@ def _create_action_row(
     entity_id: str | None,
     input_payload: dict[str, Any],
     result_payload: dict[str, Any],
+    context_payload: dict[str, Any] | None = None,
     error_message: str | None = None,
 ) -> AssistantAction:
     row = AssistantAction(
@@ -517,6 +541,8 @@ def _create_action_row(
     )
     db.add(row)
     db.flush()
+    if context_payload is not None:
+        record_assistant_action_created(db, row, context_payload)
     return row
 
 
@@ -525,6 +551,8 @@ def _build_context_summary(db: Session, context: AssistantContext | None) -> tup
         return None, {"route": None, "entity_type": None, "entity_id": None}
     summary_parts: list[str] = []
     entity_context = {"route": context.route, "entity_type": context.entity_type, "entity_id": context.entity_id}
+    if context.page_context is not None:
+        entity_context["page_context"] = context.page_context.model_dump(exclude_none=True)
     if context.route:
         summary_parts.append(f"Current route: {context.route}")
     if context.entity_type == "listing" and context.entity_id is not None:
@@ -556,6 +584,9 @@ def _build_context_summary(db: Session, context: AssistantContext | None) -> tup
         summary_parts.append("Finance view: mortgage calculators, ARM comparisons, affordability, LTV, closing costs, and proposal sheet workflows are available.")
     if context.route == "/downloads":
         summary_parts.append("Downloads view: managed spreadsheets, PDFs, exports, and workflow artifacts can be searched, opened, reused, and attached to email drafts.")
+    page_context_summary = build_page_context_summary(entity_context.get("page_context"), context.route)
+    if page_context_summary:
+        summary_parts.append(page_context_summary)
     return ("\n".join(summary_parts) if summary_parts else None), entity_context
 
 
@@ -583,6 +614,7 @@ def _effective_request_context(session: AssistantSession, request_context: Assis
     existing_context = dict(session.entity_context or {})
     existing_entity_type = existing_context.get("entity_type")
     existing_entity_id = _coerce_context_entity_id(existing_context.get("entity_id"))
+    existing_page_context = existing_context.get("page_context")
 
     route = (
         request_context.route
@@ -604,7 +636,13 @@ def _effective_request_context(session: AssistantSession, request_context: Assis
     if entity_type is None:
         entity_id = None
 
-    return AssistantContext(route=route, entity_type=entity_type, entity_id=entity_id)
+    page_context = (
+        request_context.page_context
+        if _context_field_was_set(request_context, "page_context")
+        else existing_page_context
+    )
+
+    return AssistantContext(route=route, entity_type=entity_type, entity_id=entity_id, page_context=page_context)
 
 
 def _merge_session_context(
@@ -621,6 +659,12 @@ def _merge_session_context(
             merged_context["entity_type"] = request_context.entity_type
         if _context_field_was_set(request_context, "entity_id"):
             merged_context["entity_id"] = request_context.entity_id
+        if _context_field_was_set(request_context, "page_context"):
+            merged_context["page_context"] = (
+                request_context.page_context.model_dump(exclude_none=True)
+                if request_context.page_context is not None
+                else None
+            )
     if merged_context.get("entity_type") is None:
         merged_context["entity_id"] = None
     else:
@@ -693,6 +737,9 @@ def _hydrate_session_execution_context(db: Session, session: AssistantSession) -
     context_payload["user_id"] = session.user_id
     preference = _get_or_create_preferences(db, session.team_id, session.user_id)
     context_payload["assistant_auto_mode"] = normalize_auto_mode(preference.assistant_auto_mode)
+    context_payload["learning_enabled"] = bool(getattr(preference, "learning_enabled", True))
+    if session.team_id is not None:
+        reconcile_learning_state(db, team_id=session.team_id, user_id=session.user_id)
     if session.user_id is not None:
         actor = db.query(User).filter(User.id == session.user_id).first()
         if actor is not None:
@@ -1372,6 +1419,44 @@ def _is_finance_tool_request(message: str) -> bool:
     return any(phrase in normalized for phrase in finance_phrases)
 
 
+def _has_page_context(context: dict[str, Any]) -> bool:
+    return isinstance(context.get("page_context"), dict) and bool(context.get("page_context"))
+
+
+def _is_page_review_request(message: str, context: dict[str, Any]) -> bool:
+    normalized = message.lower().strip()
+    if not normalized:
+        return False
+    review_phrases = (
+        "what's on this page",
+        "whats on this page",
+        "what matters on this page",
+        "what matters most on this page",
+        "review this page",
+        "review this screen",
+        "what am i looking at",
+        "what matters here",
+        "what matters most here",
+        "what should i do here",
+        "what should i do on this page",
+        "what else stands out here",
+        "what stands out on this page",
+    )
+    if any(phrase in normalized for phrase in review_phrases):
+        return True
+    return _has_page_context(context) and any(
+        phrase in normalized
+        for phrase in (
+            "what is on this page",
+            "handle what is on this page",
+            "summarize this page",
+            "summarise this page",
+            "summarize what matters on this page",
+            "summarise what matters on this page",
+        )
+    )
+
+
 def _download_category_from_message(message: str) -> str | None:
     return infer_download_category_hint(message)
 
@@ -1639,7 +1724,7 @@ def _kb_followup_plan_from_history(history: list[AssistantMessageResponse]) -> d
         (
             action
             for action in latest_message.actions
-            if action.tool_name in {"searchCaliforniaRealEstateKnowledgeBase", "compareDocumentToKnowledgeBase", "analyzeDocumentIntelligence", "getDealTimeline", "reviewManagedDownload"}
+            if action.tool_name in {"searchCaliforniaRealEstateKnowledgeBase", "compareDocumentToKnowledgeBase", "analyzeDocumentIntelligence", "getDealTimeline", "reviewManagedDownload", "reviewCurrentPage"}
             and action.status == "completed"
         ),
         None,
@@ -1659,6 +1744,8 @@ def _kb_followup_plan_from_history(history: list[AssistantMessageResponse]) -> d
         if isinstance(summary, dict):
             reply_candidate = str(summary.get("headline") or "").strip()
     elif informational_action.tool_name == "reviewManagedDownload":
+        reply_candidate = str(payload.get("assistant_answer") or payload.get("summary") or "").strip()
+    elif informational_action.tool_name == "reviewCurrentPage":
         reply_candidate = str(payload.get("assistant_answer") or payload.get("summary") or "").strip()
     if reply_candidate and reply_candidate not in (latest_message.content or ""):
         return {
@@ -1692,7 +1779,10 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     daily_ops_plan = build_daily_ops_plan(message, context) if is_daily_ops_request(message) else None
     if daily_ops_plan:
         return daily_ops_plan
-    if _is_mail_inbox_search_request(message, context):
+    if _is_page_review_request(message, context):
+        actions.append({"tool_name": "reviewCurrentPage", "arguments": {"query": message}})
+        reply = "I reviewed the current screen and pulled together the visible context, risks, and next best steps."
+    elif _is_mail_inbox_search_request(message, context):
         mail_query = _extract_mail_search_query(message) or message
         actions.append({"tool_name": "searchInboxMessages", "arguments": {"query": mail_query, "limit": 10}})
         reply = f'I searched your connected inbox for emails matching "{mail_query}".'
@@ -2215,6 +2305,9 @@ def _llm_prompt(
         "- Use listDownloads, searchDownloads, getLatestDownload, and getDownloadMetadata when a user asks about generated files, reports, exports, spreadsheets, CSVs, or PDFs.\n"
         "- Use reviewManagedDownload when a user asks what is in a managed file, what matters in it, what you found in it, or how it compares to California requirements.\n"
         "- Use attachDownloadToEmail when the user asks to attach a generated file, report, spreadsheet, CSV, or PDF to an email draft.\n"
+        "\nCURRENT PAGE REVIEW:\n"
+        "- Use reviewCurrentPage when the user asks what is on this page, what matters here, what they are looking at, or what they should do on the current screen.\n"
+        "- Prefer the captured page snapshot over guesses. Summarize the visible focus, notable findings, and next best actions.\n"
         "\nDEAL TIMELINE INTELLIGENCE:\n"
         "- Use `getDealTimeline` when the user asks what is happening with a lead or deal, what is coming up next, what is at risk, what may be missing, or what to do next.\n"
         "- Treat deal timeline guidance as operational support grounded in CRM, tasks, calendar, document, and pipeline signals.\n"
@@ -2511,6 +2604,7 @@ def _persist_assistant_plan(
             entity_id=result.entity_id,
             input_payload=raw_input,
             result_payload=result.result_payload,
+            context_payload=context_payload,
         )
 
     db.commit()
@@ -2549,6 +2643,7 @@ def _should_use_deterministic_plan(message: str, context_payload: dict[str, Any]
         is_crm_update_request(message)
         or is_daily_ops_request(message)
         or is_lead_creation_request(message)
+        or _is_page_review_request(message, context_payload)
         or _is_mail_inbox_search_request(message, context_payload)
         or _is_calendar_create_request(message, context_payload)
         or _is_calendar_lookup_request(message, context_payload)
@@ -3011,7 +3106,8 @@ def confirm_action(
         return None
     
     # Apply manual updates from the frontend if provided
-    raw_input = dict(action.input_payload or {})
+    original_input = dict(action.input_payload or {})
+    raw_input = dict(original_input)
     if updates:
         raw_input.update(updates)
         action.input_payload = raw_input
@@ -3037,6 +3133,15 @@ def confirm_action(
     action.result_payload = result.result_payload
     action.error_message = None
     action.confirmed_at = datetime.now(timezone.utc)
+    record_assistant_action_confirmation(
+        db,
+        action,
+        context=context_payload,
+        original_input=original_input,
+        updates=updates,
+    )
+    if session.team_id is not None:
+        reconcile_learning_state(db, team_id=session.team_id, user_id=session.user_id)
     db.commit()
     db.refresh(action)
     return _serialize_action(action)
@@ -3192,20 +3297,20 @@ def prepare_action_from_priority_service(
     )
     
     # 3. Create Assistant Action (Pending)
-    action_id = f"action-{uuid4().hex[:8]}"
-    action = AssistantAction(
-        id=action_id,
+    context_payload = _hydrate_session_execution_context(db, session)
+    _create_action_row(
+        db,
         session_id=session.id,
         message_id=assistant_message.id,
         tool_name=priority.tool_name,
-        input_payload=priority.tool_arguments or {},
         title=priority.title,
         description=priority.reason,
         status="pending_confirmation",
         requires_confirmation=True,
+        route=priority.action_path,
         entity_type=priority.related_entity_type,
         entity_id=str(priority.related_entity_id) if priority.related_entity_id else None,
-        route=priority.action_path,
+        input_payload=priority.tool_arguments or {},
         result_payload={
             "preview": priority.tool_arguments or {},
             "execution": {
@@ -3217,8 +3322,8 @@ def prepare_action_from_priority_service(
             "source": "daily_intelligence_priority",
             "priority_id": priority.id,
         },
+        context_payload=context_payload,
     )
-    db.add(action)
     db.commit()
     db.refresh(assistant_message)
     
