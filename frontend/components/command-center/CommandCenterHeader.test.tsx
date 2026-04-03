@@ -17,7 +17,7 @@ describe('CommandCenterHeader', () => {
         status={null}
         preferences={{
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-xl:latest',
+          preferred_model: 'gemma4:e4b',
           assistant_name: 'Ziza',
           tone_style: 'warm',
           confirm_high_risk_actions: true,

@@ -33,6 +33,16 @@ describe('AuthShell', () => {
 
   it('recovers from a hanging auth bootstrap instead of getting stuck on loading session', async () => {
     window.localStorage.setItem('reauth-token', 'stale-token');
+    window.localStorage.setItem('reauth-user', JSON.stringify({
+      id: 7,
+      username: 'riz',
+      full_name: 'Riz',
+      email: 'riz@northstarrealty.ai',
+      team_id: 1,
+      team_name: 'Northstar Realty',
+      role: 'admin',
+      is_active: true,
+    }));
     const fetchMock = jest.fn((_input: RequestInfo | URL, init?: RequestInit) => new Promise((_, reject) => {
       init?.signal?.addEventListener('abort', () => {
         reject(new DOMException('Aborted', 'AbortError'));
@@ -59,10 +69,49 @@ describe('AuthShell', () => {
     });
 
     await waitFor(() => {
+      expect(screen.getByText('App')).toBeInTheDocument();
+    });
+
+    expect(window.localStorage.getItem('reauth-token')).toBe('stale-token');
+    expect(window.localStorage.getItem('reauth-user')).toContain('northstarrealty.ai');
+    expect(replaceMock).not.toHaveBeenCalledWith('/login');
+  });
+
+  it('clears the cached session when auth bootstrap returns 401', async () => {
+    window.localStorage.setItem('reauth-token', 'expired-token');
+    window.localStorage.setItem('reauth-user', JSON.stringify({
+      id: 7,
+      username: 'riz',
+      full_name: 'Riz',
+      email: 'riz@northstarrealty.ai',
+      team_id: 1,
+      team_name: 'Northstar Realty',
+      role: 'admin',
+      is_active: true,
+    }));
+    Object.defineProperty(global, 'fetch', {
+      writable: true,
+      value: jest.fn().mockResolvedValue({
+        ok: false,
+        status: 401,
+        text: async () => JSON.stringify({ detail: 'Unauthorized' }),
+      }),
+    });
+
+    render(
+      <AuthProvider>
+        <AuthShell>
+          <div>App</div>
+        </AuthShell>
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
       expect(screen.getByText('Redirecting to login...')).toBeInTheDocument();
     });
 
     expect(window.localStorage.getItem('reauth-token')).toBeNull();
+    expect(window.localStorage.getItem('reauth-user')).toBeNull();
     expect(replaceMock).toHaveBeenCalledWith('/login');
   });
 });

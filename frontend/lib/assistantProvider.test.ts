@@ -24,7 +24,7 @@ describe('assistantProvider normalization', () => {
     });
 
     expect(normalized?.selected_provider).toBe('ollama');
-    expect(normalized?.selected_model).toBe('gemma4-xl:latest');
+    expect(normalized?.selected_model).toBe('gemma4:e4b');
     expect(normalized?.providers[0].label).toBe('Ziza');
   });
 
@@ -40,6 +40,6 @@ describe('assistantProvider normalization', () => {
     });
 
     expect(normalized?.preferred_provider).toBe('ollama');
-    expect(normalized?.preferred_model).toBe('gemma4-xl:latest');
+    expect(normalized?.preferred_model).toBe('gemma4:e4b');
   });
 });

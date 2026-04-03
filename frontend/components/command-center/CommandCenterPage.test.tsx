@@ -97,7 +97,7 @@ describe('CommandCenterPage', () => {
       messages: [{ id: 'assistant-1' } as any],
       providerStatus: {
         selected_provider: 'ollama',
-        selected_model: 'gemma4-xl:latest',
+        selected_model: 'gemma4:e4b',
         fallback_provider: 'ollama',
         providers: [
           {
@@ -106,7 +106,7 @@ describe('CommandCenterPage', () => {
             configured: true,
             healthy: true,
             selected: true,
-            model: 'gemma4-xl:latest',
+            model: 'gemma4:e4b',
             capabilities: {
               supports_streaming: true,
               supports_json_mode: true,
@@ -117,7 +117,7 @@ describe('CommandCenterPage', () => {
       },
       preferences: {
         preferred_provider: 'ollama',
-        preferred_model: 'gemma4-xl:latest',
+        preferred_model: 'gemma4:e4b',
         assistant_name: 'Ziza',
         tone_style: 'warm',
         confirm_high_risk_actions: true,

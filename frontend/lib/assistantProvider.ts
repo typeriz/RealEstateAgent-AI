@@ -1,12 +1,12 @@
 import type { AssistantPreferencePayload, AssistantProviderStatus } from '@/types/dashboard';
 
 export const ASSISTANT_DEFAULT_PROVIDER = 'ollama';
-export const ASSISTANT_DEFAULT_MODEL = 'gemma4-xl:latest';
+export const ASSISTANT_DEFAULT_MODEL = 'gemma4:e4b';
 export const ASSISTANT_DISPLAY_NAME = 'Ziza';
 
 function isRetiredOllamaModel(model?: string | null) {
   if (!model) return false;
-  return ['qwen3.5:9b', 'qwen3-coder:30b-a3b-q4_K_M'].includes(model.trim());
+  return ['qwen3.5:9b', 'qwen3-coder:30b-a3b-q4_K_M', 'gemma4-xl:latest'].includes(model.trim());
 }
 
 function isLegacyRemoteModel(model?: string | null) {

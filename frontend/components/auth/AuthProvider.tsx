@@ -3,7 +3,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 
-import { fetchJson } from '@/lib/api';
+import { ApiError, fetchJson } from '@/lib/api';
 import type { TeamAgent } from '@/types/dashboard';
 
 type AuthUser = {
@@ -27,8 +27,36 @@ type AuthContextValue = {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 const TOKEN_KEY = 'reauth-token';
+const USER_KEY = 'reauth-user';
 const PUBLIC_PATHS = new Set(['/login']);
 const SESSION_BOOTSTRAP_TIMEOUT_MS = 8000;
+
+function readCachedUser(): AuthUser | null {
+  if (typeof window === 'undefined') return null;
+  const raw = window.localStorage.getItem(USER_KEY);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as AuthUser;
+  } catch {
+    window.localStorage.removeItem(USER_KEY);
+    return null;
+  }
+}
+
+function cacheUser(nextUser: AuthUser | null) {
+  if (typeof window === 'undefined') return;
+  if (!nextUser) {
+    window.localStorage.removeItem(USER_KEY);
+    return;
+  }
+  window.localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
+}
+
+function clearSessionCache() {
+  if (typeof window === 'undefined') return;
+  window.localStorage.removeItem(TOKEN_KEY);
+  window.localStorage.removeItem(USER_KEY);
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -42,6 +70,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLoading(false);
       return;
     }
+    const cachedUser = readCachedUser();
     const controller = new AbortController();
     const timeoutId = window.setTimeout(() => controller.abort(), SESSION_BOOTSTRAP_TIMEOUT_MS);
     let active = true;
@@ -50,14 +79,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (!active) return;
         if (payload.authenticated && payload.user) {
           setUser(payload.user);
+          cacheUser(payload.user);
           return;
         }
-        window.localStorage.removeItem(TOKEN_KEY);
+        clearSessionCache();
         setUser(null);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
         if (!active) return;
-        window.localStorage.removeItem(TOKEN_KEY);
+        if (error instanceof ApiError && error.status === 401) {
+          clearSessionCache();
+          setUser(null);
+          return;
+        }
+        if (cachedUser) {
+          setUser(cachedUser);
+          return;
+        }
+        clearSessionCache();
         setUser(null);
       })
       .finally(() => {
@@ -89,13 +128,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     isAuthenticated: !!user,
     login: (token, nextUser) => {
       window.localStorage.setItem(TOKEN_KEY, token);
+      cacheUser(nextUser);
       setUser(nextUser);
     },
     logout: async () => {
       try {
         await fetchJson('/auth/logout', { method: 'POST' });
       } catch {}
-      window.localStorage.removeItem(TOKEN_KEY);
+      clearSessionCache();
       setUser(null);
       router.replace('/login');
     },

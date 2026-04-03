@@ -18,7 +18,7 @@ import ThreadList from './ThreadList';
 
 type CommandCenterContextTab = 'brief' | 'lead' | 'session';
 
-const OLLAMA_DEFAULT_MODEL = 'gemma4-xl:latest';
+const OLLAMA_DEFAULT_MODEL = 'gemma4:e4b';
 
 function formatModeLabel(mode?: string | null) {
   if (mode === 'manual') return 'Manual Mode';
@@ -347,7 +347,7 @@ export default function CommandCenterPage() {
                             setSessionDraft((current) => (current ? { ...current, preferred_model: event.target.value } : current))
                           }
                         >
-                          <option value={OLLAMA_DEFAULT_MODEL}>gemma4-xl:latest (Default)</option>
+                          <option value={OLLAMA_DEFAULT_MODEL}>gemma4:e4b (Default)</option>
                         </select>
                       </label>
                       <label className={styles.settingsField}>

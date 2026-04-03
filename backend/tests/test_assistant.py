@@ -547,7 +547,7 @@ def test_assistant_provider_status_normalizes_legacy_provider_to_ollama():
     assert update_response.status_code == 200
     updated = update_response.json()
     assert updated["preferred_provider"] == "ollama"
-    assert updated["preferred_model"] == "gemma4-xl:latest"
+    assert updated["preferred_model"] == "gemma4:e4b"
 
     status_response = client.get("/api/assistant/providers/status")
     assert status_response.status_code == 200
@@ -555,13 +555,13 @@ def test_assistant_provider_status_normalizes_legacy_provider_to_ollama():
     provider_ids = {item["id"] for item in status_payload["providers"]}
     assert "legacy-remote" not in provider_ids
     assert status_payload["selected_provider"] == "ollama"
-    assert status_payload["selected_model"] == "gemma4-xl:latest"
+    assert status_payload["selected_model"] == "gemma4:e4b"
 
 
 def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
     async def fake_stream_json_response(*, provider: str, model: str, system_prompt: str, user_prompt: str):
         assert provider == "ollama"
-        assert model == "gemma4-xl:latest"
+        assert model == "gemma4:e4b"
         yield '{"reply":"Hello '
         yield 'from local AI","suggested_prompts":["Next"],"actions":[]}'
 

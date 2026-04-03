@@ -12,6 +12,8 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+INTERACTIVE_OLLAMA_TIMEOUT_SECONDS = 20.0
+
 
 @dataclass
 class ProviderCapabilities:
@@ -88,6 +90,11 @@ async def stream_json_response(*, provider: str, model: str, system_prompt: str,
             yield chunk
 
 
+def _ollama_request_timeout() -> httpx.Timeout:
+    total = max(5.0, min(float(settings.ollama_timeout_seconds), INTERACTIVE_OLLAMA_TIMEOUT_SECONDS))
+    return httpx.Timeout(total, connect=5.0, read=total, write=10.0, pool=5.0)
+
+
 def _generate_ollama(*, model: str, system_prompt: str, user_prompt: str) -> AssistantLLMResult | None:
     try:
         response = httpx.post(
@@ -101,7 +108,7 @@ def _generate_ollama(*, model: str, system_prompt: str, user_prompt: str) -> Ass
                     {"role": "user", "content": user_prompt},
                 ],
             },
-            timeout=settings.ollama_timeout_seconds,
+            timeout=_ollama_request_timeout(),
         )
         response.raise_for_status()
         payload = response.json()
@@ -114,7 +121,7 @@ def _generate_ollama(*, model: str, system_prompt: str, user_prompt: str) -> Ass
 
 async def _stream_ollama(*, model: str, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
     try:
-        async with httpx.AsyncClient(timeout=settings.ollama_timeout_seconds) as client:
+        async with httpx.AsyncClient(timeout=_ollama_request_timeout()) as client:
             async with client.stream(
                 "POST",
                 f"{settings.ollama_base_url.rstrip('/')}/api/chat",

@@ -56,6 +56,18 @@ const operationsQueues: Array<{ id: OperationsQueue; label: string; hint: string
   { id: 'history', label: 'History', hint: 'Recently generated and saved outputs.' },
 ];
 
+const WORKSPACE_BOOTSTRAP_TIMEOUT_MS = 15000;
+
+async function fetchWorkspaceResource<T>(path: string, timeoutMs = WORKSPACE_BOOTSTRAP_TIMEOUT_MS): Promise<T> {
+  const controller = new AbortController();
+  const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetchJson<T>(path, { signal: controller.signal });
+  } finally {
+    window.clearTimeout(timeoutId);
+  }
+}
+
 async function fileToPayload(file: File): Promise<ListingStudioImagePayload> {
   const data_url = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -178,16 +190,45 @@ export default function WorkspacePage() {
   }
 
   function loadWorkspace(options?: { fatal?: boolean }) {
-    return Promise.all([
-      fetchJson<ListingCard[]>('/listings'),
-      fetchJson<LeadSummary[]>('/leads'),
-      fetchJson<HistoryEntry[]>('/history/recent?limit=24'),
-      fetchJson<DashboardStats>('/dashboard/stats'),
-      fetchJson<Opportunity[]>('/listings/feed/opportunities'),
-      fetchJson<Notification[]>('/notifications'),
-      fetchJson<SavedView[]>('/workspace/views'),
+    return Promise.allSettled([
+      fetchWorkspaceResource<ListingCard[]>('/listings'),
+      fetchWorkspaceResource<LeadSummary[]>('/leads'),
+      fetchWorkspaceResource<HistoryEntry[]>('/history/recent?limit=24'),
+      fetchWorkspaceResource<DashboardStats>('/dashboard/stats'),
+      fetchWorkspaceResource<Opportunity[]>('/listings/feed/opportunities'),
+      fetchWorkspaceResource<Notification[]>('/notifications'),
+      fetchWorkspaceResource<SavedView[]>('/workspace/views'),
     ])
-      .then(([listingData, leadData, historyData, dashboardData, opportunityData, notificationData, savedViewData]) => {
+      .then(([listingResult, leadResult, historyResult, dashboardResult, opportunityResult, notificationResult, savedViewResult]) => {
+        const listingData = listingResult.status === 'fulfilled' ? listingResult.value : [];
+        const leadData = leadResult.status === 'fulfilled' ? leadResult.value : [];
+        const historyData = historyResult.status === 'fulfilled' ? historyResult.value : [];
+        const dashboardData = dashboardResult.status === 'fulfilled' ? dashboardResult.value : null;
+        const opportunityData = opportunityResult.status === 'fulfilled' ? opportunityResult.value : [];
+        const notificationData = notificationResult.status === 'fulfilled' ? notificationResult.value : [];
+        const savedViewData = savedViewResult.status === 'fulfilled' ? savedViewResult.value : [];
+
+        const coreFailed =
+          listingResult.status === 'rejected'
+          && leadResult.status === 'rejected'
+          && historyResult.status === 'rejected'
+          && dashboardResult.status === 'rejected';
+        if (coreFailed) {
+          const firstError = [listingResult, leadResult, historyResult, dashboardResult]
+            .find((result) => result.status === 'rejected');
+          const message = firstError?.status === 'rejected'
+            ? firstError.reason instanceof Error
+              ? firstError.reason.message
+              : 'Unable to load workspace.'
+            : 'Unable to load workspace.';
+          if (options?.fatal) {
+            setFatalError(message);
+            return;
+          }
+          notifyError(message);
+          return;
+        }
+
         setFatalError(null);
         setListings(listingData);
         setLeads(leadData);
@@ -198,7 +239,7 @@ export default function WorkspacePage() {
         setSavedViews(savedViewData);
         setTaskDrafts(
           Object.fromEntries(
-            dashboardData.due_today_tasks.map((task) => [
+            (dashboardData?.due_today_tasks ?? []).map((task) => [
               task.id,
               { due_date: toDateTimeLocal(task.due_date), priority: task.priority },
             ]),

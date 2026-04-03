@@ -309,4 +309,25 @@ describe('WorkspacePage', () => {
     expect(screen.getByText('Min Price')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Available' })).toBeInTheDocument();
   });
+
+  it('renders the workspace even when an optional bootstrap panel request fails', async () => {
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/listings') return Promise.resolve(listings);
+      if (path === '/leads') return Promise.resolve(leads);
+      if (path === '/history/recent?limit=24') return Promise.resolve(history);
+      if (path === '/dashboard/stats') return Promise.resolve(stats);
+      if (path === '/listings/feed/opportunities') return Promise.reject(new Error('Timed out loading opportunities'));
+      if (path === '/notifications') return Promise.resolve(notifications);
+      if (path === '/workspace/views') return Promise.resolve([]);
+      if (path === '/listings/1') return Promise.resolve(buildListingDetail());
+      return Promise.reject(new Error(`Unexpected fetch: ${path}`));
+    });
+
+    render(<WorkspacePage />);
+
+    expect(await screen.findByRole('heading', { name: 'Hybrid operations desk' })).toBeInTheDocument();
+    expect(screen.getAllByText('123 Ocean View Ave').length).toBeGreaterThan(0);
+    expect(screen.getByText('0')).toBeInTheDocument();
+    expect(notifyError).not.toHaveBeenCalledWith('Timed out loading opportunities');
+  });
 });

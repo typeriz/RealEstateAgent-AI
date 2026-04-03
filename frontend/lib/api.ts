@@ -30,21 +30,31 @@ function extractApiErrorMessage(payload: unknown): string | null {
   return null;
 }
 
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 async function buildApiError(response: Response): Promise<Error> {
   const text = (await response.text()).trim();
   if (!text) {
-    return new Error(`Request failed with ${response.status}`);
+    return new ApiError(`Request failed with ${response.status}`, response.status);
   }
   try {
     const payload = JSON.parse(text);
     const detail = extractApiErrorMessage(payload);
     if (detail) {
-      return new Error(detail);
+      return new ApiError(detail, response.status);
     }
   } catch {
     // Fall through to the raw response body.
   }
-  return new Error(text);
+  return new ApiError(text, response.status);
 }
 
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {

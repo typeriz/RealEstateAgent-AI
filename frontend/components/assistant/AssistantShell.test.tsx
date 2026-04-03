@@ -138,7 +138,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-xl:latest',
+          selected_model: 'gemma4:e4b',
           fallback_provider: 'fallback',
           providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
@@ -146,7 +146,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-xl:latest',
+          preferred_model: 'gemma4:e4b',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
@@ -385,7 +385,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-xl:latest',
+          selected_model: 'gemma4:e4b',
           fallback_provider: 'fallback',
           providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
@@ -393,7 +393,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-xl:latest',
+          preferred_model: 'gemma4:e4b',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
@@ -464,7 +464,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-xl:latest',
+          selected_model: 'gemma4:e4b',
           fallback_provider: 'fallback',
           providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
@@ -472,7 +472,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-xl:latest',
+          preferred_model: 'gemma4:e4b',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
@@ -567,7 +567,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-xl:latest',
+          selected_model: 'gemma4:e4b',
           fallback_provider: 'fallback',
           providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
@@ -575,7 +575,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-xl:latest',
+          preferred_model: 'gemma4:e4b',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
@@ -670,7 +670,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-xl:latest',
+          selected_model: 'gemma4:e4b',
           fallback_provider: 'fallback',
           providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
@@ -678,7 +678,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-xl:latest',
+          preferred_model: 'gemma4:e4b',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',

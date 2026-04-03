@@ -124,6 +124,7 @@ except ZoneInfoNotFoundError:
 RETIRED_OLLAMA_MODELS = {
     "qwen3.5:9b",
     "qwen3-coder:30b-a3b-q4_K_M",
+    "gemma4-xl:latest",
 }
 
 
