@@ -18,8 +18,7 @@ import ThreadList from './ThreadList';
 
 type CommandCenterContextTab = 'brief' | 'lead' | 'session';
 
-const OLLAMA_DEFAULT_MODEL = 'qwen3.5:9b';
-const OLLAMA_HEAVY_MODEL = 'qwen3-coder:30b-a3b-q4_K_M';
+const OLLAMA_DEFAULT_MODEL = 'gemma4-xl:latest';
 
 function formatModeLabel(mode?: string | null) {
   if (mode === 'manual') return 'Manual Mode';
@@ -348,8 +347,7 @@ export default function CommandCenterPage() {
                             setSessionDraft((current) => (current ? { ...current, preferred_model: event.target.value } : current))
                           }
                         >
-                          <option value={OLLAMA_DEFAULT_MODEL}>qwen3.5:9b (Default)</option>
-                          <option value={OLLAMA_HEAVY_MODEL}>qwen3-coder:30b (Heavy)</option>
+                          <option value={OLLAMA_DEFAULT_MODEL}>gemma4-xl:latest (Default)</option>
                         </select>
                       </label>
                       <label className={styles.settingsField}>

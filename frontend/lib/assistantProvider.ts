@@ -1,8 +1,13 @@
 import type { AssistantPreferencePayload, AssistantProviderStatus } from '@/types/dashboard';
 
 export const ASSISTANT_DEFAULT_PROVIDER = 'ollama';
-export const ASSISTANT_DEFAULT_MODEL = 'qwen3.5:9b';
+export const ASSISTANT_DEFAULT_MODEL = 'gemma4-xl:latest';
 export const ASSISTANT_DISPLAY_NAME = 'Ziza';
+
+function isRetiredOllamaModel(model?: string | null) {
+  if (!model) return false;
+  return ['qwen3.5:9b', 'qwen3-coder:30b-a3b-q4_K_M'].includes(model.trim());
+}
 
 function isLegacyRemoteModel(model?: string | null) {
   if (!model) return true;
@@ -14,7 +19,10 @@ export function normalizeAssistantPreferences(preferences: AssistantPreferencePa
   return {
     ...preferences,
     preferred_provider: ASSISTANT_DEFAULT_PROVIDER,
-    preferred_model: isLegacyRemoteModel(preferences.preferred_model) ? ASSISTANT_DEFAULT_MODEL : (preferences.preferred_model || ASSISTANT_DEFAULT_MODEL),
+    preferred_model:
+      isLegacyRemoteModel(preferences.preferred_model) || isRetiredOllamaModel(preferences.preferred_model)
+        ? ASSISTANT_DEFAULT_MODEL
+        : (preferences.preferred_model || ASSISTANT_DEFAULT_MODEL),
     learning_enabled: preferences.learning_enabled ?? true,
   };
 }
@@ -26,13 +34,19 @@ export function normalizeAssistantProviderStatus(status: AssistantProviderStatus
   return {
     ...status,
     selected_provider: ASSISTANT_DEFAULT_PROVIDER,
-    selected_model: isLegacyRemoteModel(status.selected_model) ? ASSISTANT_DEFAULT_MODEL : (status.selected_model || ASSISTANT_DEFAULT_MODEL),
+    selected_model:
+      isLegacyRemoteModel(status.selected_model) || isRetiredOllamaModel(status.selected_model)
+        ? ASSISTANT_DEFAULT_MODEL
+        : (status.selected_model || ASSISTANT_DEFAULT_MODEL),
     providers: [
       ollamaProvider ? {
         ...ollamaProvider,
         label: ASSISTANT_DISPLAY_NAME,
         selected: true,
-        model: isLegacyRemoteModel(ollamaProvider.model) ? ASSISTANT_DEFAULT_MODEL : (ollamaProvider.model || ASSISTANT_DEFAULT_MODEL),
+        model:
+          isLegacyRemoteModel(ollamaProvider.model) || isRetiredOllamaModel(ollamaProvider.model)
+            ? ASSISTANT_DEFAULT_MODEL
+            : (ollamaProvider.model || ASSISTANT_DEFAULT_MODEL),
       } : {
         id: ASSISTANT_DEFAULT_PROVIDER,
         label: ASSISTANT_DISPLAY_NAME,

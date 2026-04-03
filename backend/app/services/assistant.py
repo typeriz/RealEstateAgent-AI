@@ -121,6 +121,11 @@ try:
 except ZoneInfoNotFoundError:
     ASSISTANT_LOCAL_TZ = datetime.now().astimezone().tzinfo or timezone.utc
 
+RETIRED_OLLAMA_MODELS = {
+    "qwen3.5:9b",
+    "qwen3-coder:30b-a3b-q4_K_M",
+}
+
 
 def _iso(value) -> str:
     if value is None:
@@ -151,6 +156,8 @@ def _normalize_preferred_model(provider: str | None, model: str | None) -> str |
     normalized_model = model.strip()
     if not normalized_model:
         return None
+    if normalized_provider == "ollama" and normalized_model in RETIRED_OLLAMA_MODELS:
+        return settings.assistant_model or settings.llm_default_model or settings.ollama_model
     if normalized_provider == "ollama" and normalized_model == "deterministic-fallback":
         return settings.assistant_model or settings.llm_default_model
     if normalized_provider == "fallback" and normalized_model in {
