@@ -7,6 +7,10 @@
     "dev:clean": "node ./scripts/clean-next-dev.mjs && next dev",
     "build": "next build",
     "start": "next start",
+    "qa:doctor": "node ./scripts/playwright/doctor.cjs",
+    "qa:serve": "node ./scripts/playwright/serve-local.cjs",
+    "qa:e2e": "npm run qa:doctor && playwright test --config=playwright.config.js",
+    "qa:e2e:headed": "npm run qa:doctor && playwright test --config=playwright.config.js --headed",
     "test": "jest --runInBand",
     "test:watch": "jest --watch"
   },

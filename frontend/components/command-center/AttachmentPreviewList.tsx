@@ -16,9 +16,20 @@ export default function AttachmentPreviewList({ attachments, onRemove }: Props) 
   if (!attachments.length) return null;
 
   return (
-    <div className={styles.attachmentChips}>
+    <div
+      className={styles.attachmentChips}
+      role="list"
+      aria-label="Staged attachments"
+      data-testid="staged-attachments"
+    >
       {attachments.map((attachment) => (
-        <div key={attachment.id} className={styles.attachmentChip}>
+        <div
+          key={attachment.id}
+          className={styles.attachmentChip}
+          role="listitem"
+          data-testid="staged-attachment"
+          data-file-name={attachment.file.name}
+        >
           <div className={styles.attachmentChipText}>
             <span className={styles.attachmentChipTitle}>{attachment.file.name}</span>
             <span className={styles.attachmentChipMeta}>

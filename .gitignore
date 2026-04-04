@@ -35,6 +35,8 @@ frontend/dev-server.out.log
 frontend/dev-server.log
 frontend/frontend-dev.err
 frontend/frontend-dev.log
+frontend/playwright-report/
+frontend/test-results/
 backend/downloads/
 backend/venv_win/
 
