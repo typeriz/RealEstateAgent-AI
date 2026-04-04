@@ -14,9 +14,11 @@ const fetchJson = jest.fn();
 const sendJson = jest.fn();
 const updateJson = jest.fn();
 const streamJsonEvents = jest.fn();
+const resolveApiUrl = jest.fn((path: string) => `resolved:${path}`);
 
 jest.mock('@/lib/api', () => ({
   fetchJson: (...args: unknown[]) => fetchJson(...args),
+  resolveApiUrl: (...args: unknown[]) => resolveApiUrl(...args),
   sendJson: (...args: unknown[]) => sendJson(...args),
   updateJson: (...args: unknown[]) => updateJson(...args),
   streamJsonEvents: (...args: unknown[]) => streamJsonEvents(...args),
@@ -131,6 +133,7 @@ describe('AssistantShell', () => {
     sendJson.mockReset();
     updateJson.mockReset();
     streamJsonEvents.mockReset();
+    resolveApiUrl.mockClear();
     window.localStorage.clear();
     window.sessionStorage.clear();
 

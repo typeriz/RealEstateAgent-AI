@@ -17,6 +17,10 @@ type LeadQuickActionTarget = {
   next_best_action?: string | null;
 };
 
+function leadContextSummary(lead: LeadQuickActionTarget) {
+  return lead.next_best_action || lead.property_address || 'Lead follow-up and next-step review.';
+}
+
 type Props = {
   lead: LeadQuickActionTarget;
   variant?: 'row' | 'bar';
@@ -60,6 +64,10 @@ export default function LeadQuickActions({
     dispatchAssistantWorkflow({
       type: 'lead.message',
       lead_id: lead.id,
+      lead_name: lead.name,
+      lead_email: lead.email,
+      lead_phone: lead.phone,
+      lead_context: leadContextSummary(lead),
       channel: 'sms',
       body: defaultFollowUpBody(lead.name),
     });
@@ -71,6 +79,10 @@ export default function LeadQuickActions({
     dispatchAssistantWorkflow({
       type: 'lead.message',
       lead_id: lead.id,
+      lead_name: lead.name,
+      lead_email: lead.email,
+      lead_phone: lead.phone,
+      lead_context: leadContextSummary(lead),
       channel: 'email',
       subject: `Follow-up with ${lead.name}`,
       body: defaultFollowUpBody(lead.name),
@@ -83,6 +95,10 @@ export default function LeadQuickActions({
     dispatchAssistantWorkflow({
       type: 'lead.note',
       lead_id: lead.id,
+      lead_name: lead.name,
+      lead_email: lead.email,
+      lead_phone: lead.phone,
+      lead_context: leadContextSummary(lead),
       title: `Lead note for ${lead.name}`,
       note: '',
       interaction_type: 'note',
@@ -98,7 +114,11 @@ export default function LeadQuickActions({
       priority: 'medium',
       related_entity_type: 'lead',
       related_entity_id: lead.id,
-      notes: lead.next_best_action || 'Reach out and confirm the next step.',
+      lead_name: lead.name,
+      lead_email: lead.email,
+      lead_phone: lead.phone,
+      lead_context: leadContextSummary(lead),
+      notes: leadContextSummary(lead),
     });
   }
 
@@ -108,8 +128,12 @@ export default function LeadQuickActions({
     dispatchAssistantWorkflow({
       type: 'calendar.compose',
       title: `Follow up with ${lead.name}`,
+      lead_name: lead.name,
+      lead_email: lead.email,
+      lead_phone: lead.phone,
+      lead_context: leadContextSummary(lead),
       location: lead.property_address || '',
-      description: lead.next_best_action || 'Lead follow-up and next step review.',
+      description: leadContextSummary(lead),
     });
   }
 

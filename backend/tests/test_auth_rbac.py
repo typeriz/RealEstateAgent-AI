@@ -106,6 +106,19 @@ def test_unauthorized_api_responses_keep_cors_headers():
     assert response.json()["detail"] == "Authentication required"
 
 
+def test_private_network_origins_keep_cors_headers_for_wsl_browser_verification():
+    response = client.get(
+        "/api/dashboard/stats",
+        headers={
+            "Origin": "http://172.24.240.1:3000",
+            "Host": "172.24.240.1:8000",
+        },
+    )
+    assert response.status_code == 401
+    assert response.headers["access-control-allow-origin"] == "http://172.24.240.1:3000"
+    assert response.json()["detail"] == "Authentication required"
+
+
 def test_cross_team_lead_access_is_blocked():
     team_one = _register_broker("alpha")
     team_two = _register_broker("beta")

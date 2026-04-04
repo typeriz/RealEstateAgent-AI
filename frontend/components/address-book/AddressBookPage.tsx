@@ -6,14 +6,13 @@ import { useRouter } from 'next/navigation';
 
 import LeadQuickActions from '@/components/leads/LeadQuickActions';
 import { fetchJson } from '@/lib/api';
+import { LEAD_STAGE_OPTIONS, formatLeadStage } from '@/lib/leadStages';
 import type { LeadStage, LeadSummary } from '@/types/dashboard';
 
 import styles from './AddressBook.module.css';
 
-const stages: LeadStage[] = ['new', 'contacted', 'qualified', 'nurturing', 'appointment_set', 'active_buyer', 'active_seller', 'touring', 'offer', 'closed', 'lost'];
-
 function humanizeStage(value: string) {
-  return value.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+  return formatLeadStage(value);
 }
 
 function getInitials(name: string) {
@@ -104,7 +103,7 @@ export default function AddressBookPage() {
           onChange={(e) => setStageFilter(e.target.value as LeadStage | 'all')}
         >
           <option value="all">All Stages</option>
-          {stages.map((stage) => (
+          {LEAD_STAGE_OPTIONS.map((stage) => (
             <option key={stage} value={stage}>{humanizeStage(stage)}</option>
           ))}
         </select>

@@ -9,12 +9,12 @@ import ToastStack from '@/components/ui/ToastStack';
 import { persistPendingAssistantContext } from '@/lib/assistantContext';
 import { useToastStack } from '@/hooks/useToastStack';
 import { dispatchAssistantWorkflow, persistAssistantWorkflow } from '@/lib/assistantWorkflow';
+import { LEAD_STAGE_OPTIONS, formatLeadStage } from '@/lib/leadStages';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import type { GeneratedMessage, LeadAutomationRunSummary, LeadDetail, LeadIntakeSource, LeadSequenceTemplate, LeadStage, LeadSummary, Recommendation, ReplySuggestion, ReplySuggestionStrategy, ReplySuggestionTone, SmsProviderStatus } from '@/types/dashboard';
 
 import styles from './page.module.css';
 
-const stages: LeadStage[] = ['new', 'contacted', 'qualified', 'nurturing', 'appointment_set', 'active_buyer', 'active_seller', 'touring', 'offer', 'closed', 'lost'];
 const draftKinds = [
   { value: 'first_response', label: 'First response' },
   { value: 'follow_up', label: 'Follow-up' },
@@ -328,6 +328,10 @@ export default function LeadsPage() {
       {
       type: 'lead.message',
       lead_id: selected.id,
+      lead_name: selected.name,
+      lead_email: selected.email,
+      lead_phone: selected.phone,
+      lead_context: selected.next_best_action || selected.property_address || 'Lead follow-up and next-step review.',
       channel: 'sms',
         body: conversationDraft.trim() || `Hi ${selected.name},\n\nI wanted to follow up with a quick update and next step.\n`,
       },
@@ -530,6 +534,10 @@ export default function LeadsPage() {
       title: `Follow up with ${selected.name}`,
       starts_at: startsAt,
       ends_at: new Date(new Date(startsAt).getTime() + 60 * 60 * 1000).toISOString(),
+      lead_name: selected.name,
+      lead_email: selected.email,
+      lead_phone: selected.phone,
+      lead_context: selected.next_best_action || selected.appointment_intent.suggested_message || 'Lead follow-up',
       description: selected.next_best_action || selected.appointment_intent.suggested_message || 'Lead follow-up',
       location: selected.property_address || '',
     });
@@ -777,9 +785,9 @@ export default function LeadsPage() {
                     <option value="heat">Heat</option>
                     <option value="a_z">A-Z</option>
                   </select>
-                  <select aria-label="Lead stage filter" className={styles.select} value={filter} onChange={(event) => setFilter(event.target.value as LeadStage | 'all')}>
-                    <option value="all">All stages</option>
-                    {stages.map((stage) => <option key={stage} value={stage}>{humanizeStage(stage)}</option>)}
+                    <select aria-label="Lead stage filter" className={styles.select} value={filter} onChange={(event) => setFilter(event.target.value as LeadStage | 'all')}>
+                      <option value="all">All stages</option>
+                    {LEAD_STAGE_OPTIONS.map((stage) => <option key={stage} value={stage}>{humanizeStage(stage)}</option>)}
                   </select>
                 </div>
                 <div className={styles.filterRow}>
@@ -896,7 +904,7 @@ export default function LeadsPage() {
                   </div>
                   <div className={styles.threadHeaderActions}>
                     <select className={styles.select} value={selected.stage} onChange={(event) => updateStage(event.target.value as LeadStage)}>
-                      {stages.map((stage) => <option key={stage} value={stage}>{humanizeStage(stage)}</option>)}
+                      {LEAD_STAGE_OPTIONS.map((stage) => <option key={stage} value={stage}>{humanizeStage(stage)}</option>)}
                     </select>
                     <button type="button" className={styles.buttonSecondary} onClick={() => router.push(`/leads/${selected.id}`)}>
                       Full Record
@@ -1392,7 +1400,7 @@ function capitalize(value: string) {
 }
 
 function humanizeStage(stage: LeadStage) {
-  return stage.replace(/_/g, ' ');
+  return formatLeadStage(stage);
 }
 
 function humanizeDraftKind(value: DraftKind) {

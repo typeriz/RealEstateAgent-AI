@@ -309,4 +309,27 @@ describe('DownloadsPage', () => {
     });
     expect(mockReplace).not.toHaveBeenCalled();
   });
+
+  it('opens assistant context for the selected artifact reuse action', async () => {
+    const dispatchSpy = jest.spyOn(window, 'dispatchEvent');
+    const user = userEvent.setup();
+
+    render(<DownloadsPage />);
+
+    await screen.findByRole('button', { name: /dummy-disclosure-package\.pdf/i });
+    await user.click(screen.getByRole('button', { name: 'Ask Assistant to Review' }));
+
+    expect(dispatchSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'assistant:set-context',
+        detail: expect.objectContaining({
+          open: true,
+          prompt: 'Review managed download pdf-1',
+          context: expect.objectContaining({ route: '/downloads', downloadId: 'pdf-1', filename: 'dummy-disclosure-package.pdf' }),
+        }),
+      }),
+    );
+
+    dispatchSpy.mockRestore();
+  });
 });

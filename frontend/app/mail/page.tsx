@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
-import { downloadBlobFile, fetchJson, openBlobFile, sendFormData, sendJson } from '@/lib/api';
+import { downloadBlobFile, fetchJson, openBlobFile, resolveApiUrl, sendFormData, sendJson } from '@/lib/api';
 import { getEmailValidationMessage, normalizeEmailAddress } from '@/lib/email';
 import type { DashboardStats } from '@/types/dashboard';
 
@@ -1238,10 +1238,10 @@ export default function MailPage() {
                           </div>
                           {proposal.download_path ? (
                             <div className={styles.attachmentActions}>
-                              <a className={styles.secondaryButton} href={`http://127.0.0.1:8000/api${proposal.download_path}`} target="_blank" rel="noreferrer">
+                              <a className={styles.secondaryButton} href={resolveApiUrl(`/api${proposal.download_path}`)} target="_blank" rel="noreferrer">
                                 Workbook
                               </a>
-                              <a className={styles.secondaryButton} href={`http://127.0.0.1:8000/api${proposal.download_path}?format=pdf`} target="_blank" rel="noreferrer">
+                              <a className={styles.secondaryButton} href={resolveApiUrl(`/api${proposal.download_path}?format=pdf`)} target="_blank" rel="noreferrer">
                                 PDF
                               </a>
                             </div>

@@ -252,6 +252,12 @@ function attachmentCard(attachment: AssistantAttachment, onAttachmentPrompt?: (p
         <div className={styles.attachmentSummary}>
           {attachment.caption || (attachment.kind === 'pdf' ? 'Upload ready for extraction, QA, and key date review.' : 'Image ready for vision analysis, marketing review, and listing copy support.')}
         </div>
+        {attachment.kind === 'pdf' ? (
+          <div className={styles.actionMetaRow}>
+            <span className={styles.inlineMetaChip}>Analysis-ready</span>
+            <span className={styles.inlineMetaChip}>Thread context preserved</span>
+          </div>
+        ) : null}
         {documentSummary ? (
           <div className={styles.documentCard}>
             <div className={styles.documentCardTitle}>Document Snapshot</div>
@@ -266,6 +272,7 @@ function attachmentCard(attachment: AssistantAttachment, onAttachmentPrompt?: (p
             <>
               <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); onAttachmentPrompt?.(`Summarize this PDF: ${title}`); }}>Summarize this PDF</button>
               <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); onAttachmentPrompt?.(`Create tasks from this file: ${title}`); }}>Create tasks from this file</button>
+              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); onAttachmentPrompt?.(`Compare this document to the California real estate knowledge base: ${title}`); }}>Compare to CA guidance</button>
             </>
           ) : (
             <>
@@ -274,7 +281,11 @@ function attachmentCard(attachment: AssistantAttachment, onAttachmentPrompt?: (p
             </>
           )}
         </div>
-        <div className={styles.attachmentHint}>{attachment.kind === 'pdf' ? 'Open document' : 'Open image'}</div>
+        <div className={styles.attachmentHint}>
+          {attachment.kind === 'pdf'
+            ? 'Open document. This thread can keep using it for summary, key dates, and follow-up actions.'
+            : 'Open image. This thread can keep using it for visual review and listing support.'}
+        </div>
       </div>
     </a>
   );

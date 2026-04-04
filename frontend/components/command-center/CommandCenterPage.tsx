@@ -44,6 +44,7 @@ export default function CommandCenterPage() {
   const [sessionDraft, setSessionDraft] = useState<AssistantPreferencePayload | null>(null);
   const [learningInsights, setLearningInsights] = useState<AssistantLearningInsights | null>(null);
   const [learningLoading, setLearningLoading] = useState(false);
+  const [recommendationActionError, setRecommendationActionError] = useState<string | null>(null);
   const {
     session,
     sessions,
@@ -71,6 +72,7 @@ export default function CommandCenterPage() {
     promptTemplates,
     leadMemory,
     proactiveRecommendations,
+    proactiveRecommendationsError,
     refreshProactiveRecommendations,
     pushMessage,
     pushMessages,
@@ -110,21 +112,26 @@ export default function CommandCenterPage() {
   }
 
   async function updateRecommendationState(recommendation: Recommendation, status: 'done' | 'snoozed' | 'not_relevant') {
-    await updateJson(`/recommendations/${recommendation.id}/state`, {
-      status,
-      snooze_hours: status === 'snoozed' ? 4 : undefined,
-      recommendation_type: recommendation.recommendation_type,
-      title: recommendation.title,
-      reason: recommendation.reason,
-      related_entity_type: recommendation.related_entity_type,
-      related_entity_id: recommendation.related_entity_id,
-      entity_label: recommendation.entity_label,
-      action_path: recommendation.action_path,
-      suggested_prompt: recommendation.suggested_prompt,
-      source_signals: recommendation.source_signals,
-    });
+    try {
+      setRecommendationActionError(null);
+      await updateJson(`/recommendations/${recommendation.id}/state`, {
+        status,
+        snooze_hours: status === 'snoozed' ? 4 : undefined,
+        recommendation_type: recommendation.recommendation_type,
+        title: recommendation.title,
+        reason: recommendation.reason,
+        related_entity_type: recommendation.related_entity_type,
+        related_entity_id: recommendation.related_entity_id,
+        entity_label: recommendation.entity_label,
+        action_path: recommendation.action_path,
+        suggested_prompt: recommendation.suggested_prompt,
+        source_signals: recommendation.source_signals,
+      });
 
-    await refreshProactiveRecommendations(leadMemory ? 'lead' : undefined, leadMemory?.id);
+      await refreshProactiveRecommendations(leadMemory ? 'lead' : undefined, leadMemory?.id);
+    } catch (recommendationError) {
+      setRecommendationActionError(recommendationError instanceof Error ? recommendationError.message : 'Unable to update this recommendation.');
+    }
   }
 
   const contextPills = [
@@ -240,22 +247,40 @@ export default function CommandCenterPage() {
 
           <div className={styles.contextRailBody}>
             {activeContextTab === 'brief' ? (
-              <IntelligenceDrawer
-                sessionId={session?.id}
-                lead={null}
-                recommendations={proactiveRecommendations}
-                learningInsights={learningInsights}
-                learningLoading={learningLoading}
-                onRefreshLearning={() => {
-                  void refreshLearningInsights();
-                }}
-                onApplyPrompt={setComposerValue}
-                onUpdateRecommendation={(recommendation, status) => {
-                  void updateRecommendationState(recommendation, status);
-                }}
-                onActionPrepared={(message) => pushMessage(message)}
-                onBulkActionsPrepared={(nextMessages) => pushMessages(nextMessages)}
-              />
+              <>
+                {(proactiveRecommendationsError || recommendationActionError) ? (
+                  <div className={styles.errorBanner} role="status">
+                    <strong>Recommendation rail needs attention</strong>
+                    <div>{recommendationActionError || proactiveRecommendationsError}</div>
+                    <button
+                      type="button"
+                      className={styles.inlineButton}
+                      onClick={() => {
+                        setRecommendationActionError(null);
+                        void refreshProactiveRecommendations(leadMemory ? 'lead' : undefined, leadMemory?.id);
+                      }}
+                    >
+                      Retry recommendations
+                    </button>
+                  </div>
+                ) : null}
+                <IntelligenceDrawer
+                  sessionId={session?.id}
+                  lead={null}
+                  recommendations={proactiveRecommendations}
+                  learningInsights={learningInsights}
+                  learningLoading={learningLoading}
+                  onRefreshLearning={() => {
+                    void refreshLearningInsights();
+                  }}
+                  onApplyPrompt={setComposerValue}
+                  onUpdateRecommendation={(recommendation, status) => {
+                    void updateRecommendationState(recommendation, status);
+                  }}
+                  onActionPrepared={(message) => pushMessage(message)}
+                  onBulkActionsPrepared={(nextMessages) => pushMessages(nextMessages)}
+                />
+              </>
             ) : null}
 
             {activeContextTab === 'lead' ? (

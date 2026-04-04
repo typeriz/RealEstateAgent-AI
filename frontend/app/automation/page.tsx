@@ -296,11 +296,17 @@ export default function AutomationPage() {
                   <span>{item.lead_name}</span>
                   <span>{item.sequence_step || item.template || item.channel}</span>
                 </div>
-                <div className={styles.hint}>{item.review_reason}</div>
+                <div className={styles.reviewMeta}>
+                  <span className={reviewDecisionClassName(item.safety_decision, styles)}>{humanizeStatus(item.safety_decision)}</span>
+                  <span>{item.created_at ? `Queued ${formatTimestamp(item.created_at)}` : 'Queued for intervention'}</span>
+                </div>
+                <div className={styles.reviewSummary}>Pending because {item.review_reason}</div>
                 <div className={styles.draftBody}>{item.body_preview}</div>
                 <div className={styles.rowActions}>
                   <button type="button" className={styles.buttonPrimary} onClick={() => resolveReviewItem(item, 'approve_send')}>Approve</button>
                   <button type="button" className={styles.buttonSecondary} onClick={() => resolveReviewItem(item, 'discard')}>Discard</button>
+                  <button type="button" className={styles.buttonSecondary} onClick={() => resolveReviewItem(item, 'pause_automation')}>Pause automation</button>
+                  <button type="button" className={styles.buttonSecondary} onClick={() => resolveReviewItem(item, 'mark_manual')}>Mark manual</button>
                   <Link href={item.action_path} className={styles.logLink}>Open lead</Link>
                 </div>
               </article>
@@ -486,6 +492,13 @@ export default function AutomationPage() {
                 <div><span>Sent</span><strong>{item.total_messages_sent}</strong></div>
                 <div><span>Reply rate</span><strong>{item.response_rate}%</strong></div>
               </div>
+              {(item.review_required_count > 0 || item.blocked_reason || item.automation_mode_override) ? (
+                <div className={styles.performanceFlags}>
+                  {item.review_required_count > 0 ? <span className={styles.flag}>{item.review_required_count} in review</span> : null}
+                  {item.blocked_reason ? <span className={styles.statusWarn}>Blocked: {humanizeStatus(item.blocked_reason)}</span> : null}
+                  {item.automation_mode_override ? <span className={styles.flag}>Override: {humanizeStatus(item.automation_mode_override)}</span> : null}
+                </div>
+              ) : null}
               <div className={styles.fieldGrid}>
                 <label className={styles.field}>
                   <span>Lead mode override</span>
@@ -562,6 +575,23 @@ function statusClassName(status: string, stylesMap: Record<string, string>) {
   if (status === 'Awaiting reply' || status === 'Paused' || status === 'Failed') return stylesMap.statusWaiting;
   if (status === 'Completed' || status === 'Replied') return stylesMap.statusDone;
   return stylesMap.statusWarn;
+}
+
+function reviewDecisionClassName(status: string, stylesMap: Record<string, string>) {
+  if (status === 'blocked') return stylesMap.statusWarn;
+  if (status === 'paused' || status === 'review_required' || status === 'manual_only') return stylesMap.statusWaiting;
+  if (status === 'auto_send') return stylesMap.statusActive;
+  return stylesMap.flag;
+}
+
+function humanizeStatus(value: string) {
+  return value.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function formatTimestamp(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString();
 }
 
 function buildLeadControlDrafts(rows: LeadAutomationPerformance[]): Record<number, LeadAutomationControlDraft> {

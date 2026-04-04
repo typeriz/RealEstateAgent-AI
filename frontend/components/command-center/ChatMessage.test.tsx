@@ -149,6 +149,37 @@ describe('ChatMessage mortgage rendering', () => {
     expect(screen.getByText('Open source')).toBeInTheDocument();
   });
 
+  it('shows document follow-through controls for uploaded pdf attachments', async () => {
+    const user = userEvent.setup();
+    const onAttachmentPrompt = jest.fn();
+    const message = {
+      ...baseMessage([]),
+      attachments: [
+        {
+          id: 'att-1',
+          file_name: 'disclosures.pdf',
+          original_filename: 'disclosures.pdf',
+          kind: 'pdf',
+          size_bytes: 4096,
+          content_type: 'application/pdf',
+          url: 'https://example.com/disclosures.pdf',
+          caption: 'Disclosure packet uploaded.',
+        },
+      ],
+    };
+
+    render(<ChatMessage message={message} onAttachmentPrompt={onAttachmentPrompt} />);
+
+    expect(screen.getByText('Analysis-ready')).toBeInTheDocument();
+    expect(screen.getByText('Thread context preserved')).toBeInTheDocument();
+    expect(screen.getByText(/This thread can keep using it for summary, key dates, and follow-up actions/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Compare to CA guidance' }));
+    expect(onAttachmentPrompt).toHaveBeenCalledWith(
+      'Compare this document to the California real estate knowledge base: disclosures.pdf',
+    );
+  });
+
   it('renders combined multi-scenario mortgage comparison from multiple actions', () => {
     const message = baseMessage([
       {

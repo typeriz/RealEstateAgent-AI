@@ -185,11 +185,14 @@ wsl -d Ubuntu -u root service postgresql start
 ### Backend
 
 ```bash
-cd backend
-./run-dev.sh
+./backend/run-dev.sh
 ```
 
 `backend/run-dev.sh` now checks PostgreSQL connectivity before starting Uvicorn.
+It binds to `0.0.0.0` by default so the API is reachable from both WSL and Windows browsers on the same workstation.
+It also resolves `backend/.env` relative to the repo instead of the current shell directory, and runs `uvicorn` via the backend Python interpreter for more reliable WSL-native startup.
+Override with `BACKEND_HOST`, `BACKEND_PORT`, or `BACKEND_PYTHON` if needed.
+If you browse the frontend through a WSL IP instead of Windows localhost forwarding, set `FRONTEND_BASE_URL` and `BACKEND_BASE_URL` in `backend/.env` to that same IP so invite, OAuth, and webhook links stay reachable.
 
 ### Frontend
 
@@ -199,13 +202,18 @@ npm install
 ./run-dev.sh
 ```
 
-`frontend/run-dev.sh` now checks PostgreSQL connectivity before launching Next.js.
+`frontend/run-dev.sh` now binds to `0.0.0.0` by default and no longer blocks startup on PostgreSQL readiness.
+If `NEXT_PUBLIC_API_URL` is unset, the browser targets the backend on the current hostname at port `8000`, which is more reliable when you open the app from Windows through a WSL IP.
+The npm `dev` scripts are now shell-portable between WSL/Linux and Windows instead of depending on `cmd` path syntax.
+Override with `FRONTEND_HOST` or `FRONTEND_PORT` if needed.
 
 ### App URLs
 
 - Frontend: `http://localhost:3000`
 - Backend API: `http://localhost:8000`
 - Swagger docs: `http://localhost:8000/docs`
+- Alternate WSL access: `http://<wsl-ip>:3000` and `http://<wsl-ip>:8000`
+- When using the alternate WSL URLs, keep `FRONTEND_BASE_URL`, `BACKEND_BASE_URL`, and any OAuth callback URLs aligned to that same hostname.
 
 ### Clean-Slate Local Startup
 

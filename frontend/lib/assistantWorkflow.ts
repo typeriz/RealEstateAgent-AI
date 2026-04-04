@@ -6,6 +6,10 @@ export type AssistantWorkflow =
   | {
       type: 'lead.note';
       lead_id?: number;
+      lead_name?: string;
+      lead_email?: string | null;
+      lead_phone?: string | null;
+      lead_context?: string | null;
       title?: string;
       note?: string;
       interaction_type?: 'note' | 'call' | 'email' | 'tour' | 'offer';
@@ -13,6 +17,10 @@ export type AssistantWorkflow =
   | {
       type: 'lead.message';
       lead_id?: number;
+      lead_name?: string;
+      lead_email?: string | null;
+      lead_phone?: string | null;
+      lead_context?: string | null;
       channel?: 'sms' | 'email';
       subject?: string;
       body?: string;
@@ -86,6 +94,10 @@ export type AssistantWorkflow =
       priority?: 'low' | 'medium' | 'high';
       related_entity_type?: 'listing' | 'lead' | 'pipeline';
       related_entity_id?: number | null;
+      lead_name?: string;
+      lead_email?: string | null;
+      lead_phone?: string | null;
+      lead_context?: string | null;
       notes?: string;
     }
   | { type: 'task.edit'; task_id: number }
@@ -113,7 +125,18 @@ export type AssistantWorkflow =
       current_term_years?: number;
       current_monthly_payment?: number;
     }
-  | { type: 'calendar.compose'; title?: string; starts_at?: string; ends_at?: string; location?: string; description?: string };
+  | {
+      type: 'calendar.compose';
+      title?: string;
+      starts_at?: string;
+      ends_at?: string;
+      location?: string;
+      description?: string;
+      lead_name?: string;
+      lead_email?: string | null;
+      lead_phone?: string | null;
+      lead_context?: string | null;
+    };
 
 const STORAGE_KEY = 'assistant-workflow';
 const EVENT_NAME = 'assistant:workflow';

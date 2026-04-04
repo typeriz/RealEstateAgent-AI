@@ -1,0 +1,348 @@
+import '@testing-library/jest-dom';
+import { act, renderHook, waitFor } from '@testing-library/react';
+
+import { useCommandCenter } from './useCommandCenter';
+import { createDraftAttachment } from '@/lib/commandCenter';
+import type { AgentRun, AssistantActionCard, AssistantSession, AssistantTranscriptMessage } from '@/types/dashboard';
+
+const fetchJson = jest.fn();
+const sendJson = jest.fn();
+const sendFormData = jest.fn();
+const streamJsonEvents = jest.fn();
+
+jest.mock('@/lib/api', () => ({
+  fetchJson: (...args: unknown[]) => fetchJson(...args),
+  sendJson: (...args: unknown[]) => sendJson(...args),
+  sendFormData: (...args: unknown[]) => sendFormData(...args),
+  streamJsonEvents: (...args: unknown[]) => streamJsonEvents(...args),
+}));
+
+jest.mock('@/lib/assistantPageContext', () => ({
+  captureAssistantContext: jest.fn(() => ({ route: '/command-center' })),
+}));
+
+jest.mock('@/lib/assistantContext', () => ({
+  consumePendingAssistantContext: jest.fn(() => null),
+  persistPendingAssistantContext: jest.fn(),
+}));
+
+jest.mock('@/lib/assistantProvider', () => ({
+  normalizeAssistantPreferences: jest.fn((value) => value),
+  normalizeAssistantProviderStatus: jest.fn((value) => value),
+}));
+
+jest.mock('@/lib/commandCenter', () => ({
+  createDraftAttachment: jest.fn(),
+  describeCommandCenterUploadError: jest.fn((fileName: string, error: Error) => `${fileName} could not be uploaded: ${error.message}`),
+}));
+
+function buildSession(): AssistantSession {
+  return {
+    id: 'session-1',
+    title: 'Command center',
+    route: '/command-center',
+    entity_context: { route: '/command-center' },
+    summary: null,
+    active_run_id: null,
+    active_run_status: null,
+    created_at: '2026-04-03T10:00:00.000Z',
+    updated_at: '2026-04-03T10:00:00.000Z',
+    attachments: [],
+    messages: [],
+  };
+}
+
+function buildAction(): AssistantActionCard {
+  return {
+    id: 'action-1',
+    tool_name: 'sendLeadMessage',
+    title: 'Stage outbound follow-up',
+    description: 'Review before sending.',
+    status: 'pending_confirmation',
+    requires_confirmation: true,
+    result_payload: {
+      channel: 'sms',
+      body: 'Following up.',
+    },
+  };
+}
+
+function buildRun(): AgentRun {
+  return {
+    id: 'run-1',
+    session_id: 'session-1',
+    status: 'waiting_approval',
+    mode: 'assist',
+    goal: {
+      type: 'handle_lead',
+      goal: 'Handle this lead',
+    },
+    context: {},
+    plan: {
+      summary: 'Review the lead and stage follow-up.',
+      success_criteria: [],
+      steps: [],
+    },
+    state: {
+      status: 'waiting_approval',
+      current_step_index: 0,
+      waiting_on: 'Stage outbound follow-up',
+      last_error: null,
+    },
+    steps: [],
+    summary: null,
+    pending_decision: {
+      target_step_id: 'step-1',
+      title: 'Stage outbound follow-up',
+    },
+    created_at: '2026-04-03T10:00:00.000Z',
+    updated_at: '2026-04-03T10:00:00.000Z',
+    completed_at: null,
+  };
+}
+
+describe('useCommandCenter failure visibility', () => {
+  beforeEach(() => {
+    fetchJson.mockReset();
+    sendJson.mockReset();
+    sendFormData.mockReset();
+    streamJsonEvents.mockReset();
+    (createDraftAttachment as jest.MockedFunction<typeof createDraftAttachment>).mockReset();
+    window.localStorage.clear();
+
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/assistant/providers/status') {
+        return Promise.resolve({
+          selected_provider: 'ollama',
+          selected_model: 'gemma4:e4b',
+          providers: [],
+        });
+      }
+      if (path === '/assistant/sessions') {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/preferences') {
+        return Promise.resolve({
+          preferred_provider: 'ollama',
+          preferred_model: 'gemma4:e4b',
+          assistant_name: 'Ziza',
+          tone_style: 'direct',
+          confirm_high_risk_actions: true,
+          assistant_auto_mode: 'assist',
+          learning_enabled: true,
+        });
+      }
+      if (path.startsWith('/proactive/recommendations?')) {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/sessions/session-1') {
+        return Promise.resolve(buildSession());
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    sendJson.mockImplementation((path: string) => {
+      if (path === '/assistant/sessions') {
+        return Promise.resolve(buildSession());
+      }
+      throw new Error(`unexpected send ${path}`);
+    });
+  });
+
+  it('adds a durable transcript artifact when approval confirmation fails', async () => {
+    const action = buildAction();
+    sendJson.mockImplementation((path: string) => {
+      if (path === '/assistant/sessions') {
+        return Promise.resolve(buildSession());
+      }
+      if (path === '/assistant/sessions/session-1/actions/action-1/confirm') {
+        return Promise.reject(new Error('Approval backend unavailable'));
+      }
+      throw new Error(`unexpected send ${path}`);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    act(() => {
+      result.current.pushMessage({
+        id: 'assistant-1',
+        role: 'assistant',
+        content: 'Approval is waiting.',
+        suggested_prompts: [],
+        actions: [action],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    let confirmError: Error | null = null;
+    await act(async () => {
+      try {
+        await result.current.confirmAction(action);
+      } catch (error) {
+        confirmError = error as Error;
+      }
+    });
+
+    expect(confirmError?.message).toBe('Approval backend unavailable');
+
+    await waitFor(() => {
+      expect(result.current.messages.some((message) => message.content.includes('Approval confirmation failed for "Stage outbound follow-up": Approval backend unavailable'))).toBe(true);
+    });
+  });
+
+  it('adds a durable transcript artifact when a run decision fails', async () => {
+    const run = buildRun();
+    sendJson.mockImplementation((path: string) => {
+      if (path === '/assistant/sessions') {
+        return Promise.resolve(buildSession());
+      }
+      if (path === '/assistant/sessions/session-1/runs/run-1/decision') {
+        return Promise.reject(new Error('Run decision could not be applied'));
+      }
+      throw new Error(`unexpected send ${path}`);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    act(() => {
+      result.current.pushMessage({
+        id: 'assistant-run',
+        role: 'assistant',
+        content: 'Run paused for approval.',
+        suggested_prompts: [],
+        actions: [],
+        attachments: [],
+        agent_run: run,
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    let decisionError: Error | null = null;
+    await act(async () => {
+      try {
+        await result.current.decideAgentRun('run-1', 'confirm', { targetStepId: 'step-1' });
+      } catch (error) {
+        decisionError = error as Error;
+      }
+    });
+
+    expect(decisionError?.message).toBe('Run decision could not be applied');
+
+    await waitFor(() => {
+      expect(result.current.messages.some((message) => message.content.includes('Run decision "confirm" failed: Run decision could not be applied'))).toBe(true);
+    });
+  });
+
+  it('keeps a failed stream artifact in the transcript instead of removing it', async () => {
+    streamJsonEvents.mockImplementation(async (_path: string, _body: unknown, handlers: { onStatus?: (payload: { text?: string }) => void }) => {
+      handlers.onStatus?.({ text: 'Planning agent run...' });
+      throw new Error('Stream connection dropped');
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    await act(async () => {
+      await result.current.sendMessage('Review this lead');
+    });
+
+    const failedMessage = result.current.messages.find((message) => message.role === 'assistant');
+    expect(failedMessage).toBeDefined();
+    expect(failedMessage?.status_text).toBe('failed');
+    expect(failedMessage?.content).toContain('Assistant run failed: Stream connection dropped');
+  });
+
+  it('does not re-upload attachments that already succeeded when retrying a mixed upload batch', async () => {
+    const mockedCreateDraftAttachment = createDraftAttachment as jest.MockedFunction<typeof createDraftAttachment>;
+    const contractFile = new File(['pdf'], 'contract.pdf', { type: 'application/pdf' });
+    const photoFile = new File(['img'], 'front.jpg', { type: 'image/jpeg' });
+
+    mockedCreateDraftAttachment
+      .mockReturnValueOnce({
+        id: 'draft-1',
+        file: contractFile,
+        kind: 'pdf',
+        source: 'upload',
+        status: 'queued',
+      } as any)
+      .mockReturnValueOnce({
+        id: 'draft-2',
+        file: photoFile,
+        kind: 'image',
+        source: 'upload',
+        status: 'queued',
+      } as any);
+
+    sendFormData
+      .mockResolvedValueOnce({
+        attachment: {
+          id: 'remote-1',
+          file_name: 'contract.pdf',
+          original_filename: 'contract.pdf',
+          kind: 'pdf',
+          size_bytes: 7,
+          content_type: 'application/pdf',
+          url: '/api/files/contract.pdf',
+        },
+      })
+      .mockRejectedValueOnce(new Error('Temporary upload failure'))
+      .mockResolvedValueOnce({
+        attachment: {
+          id: 'remote-2',
+          file_name: 'front.jpg',
+          original_filename: 'front.jpg',
+          kind: 'image',
+          size_bytes: 7,
+          content_type: 'image/jpeg',
+          url: '/api/files/front.jpg',
+        },
+      });
+
+    streamJsonEvents.mockImplementation(async (_path: string, body: { attachment_ids?: string[] }, handlers: { onComplete?: (payload: AssistantTranscriptMessage) => void }) => {
+      expect(body.attachment_ids).toEqual(['remote-1', 'remote-2']);
+      handlers.onComplete?.({
+        id: 'assistant-final',
+        role: 'assistant',
+        content: 'Review complete.',
+        suggested_prompts: [],
+        actions: [],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    act(() => {
+      result.current.addDraftAttachments([contractFile, photoFile]);
+    });
+
+    await act(async () => {
+      await result.current.sendMessage('Review these files');
+    });
+
+    expect(result.current.error).toBe('front.jpg could not be uploaded: Temporary upload failure');
+    expect(sendFormData).toHaveBeenCalledTimes(2);
+    expect(result.current.attachments).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'draft-1', status: 'uploaded' }),
+        expect.objectContaining({ id: 'draft-2', status: 'error' }),
+      ]),
+    );
+
+    await act(async () => {
+      await result.current.sendMessage('Review these files');
+    });
+
+    expect(sendFormData).toHaveBeenCalledTimes(3);
+    expect(result.current.attachments).toEqual([]);
+  });
+});

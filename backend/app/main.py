@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import assistant, auth, automation, billing, dashboard, downloads, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team
-from app.core.config import settings
+from app.core.config import PRIVATE_DEV_CORS_ORIGIN_REGEX, settings
 from app.core.database import SessionLocal, engine, initialize_database
 from app.core.schema_migrations import ensure_sqlite_legacy_columns
 from app.db.seed import seed_core_data, seed_demo_data
@@ -95,6 +95,7 @@ app.add_middleware(CSRFMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,
+    allow_origin_regex=PRIVATE_DEV_CORS_ORIGIN_REGEX if settings.app_env.lower() != "production" else None,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

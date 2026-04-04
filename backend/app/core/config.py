@@ -1,8 +1,20 @@
-from pydantic import field_validator
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 DEFAULT_DATABASE_URL = "postgresql+psycopg2://realestate:realestate@127.0.0.1:5432/realestate_ai"
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+PRIVATE_DEV_CORS_ORIGIN_REGEX = (
+    r"^https?://("
+    r"localhost|127\.0\.0\.1|"
+    r"10(?:\.\d{1,3}){3}|"
+    r"192\.168(?:\.\d{1,3}){2}|"
+    r"172\.(?:1[6-9]|2\d|3[0-1])(?:\.\d{1,3}){2}"
+    r")(?::\d+)?$"
+)
 
 
 class Settings(BaseSettings):
@@ -16,8 +28,8 @@ class Settings(BaseSettings):
 
     # Security configuration
     secret_key: str = "your-secret-key-here"  # In production, use environment variable
-    frontend_base_url: str = "http://127.0.0.1:3000"
-    backend_base_url: str = "http://127.0.0.1:8000"
+    frontend_base_url: str = "http://localhost:3000"
+    backend_base_url: str = "http://localhost:8000"
     downloads_dir: str | None = None
     app_timezone: str = "America/Los_Angeles"
     seed_demo_data: bool = True
@@ -74,7 +86,7 @@ class Settings(BaseSettings):
     stripe_price_team_seat_monthly: str | None = None
 
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=str(BACKEND_DIR / ".env"),
         env_file_encoding="utf-8",
         case_sensitive=False,
         extra="ignore",
@@ -103,11 +115,39 @@ class Settings(BaseSettings):
             origins = list(value or [])
 
         normalized: list[str] = []
-        for origin in origins + ["http://localhost:3000", "http://127.0.0.1:3000"]:
+        for origin in origins + [
+            "http://localhost:3000",
+            "http://127.0.0.1:3000",
+            "http://localhost:3001",
+            "http://127.0.0.1:3001",
+        ]:
             cleaned = origin.strip()
             if cleaned and cleaned not in normalized:
                 normalized.append(cleaned)
         return normalized
+
+    @field_validator("frontend_base_url", "backend_base_url", mode="before")
+    @classmethod
+    def normalize_base_urls(cls, value):
+        if isinstance(value, str):
+            return value.rstrip("/")
+        return value
+
+    @model_validator(mode="after")
+    def include_frontend_origin_in_cors(self):
+        frontend_origin = extract_origin(self.frontend_base_url)
+        if frontend_origin and frontend_origin not in self.cors_origins:
+            self.cors_origins.append(frontend_origin)
+        return self
+
+
+def extract_origin(url: str | None) -> str | None:
+    if not url:
+        return None
+    parsed = urlsplit(url)
+    if not parsed.scheme or not parsed.netloc:
+        return None
+    return f"{parsed.scheme}://{parsed.netloc}"
 
 
 settings = Settings()

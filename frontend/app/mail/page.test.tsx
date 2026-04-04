@@ -9,6 +9,7 @@ const sendJson = jest.fn();
 const sendFormData = jest.fn();
 const downloadBlobFile = jest.fn();
 const openBlobFile = jest.fn();
+const resolveApiUrl = jest.fn((path: string) => `resolved:${path}`);
 
 jest.mock('@/lib/api', () => ({
   fetchJson: (...args: unknown[]) => fetchJson(...args),
@@ -16,6 +17,7 @@ jest.mock('@/lib/api', () => ({
   sendFormData: (...args: unknown[]) => sendFormData(...args),
   downloadBlobFile: (...args: unknown[]) => downloadBlobFile(...args),
   openBlobFile: (...args: unknown[]) => openBlobFile(...args),
+  resolveApiUrl: (...args: unknown[]) => resolveApiUrl(...args),
 }));
 
 describe('MailPage', () => {
@@ -31,6 +33,7 @@ describe('MailPage', () => {
     sendFormData.mockReset();
     downloadBlobFile.mockReset();
     openBlobFile.mockReset();
+    resolveApiUrl.mockClear();
     window.sessionStorage.clear();
     window.history.replaceState({}, '', '/mail');
     window.confirm = jest.fn(() => true);
@@ -262,6 +265,57 @@ describe('MailPage', () => {
       expect(sendJson).toHaveBeenCalledWith('/integrations/mail/messages/msg-attachment/attachments/att-1/save', {}),
     );
     expect(await screen.findByRole('button', { name: 'Open in Downloads' })).toBeInTheDocument();
+  });
+
+  it('builds proposal download links from the active backend origin instead of a fixed loopback host', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid'],
+          account_email: 'ziza.mailer@gmail.com',
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+    draftsResponse = {
+      drafts: [
+        {
+          id: 'draft-1',
+          to_email: 'client@example.com',
+          subject: 'Proposal',
+          body: 'Attached.',
+          status: 'draft',
+          proposal_sheets: [
+            {
+              id: 'proposal-1',
+              title: 'Buyer options',
+              file_name: 'buyer-options.xlsx',
+              summary: 'Three scenarios',
+              download_path: '/integrations/mail/proposals/proposal-1/download',
+            },
+          ],
+        },
+      ],
+    };
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByText('Proposal'));
+
+    const workbookLink = await screen.findByRole('link', { name: 'Workbook' });
+    const pdfLink = await screen.findByRole('link', { name: 'PDF' });
+
+    expect(resolveApiUrl).toHaveBeenCalledWith('/api/integrations/mail/proposals/proposal-1/download');
+    expect(resolveApiUrl).toHaveBeenCalledWith('/api/integrations/mail/proposals/proposal-1/download?format=pdf');
+    expect(workbookLink).toHaveAttribute('href', 'resolved:/api/integrations/mail/proposals/proposal-1/download');
+    expect(pdfLink).toHaveAttribute('href', 'resolved:/api/integrations/mail/proposals/proposal-1/download?format=pdf');
   });
 
   it('refreshes provider messages on demand', async () => {

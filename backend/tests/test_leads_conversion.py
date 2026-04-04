@@ -246,6 +246,69 @@ def test_review_queue_item_can_be_discarded_and_lead_can_be_paused():
     assert pause.json()["follow_up_sequence"]["status"] == "paused"
 
 
+def test_review_queue_item_supports_manual_handoff_and_pause_actions():
+    client.put("/api/automation/preferences", json={"automation_mode": "review_before_send"})
+
+    intake_manual = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Manual Handoff Lead",
+                "phone": "5553030303",
+                "message": "Can you explain financing options before we choose a lender?",
+            },
+        },
+    )
+    assert intake_manual.status_code == 200
+    manual_lead_id = intake_manual.json()["id"]
+
+    client.post("/api/leads/automation/run?limit=100", json={})
+    manual_queue = client.get("/api/automation/review-queue").json()
+    manual_item = next(row for row in manual_queue if row["lead_id"] == manual_lead_id)
+
+    mark_manual = client.post(
+        f"/api/leads/{manual_lead_id}/followup-drafts/{manual_item['draft_id']}/review",
+        json={"action": "mark_manual"},
+    )
+    assert mark_manual.status_code == 200
+    manual_payload = mark_manual.json()["follow_up_sequence"]
+    assert manual_payload["force_manual"] is True
+    assert manual_payload["execution_status"] == "manual_only"
+    assert manual_payload["review_required"] is False
+
+    intake_pause = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Pause Review Lead",
+                "phone": "5554040404",
+                "message": "Please walk me through lender choices before we move forward.",
+            },
+        },
+    )
+    assert intake_pause.status_code == 200
+    pause_lead_id = intake_pause.json()["id"]
+
+    client.post("/api/leads/automation/run?limit=100", json={})
+    pause_queue = client.get("/api/automation/review-queue").json()
+    pause_item = next(row for row in pause_queue if row["lead_id"] == pause_lead_id)
+
+    pause_review = client.post(
+        f"/api/leads/{pause_lead_id}/followup-drafts/{pause_item['draft_id']}/review",
+        json={"action": "pause_automation"},
+    )
+    assert pause_review.status_code == 200
+    pause_payload = pause_review.json()["follow_up_sequence"]
+    assert pause_payload["status"] == "paused"
+    assert pause_payload["execution_status"] == "paused"
+    assert pause_payload["pause_reason"] == "Paused from review queue"
+    assert pause_payload["review_required"] is False
+
+
 def test_lead_automation_state_supports_mode_override_and_template_reassignment():
     intake = client.post(
         "/api/leads/intake",

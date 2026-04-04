@@ -6,7 +6,11 @@ import { fetchJson, sendFormData, sendJson, streamJsonEvents } from '@/lib/api';
 import { captureAssistantContext } from '@/lib/assistantPageContext';
 import { consumePendingAssistantContext, persistPendingAssistantContext } from '@/lib/assistantContext';
 import { normalizeAssistantPreferences, normalizeAssistantProviderStatus } from '@/lib/assistantProvider';
-import { createDraftAttachment, type DraftAttachment } from '@/lib/commandCenter';
+import {
+  createDraftAttachment,
+  describeCommandCenterUploadError,
+  type DraftAttachment,
+} from '@/lib/commandCenter';
 import type {
   AssistantContext,
   AgentDecisionType,
@@ -56,6 +60,7 @@ export function useCommandCenter() {
   const [error, setError] = useState<string | null>(null);
   const [leadMemory, setLeadMemory] = useState<LeadDetail | null>(null);
   const [proactiveRecommendations, setProactiveRecommendations] = useState<Recommendation[]>([]);
+  const [proactiveRecommendationsError, setProactiveRecommendationsError] = useState<string | null>(null);
   const messagesRef = useRef<HTMLDivElement | null>(null);
   function scrollTranscriptToLatest() {
     if (messagesRef.current) {
@@ -79,6 +84,51 @@ export function useCommandCenter() {
       prompt: 'Draft a buyer follow-up based on the latest showing context, recommend next steps, and prepare any tasks I should create.',
     },
   ], []);
+
+  function createTranscriptArtifact(role: 'assistant' | 'system', content: string): AssistantTranscriptMessage {
+    const createdAt = new Date().toISOString();
+    return {
+      id: `${role}-artifact-${Date.now()}`,
+      role,
+      content,
+      suggested_prompts: [],
+      actions: [],
+      attachments: [],
+      created_at: createdAt,
+    };
+  }
+
+  function appendFailureArtifact(content: string) {
+    pushMessage(createTranscriptArtifact('system', content));
+  }
+
+  function markStreamFailure(placeholderId: string, failureMessage: string) {
+    setMessages((current) => current.map((message) => {
+      if (message.id !== placeholderId) {
+        return message;
+      }
+      const priorContent = message.content.trim();
+      const nextContent = priorContent
+        ? `${priorContent}\n\n${failureMessage}`
+        : failureMessage;
+      return {
+        ...message,
+        content: nextContent,
+        status_text: 'failed',
+        agent_run: message.agent_run
+          ? {
+              ...message.agent_run,
+              status: 'failed',
+              state: {
+                ...message.agent_run.state,
+                status: 'failed',
+                last_error: failureMessage,
+              },
+            }
+          : null,
+      };
+    }));
+  }
 
   async function loadSession(sessionId?: string) {
     const existingId = sessionId || (typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null);
@@ -204,8 +254,17 @@ export function useCommandCenter() {
     if (typeof entityId === 'number') {
       query.set('entity_id', String(entityId));
     }
-    const items = await fetchJson<Recommendation[]>(`/proactive/recommendations?${query.toString()}`);
-    setProactiveRecommendations(items);
+    try {
+      const items = await fetchJson<Recommendation[]>(`/proactive/recommendations?${query.toString()}`);
+      setProactiveRecommendations(items);
+      setProactiveRecommendationsError(null);
+      return items;
+    } catch (recommendationError) {
+      const message = recommendationError instanceof Error ? recommendationError.message : 'Unable to load command-center recommendations.';
+      setProactiveRecommendations([]);
+      setProactiveRecommendationsError(message);
+      return [];
+    }
   }
 
   async function startNewChat() {
@@ -293,6 +352,10 @@ export function useCommandCenter() {
     const uploaded: AssistantAttachment[] = [];
 
     for (const attachment of attachments) {
+      if (attachment.status === 'uploaded' && attachment.remote) {
+        uploaded.push(attachment.remote);
+        continue;
+      }
       setAttachments((current) => current.map((item) => (item.id === attachment.id ? { ...item, status: 'uploading', error: undefined } : item)));
       const formData = new FormData();
       formData.append('file', attachment.file);
@@ -304,9 +367,9 @@ export function useCommandCenter() {
         uploaded.push(response.attachment);
         setAttachments((current) => current.map((item) => (item.id === attachment.id ? { ...item, status: 'uploaded', remote: response.attachment } : item)));
       } catch (uploadError) {
-        const message = uploadError instanceof Error ? uploadError.message : 'Attachment upload failed.';
+        const message = describeCommandCenterUploadError(attachment.file.name, uploadError);
         setAttachments((current) => current.map((item) => (item.id === attachment.id ? { ...item, status: 'error', error: message } : item)));
-        throw uploadError;
+        throw new Error(message);
       }
     }
 
@@ -327,13 +390,19 @@ export function useCommandCenter() {
       const uploaded = await uploadAttachments(activeSession.id);
       const attachmentIds = uploaded.map((item) => item.id);
       const createdAt = new Date().toISOString();
+      const hasDocumentAttachment = uploaded.some((item) => item.kind === 'pdf');
+      const defaultAttachmentPrompt = hasDocumentAttachment
+        ? 'Review the uploaded document, identify the document type, summarize the important points, and flag key dates or follow-up tasks.'
+        : 'Review the uploaded attachments and tell me what stands out.';
 
       const optimisticMessages: AssistantTranscriptMessage[] = [];
       if (uploaded.length) {
         optimisticMessages.push({
           id: `system-${Date.now()}`,
           role: 'system',
-          content: `${uploaded.length} attachment${uploaded.length === 1 ? '' : 's'} ready for analysis.`,
+          content: hasDocumentAttachment
+            ? `${uploaded.length} attachment${uploaded.length === 1 ? '' : 's'} uploaded. This thread can now use them for summary, extraction, and follow-up work.`
+            : `${uploaded.length} attachment${uploaded.length === 1 ? '' : 's'} uploaded and ready for review in this thread.`,
           suggested_prompts: [],
           actions: [],
           attachments: uploaded,
@@ -371,11 +440,12 @@ export function useCommandCenter() {
         current.forEach((attachment) => attachment.previewUrl && URL.revokeObjectURL(attachment.previewUrl));
         return [];
       });
+      setStreamingMessageId(placeholderId);
 
       console.log('Composer: Starting streamJsonEvents', { 
         url: `/assistant/sessions/${activeSession.id}/messages/stream`,
         payload: {
-          content: trimmed || 'Review the uploaded attachments and tell me what stands out.',
+          content: trimmed || defaultAttachmentPrompt,
           context: buildCommandCenterContext((activeSession.entity_context || {}) as AssistantContext),
           attachment_ids: attachmentIds,
         }
@@ -383,7 +453,7 @@ export function useCommandCenter() {
 
       const messageContext = buildCommandCenterContext((activeSession.entity_context || {}) as AssistantContext);
       await streamJsonEvents(`/assistant/sessions/${activeSession.id}/messages/stream`, {
-        content: trimmed || 'Review the uploaded attachments and tell me what stands out.',
+        content: trimmed || defaultAttachmentPrompt,
         context: messageContext,
         attachment_ids: attachmentIds,
         selected_provider: preferences?.preferred_provider ?? providerStatus?.selected_provider ?? undefined,
@@ -420,9 +490,12 @@ export function useCommandCenter() {
 
       await Promise.all([refreshSessions(), loadSession(activeSession.id)]);
     } catch (sendError) {
-      setError(sendError instanceof Error ? sendError.message : 'Unable to send the message.');
+      const message = sendError instanceof Error ? sendError.message : 'Unable to send the message.';
+      setError(message);
       if (placeholderId) {
-        setMessages((current) => current.filter((message) => message.id !== placeholderId));
+        markStreamFailure(placeholderId, `Assistant run failed: ${message}`);
+      } else {
+        appendFailureArtifact(`Assistant run failed before a response was created: ${message}`);
       }
     } finally {
       setLoading(false);
@@ -441,33 +514,47 @@ export function useCommandCenter() {
 
   async function confirmAction(action: AssistantActionCard) {
     if (!session) return;
-    const body = { updates: action.result_payload || {} };
-    const updated = await sendJson<AssistantActionCard>(`/assistant/sessions/${session.id}/actions/${action.id}/confirm`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-      headers: { 'Content-Type': 'application/json' },
-    });
-    setMessages((current) =>
-      current.map((message) =>
-        message.actions.some((item) => item.id === action.id)
-          ? { ...message, actions: message.actions.map((item) => (item.id === action.id ? updated : item)) }
-          : message,
-      ),
-    );
-    await Promise.all([refreshSessions(), loadSession(session.id)]);
+    try {
+      const body = { updates: action.result_payload || {} };
+      const updated = await sendJson<AssistantActionCard>(`/assistant/sessions/${session.id}/actions/${action.id}/confirm`, {
+        method: 'POST',
+        body: JSON.stringify(body),
+        headers: { 'Content-Type': 'application/json' },
+      });
+      setMessages((current) =>
+        current.map((message) =>
+          message.actions.some((item) => item.id === action.id)
+            ? { ...message, actions: message.actions.map((item) => (item.id === action.id ? updated : item)) }
+            : message,
+        ),
+      );
+      await Promise.all([refreshSessions(), loadSession(session.id)]);
+    } catch (confirmError) {
+      const message = confirmError instanceof Error ? confirmError.message : 'Unable to confirm this action.';
+      setError(message);
+      appendFailureArtifact(`Approval confirmation failed for "${action.title}": ${message}`);
+      throw confirmError;
+    }
   }
 
   async function decideAgentRun(runId: string, decision: AgentDecisionType, options?: { targetStepId?: string; updates?: Record<string, unknown> }) {
     if (!session) return;
-    const updated = await sendJson<AgentRun>(`/assistant/sessions/${session.id}/runs/${runId}/decision`, {
-      decision,
-      target_step_id: options?.targetStepId,
-      updates: options?.updates || {},
-    });
-    setMessages((current) => current.map((message) => (
-      message.agent_run?.id === runId ? { ...message, agent_run: updated } : message
-    )));
-    await Promise.all([refreshSessions(), loadSession(session.id)]);
+    try {
+      const updated = await sendJson<AgentRun>(`/assistant/sessions/${session.id}/runs/${runId}/decision`, {
+        decision,
+        target_step_id: options?.targetStepId,
+        updates: options?.updates || {},
+      });
+      setMessages((current) => current.map((message) => (
+        message.agent_run?.id === runId ? { ...message, agent_run: updated } : message
+      )));
+      await Promise.all([refreshSessions(), loadSession(session.id)]);
+    } catch (decisionError) {
+      const message = decisionError instanceof Error ? decisionError.message : 'Unable to apply this run decision.';
+      setError(message);
+      appendFailureArtifact(`Run decision "${decision}" failed: ${message}`);
+      throw decisionError;
+    }
   }
 
   const suggestedPrompts = useMemo(() => {
@@ -519,6 +606,7 @@ export function useCommandCenter() {
     promptTemplates,
     leadMemory,
     proactiveRecommendations,
+    proactiveRecommendationsError,
     refreshProactiveRecommendations,
     pushMessage,
     pushMessages,

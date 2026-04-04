@@ -36,7 +36,7 @@ The workspace uses:
 
 ## Backend Integration
 
-This frontend communicates with the backend API at `NEXT_PUBLIC_API_URL` (defaults to `http://localhost:8000/api`). The API endpoints include:
+This frontend communicates with the backend API at `NEXT_PUBLIC_API_URL`. If that env var is unset, the browser falls back to the current page hostname on port `8000`, which keeps WSL-hosted frontend sessions working from Windows browsers opened on a WSL IP. The API endpoints include:
 - `/health` - Health check endpoint
 - `/history/recent` - Get recent history entries
 - `/listings/generate` - Generate MLS listings

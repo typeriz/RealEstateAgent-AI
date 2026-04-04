@@ -45,14 +45,18 @@ describe('LeadQuickActions', () => {
       type: 'lead.message',
       lead_id: 7,
       channel: 'sms',
+      lead_name: 'Jamie Buyer',
+      lead_context: 'Confirm inspection availability.',
     }));
     expect(dispatchAssistantWorkflow).toHaveBeenNthCalledWith(2, expect.objectContaining({
       type: 'task.create',
       related_entity_id: 7,
+      lead_name: 'Jamie Buyer',
     }));
     expect(dispatchAssistantWorkflow).toHaveBeenNthCalledWith(3, expect.objectContaining({
       type: 'calendar.compose',
       title: 'Follow up with Jamie Buyer',
+      lead_name: 'Jamie Buyer',
     }));
   });
 

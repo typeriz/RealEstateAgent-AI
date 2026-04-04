@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { validateCommandCenterFile } from '@/lib/commandCenter';
+import { summarizeDraftAttachments, validateCommandCenterFile } from '@/lib/commandCenter';
 
 import AttachmentMenu from './AttachmentMenu';
 import AttachmentPreviewList from './AttachmentPreviewList';
@@ -48,6 +48,7 @@ export default function ChatComposer({
   const [menuOpen, setMenuOpen] = useState(false);
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<any>(null);
+  const attachmentSummary = useMemo(() => summarizeDraftAttachments(attachments), [attachments]);
 
   const consumeVoiceAutostart = () => {
     if (typeof window === 'undefined') return false;
@@ -174,6 +175,12 @@ export default function ChatComposer({
             handleFiles(event.dataTransfer.files);
           }}
         >
+          {attachments.length > 0 ? (
+            <div className={styles.attachmentStatusBanner} role="status">
+              <strong>{attachmentSummary.headline}</strong>
+              <span>{attachmentSummary.detail}</span>
+            </div>
+          ) : null}
           {attachments.length > 0 && (
             <AttachmentPreviewList attachments={attachments} onRemove={onRemoveAttachment} />
           )}
@@ -264,7 +271,15 @@ export default function ChatComposer({
             </div>
             
             <div className={styles.compactFooterRight}>
-              <span className={styles.compactHint}>{uploading ? 'Processing files...' : ''}</span>
+              <span className={styles.compactHint}>
+                {uploading
+                  ? 'Processing files...'
+                  : attachments.length > 0
+                    ? attachmentSummary.hasDocuments
+                      ? 'Documents stay linked to this thread after upload.'
+                      : 'Attachments stay linked to this thread after upload.'
+                    : ''}
+              </span>
               <button 
                 type="button" 
                 className={`${styles.compactIconButton} ${listening ? styles.micPulse : ''}`} 

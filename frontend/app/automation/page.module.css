@@ -543,6 +543,22 @@
   white-space: pre-wrap;
 }
 
+.reviewMeta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--text-3);
+  font-size: 0.78rem;
+}
+
+.reviewSummary {
+  color: var(--text-2);
+  line-height: 1.5;
+  font-size: 0.9rem;
+}
+
 .rowActions {
   display: flex;
   align-items: center;

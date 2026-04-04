@@ -7,7 +7,7 @@ import AgentRunCard from '@/components/assistant-runtime/AgentRunCard';
 import LearningInsightsPanel from '@/components/assistant/LearningInsightsPanel';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
-import { fetchJson, sendJson, streamJsonEvents, updateJson } from '@/lib/api';
+import { fetchJson, resolveApiUrl, sendJson, streamJsonEvents, updateJson } from '@/lib/api';
 import { captureAssistantContext } from '@/lib/assistantPageContext';
 import {
   ASSISTANT_DEFAULT_MODEL,
@@ -71,17 +71,6 @@ function formatMessageTime(value?: string | null) {
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return null;
   return parsed.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
-}
-
-function formatContextLabel(context: AssistantContext) {
-  const selectedEntity = context.page_context?.selected_entities?.[0];
-  if (selectedEntity?.label) {
-    return selectedEntity.label;
-  }
-  if (context.entity_type && context.entity_id) {
-    return `${context.entity_type} ${context.entity_id}`;
-  }
-  return context.page_context?.page_title || context.route || 'Current page';
 }
 
 function isFinanceAction(action: AssistantActionCard) {
@@ -699,7 +688,7 @@ export default function AssistantShell() {
             {typeof action.result_payload?.download_url === 'string' ? (
               <a
                 className={styles.secondaryButton}
-                href={`http://127.0.0.1:8000${action.result_payload.download_url}`}
+                href={resolveApiUrl(action.result_payload.download_url)}
                 target="_blank"
                 rel="noreferrer"
               >
@@ -748,7 +737,7 @@ export default function AssistantShell() {
           {typeof action.result_payload?.download_url === 'string' ? (
             <a
               className={styles.secondaryButton}
-              href={`http://127.0.0.1:8000${action.result_payload.download_url}`}
+              href={resolveApiUrl(action.result_payload.download_url)}
               target="_blank"
               rel="noreferrer"
             >
@@ -824,12 +813,6 @@ export default function AssistantShell() {
         <div className={styles.panelBody}>
           {activeTab === 'chat' ? (
             <section id="assistant-panel-chat" role="tabpanel" aria-labelledby="assistant-tab-chat" className={styles.chatPanel}>
-              <div className={styles.contextStrip}>
-                <div className={styles.contextCaption}>Current context</div>
-                <div className={styles.contextSummary}>{formatContextLabel(activeContext)}</div>
-                <div className={styles.contextMeta}>{providerSummary}</div>
-              </div>
-
               <div className={styles.composerCard}>
                 <textarea
                   className={styles.textarea}

@@ -11,6 +11,7 @@ import { recordRecentAction } from '@/components/system/systemMemory';
 import { useToastStack } from '@/hooks/useToastStack';
 import { persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import { LEAD_STAGE_OPTIONS, formatLeadStage } from '@/lib/leadStages';
 import type {
   DealTimelineResponse,
   GeneratedMessage,
@@ -24,6 +25,7 @@ import type {
   TaskItem,
 } from '@/types/dashboard';
 import type { MlsTrackedOpportunity } from '@/types/mls';
+import DealTimelinePanel from '@/components/leads/DealTimelinePanel';
 
 import styles from './page.module.css';
 
@@ -91,6 +93,10 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       priority: lead.heat_score === 'hot' ? 'high' : 'medium',
       related_entity_type: 'lead',
       related_entity_id: lead.id,
+      lead_name: lead.name,
+      lead_email: lead.email,
+      lead_phone: lead.phone,
+      lead_context: lead.next_best_action || 'Reach out and confirm the next step.',
       notes: lead.next_best_action || 'Reach out and confirm the next step.',
     });
     openAssistant(`Create the follow-up task for ${lead.name}.`);
@@ -112,12 +118,17 @@ export default function LeadDetailPage({ params }: { params: Params }) {
 
   function startLeadCalendarWorkflow() {
     if (!lead) return;
+    const startsAt = lead.next_follow_up_at || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
     recordRecentAction({ label: 'Schedule Follow-Up', description: lead.name, route: '/calendar', meta: 'Lead workflow' }, 'action');
     persistAssistantWorkflow({
       type: 'calendar.compose',
       title: `Follow up with ${lead.name}`,
-      starts_at: lead.next_follow_up_at || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
-      ends_at: new Date(Date.now() + 24 * 60 * 60 * 1000 + 60 * 60 * 1000).toISOString(),
+      starts_at: startsAt,
+      ends_at: new Date(new Date(startsAt).getTime() + 60 * 60 * 1000).toISOString(),
+      lead_name: lead.name,
+      lead_email: lead.email,
+      lead_phone: lead.phone,
+      lead_context: lead.next_best_action || 'Lead follow-up and next-step review.',
       description: lead.next_best_action || 'Lead follow-up and next-step review.',
       location: lead.property_address || '',
     });
@@ -595,11 +606,9 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                 value={lead.stage}
                 onChange={(event) => setLead((current) => current ? { ...current, stage: event.target.value as LeadDetail['stage'] } : current)}
               >
-                <option value="new">New</option>
-                <option value="contacted">Contacted</option>
-                <option value="touring">Touring</option>
-                <option value="offer">Offer</option>
-                <option value="closed">Closed</option>
+                {LEAD_STAGE_OPTIONS.map((stage) => (
+                  <option key={stage} value={stage}>{formatLeadStage(stage)}</option>
+                ))}
               </select>
             </label>
             <label className={styles.inlineField}>
@@ -1011,57 +1020,32 @@ export default function LeadDetailPage({ params }: { params: Params }) {
               </div>
               {dealTimeline ? (
                 <div className={styles.cardList}>
-                  <article className={styles.snapshotCard}>
-                    <span>Headline</span>
-                    <strong>{dealTimeline.summary.headline}</strong>
-                  </article>
-                  <div className={styles.snapshotGrid}>
-                    <article className={styles.snapshotCard}>
-                      <span>Upcoming</span>
-                      <strong>{dealTimeline.summary.upcoming_count}</strong>
-                    </article>
-                    <article className={styles.snapshotCard}>
-                      <span>Risks</span>
-                      <strong>{dealTimeline.summary.risk_count}</strong>
-                    </article>
-                    <article className={styles.snapshotCard}>
-                      <span>Missing Actions</span>
-                      <strong>{dealTimeline.summary.missing_action_count}</strong>
-                    </article>
-                    <article className={styles.snapshotCard}>
-                      <span>Documents</span>
-                      <strong>{dealTimeline.summary.document_count}</strong>
-                    </article>
-                  </div>
-                  {nextMilestone ? (
-                    <article className={styles.infoCard}>
-                      <span>Next milestone</span>
-                      <strong>{nextMilestone.label}</strong>
-                      <div className={styles.reasonText}>{nextMilestone.date ? formatDateTime(nextMilestone.date) : 'No date set'}</div>
-                    </article>
-                  ) : null}
-                  {topRisk ? (
-                    <article className={styles.infoCard}>
-                      <span>Top risk</span>
-                      <strong>{topRisk.title}</strong>
-                      <div className={styles.reasonText}>{topRisk.description}</div>
-                      {topRisk.suggested_prompt ? (
-                        <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(topRisk.suggested_prompt || '')}>
-                          Resolve in Assistant
-                        </button>
+                  {(nextMilestone || topRisk || topMissingAction) ? (
+                    <div className={styles.snapshotGrid}>
+                      {nextMilestone ? (
+                        <article className={styles.snapshotCard}>
+                          <span>Next milestone</span>
+                          <strong>{nextMilestone.label}</strong>
+                          <div className={styles.reasonText}>{nextMilestone.date ? formatDateTime(nextMilestone.date) : 'No date set'}</div>
+                        </article>
                       ) : null}
-                    </article>
+                      {topRisk ? (
+                        <article className={styles.snapshotCard}>
+                          <span>Top risk</span>
+                          <strong>{topRisk.title}</strong>
+                          <div className={styles.reasonText}>{topRisk.description}</div>
+                        </article>
+                      ) : null}
+                      {topMissingAction ? (
+                        <article className={styles.snapshotCard}>
+                          <span>Missing action</span>
+                          <strong>{topMissingAction.title}</strong>
+                          <div className={styles.reasonText}>{topMissingAction.description}</div>
+                        </article>
+                      ) : null}
+                    </div>
                   ) : null}
-                  {topMissingAction ? (
-                    <article className={styles.infoCard}>
-                      <span>Missing action</span>
-                      <strong>{topMissingAction.title}</strong>
-                      <div className={styles.reasonText}>{topMissingAction.description}</div>
-                      <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(topMissingAction.suggested_prompt)}>
-                        Create Fix
-                      </button>
-                    </article>
-                  ) : null}
+                  <DealTimelinePanel data={dealTimeline} loading={timelineLoading} error={timelineError} onActionPrompt={openAssistant} />
                   {pipelineItems[0] ? (
                     <article className={styles.infoCard}>
                       <span>Pipeline record</span>
@@ -1366,10 +1350,7 @@ function getLeadTemplates(lead: LeadDetail): LeadTemplate[] {
 }
 
 function formatStageLabel(value?: string | null) {
-  if (!value) return 'Unknown';
-  return value
-    .replace(/_/g, ' ')
-    .replace(/\b\w/g, (character) => character.toUpperCase());
+  return formatLeadStage(value);
 }
 
 function formatDateTime(value?: string | null) {

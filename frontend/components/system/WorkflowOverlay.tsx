@@ -18,6 +18,37 @@ function defaultDateOffset(hours: number) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
+function defaultEndForStart(startValue: string, endValue?: string | null, fallbackHours = 1) {
+  const start = new Date(startValue);
+  const end = endValue ? new Date(endValue) : null;
+  if (!Number.isNaN(start.getTime()) && end && end > start) {
+    return new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  }
+  if (Number.isNaN(start.getTime())) {
+    return defaultDateOffset(fallbackHours);
+  }
+  const next = new Date(start.getTime() + fallbackHours * 60 * 60 * 1000);
+  return new Date(next.getTime() - next.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function workflowLeadContext(workflow: AssistantWorkflow | null) {
+  if (!workflow) return null;
+  if (workflow.type === 'lead.note' || workflow.type === 'lead.message' || workflow.type === 'task.create' || workflow.type === 'calendar.compose') {
+    const leadId = 'lead_id' in workflow ? workflow.lead_id : ('related_entity_type' in workflow && workflow.related_entity_type === 'lead' ? workflow.related_entity_id : null);
+    if (!workflow.lead_name && !workflow.lead_email && !workflow.lead_phone && !workflow.lead_context && !leadId) {
+      return null;
+    }
+    return {
+      name: workflow.lead_name || null,
+      email: workflow.lead_email || null,
+      phone: workflow.lead_phone || null,
+      context: workflow.lead_context || null,
+      leadId,
+    };
+  }
+  return null;
+}
+
 export default function WorkflowOverlay() {
   const router = useRouter();
   const [overlay, setOverlay] = useState<OverlayState>({ workflow: null, open: false });
@@ -103,10 +134,13 @@ export default function WorkflowOverlay() {
         });
       }
       if (workflow.type === 'calendar.compose') {
+        const startsAt = workflow.starts_at
+          ? new Date(new Date(workflow.starts_at).getTime() - new Date(workflow.starts_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+          : defaultDateOffset(1);
         setCalendarForm({
           title: workflow.title || '',
-          starts_at: workflow.starts_at ? new Date(new Date(workflow.starts_at).getTime() - new Date(workflow.starts_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : defaultDateOffset(1),
-          ends_at: workflow.ends_at ? new Date(new Date(workflow.ends_at).getTime() - new Date(workflow.ends_at).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : defaultDateOffset(2),
+          starts_at: startsAt,
+          ends_at: defaultEndForStart(startsAt, workflow.ends_at || null),
           location: workflow.location || '',
           description: workflow.description || '',
         });
@@ -166,6 +200,7 @@ export default function WorkflowOverlay() {
     if (overlay.workflow.type === 'workspace.studio') return 'Listing Draft Handoff';
     return 'Quick Flow';
   }, [overlay.workflow]);
+  const leadContext = useMemo(() => workflowLeadContext(overlay.workflow), [overlay.workflow]);
 
   function closeOverlay() {
     setOverlay({ workflow: null, open: false });
@@ -335,6 +370,16 @@ export default function WorkflowOverlay() {
           </div>
           <button type="button" className={styles.closeButton} onClick={closeOverlay}>Close</button>
         </div>
+
+        {leadContext ? (
+          <div className={styles.summaryCard}>
+            <strong>{leadContext.name || `Lead #${leadContext.leadId || 'Unknown'}`}</strong>
+            <p>
+              {[leadContext.email, leadContext.phone].filter(Boolean).join(' • ') || 'No contact details on this quick flow yet.'}
+            </p>
+            <p>{leadContext.context || 'No extra lead context attached to this quick flow.'}</p>
+          </div>
+        ) : null}
 
         {overlay.workflow.type === 'task.create' ? (
           <div className={styles.formGrid}>

@@ -2,9 +2,11 @@ import atexit
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.db import create_listing
 from app.main import app
+from app.api.routes import assistant as assistant_route
 from app.models.assistant_preference import AssistantPreference
 from app.services import assistant as assistant_service
 from app.services import assistant_tools
@@ -587,6 +589,30 @@ def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
     assert '"provider": "ollama"' in response.text
 
 
+def test_assistant_stream_route_recovers_when_stream_aborts(monkeypatch):
+    async def broken_stream_session_message(*args, **kwargs):
+        yield {"event": "start", "payload": {"session_id": "broken"}}
+        yield {"event": "delta", "payload": {"content": "partial"}}
+        raise RuntimeError("simulated stream failure")
+
+    monkeypatch.setattr(assistant_route, "stream_session_message", broken_stream_session_message)
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages/stream",
+        json={"content": "Marin", "context": {"route": "/command-center"}},
+    )
+
+    assert response.status_code == 200
+    assert "event: start" in response.text
+    assert "event: delta" in response.text
+    assert "event: complete" in response.text
+    assert "temporary stream error" in response.text.lower()
+
+
 def test_assistant_finance_calculator_action():
     session_response = client.post("/api/assistant/sessions", json={"route": "/finance"})
     assert session_response.status_code == 200
@@ -948,6 +974,68 @@ def test_assistant_auto_reads_uploaded_pdf_and_calls_document_tool():
     assert action["result_payload"]["document_type"] in {"purchase_agreement", "unknown"}
     assert action["result_payload"]["summary"]
     assert action["result_payload"]["document_id"]
+
+
+def test_assistant_pdf_upload_truncates_display_caption_and_keeps_analysis_working():
+    long_pdf_text = " ".join(
+        [
+            "Residential Purchase Agreement closing date 2026-04-15 inspection contingency 2026-04-08 loan contingency 2026-04-10."
+            for _ in range(8)
+        ]
+    )
+    pdf_bytes = _build_test_pdf(long_pdf_text)
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("long-contract.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+    assert attachment["kind"] == "pdf"
+    assert attachment["caption"]
+    assert len(attachment["caption"]) <= 255
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "What deadlines matter in this document?",
+            "context": {"route": "/command-center"},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    analysis = next(action for action in payload["actions"] if action["tool_name"] == "analyzeDocumentIntelligence")
+    assert analysis["status"] == "completed"
+    assert analysis["result_payload"]["document_id"]
+    assert analysis["result_payload"]["deadlines"]
+
+
+def test_assistant_attachment_upload_returns_structured_backend_error(monkeypatch):
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    async def _boom(*args, **kwargs):
+        raise SQLAlchemyError("boom")
+
+    monkeypatch.setattr(assistant_route, "create_attachment", _boom)
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("contract.pdf", _build_test_pdf("hello"), "application/pdf")},
+    )
+    assert upload_response.status_code == 500
+    assert upload_response.json() == {
+        "detail": {
+            "code": "assistant_attachment_upload_failed",
+            "message": "We couldn't upload this file for analysis. Please retry.",
+        }
+    }
 
 
 def test_assistant_pdf_scanned_fallback_message():

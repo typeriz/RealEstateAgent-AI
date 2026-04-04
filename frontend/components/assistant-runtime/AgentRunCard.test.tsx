@@ -121,4 +121,19 @@ describe('AgentRunCard', () => {
     expect(screen.queryByText('0/2 steps')).not.toBeInTheDocument();
     expect(screen.getByText('1/2 steps')).toBeInTheDocument();
   });
+
+  it('shows the last runtime error when a run has failed', () => {
+    render(<AgentRunCard run={buildRun({
+      status: 'failed',
+      state: {
+        status: 'failed',
+        current_step_index: 1,
+        waiting_on: null,
+        last_error: 'Assistant run failed: Stream connection dropped',
+      },
+    })} onDecision={jest.fn()} />);
+
+    expect(screen.getByText('Assistant run failed: Stream connection dropped')).toBeInTheDocument();
+    expect(screen.getByText('failed')).toBeInTheDocument();
+  });
 });

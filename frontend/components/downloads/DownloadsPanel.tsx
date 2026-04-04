@@ -52,6 +52,9 @@ type DownloadsPanelProps = {
   onDownload: (item: ManagedDownloadItem) => void;
   onAttach: (item: ManagedDownloadItem) => void;
   onCopyLink: (item: ManagedDownloadItem) => void;
+  onAskAssistant: (item: ManagedDownloadItem) => void;
+  onCopyAssistantPrompt: (item: ManagedDownloadItem) => void;
+  onFindSimilar: (item: ManagedDownloadItem) => void;
   onDelete: (item: ManagedDownloadItem) => void;
   relatedHref?: string | null;
   onOpenRelated?: () => void;
@@ -90,6 +93,9 @@ export default function DownloadsPanel({
   onDownload,
   onAttach,
   onCopyLink,
+  onAskAssistant,
+  onCopyAssistantPrompt,
+  onFindSimilar,
   onDelete,
   relatedHref,
   onOpenRelated,
@@ -239,6 +245,15 @@ export default function DownloadsPanel({
               </div>
             </div>
 
+            <div className={styles.visibilityRow}>
+              <span className={styles.badge}>{selected.assistant_accessible ? 'assistant ready' : 'stored only'}</span>
+              {selected.original_filename ? <span className={styles.metaPill}>Original: {selected.original_filename}</span> : null}
+              {selected.related_entity_type && selected.related_entity_id != null ? (
+                <span className={styles.metaPill}>{selected.related_entity_type} #{selected.related_entity_id}</span>
+              ) : null}
+              {selected.tags?.length ? selected.tags.map((tag) => <span key={tag} className={styles.metaPill}>{tag}</span>) : null}
+            </div>
+
             <div className={styles.detailGrid}>
               <div className={styles.stat}>
                 <span>Type</span>
@@ -281,9 +296,14 @@ export default function DownloadsPanel({
             </div>
 
             <div className={styles.helperCard}>
-              <strong>Operational use</strong>
+              <strong>Reuse this artifact</strong>
               <div className={styles.detailMeta}>
-                Ask the assistant to reference this file, attach it to a draft, or find similar exports from the same workflow.
+                Keep this file in circulation without hunting through storage or re-uploading it.
+              </div>
+              <div className={styles.actionRow}>
+                <button type="button" className={styles.secondaryButton} onClick={() => onAskAssistant(selected)}>Ask Assistant to Review</button>
+                <button type="button" className={styles.secondaryButton} onClick={() => onFindSimilar(selected)}>Find Similar Files</button>
+                <button type="button" className={styles.secondaryButton} onClick={() => onCopyAssistantPrompt(selected)}>Copy Review Prompt</button>
               </div>
             </div>
           </>

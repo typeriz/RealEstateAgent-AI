@@ -1,10 +1,35 @@
+function normalizeHttpBaseUrl(url: string) {
+  return url.trim().replace(/\/+$/, '');
+}
+
+function browserBaseUrl(defaultPort: number) {
+  if (typeof window === 'undefined') {
+    return `http://localhost:${defaultPort}`;
+  }
+  const protocol = /^https?:$/.test(window.location.protocol) ? window.location.protocol : 'http:';
+  const hostname = window.location.hostname || 'localhost';
+  return `${protocol}//${hostname}:${defaultPort}`;
+}
+
 export function getApiBaseUrl(): string {
-  const configured =
-    process.env.NEXT_PUBLIC_API_URL ||
-    (typeof window !== 'undefined'
-      ? `${window.location.protocol}//${window.location.hostname === 'localhost' ? '127.0.0.1' : window.location.hostname}:8000/api`
-      : 'http://127.0.0.1:8000/api');
-  return configured.endsWith('/api') ? configured : `${configured}/api`;
+  const configured = process.env.NEXT_PUBLIC_API_URL;
+  const baseUrl = configured ? normalizeHttpBaseUrl(configured) : browserBaseUrl(8000);
+  return baseUrl.endsWith('/api') ? baseUrl : `${baseUrl}/api`;
+}
+
+export function getApiOrigin(): string {
+  return getApiBaseUrl().replace(/\/api$/, '');
+}
+
+export function getAppBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_APP_URL;
+  if (configured) {
+    return normalizeHttpBaseUrl(configured);
+  }
+  if (typeof window !== 'undefined') {
+    return normalizeHttpBaseUrl(window.location.origin);
+  }
+  return 'http://localhost:3000';
 }
 
 function extractApiErrorMessage(payload: unknown): string | null {
@@ -40,6 +65,19 @@ export class ApiError extends Error {
   }
 }
 
+function normalizeNetworkError(error: unknown): Error {
+  if (
+    error instanceof TypeError &&
+    /failed to fetch|networkerror when attempting to fetch resource/i.test(error.message)
+  ) {
+    return new ApiError(
+      'Unable to reach the server. Check that the backend is running, then retry.',
+      0,
+    );
+  }
+  return error instanceof Error ? error : new Error('Network request failed.');
+}
+
 async function buildApiError(response: Response): Promise<Error> {
   const text = (await response.text()).trim();
   if (!text) {
@@ -59,15 +97,20 @@ async function buildApiError(response: Response): Promise<Error> {
 
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
   const token = typeof window !== 'undefined' ? window.localStorage.getItem('reauth-token') : null;
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
-    cache: 'no-store',
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers || {}),
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
+      cache: 'no-store',
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers || {}),
+      },
+    });
+  } catch (error) {
+    throw normalizeNetworkError(error);
+  }
 
   if (!response.ok) {
     throw await buildApiError(response);
@@ -94,15 +137,20 @@ export async function updateJson<T>(path: string, body: unknown, init?: RequestI
 
 export async function sendFormData<T>(path: string, body: FormData, init?: RequestInit): Promise<T> {
   const token = typeof window !== 'undefined' ? window.localStorage.getItem('reauth-token') : null;
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
-    method: 'POST',
-    body,
-    ...init,
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers || {}),
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
+      method: 'POST',
+      body,
+      ...init,
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers || {}),
+      },
+    });
+  } catch (error) {
+    throw normalizeNetworkError(error);
+  }
 
   if (!response.ok) {
     throw await buildApiError(response);
@@ -119,26 +167,31 @@ export async function tryFetchJson<T>(path: string, init?: RequestInit): Promise
   }
 }
 
-function resolveApiUrl(path: string): string {
+export function resolveApiUrl(path: string): string {
   if (path.startsWith('http://') || path.startsWith('https://')) {
     return path;
   }
   if (path.startsWith('/api/')) {
-    return `${getApiBaseUrl().replace(/\/api$/, '')}${path}`;
+    return `${getApiOrigin()}${path}`;
   }
   return `${getApiBaseUrl()}${path}`;
 }
 
 export async function fetchBlob(path: string, init?: RequestInit): Promise<Blob> {
   const token = typeof window !== 'undefined' ? window.localStorage.getItem('reauth-token') : null;
-  const response = await fetch(resolveApiUrl(path), {
-    cache: 'no-store',
-    ...init,
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers || {}),
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(resolveApiUrl(path), {
+      cache: 'no-store',
+      ...init,
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers || {}),
+      },
+    });
+  } catch (error) {
+    throw normalizeNetworkError(error);
+  }
 
   if (!response.ok) {
     throw await buildApiError(response);
@@ -182,16 +235,21 @@ export async function streamJsonEvents(
     onComplete: (payload: unknown) => void;
   },
 ): Promise<void> {
-  const response = await fetch(`${getApiBaseUrl()}${path}`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(typeof window !== 'undefined' && window.localStorage.getItem('reauth-token')
-        ? { Authorization: `Bearer ${window.localStorage.getItem('reauth-token')}` }
-        : {}),
-    },
-    body: JSON.stringify(body),
-  });
+  let response: Response;
+  try {
+    response = await fetch(`${getApiBaseUrl()}${path}`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(typeof window !== 'undefined' && window.localStorage.getItem('reauth-token')
+          ? { Authorization: `Bearer ${window.localStorage.getItem('reauth-token')}` }
+          : {}),
+      },
+      body: JSON.stringify(body),
+    });
+  } catch (error) {
+    throw normalizeNetworkError(error);
+  }
 
   if (!response.ok || !response.body) {
     throw await buildApiError(response);

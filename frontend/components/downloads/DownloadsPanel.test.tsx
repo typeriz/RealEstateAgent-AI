@@ -7,10 +7,14 @@ const items: ManagedDownloadItem[] = [
   {
     id: 'd1',
     filename: 'mortgage-options.xls',
+    original_filename: 'mortgage-options-final.xls',
     mime_type: 'application/vnd.ms-excel',
     file_size: 1200,
     category: 'spreadsheet',
     source_label: 'finance_export',
+    related_entity_type: 'lead',
+    related_entity_id: 12,
+    tags: ['finance', 'comparison'],
     assistant_accessible: true,
     metadata_url: '/api/downloads/d1',
     file_url: '/api/downloads/d1/file',
@@ -74,6 +78,9 @@ describe('DownloadsPanel', () => {
         onDownload={jest.fn()}
         onAttach={jest.fn()}
         onCopyLink={jest.fn()}
+        onAskAssistant={jest.fn()}
+        onCopyAssistantPrompt={jest.fn()}
+        onFindSimilar={jest.fn()}
         onDelete={jest.fn()}
       />,
     );
@@ -83,6 +90,9 @@ describe('DownloadsPanel', () => {
     expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open in New Tab' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Attach to Email' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ask Assistant to Review' })).toBeInTheDocument();
+    expect(screen.getByText('Original: mortgage-options-final.xls')).toBeInTheDocument();
+    expect(screen.getByText('lead #12')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'document' })).toBeInTheDocument();
   });
 
@@ -105,6 +115,9 @@ describe('DownloadsPanel', () => {
         onDownload={jest.fn()}
         onAttach={jest.fn()}
         onCopyLink={jest.fn()}
+        onAskAssistant={jest.fn()}
+        onCopyAssistantPrompt={jest.fn()}
+        onFindSimilar={jest.fn()}
         onDelete={jest.fn()}
       />,
     );
@@ -139,6 +152,9 @@ describe('DownloadsPanel', () => {
         onDownload={jest.fn()}
         onAttach={jest.fn()}
         onCopyLink={jest.fn()}
+        onAskAssistant={jest.fn()}
+        onCopyAssistantPrompt={jest.fn()}
+        onFindSimilar={jest.fn()}
         onDelete={jest.fn()}
       />,
     );
@@ -174,11 +190,52 @@ describe('DownloadsPanel', () => {
         onDownload={jest.fn()}
         onAttach={jest.fn()}
         onCopyLink={jest.fn()}
+        onAskAssistant={jest.fn()}
+        onCopyAssistantPrompt={jest.fn()}
+        onFindSimilar={jest.fn()}
         onDelete={jest.fn()}
       />,
     );
 
     expect(screen.getByText(/Preview not available for this file type/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open in New Tab' })).toBeInTheDocument();
+  });
+
+  it('routes assistant reuse actions for the selected artifact', () => {
+    const onAskAssistant = jest.fn();
+    const onCopyAssistantPrompt = jest.fn();
+    const onFindSimilar = jest.fn();
+
+    render(
+      <DownloadsPanel
+        items={items}
+        selectedId="d1"
+        search=""
+        category="all"
+        sort="newest"
+        preview={emptyPreview}
+        onSearchChange={jest.fn()}
+        onCategoryChange={jest.fn()}
+        onSortChange={jest.fn()}
+        onSelect={jest.fn()}
+        onPreview={jest.fn()}
+        onOpenExternal={jest.fn()}
+        onDownload={jest.fn()}
+        onAttach={jest.fn()}
+        onCopyLink={jest.fn()}
+        onAskAssistant={onAskAssistant}
+        onCopyAssistantPrompt={onCopyAssistantPrompt}
+        onFindSimilar={onFindSimilar}
+        onDelete={jest.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Assistant to Review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy Review Prompt' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Find Similar Files' }));
+
+    expect(onAskAssistant).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }));
+    expect(onCopyAssistantPrompt).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }));
+    expect(onFindSimilar).toHaveBeenCalledWith(expect.objectContaining({ id: 'd1' }));
   });
 });

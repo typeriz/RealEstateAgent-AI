@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
-import { fetchJson, sendJson } from '@/lib/api';
+import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import type { LeadSummary, TaskItem } from '@/types/dashboard';
 
 import styles from './page.module.css';
@@ -19,11 +19,14 @@ type CalendarEvent = {
   title: string;
   source: CalendarSource;
   sourceLabel: string;
+  sourceHint: string;
   timeLabel: string;
   dateLabel: string;
   owner: string;
   description: string;
   date: Date;
+  endDate?: Date | null;
+  entityId?: number | null;
   webLink?: string | null;
   deletable: boolean;
 };
@@ -54,6 +57,8 @@ type CalendarDeleteResponse = {
   deleted: boolean;
   provider?: string | null;
 };
+
+type ComposerMode = 'create' | 'reschedule-task' | 'reschedule-followup' | 'duplicate-calendar';
 
 type NavItem = {
   key: TimeWindow;
@@ -97,6 +102,13 @@ function sameMonth(left: Date, right: Date) {
   return left.getFullYear() === right.getFullYear() && left.getMonth() === right.getMonth();
 }
 
+function localDayKey(value: Date) {
+  const year = value.getFullYear();
+  const month = `${value.getMonth() + 1}`.padStart(2, '0');
+  const day = `${value.getDate()}`.padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 function normalizeDate(value?: string | null) {
   if (!value) return null;
   const date = new Date(value);
@@ -105,6 +117,27 @@ function normalizeDate(value?: string | null) {
 
 function toLocalInputValue(date: Date) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function fromLocalInputValue(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function addMinutes(value: Date, minutes: number) {
+  return new Date(value.getTime() + minutes * 60 * 1000);
+}
+
+function defaultEndForStart(startValue: string, endValue?: string | null, fallbackMinutes = 60) {
+  const start = fromLocalInputValue(startValue);
+  const end = endValue ? fromLocalInputValue(endValue) : null;
+  if (!start) {
+    return endValue || toLocalInputValue(addMinutes(new Date(), fallbackMinutes));
+  }
+  if (end && end > start) {
+    return toLocalInputValue(end);
+  }
+  return toLocalInputValue(addMinutes(start, fallbackMinutes));
 }
 
 function formatWindowLabel(window: TimeWindow) {
@@ -218,8 +251,9 @@ export default function CalendarPage() {
   const [leads, setLeads] = useState<LeadSummary[]>([]);
   const [externalCalendar, setExternalCalendar] = useState<ExternalCalendarPayload | null>(null);
   const [composerOpen, setComposerOpen] = useState(false);
+  const [composerMode, setComposerMode] = useState<ComposerMode>('create');
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
-  const [busy, setBusy] = useState<'create' | null>(null);
+  const [busy, setBusy] = useState<'save' | null>(null);
   const [deletingEventId, setDeletingEventId] = useState<string | null>(null);
   const [activeTimeWindow, setActiveTimeWindow] = useState<TimeWindow>('today');
   const [activeSourceFilter, setActiveSourceFilter] = useState<SourceFilter>('all');
@@ -261,10 +295,12 @@ export default function CalendarPage() {
     }
     if (workflow?.type === 'calendar.compose') {
       setComposerOpen(true);
+      setComposerMode('create');
+      const startsAt = workflow.starts_at ? toLocalInputValue(new Date(workflow.starts_at)) : toLocalInputValue(new Date());
       setForm({
         title: workflow.title || '',
-        starts_at: workflow.starts_at ? toLocalInputValue(new Date(workflow.starts_at)) : toLocalInputValue(new Date()),
-        ends_at: workflow.ends_at ? toLocalInputValue(new Date(workflow.ends_at)) : toLocalInputValue(new Date(Date.now() + 60 * 60 * 1000)),
+        starts_at: startsAt,
+        ends_at: defaultEndForStart(startsAt, workflow.ends_at ? toLocalInputValue(new Date(workflow.ends_at)) : null),
         location: workflow.location || '',
         description: workflow.description || '',
       });
@@ -288,11 +324,14 @@ export default function CalendarPage() {
           title: item.title || 'Untitled event',
           source: 'calendar',
           sourceLabel: 'Calendar',
+          sourceHint: 'Provider event',
           timeLabel: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
           dateLabel: formatEventDate(date),
           owner: externalCalendar?.provider || 'calendar',
           description: item.location || externalCalendar?.account_email || 'Connected calendar event',
           date,
+          endDate: normalizeDate(item.ends_at),
+          entityId: null,
           webLink: item.web_link,
           deletable: true,
         });
@@ -308,11 +347,14 @@ export default function CalendarPage() {
           title: task.title,
           source: 'task',
           sourceLabel: 'Task',
+          sourceHint: 'Task deadline',
           timeLabel: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
           dateLabel: formatEventDate(date),
           owner: task.related_entity_type || 'task',
           description: task.notes || `${task.priority} priority task`,
           date,
+          endDate: null,
+          entityId: task.id,
           webLink: null,
           deletable: false,
         });
@@ -328,11 +370,14 @@ export default function CalendarPage() {
           title: lead.name,
           source: 'followup',
           sourceLabel: 'Follow-up',
+          sourceHint: 'Lead follow-up',
           timeLabel: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
           dateLabel: formatEventDate(date),
           owner: lead.stage,
           description: lead.next_best_action || lead.property_address || 'Lead follow-up',
           date,
+          endDate: null,
+          entityId: lead.id,
           webLink: null,
           deletable: false,
         });
@@ -379,15 +424,25 @@ export default function CalendarPage() {
 
   const selectedEvent = agendaEvents.find((event) => event.id === selectedEventId) || windowFilteredEvents.find((event) => event.id === selectedEventId) || null;
 
+  const monthDayBuckets = useMemo(() => {
+    return windowFilteredEvents.reduce<Map<string, CalendarEvent[]>>((buckets, event) => {
+      const key = localDayKey(event.date);
+      const items = buckets.get(key) || [];
+      items.push(event);
+      buckets.set(key, items);
+      return buckets;
+    }, new Map());
+  }, [windowFilteredEvents]);
+
   const days = useMemo(
     () =>
       Array.from({ length: 42 }, (_, index) => {
         const date = new Date(gridStart);
         date.setDate(gridStart.getDate() + index);
-        const items = windowFilteredEvents.filter((event) => sameDay(event.date, date));
+        const items = monthDayBuckets.get(localDayKey(date)) || [];
         return { date, items };
       }),
-    [gridStart, windowFilteredEvents],
+    [gridStart, monthDayBuckets],
   );
 
   const navCounts = useMemo(
@@ -419,17 +474,56 @@ export default function CalendarPage() {
     [events, todayStart],
   );
 
-  async function createEvent() {
-    setBusy('create');
+  function openComposer() {
+    if (!connectedProvider) return;
+    const startsAt = toLocalInputValue(new Date());
+    setComposerMode('create');
+    setForm({
+      title: '',
+      starts_at: startsAt,
+      ends_at: defaultEndForStart(startsAt),
+      location: '',
+      description: '',
+    });
+    setComposerOpen(true);
+    setSelectedDate(null);
+  }
+
+  function startReschedule(item: CalendarEvent) {
+    const startsAt = toLocalInputValue(item.date);
+    setComposerMode(item.source === 'task' ? 'reschedule-task' : item.source === 'followup' ? 'reschedule-followup' : 'duplicate-calendar');
+    setForm({
+      title: item.title,
+      starts_at: startsAt,
+      ends_at: defaultEndForStart(startsAt, item.endDate ? toLocalInputValue(item.endDate) : null),
+      location: item.source === 'calendar' ? item.description : '',
+      description: item.description,
+    });
+    setComposerOpen(true);
+  }
+
+  async function saveComposer() {
+    setBusy('save');
     try {
-      const created = await sendJson<CalendarCreateResponse>('/integrations/calendar/events', form);
+      if (composerMode === 'reschedule-task' && selectedEvent?.entityId) {
+        await updateJson(`/tasks/${selectedEvent.entityId}`, { due_date: new Date(form.starts_at).toISOString() });
+        notifySuccess('Task rescheduled.');
+      } else if (composerMode === 'reschedule-followup' && selectedEvent?.entityId) {
+        await updateJson(`/leads/${selectedEvent.entityId}`, { next_follow_up_at: new Date(form.starts_at).toISOString() });
+        notifySuccess('Lead follow-up rescheduled.');
+      } else {
+        const created = await sendJson<CalendarCreateResponse>('/integrations/calendar/events', {
+          ...form,
+          ends_at: defaultEndForStart(form.starts_at, form.ends_at),
+        });
+        setSelectedEventId(created.event.id || null);
+        notifySuccess(composerMode === 'duplicate-calendar' ? `Replacement event created via ${created.provider}.` : `Event created via ${created.provider}.`);
+      }
       await loadCalendarData();
-      setSelectedEventId(created.event.id || null);
       setComposerOpen(false);
       setSelectedDate(null);
-      notifySuccess(`Event created via ${created.provider}.`);
-    } catch (createError) {
-      notifyError(createError instanceof Error ? createError.message : 'Unable to create event.');
+    } catch (saveError) {
+      notifyError(saveError instanceof Error ? saveError.message : 'Unable to save schedule change.');
     } finally {
       setBusy(null);
     }
@@ -471,11 +565,6 @@ export default function CalendarPage() {
 
   function shiftMonth(step: number) {
     setMonthCursor((current) => new Date(current.getFullYear(), current.getMonth() + step, 1));
-    setSelectedDate(null);
-  }
-
-  function openComposer() {
-    setComposerOpen(true);
     setSelectedDate(null);
   }
 
@@ -588,50 +677,73 @@ export default function CalendarPage() {
             </div>
           </div>
 
-          <div className={styles.weekdays}>
-            {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label) => (
-              <div key={label}>{label}</div>
-            ))}
-          </div>
+          <div className={styles.monthGridScroller}>
+            <div className={styles.monthGridFrame}>
+              <div className={styles.weekdays}>
+                {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label) => (
+                  <div key={label}>{label}</div>
+                ))}
+              </div>
 
-          <div className={styles.grid}>
-            {days.map(({ date, items }) => {
-              const inMonth = date.getMonth() === monthCursor.getMonth();
-              const isToday = sameDay(date, today);
-              const isSelected = selectedDate ? sameDay(date, selectedDate) : false;
-              return (
-                <div
-                  key={date.toISOString()}
-                  className={`${styles.day} ${inMonth ? '' : styles.dayMuted} ${isToday ? styles.dayToday : ''} ${isSelected ? styles.daySelected : ''}`}
-                >
-                  <button type="button" className={styles.dayTrigger} onClick={() => handleDayFocus(date)}>
-                    <span className={styles.dayNumber}>{date.getDate()}</span>
-                    <span className={styles.dayHint}>{items.length ? `${items.length} items` : 'Open day'}</span>
-                  </button>
-                  <div className={styles.dayEvents}>
-                    {items.slice(0, 3).map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className={`${styles.eventChip} ${item.source === 'task' ? styles.eventTask : item.source === 'followup' ? styles.eventFollowup : styles.eventCalendar} ${selectedEventId === item.id ? styles.eventChipSelected : ''}`}
-                        onClick={() => {
-                          setSelectedEventId(item.id);
-                          setComposerOpen(false);
-                          setSelectedDate(date);
-                        }}
-                      >
-                        <span>{item.timeLabel}</span>
-                        <strong>{item.title}</strong>
-                        <div className={styles.eventMeta}>
-                          <span className={styles.eventTag}>{item.sourceLabel}</span>
-                          <span className={styles.eventOwner}>{item.owner || 'Calendar'}</span>
-                        </div>
+              <div className={styles.grid}>
+                {days.map(({ date, items }) => {
+                  const visibleItems = items.slice(0, 3);
+                  const hiddenCount = items.length - visibleItems.length;
+                  const inMonth = date.getMonth() === monthCursor.getMonth();
+                  const isToday = sameDay(date, today);
+                  const isSelected = selectedDate ? sameDay(date, selectedDate) : false;
+                  return (
+                    <div
+                      key={date.toISOString()}
+                      className={`${styles.day} ${inMonth ? '' : styles.dayMuted} ${isToday ? styles.dayToday : ''} ${isSelected ? styles.daySelected : ''}`}
+                    >
+                      <button type="button" className={styles.dayTrigger} onClick={() => handleDayFocus(date)}>
+                        <span className={styles.dayNumber}>{date.getDate()}</span>
+                        <span className={styles.dayHint}>{items.length ? `${items.length} items` : 'Open day'}</span>
                       </button>
-                    ))}
-                  </div>
-                </div>
-              );
-            })}
+                      <div className={styles.dayEvents}>
+                        {visibleItems.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className={`${styles.eventChip} ${item.source === 'task' ? styles.eventTask : item.source === 'followup' ? styles.eventFollowup : styles.eventCalendar} ${selectedEventId === item.id ? styles.eventChipSelected : ''}`}
+                            onClick={() => {
+                              setSelectedEventId(item.id);
+                              setComposerOpen(false);
+                              setSelectedDate(date);
+                            }}
+                            title={`${item.title} • ${item.timeLabel}`}
+                          >
+                            <div className={styles.eventTopRow}>
+                              <span className={styles.eventTime}>{item.timeLabel}</span>
+                              <span className={styles.eventTag}>{item.sourceLabel}</span>
+                            </div>
+                            <strong className={styles.eventTitle}>{item.title}</strong>
+                            <div className={styles.eventMeta}>
+                              <span className={styles.eventOwner} title={item.owner || 'Calendar'}>
+                                {item.owner || 'Calendar'}
+                              </span>
+                              <span className={styles.eventDescription} title={item.description}>
+                                {item.description}
+                              </span>
+                            </div>
+                          </button>
+                        ))}
+                        {hiddenCount > 0 ? (
+                          <button
+                            type="button"
+                            className={styles.moreEventsButton}
+                            onClick={() => handleDayFocus(date)}
+                          >
+                            +{hiddenCount} more
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         </article>
 
@@ -648,9 +760,18 @@ export default function CalendarPage() {
                     Clear day focus
                   </button>
                 ) : null}
-                <button type="button" className={styles.primaryButton} onClick={openComposer}>New Event</button>
+                <button
+                  type="button"
+                  className={styles.primaryButton}
+                  onClick={openComposer}
+                  disabled={!connectedProvider}
+                  title={connectedProvider ? 'Create a provider-backed event' : 'Connect Gmail or Outlook before creating calendar events'}
+                >
+                  New Event
+                </button>
               </div>
             </div>
+            {!connectedProvider ? <div className={styles.providerWarning}>Calendar creation is offline until a provider is connected. Tasks and lead follow-ups can still be rescheduled here.</div> : null}
 
             <div className={styles.sourceFilterRow}>
               {SOURCE_FILTERS.map((filter) => (
@@ -686,11 +807,22 @@ export default function CalendarPage() {
                         <div>
                           <div className={styles.agendaTitle}>{item.title}</div>
                           <div className={styles.agendaMeta}>{item.description}</div>
+                          <div className={styles.agendaMeta}>{item.sourceHint}</div>
                         </div>
                         <span className={styles.agendaSourceTag}>{item.sourceLabel}</span>
                       </div>
                       <div className={styles.agendaActions}>
                         {item.webLink ? <a href={item.webLink} target="_blank" rel="noreferrer" className={styles.agendaLink}>Open event</a> : null}
+                        <button
+                          type="button"
+                          className={styles.ghostButton}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            startReschedule(item);
+                          }}
+                        >
+                          {item.source === 'calendar' ? 'Reschedule' : item.source === 'task' ? 'Move due time' : 'Move follow-up'}
+                        </button>
                         {item.deletable ? (
                           <button
                             type="button"
@@ -718,12 +850,23 @@ export default function CalendarPage() {
           <section className={styles.panel}>
             <div className={styles.panelHeader}>
               <div className={styles.panelTitleGroup}>
-                <h2>{composerOpen ? 'Create Event' : selectedEvent ? 'Event Detail' : 'Event Detail'}</h2>
+                <h2>{composerOpen ? 'Schedule Change' : selectedEvent ? 'Event Detail' : 'Event Detail'}</h2>
                 <span>{composerOpen ? 'Clear title, date, time, and location flow.' : selectedEvent ? 'Selected schedule item' : 'Pick an item from the agenda or month grid.'}</span>
               </div>
             </div>
             {composerOpen ? (
               <div className={styles.modeCard}>
+                <div className={styles.composerNote}>
+                  {composerMode === 'create'
+                    ? connectedProvider
+                      ? 'Create a provider-backed event.'
+                      : 'Calendar event creation is currently offline.'
+                    : composerMode === 'duplicate-calendar'
+                      ? 'This creates a replacement provider event with the new time. Delete the old event after confirming the update.'
+                      : composerMode === 'reschedule-task'
+                        ? 'This updates the task due time directly.'
+                        : 'This updates the lead follow-up time directly.'}
+                </div>
                 <label className={styles.fieldGroup}>
                   <span>Title</span>
                   <input className={styles.input} value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} placeholder="Showing appointment" />
@@ -731,7 +874,7 @@ export default function CalendarPage() {
                 <div className={styles.timeFields}>
                   <label className={styles.fieldGroup}>
                     <span>Starts</span>
-                    <input className={styles.input} type="datetime-local" value={form.starts_at} onChange={(event) => setForm((current) => ({ ...current, starts_at: event.target.value }))} />
+                    <input className={styles.input} type="datetime-local" value={form.starts_at} onChange={(event) => setForm((current) => ({ ...current, starts_at: event.target.value, ends_at: defaultEndForStart(event.target.value, current.ends_at) }))} />
                   </label>
                   <label className={styles.fieldGroup}>
                     <span>Ends</span>
@@ -747,8 +890,21 @@ export default function CalendarPage() {
                   <textarea className={styles.input} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} placeholder="Prep notes, attendees, or meeting context" />
                 </label>
                 <div className={styles.eventActions}>
-                  <button type="button" className={styles.primaryButton} onClick={createEvent} disabled={busy === 'create' || !form.title.trim()}>
-                    {busy === 'create' ? 'Creating...' : 'Create Event'}
+                  <button
+                    type="button"
+                    className={styles.primaryButton}
+                    onClick={saveComposer}
+                    disabled={busy === 'save' || !form.title.trim() || (composerMode === 'create' && !connectedProvider)}
+                  >
+                    {busy === 'save'
+                      ? 'Saving...'
+                      : composerMode === 'reschedule-task'
+                        ? 'Save Task Time'
+                        : composerMode === 'reschedule-followup'
+                          ? 'Save Follow-Up Time'
+                          : composerMode === 'duplicate-calendar'
+                            ? 'Create Replacement Event'
+                            : 'Create Event'}
                   </button>
                   <button type="button" className={styles.ghostButton} onClick={() => setComposerOpen(false)}>Close</button>
                 </div>
@@ -760,6 +916,10 @@ export default function CalendarPage() {
                   <span className={styles.agendaSourceTag}>{selectedEvent.sourceLabel}</span>
                 </div>
                 <div className={styles.detailList}>
+                  <div className={styles.detailRow}>
+                    <span>Type</span>
+                    <strong>{selectedEvent.sourceHint}</strong>
+                  </div>
                   <div className={styles.detailRow}>
                     <span>When</span>
                     <strong>{selectedEvent.dateLabel}</strong>
@@ -775,9 +935,12 @@ export default function CalendarPage() {
                 </div>
                 {selectedEvent.webLink ? <a href={selectedEvent.webLink} target="_blank" rel="noreferrer" className={styles.agendaLink}>Open provider event</a> : null}
                 <div className={styles.eventActions}>
+                  <button type="button" className={styles.primaryButton} onClick={() => startReschedule(selectedEvent)}>
+                    {selectedEvent.source === 'calendar' ? 'Prepare Reschedule' : selectedEvent.source === 'task' ? 'Reschedule Task' : 'Reschedule Follow-Up'}
+                  </button>
                   <button
                     type="button"
-                    className={styles.primaryButton}
+                    className={styles.ghostButton}
                     onClick={() =>
                       openAssistantContext(
                         `Draft a follow-up email for this calendar item: ${selectedEvent.title}. Include the date/time ${selectedEvent.date.toLocaleString()} and keep it client-facing.`,

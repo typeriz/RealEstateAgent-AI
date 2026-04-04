@@ -140,6 +140,14 @@ function openAssistantContext(prompt: string, context?: Record<string, unknown>)
   window.dispatchEvent(new CustomEvent('assistant:set-context', { detail: { open: true, prompt, context: context || { route: '/downloads' } } }));
 }
 
+function buildReviewPrompt(item: ManagedDownloadItem) {
+  return `Review managed download ${item.id}`;
+}
+
+function buildSimilarPrompt(item: ManagedDownloadItem) {
+  return `Find downloads related to ${item.filename}`;
+}
+
 function relatedHrefForItem(item: ManagedDownloadItem | null) {
   if (!item?.related_entity_type || item.related_entity_id == null) return null;
   if (item.related_entity_type === 'lead') return `/leads/${item.related_entity_id}`;
@@ -162,6 +170,7 @@ export default function DownloadsPage() {
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const previewUrlRef = useRef<string | null>(null);
   const previewRequestRef = useRef(0);
+  const assistantReadyCount = useMemo(() => items.filter((item) => item.assistant_accessible).length, [items]);
 
   function clearPreviewUrl(url?: string | null) {
     const targetUrl = url || previewUrlRef.current;
@@ -370,6 +379,15 @@ export default function DownloadsPage() {
     }
   }
 
+  async function copyAssistantPrompt(item: ManagedDownloadItem) {
+    try {
+      await navigator.clipboard.writeText(buildReviewPrompt(item));
+      notifySuccess('Review prompt copied.');
+    } catch {
+      notifyError('Unable to copy review prompt.');
+    }
+  }
+
   return (
     <main className={styles.page}>
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
@@ -404,9 +422,9 @@ export default function DownloadsPage() {
           <p>Keep the shelf focused without falling back to a raw file manager.</p>
         </article>
         <article className={styles.summaryCard}>
-          <span>Assistant access</span>
-          <strong>{selected?.assistant_accessible ? 'Enabled' : 'Available'}</strong>
-          <p>The assistant can reference these records for chat, workflows, and email attachments.</p>
+          <span>Assistant-ready artifacts</span>
+          <strong>{assistantReadyCount}</strong>
+          <p>Files the assistant can reference directly for review, follow-up, and email attachment reuse.</p>
         </article>
       </section>
 
@@ -443,6 +461,9 @@ export default function DownloadsPage() {
         }}
         onAttach={attachToEmail}
         onCopyLink={copyLink}
+        onAskAssistant={(item) => openAssistantContext(buildReviewPrompt(item), { route: '/downloads', downloadId: item.id, filename: item.filename })}
+        onCopyAssistantPrompt={copyAssistantPrompt}
+        onFindSimilar={(item) => openAssistantContext(buildSimilarPrompt(item), { route: '/downloads', downloadId: item.id, filename: item.filename, source_label: item.source_label })}
         onDelete={deleteFile}
         relatedHref={relatedHref}
         onOpenRelated={relatedHref ? () => router.push(relatedHref) : undefined}

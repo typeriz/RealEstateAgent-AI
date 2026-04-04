@@ -1357,6 +1357,12 @@
   font-size: 0.8rem;
 }
 
+.attachmentChipState {
+  color: var(--text-1);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
 .attachmentChipRemove {
   min-width: 34px;
   min-height: 34px;
@@ -2159,6 +2165,25 @@
   gap: 16px;
   align-items: stretch;
   min-width: 0;
+}
+
+.attachmentStatusBanner {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 20%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-1));
+}
+
+.attachmentStatusBanner strong {
+  font-size: 0.9rem;
+}
+
+.attachmentStatusBanner span {
+  color: var(--text-2);
+  font-size: 0.8rem;
+  line-height: 1.45;
 }
 
 .sidebar,

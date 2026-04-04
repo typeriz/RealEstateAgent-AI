@@ -3,8 +3,8 @@
   "private": true,
   "version": "0.1.0",
   "scripts": {
-    "dev": "node node_modules\\next\\dist\\bin\\next dev",
-    "dev:clean": "cmd /c \"if exist .next rmdir /s /q .next\" && node node_modules\\next\\dist\\bin\\next dev",
+    "dev": "next dev",
+    "dev:clean": "node ./scripts/clean-next-dev.mjs && next dev",
     "build": "next build",
     "start": "next start",
     "test": "jest --runInBand",
@@ -26,6 +26,7 @@
     "identity-obj-proxy": "^3.0.0",
     "jest": "^30.3.0",
     "jest-environment-jsdom": "^30.3.0",
+    "playwright": "^1.59.1",
     "ts-jest": "^29.4.6",
     "typescript": "5.9.3"
   }

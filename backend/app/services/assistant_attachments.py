@@ -9,6 +9,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import HTTPException, UploadFile
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 try:
@@ -31,6 +32,7 @@ logger = logging.getLogger(__name__)
 
 ATTACHMENT_DIR = STATIC_DIR / "uploads" / "assistant"
 MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
+MAX_ATTACHMENT_CAPTION_CHARS = 255
 ALLOWED_IMAGE_TYPES = {"jpeg", "png", "webp", "gif"}
 ALLOWED_CONTENT_TYPES = {"application/pdf", "image/jpeg", "image/png", "image/webp", "image/gif"}
 
@@ -44,6 +46,17 @@ def sanitize_filename(filename: str | None) -> str:
     candidate = re.sub(r"[^A-Za-z0-9._ -]+", "", candidate)
     candidate = candidate.replace(" ", "_")
     return candidate[:180] or "attachment"
+
+
+def truncate_display_metadata(value: str | None, *, limit: int = MAX_ATTACHMENT_CAPTION_CHARS) -> str | None:
+    if value is None:
+        return None
+    normalized = re.sub(r"\s+", " ", value).strip()
+    if not normalized:
+        return None
+    if len(normalized) <= limit:
+        return normalized
+    return normalized[: max(0, limit - 1)].rstrip() + "…"
 
 
 def _detect_kind_and_extension(raw: bytes, upload: UploadFile) -> tuple[str, str]:
@@ -147,46 +160,78 @@ async def create_attachment(
     kind, extension = _detect_kind_and_extension(raw, upload)
     stored_filename = f"{uuid4().hex}.{extension}"
     target = ATTACHMENT_DIR / stored_filename
-    target.write_bytes(raw)
+    file_written = False
     public_url = f"{public_base_url.rstrip('/')}/uploads/assistant/{stored_filename}"
+    try:
+        target.write_bytes(raw)
+        file_written = True
 
-    derived_caption = caption
-    extracted_text = None
-    document_id = None
-    if kind == "pdf":
-        extracted_text, _ = extract_pdf_text(raw)
-        document = Document(
-            id=uuid4().hex,
-            filename=sanitize_filename(upload.filename),
-            extracted_text=extracted_text or "",
-        )
-        db.add(document)
-        db.flush()
-        document_id = document.id
-        if not derived_caption:
-            derived_caption = summarize_pdf_text(extracted_text)
+        derived_caption = truncate_display_metadata(caption)
+        extracted_text = None
+        document_id = None
+        if kind == "pdf":
+            extracted_text, _ = extract_pdf_text(raw)
+            document = Document(
+                id=uuid4().hex,
+                filename=sanitize_filename(upload.filename),
+                extracted_text=extracted_text or "",
+            )
+            db.add(document)
+            db.flush()
+            document_id = document.id
             if not derived_caption:
-                derived_caption = "This document appears to be scanned. OCR may be required."
+                derived_caption = summarize_pdf_text(extracted_text)
+                if not derived_caption:
+                    derived_caption = "This document appears to be scanned. OCR may be required."
 
-    attachment = AssistantAttachment(
-        id=uuid4().hex,
-        session_id=session_id,
-        message_id=message_id,
-        user_id=user_id,
-        document_id=document_id,
-        original_filename=sanitize_filename(upload.filename),
-        stored_filename=stored_filename,
-        file_kind=kind,
-        content_type=(upload.content_type or ("application/pdf" if kind == "pdf" else "image/jpeg")).split(";")[0].lower(),
-        size_bytes=len(raw),
-        url=public_url,
-        caption=derived_caption,
-        extracted_text=extracted_text,
-    )
-    db.add(attachment)
-    db.commit()
-    db.refresh(attachment)
-    return attachment
+        attachment = AssistantAttachment(
+            id=uuid4().hex,
+            session_id=session_id,
+            message_id=message_id,
+            user_id=user_id,
+            document_id=document_id,
+            original_filename=sanitize_filename(upload.filename),
+            stored_filename=stored_filename,
+            file_kind=kind,
+            content_type=(upload.content_type or ("application/pdf" if kind == "pdf" else "image/jpeg")).split(";")[0].lower(),
+            size_bytes=len(raw),
+            url=public_url,
+            caption=truncate_display_metadata(derived_caption),
+            extracted_text=extracted_text,
+        )
+        db.add(attachment)
+        db.commit()
+        db.refresh(attachment)
+        return attachment
+    except HTTPException:
+        db.rollback()
+        if file_written and target.exists():
+            target.unlink(missing_ok=True)
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        if file_written and target.exists():
+            target.unlink(missing_ok=True)
+        logger.exception("Failed to persist assistant attachment")
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "assistant_attachment_persist_failed",
+                "message": "We couldn't save this upload for analysis. Please retry the upload.",
+            },
+        )
+    except Exception:
+        db.rollback()
+        if file_written and target.exists():
+            target.unlink(missing_ok=True)
+        logger.exception("Unexpected assistant attachment upload failure")
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "assistant_attachment_upload_failed",
+                "message": "We couldn't process this upload. Please retry with the same PDF or a smaller file.",
+            },
+        )
 
 
 def list_session_attachments(db: Session, session_id: str) -> list[AssistantAttachment]:

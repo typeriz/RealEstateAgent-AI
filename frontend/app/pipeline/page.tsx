@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
 import RecommendationCard from '@/components/ui/RecommendationCard';
@@ -20,6 +20,7 @@ const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: '
 
 export default function PipelinePage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [items, setItems] = useState<PipelineItem[]>([]);
   const [priorities, setPriorities] = useState<Recommendation[]>([]);
   const [nextActionDrafts, setNextActionDrafts] = useState<Record<number, string>>({});
@@ -39,6 +40,14 @@ export default function PipelinePage() {
   useEffect(() => {
     load().catch((error: Error) => notifyError(error.message));
   }, []);
+
+  const focusedItemId = Number(searchParams.get('item') || '');
+
+  useEffect(() => {
+    if (!focusedItemId) return;
+    const element = document.getElementById(`pipeline-item-${focusedItemId}`);
+    element?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }, [focusedItemId, items.length]);
 
   async function move(item: PipelineItem, stage: PipelineStage) {
     setBusyId(item.id);
@@ -80,8 +89,8 @@ export default function PipelinePage() {
         origin_type: recommendationId ? 'recommendation' : 'pipeline',
         origin_id: recommendationId ?? null,
         origin_title: recommendationId ? item.recommendations?.find((entry) => entry.id === recommendationId)?.title ?? null : `Recover ${item.client_name || item.title}`,
-        origin_action_path: itemPath(item),
-        notes: item.next_action || `Review ${item.title} and move the deal forward.`,
+        origin_action_path: pipelineItemPath(item),
+        notes: buildPipelineTaskContext(item, item.next_action || `Review ${item.title} and move the deal forward.`),
       });
       await load();
       notifySuccess(`Created recovery task for ${item.client_name || item.title}.`);
@@ -105,8 +114,8 @@ export default function PipelinePage() {
         related_entity_id: item.lead_id ?? item.listing_id ?? item.id,
         origin_type: 'template',
         origin_title: template.title,
-        origin_action_path: itemPath(item),
-        notes: template.notes,
+        origin_action_path: pipelineItemPath(item),
+        notes: buildPipelineTaskContext(item, template.notes),
       });
       await load();
       notifySuccess(`Created template task for ${item.client_name || item.title}.`);
@@ -125,6 +134,10 @@ export default function PipelinePage() {
       return `/listings/${item.listing_id}`;
     }
     return '/pipeline';
+  }
+
+  function pipelineItemPath(item: PipelineItem) {
+    return `/pipeline?item=${item.id}`;
   }
 
   const sortedItems = useMemo(() => [...items].sort((a, b) => (a.probability ?? 0) - (b.probability ?? 0)), [items]);
@@ -191,7 +204,7 @@ export default function PipelinePage() {
               <div className={styles.columnBody}>
                 {sortedItems.filter((item) => item.stage === stage).length ? (
                   sortedItems.filter((item) => item.stage === stage).map((item) => (
-                    <article key={item.id} className={styles.card}>
+                    <article key={item.id} id={`pipeline-item-${item.id}`} className={`${styles.card} ${focusedItemId === item.id ? styles.cardFocused : ''}`}>
                       <div className={styles.cardHeader}>
                         <div>
                           <div className={styles.cardTitle}>{item.client_name || item.title}</div>
@@ -246,7 +259,7 @@ export default function PipelinePage() {
                             actionLabel="Create Task"
                             onAction={() => createRecoveryTask(item, item.recommendations?.[0]?.id)}
                             secondaryActionLabel="Open Deal"
-                            onSecondaryAction={() => router.push(itemPath(item))}
+                            onSecondaryAction={() => router.push(pipelineItemPath(item))}
                             disabled={busyId === item.id}
                           />
                         </div>
@@ -298,4 +311,16 @@ function getPipelineTemplates(item: PipelineItem): PipelineTemplate[] {
   return [
     { title: 'Request testimonial', notes: 'Capture review and referral opportunity after closing.', priority: 'low' },
   ];
+}
+
+function buildPipelineTaskContext(item: PipelineItem, notes: string) {
+  const context = [
+    `Deal: ${item.title}`,
+    item.client_name ? `Client: ${item.client_name}` : null,
+    `Stage: ${item.stage}`,
+    item.next_action ? `Current next action: ${item.next_action}` : null,
+    item.at_risk ? 'Risk: flagged at risk in the pipeline.' : null,
+    notes,
+  ].filter(Boolean);
+  return context.join('\n');
 }

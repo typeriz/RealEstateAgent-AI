@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import StreamingResponse
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_current_user
@@ -142,14 +144,35 @@ async def upload_assistant_attachment(
         )
         if message is None:
             raise HTTPException(status_code=404, detail="Assistant message not found for this session")
-    attachment = await create_attachment(
-        db,
-        session_id=session_id,
-        upload=file,
-        public_base_url=str(request.base_url).rstrip("/"),
-        message_id=message_id,
-        caption=caption,
-    )
+    try:
+        attachment = await create_attachment(
+            db,
+            session_id=session_id,
+            upload=file,
+            public_base_url=str(request.base_url).rstrip("/"),
+            message_id=message_id,
+            caption=caption,
+        )
+    except HTTPException:
+        raise
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "assistant_attachment_upload_failed",
+                "message": "We couldn't upload this file for analysis. Please retry.",
+            },
+        )
+    except Exception:
+        db.rollback()
+        raise HTTPException(
+            status_code=500,
+            detail={
+                "code": "assistant_attachment_upload_failed",
+                "message": "We couldn't upload this file for analysis. Please retry.",
+            },
+        )
     return AssistantAttachmentUploadResponse(
         attachment={
             "id": attachment.id,
@@ -219,14 +242,52 @@ async def stream_assistant_session_message(
     require_billing_feature(db, current_user, "ai_assistant")
 
     async def event_stream():
-        async for event in stream_session_message(
-            db,
-            session_id,
-            request,
-            user_id=current_user.id,
-            team_id=current_user.team_id,
-        ):
-            yield f"event: {event['event']}\ndata: {json.dumps(event['payload'])}\n\n"
+        try:
+            async for event in stream_session_message(
+                db,
+                session_id,
+                request,
+                user_id=current_user.id,
+                team_id=current_user.team_id,
+            ):
+                yield f"event: {event['event']}\ndata: {json.dumps(event['payload'])}\n\n"
+        except Exception:
+            latest_assistant = None
+            try:
+                history = list_session_messages(
+                    db,
+                    session_id,
+                    user_id=current_user.id,
+                    team_id=current_user.team_id,
+                )
+                for message in reversed(history):
+                    if message.role == "assistant":
+                        latest_assistant = message.model_dump()
+                        break
+            except Exception:
+                latest_assistant = None
+
+            if latest_assistant is None:
+                latest_assistant = {
+                    "id": f"stream-recovery-{session_id}",
+                    "session_id": session_id,
+                    "role": "assistant",
+                    "content": "I hit a temporary stream error before I could finish the response. Please try again.",
+                    "provider": "fallback",
+                    "model": "deterministic-fallback",
+                    "suggested_prompts": [
+                        "Try that again",
+                        "Show my tasks for today",
+                        "Take me to my leads dashboard",
+                    ],
+                    "actions": [],
+                    "attachments": [],
+                    "agent_run": None,
+                    "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+                }
+
+            yield f"event: status\ndata: {json.dumps({'text': 'Recovered from a temporary stream error.'})}\n\n"
+            yield f"event: complete\ndata: {json.dumps(latest_assistant)}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 

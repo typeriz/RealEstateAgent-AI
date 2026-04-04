@@ -109,6 +109,11 @@
   min-width: 0;
 }
 
+.cardFocused {
+  border-color: color-mix(in srgb, var(--accent-solid) 38%, var(--border-1));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-solid) 18%, transparent);
+}
+
 .cardHeader,
 .valueRow {
   display: flex;

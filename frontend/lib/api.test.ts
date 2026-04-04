@@ -1,6 +1,6 @@
 import { TextDecoder, TextEncoder } from 'util';
 
-import { fetchJson, streamJsonEvents } from './api';
+import { fetchJson, getApiBaseUrl, resolveApiUrl, sendFormData, streamJsonEvents } from './api';
 
 describe('api error parsing', () => {
   const originalFetch = global.fetch;
@@ -28,6 +28,20 @@ describe('api error parsing', () => {
     } as Response);
 
     await expect(fetchJson('/integrations/mail/drafts')).rejects.toThrow('Enter a valid email address before sending.');
+  });
+
+  it('normalizes network fetch failures into actionable messages', async () => {
+    global.fetch = jest.fn().mockRejectedValue(new TypeError('Failed to fetch'));
+
+    await expect(sendFormData('/assistant/sessions/test/attachments', new FormData())).rejects.toThrow(
+      'Unable to reach the server. Check that the backend is running, then retry.',
+    );
+  });
+
+  it('defaults API requests to the current browser hostname for split WSL and Windows access', () => {
+    expect(window.location.hostname).toBe('localhost');
+    expect(getApiBaseUrl()).toBe('http://localhost:8000/api');
+    expect(resolveApiUrl('/api/health')).toBe('http://localhost:8000/api/health');
   });
 
   it('flushes a final complete event even when the stream closes without a trailing separator', async () => {

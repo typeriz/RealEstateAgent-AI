@@ -1,4 +1,9 @@
-import { formatAttachmentSize, type DraftAttachment } from '@/lib/commandCenter';
+import {
+  describeDraftAttachmentState,
+  formatAttachmentSize,
+  formatDraftAttachmentStatus,
+  type DraftAttachment,
+} from '@/lib/commandCenter';
 
 import styles from './CommandCenter.module.css';
 
@@ -17,9 +22,9 @@ export default function AttachmentPreviewList({ attachments, onRemove }: Props) 
           <div className={styles.attachmentChipText}>
             <span className={styles.attachmentChipTitle}>{attachment.file.name}</span>
             <span className={styles.attachmentChipMeta}>
-              {attachment.kind.toUpperCase()} · {formatAttachmentSize(attachment.file.size)} · {attachment.status}
-              {attachment.error ? ` · ${attachment.error}` : ''}
+              {attachment.kind.toUpperCase()} · {formatAttachmentSize(attachment.file.size)} · {formatDraftAttachmentStatus(attachment.status)}
             </span>
+            <span className={styles.attachmentChipState}>{describeDraftAttachmentState(attachment)}</span>
           </div>
           <button
             type="button"

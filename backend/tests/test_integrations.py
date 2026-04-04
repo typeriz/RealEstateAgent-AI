@@ -79,7 +79,7 @@ def test_mail_integrations_treats_mock_oauth_as_unconfigured(monkeypatch):
 
 
 def test_mail_callback_redirects_after_token_exchange(monkeypatch):
-    state = mail_integrations.sign_state({"provider": "gmail", "target": "http://127.0.0.1:3000/mail"})
+    state = mail_integrations.sign_state({"provider": "gmail", "target": "http://localhost:3000/mail"})
 
     monkeypatch.setattr(integrations_route, "exchange_code_for_token", lambda provider, code: {"access_token": "abc", "refresh_token": "xyz"})
     monkeypatch.setattr(integrations_route, "upsert_connection", lambda db, provider, token_payload, user_id=None: None)
@@ -87,7 +87,7 @@ def test_mail_callback_redirects_after_token_exchange(monkeypatch):
     response = client.get(f"/api/integrations/mail/gmail/callback?code=sample-code&state={state}", follow_redirects=False)
 
     assert response.status_code == 302
-    assert response.headers["location"] == "http://127.0.0.1:3000/mail?provider=gmail&status=connected"
+    assert response.headers["location"] == "http://localhost:3000/mail?provider=gmail&status=connected"
 
 
 def test_mail_draft_save_and_send(monkeypatch):

@@ -67,6 +67,7 @@ export default function AgentRunCard({ run, onDecision }: Props) {
         </div>
       </div>
 
+      {run.state.last_error ? <div className={styles.stepMeta}>{run.state.last_error}</div> : null}
       <AgentRunSummaryCard summary={run.summary} />
       <PendingAgentApprovalCard run={run} onDecision={onDecision} />
       {showPlan ? <AgentStepList steps={run.steps} /> : null}

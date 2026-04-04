@@ -8,6 +8,7 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.schemas.integrations import (
     CalendarEventCreateRequest,
@@ -64,6 +65,13 @@ ProviderName = Literal["gmail", "outlook"]
 MailFolderName = Literal["inbox", "sent"]
 
 
+def _mail_redirect_target(provider: ProviderName, status: str, reason: str | None = None) -> str:
+    target = f"{settings.frontend_base_url}/mail?provider={provider}&status={status}"
+    if reason:
+        target = f"{target}&reason={reason}"
+    return target
+
+
 @router.get("/mail", response_model=MailIntegrationSummaryResponse)
 def get_mail_integrations(db: Session = Depends(get_db), current_user=Depends(require_current_user)) -> MailIntegrationSummaryResponse:
     providers = [MailProviderResponse(**item) for item in list_provider_statuses(db, user_id=current_user.id)]
@@ -90,20 +98,20 @@ def mail_provider_callback(
     db: Session = Depends(get_db),
 ):
     if error:
-        return RedirectResponse(url=f"http://127.0.0.1:3000/mail?provider={provider}&status=error&reason={error}", status_code=302)
+        return RedirectResponse(url=_mail_redirect_target(provider, "error", error), status_code=302)
     if not code or not state:
-        return RedirectResponse(url=f"http://127.0.0.1:3000/mail?provider={provider}&status=error&reason=missing_parameters", status_code=302)
+        return RedirectResponse(url=_mail_redirect_target(provider, "error", "missing_parameters"), status_code=302)
 
     state_payload = verify_state(state)
     if state_payload.get("provider") != provider:
-        return RedirectResponse(url=f"http://127.0.0.1:3000/mail?provider={provider}&status=error&reason=provider_mismatch", status_code=302)
+        return RedirectResponse(url=_mail_redirect_target(provider, "error", "provider_mismatch"), status_code=302)
 
     user_id_str = state_payload.get("user_id")
     user_id = int(user_id_str) if user_id_str else None
 
     token_payload = exchange_code_for_token(provider, code)
     upsert_connection(db, provider, token_payload, user_id=user_id)
-    target = state_payload.get("target") or "http://127.0.0.1:3000/mail"
+    target = state_payload.get("target") or f"{settings.frontend_base_url}/mail"
     separator = "&" if "?" in target else "?"
     return RedirectResponse(url=f"{target}{separator}provider={provider}&status=connected", status_code=302)
 
