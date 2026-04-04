@@ -1,14 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import styles from './ActionPreview.module.css';
 import type { AssistantActionCard } from '@/types/dashboard';
 
 type ActionPreviewProps = {
   action: AssistantActionCard;
   onConfirm: (payload?: any) => void;
-  onCancel: () => void;
-  onUpdate: (payload: any) => void;
+  onCancel: () => void | Promise<void>;
+  onUpdate: (payload: any) => void | Promise<void>;
 };
 
 const getRiskInfo = (toolName: string, executionRisk?: string) => {
@@ -50,12 +50,22 @@ export const ActionPreviewCard = ({ action, onConfirm, onCancel, onUpdate }: Act
   const [isEditing, setIsEditing] = useState(false);
   const payload = (action.result_payload?.preview || action.result_payload || {}) as Record<string, any>;
   const [editedPayload, setEditedPayload] = useState<Record<string, any>>(payload);
+  const [isSaving, setIsSaving] = useState(false);
   const execution = (action.result_payload?.execution || {}) as { risk?: string; label?: string };
   const risk = getRiskInfo(action.tool_name, execution.risk);
-  
-  const handleSave = () => {
-    onUpdate({ ...action.result_payload, preview: editedPayload });
-    setIsEditing(false);
+
+  useEffect(() => {
+    setEditedPayload(payload);
+  }, [action.id, payload]);
+
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      await Promise.resolve(onUpdate(editedPayload));
+      setIsEditing(false);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   const isDateTimeField = (key: string) => ['starts_at', 'ends_at', 'due_date'].includes(key);
@@ -229,12 +239,12 @@ export const ActionPreviewCard = ({ action, onConfirm, onCancel, onUpdate }: Act
       <div className={styles.previewActions}>
         {isEditing ? (
           <>
-            <button className={styles.cancelBtn} onClick={() => setIsEditing(false)}>Cancel Edit</button>
-            <button className={styles.saveBtn} onClick={handleSave}>Save Changes</button>
+            <button className={styles.cancelBtn} onClick={() => { setEditedPayload(payload); setIsEditing(false); }} disabled={isSaving}>Cancel Edit</button>
+            <button className={styles.saveBtn} onClick={() => void handleSave()} disabled={isSaving}>{isSaving ? 'Saving...' : 'Save Changes'}</button>
           </>
         ) : (
           <>
-            <button className={styles.cancelBtn} onClick={onCancel}>Cancel</button>
+            <button className={styles.cancelBtn} onClick={() => void onCancel()}>Cancel</button>
             <button className={styles.editBtn} onClick={() => setIsEditing(true)}>Edit</button>
             <button className={styles.confirmBtn} onClick={() => onConfirm()}>Confirm & Execute</button>
           </>

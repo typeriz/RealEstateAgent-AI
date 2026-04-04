@@ -250,8 +250,12 @@ def get_run(db: Session, session_id: str, run_id: str, *, user_id: int | None = 
 
 
 def should_use_agent_runtime(db: Session, session: AssistantSession, message: str, context_payload: dict[str, Any]) -> bool:
-    if get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id) is not None:
-        return True
+    active_run = get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id)
+    if active_run is not None:
+        decision, _ = _infer_followup_decision(message)
+        if decision is not None:
+            return True
+        return _classify_goal_type(message, context_payload) is not None
     return _classify_goal_type(message, context_payload) is not None
 
 

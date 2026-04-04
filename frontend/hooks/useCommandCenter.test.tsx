@@ -7,12 +7,14 @@ import type { AgentRun, AssistantActionCard, AssistantSession, AssistantTranscri
 
 const fetchJson = jest.fn();
 const sendJson = jest.fn();
+const updateJson = jest.fn();
 const sendFormData = jest.fn();
 const streamJsonEvents = jest.fn();
 
 jest.mock('@/lib/api', () => ({
   fetchJson: (...args: unknown[]) => fetchJson(...args),
   sendJson: (...args: unknown[]) => sendJson(...args),
+  updateJson: (...args: unknown[]) => updateJson(...args),
   sendFormData: (...args: unknown[]) => sendFormData(...args),
   streamJsonEvents: (...args: unknown[]) => streamJsonEvents(...args),
 }));
@@ -105,6 +107,7 @@ describe('useCommandCenter failure visibility', () => {
   beforeEach(() => {
     fetchJson.mockReset();
     sendJson.mockReset();
+    updateJson.mockReset();
     sendFormData.mockReset();
     streamJsonEvents.mockReset();
     (createDraftAttachment as jest.MockedFunction<typeof createDraftAttachment>).mockReset();
@@ -193,6 +196,166 @@ describe('useCommandCenter failure visibility', () => {
     });
   });
 
+  it('persists edited pending action previews to backend state', async () => {
+    const action = buildAction();
+    const updatedAction = {
+      ...action,
+      result_payload: {
+        ...action.result_payload,
+        preview: {
+          channel: 'sms',
+          body: 'Revised follow-up.',
+        },
+      },
+    };
+    const sessionWithUpdatedAction = {
+      ...buildSession(),
+      messages: [{
+        id: 'assistant-1',
+        role: 'assistant',
+        content: 'Approval is waiting.',
+        suggested_prompts: [],
+        actions: [updatedAction],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      }],
+    };
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/assistant/providers/status') {
+        return Promise.resolve({
+          selected_provider: 'ollama',
+          selected_model: 'gemma4:e4b',
+          providers: [],
+        });
+      }
+      if (path === '/assistant/sessions') {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/preferences') {
+        return Promise.resolve({
+          preferred_provider: 'ollama',
+          preferred_model: 'gemma4:e4b',
+          assistant_name: 'Ziza',
+          tone_style: 'direct',
+          confirm_high_risk_actions: true,
+          assistant_auto_mode: 'assist',
+          learning_enabled: true,
+        });
+      }
+      if (path.startsWith('/proactive/recommendations?')) {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/sessions/session-1') {
+        return Promise.resolve(sessionWithUpdatedAction);
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+    updateJson.mockImplementation((path: string, body: { updates: Record<string, unknown> }) => {
+      if (path === '/assistant/sessions/session-1/actions/action-1') {
+        expect(body.updates.body).toBe('Revised follow-up.');
+        return Promise.resolve(updatedAction);
+      }
+      throw new Error(`unexpected update ${path}`);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    act(() => {
+      result.current.pushMessage({
+        id: 'assistant-1',
+        role: 'assistant',
+        content: 'Approval is waiting.',
+        suggested_prompts: [],
+        actions: [action],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    await act(async () => {
+      await result.current.updateAction(action, { body: 'Revised follow-up.' });
+    });
+
+    expect(updateJson).toHaveBeenCalledWith('/assistant/sessions/session-1/actions/action-1', { updates: { body: 'Revised follow-up.' } });
+    await waitFor(() => {
+      const updatedAction = result.current.messages[0]?.actions[0];
+      expect(updatedAction?.result_payload?.preview?.body).toBe('Revised follow-up.');
+    });
+  });
+
+  it('removes pending action state when a staged action is canceled', async () => {
+    const action = buildAction();
+    fetchJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/assistant/providers/status') {
+        return Promise.resolve({
+          selected_provider: 'ollama',
+          selected_model: 'gemma4:e4b',
+          providers: [],
+        });
+      }
+      if (path === '/assistant/sessions') {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/preferences') {
+        return Promise.resolve({
+          preferred_provider: 'ollama',
+          preferred_model: 'gemma4:e4b',
+          assistant_name: 'Ziza',
+          tone_style: 'direct',
+          confirm_high_risk_actions: true,
+          assistant_auto_mode: 'assist',
+          learning_enabled: true,
+        });
+      }
+      if (path.startsWith('/proactive/recommendations?')) {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/sessions/session-1') {
+        return Promise.resolve({
+          ...buildSession(),
+          messages: [{
+            id: 'assistant-1',
+            role: 'assistant',
+            content: 'Approval is waiting.',
+            suggested_prompts: [],
+            actions: [],
+            attachments: [],
+            created_at: new Date().toISOString(),
+          }],
+        });
+      }
+      if (path === '/assistant/sessions/session-1/actions/action-1' && init?.method === 'DELETE') {
+        return Promise.resolve({ ok: true });
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    act(() => {
+      result.current.pushMessage({
+        id: 'assistant-1',
+        role: 'assistant',
+        content: 'Approval is waiting.',
+        suggested_prompts: [],
+        actions: [action],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    await act(async () => {
+      await result.current.cancelAction(action);
+    });
+
+    expect(fetchJson).toHaveBeenCalledWith('/assistant/sessions/session-1/actions/action-1', { method: 'DELETE' });
+    await waitFor(() => {
+      expect(result.current.messages[0]?.actions).toEqual([]);
+    });
+  });
+
   it('adds a durable transcript artifact when a run decision fails', async () => {
     const run = buildRun();
     sendJson.mockImplementation((path: string) => {
@@ -256,6 +419,71 @@ describe('useCommandCenter failure visibility', () => {
     expect(failedMessage).toBeDefined();
     expect(failedMessage?.status_text).toBe('failed');
     expect(failedMessage?.content).toContain('Assistant run failed: Stream connection dropped');
+  });
+
+  it('clears unsent composer drafts and attachments when switching sessions', async () => {
+    const mockedCreateDraftAttachment = createDraftAttachment as jest.MockedFunction<typeof createDraftAttachment>;
+    const photoFile = new File(['img'], 'front.jpg', { type: 'image/jpeg' });
+    mockedCreateDraftAttachment.mockReturnValue({
+      id: 'draft-1',
+      file: photoFile,
+      kind: 'image',
+      source: 'upload',
+      status: 'queued',
+    } as any);
+
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/assistant/providers/status') {
+        return Promise.resolve({
+          selected_provider: 'ollama',
+          selected_model: 'gemma4:e4b',
+          providers: [],
+        });
+      }
+      if (path === '/assistant/sessions') {
+        return Promise.resolve([{ ...buildSession(), id: 'session-2', messages: [] }]);
+      }
+      if (path === '/assistant/preferences') {
+        return Promise.resolve({
+          preferred_provider: 'ollama',
+          preferred_model: 'gemma4:e4b',
+          assistant_name: 'Ziza',
+          tone_style: 'direct',
+          confirm_high_risk_actions: true,
+          assistant_auto_mode: 'assist',
+          learning_enabled: true,
+        });
+      }
+      if (path.startsWith('/proactive/recommendations?')) {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/sessions/session-1') {
+        return Promise.resolve(buildSession());
+      }
+      if (path === '/assistant/sessions/session-2') {
+        return Promise.resolve({ ...buildSession(), id: 'session-2', title: 'Other session' });
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    act(() => {
+      result.current.setComposerValue('Unsent draft');
+      result.current.addDraftAttachments([photoFile]);
+    });
+
+    expect(result.current.composerValue).toBe('Unsent draft');
+    expect(result.current.attachments).toHaveLength(1);
+
+    await act(async () => {
+      await result.current.openSession('session-2');
+    });
+
+    expect(result.current.composerValue).toBe('');
+    expect(result.current.attachments).toEqual([]);
+    expect(result.current.session?.id).toBe('session-2');
   });
 
   it('does not re-upload attachments that already succeeded when retrying a mixed upload batch', async () => {
@@ -344,5 +572,87 @@ describe('useCommandCenter failure visibility', () => {
 
     expect(sendFormData).toHaveBeenCalledTimes(3);
     expect(result.current.attachments).toEqual([]);
+  });
+
+  it('deduplicates rapid repeated sendMessage invocations before optimistic state is created twice', async () => {
+    const finalSession = {
+      ...buildSession(),
+      messages: [
+        {
+          id: 'user-final',
+          role: 'user',
+          content: 'Review this lead',
+          suggested_prompts: [],
+          actions: [],
+          attachments: [],
+          created_at: new Date().toISOString(),
+        },
+        {
+          id: 'assistant-final',
+          role: 'assistant',
+          content: 'Review complete.',
+          suggested_prompts: [],
+          actions: [],
+          attachments: [],
+          created_at: new Date().toISOString(),
+        },
+      ],
+    };
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/assistant/providers/status') {
+        return Promise.resolve({
+          selected_provider: 'ollama',
+          selected_model: 'gemma4:e4b',
+          providers: [],
+        });
+      }
+      if (path === '/assistant/sessions') {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/preferences') {
+        return Promise.resolve({
+          preferred_provider: 'ollama',
+          preferred_model: 'gemma4:e4b',
+          assistant_name: 'Ziza',
+          tone_style: 'direct',
+          confirm_high_risk_actions: true,
+          assistant_auto_mode: 'assist',
+          learning_enabled: true,
+        });
+      }
+      if (path.startsWith('/proactive/recommendations?')) {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/sessions/session-1') {
+        return Promise.resolve(finalSession);
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    streamJsonEvents.mockImplementation(async (_path: string, _body: unknown, handlers: { onComplete?: (payload: AssistantTranscriptMessage) => void }) => {
+      await Promise.resolve();
+      handlers.onComplete?.({
+        id: 'assistant-final',
+        role: 'assistant',
+        content: 'Review complete.',
+        suggested_prompts: [],
+        actions: [],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    await act(async () => {
+      const first = result.current.sendMessage('Review this lead');
+      const second = result.current.sendMessage('Review this lead');
+      await Promise.all([first, second]);
+    });
+
+    expect(streamJsonEvents).toHaveBeenCalledTimes(1);
+    expect(result.current.messages.filter((message) => message.role === 'assistant')).toHaveLength(1);
+    expect(result.current.messages.filter((message) => message.role === 'user')).toHaveLength(1);
   });
 });

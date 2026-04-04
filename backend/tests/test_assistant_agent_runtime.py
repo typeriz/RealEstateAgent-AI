@@ -291,3 +291,37 @@ def test_agent_runtime_change_it_keeps_run_waiting_for_approval():
         assert run["summary"]["pending_approval"]
         target_step = next(step for step in run["steps"] if step["id"] == initial_run["pending_decision"]["target_step_id"])
         assert target_step["status"] == "waiting_approval"
+
+
+def test_agent_runtime_does_not_trap_unrelated_follow_up_messages():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _create_lead(tc, token)
+        session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
+
+        start = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert start.status_code == 200
+        assert start.json()["agent_run"]["status"] == "waiting_approval"
+
+        unrelated = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Send a text to the lead saying I can meet tomorrow afternoon.",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+
+        assert unrelated.status_code == 200
+        payload = unrelated.json()
+        assert payload["agent_run"] is None
+        assert payload["actions"]
+        assert payload["actions"][0]["tool_name"] == "sendLeadMessage"

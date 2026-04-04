@@ -10,17 +10,19 @@ type Props = {
   messagesRef: RefObject<HTMLDivElement | null>;
   onPromptSelect: (prompt: string) => void;
   onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void;
+  onUpdateAction?: (action: AssistantActionCard, updates: Record<string, unknown>) => Promise<void> | void;
+  onCancelAction?: (action: AssistantActionCard) => Promise<void> | void;
   onRunDecision?: (runId: string, decision: AgentDecisionType, options?: { targetStepId?: string }) => void;
   onAttachmentPrompt?: (prompt: string) => void;
 };
 
-export default function ChatMessageList({ messages, messagesRef, onPromptSelect, onConfirmAction, onRunDecision, onAttachmentPrompt }: Props) {
+export default function ChatMessageList({ messages, messagesRef, onPromptSelect, onConfirmAction, onUpdateAction, onCancelAction, onRunDecision, onAttachmentPrompt }: Props) {
   const orderedMessages = messages.length ? [...messages].reverse() : messages;
 
   return (
     <div className={styles.messageScroller} ref={messagesRef}>
       {orderedMessages.length ? orderedMessages.map((message) => (
-        <ChatMessage key={message.id} message={message} onConfirmAction={onConfirmAction} onRunDecision={onRunDecision} onAttachmentPrompt={onAttachmentPrompt} />
+        <ChatMessage key={message.id} message={message} onConfirmAction={onConfirmAction} onUpdateAction={onUpdateAction} onCancelAction={onCancelAction} onRunDecision={onRunDecision} onAttachmentPrompt={onAttachmentPrompt} />
       )) : (
         <div className={styles.emptyState}>
           <EmptyStatePrompts onSelect={onPromptSelect} />

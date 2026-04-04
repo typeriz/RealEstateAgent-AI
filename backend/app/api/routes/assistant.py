@@ -17,6 +17,7 @@ from app.schemas.assistant import (
     AgentRunResponse,
     AssistantActionCardResponse,
     AssistantActionConfirmRequest,
+    AssistantActionUpdateRequest,
     AssistantAttachmentResponse,
     AssistantAttachmentUploadResponse,
     AssistantChatRequest,
@@ -34,6 +35,7 @@ from app.schemas.assistant import (
     ConfirmAppointmentSlotRequest,
 )
 from app.services.assistant import (
+    cancel_action,
     get_learning_insights,
     confirm_action,
     create_session,
@@ -48,6 +50,7 @@ from app.services.assistant import (
     prepare_action_from_priority_service,
     prepare_bulk_actions_from_priorities_service,
     stream_session_message,
+    update_action,
     update_session,
     update_preferences,
     reset_learning,
@@ -305,6 +308,42 @@ def confirm_assistant_action(
     if action is None:
         raise HTTPException(status_code=404, detail="Assistant action not found")
     return action
+
+
+@router.put("/sessions/{session_id}/actions/{action_id}", response_model=AssistantActionCardResponse)
+def update_assistant_action(
+    session_id: str,
+    action_id: str,
+    request: AssistantActionUpdateRequest = Body(default_factory=AssistantActionUpdateRequest),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    action = update_action(
+        db,
+        session_id,
+        action_id,
+        user_id=current_user.id,
+        team_id=current_user.team_id,
+        updates=request.updates,
+    )
+    if action is None:
+        raise HTTPException(status_code=404, detail="Assistant action not found")
+    return action
+
+
+@router.delete("/sessions/{session_id}/actions/{action_id}")
+def cancel_assistant_action(
+    session_id: str,
+    action_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    deleted = cancel_action(db, session_id, action_id, user_id=current_user.id, team_id=current_user.team_id)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Assistant action not found")
+    return {"ok": True}
 
 
 @router.post("/sessions/{session_id}/actions/{action_id}/confirm-slot", response_model=AssistantActionCardResponse)

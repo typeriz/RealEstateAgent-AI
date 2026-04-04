@@ -89,6 +89,7 @@ from app.services.assistant_agent_runtime import (
     attach_run_to_message,
     build_active_run_fields,
     execute_agent_runtime_turn,
+    get_active_run,
     serialize_agent_run,
     should_use_agent_runtime,
 )
@@ -1134,6 +1135,32 @@ def _crm_name_lookup_query(db: Session, message: str, context: dict[str, Any]) -
         query = query.filter(Lead.lead_name.ilike(f"%{token}%"))
     match = query.order_by(Lead.updated_at.desc(), Lead.created_at.desc()).first()
     return normalized if match is not None else None
+
+
+LOOSE_APPROVAL_PHRASES = {"yes", "go ahead"}
+
+
+def _list_pending_confirmation_actions(db: Session, session_id: str) -> list[AssistantAction]:
+    return (
+        db.query(AssistantAction)
+        .filter(
+            AssistantAction.session_id == session_id,
+            AssistantAction.status == "pending_confirmation",
+            AssistantAction.requires_confirmation == True,
+        )
+        .order_by(AssistantAction.created_at.desc())
+        .all()
+    )
+
+
+def _ambiguous_loose_approval_reply(message: str, pending_actions: list[AssistantAction], has_active_run: bool) -> str | None:
+    normalized = re.sub(r"\s+", " ", (message or "").strip()).lower()
+    if normalized not in LOOSE_APPROVAL_PHRASES:
+        return None
+    pending_targets = len(pending_actions) + (1 if has_active_run else 0)
+    if pending_targets <= 1:
+        return None
+    return "I have more than one pending item. Tell me exactly what to approve, edit, or cancel instead of using a loose confirmation like 'yes' or 'go ahead'."
 
 
 def _extract_mail_search_query(message: str) -> str | None:
@@ -2388,7 +2415,7 @@ def _llm_prompt(
         "   - To confirm: Use confirmPendingAction with the action_id.\n"
         "   - To edit: Use updatePendingAction with the action_id and any property updates.\n"
         "   - To cancel: Use cancelPendingAction with the action_id.\n"
-        "   - Always resolve natural language confirmation ('yes', 'do it', 'confirm that') to confirmPendingAction.\n"
+        "   - Only resolve loose confirmation phrases like 'yes' or 'go ahead' when exactly one pending action is clearly in scope. If there is any ambiguity, ask the user which draft they mean.\n"
         "Do not invent unsupported tools. Prefer deterministic operational help. Keep suggested prompts short."
     )
     system_prompt = build_operator_system_prompt(
@@ -2729,17 +2756,7 @@ def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | No
     model = _normalize_preferred_model(provider, requested_model or preference.preferred_model) or model_for_provider(provider)
     
     # Query pending actions for context
-    pending_actions = (
-        db.query(AssistantAction)
-        .filter(
-            AssistantAction.session_id == history[0].session_id if history else None,
-            AssistantAction.status == "pending_confirmation",
-            AssistantAction.requires_confirmation == True
-        )
-        .order_by(AssistantAction.created_at.desc())
-        .limit(3)
-        .all()
-    )
+    pending_actions = _list_pending_confirmation_actions(db, history[0].session_id if history else "")[:3] if history else []
     
     system_prompt, user_prompt = _llm_prompt(preference, context_summary, history, message, pending_actions=pending_actions)
     plan = None
@@ -2810,6 +2827,32 @@ def post_session_message(
         session=session,
         request=request,
     )
+
+    pending_actions = _list_pending_confirmation_actions(db, session.id)
+    active_run = get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id)
+    ambiguous_approval_reply = _ambiguous_loose_approval_reply(
+        request.content,
+        pending_actions,
+        has_active_run=active_run is not None,
+    )
+    if ambiguous_approval_reply is not None:
+        assistant_message = _create_message(
+            db,
+            session_id=session.id,
+            role="assistant",
+            content=ambiguous_approval_reply,
+            provider="deterministic-safety",
+            model="deterministic-safety",
+            suggested_prompts=["Confirm the email draft", "Cancel the task draft", "Show the pending approvals"],
+            metadata={
+                "context_summary": context_summary,
+                "source_user_message_id": user_message.id,
+                "approval_clarification": True,
+            },
+        )
+        db.commit()
+        _finalize_assistant_turn(db, session, assistant_message, context_payload)
+        return _serialize_message(db, assistant_message)
 
     if should_use_agent_runtime(db, session, request.content, context_payload):
         outcome = execute_agent_runtime_turn(db, session, request.content, context_payload)
@@ -2908,6 +2951,34 @@ async def stream_session_message(
         session=session,
         request=request,
     )
+
+    pending_actions = _list_pending_confirmation_actions(db, session.id)
+    active_run = get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id)
+    ambiguous_approval_reply = _ambiguous_loose_approval_reply(
+        request.content,
+        pending_actions,
+        has_active_run=active_run is not None,
+    )
+    if ambiguous_approval_reply is not None:
+        yield {"event": "status", "payload": {"text": "Clarifying approval target..."}}
+        assistant_message = _create_message(
+            db,
+            session_id=session.id,
+            role="assistant",
+            content=ambiguous_approval_reply,
+            provider="deterministic-safety",
+            model="deterministic-safety",
+            suggested_prompts=["Confirm the email draft", "Cancel the task draft", "Show the pending approvals"],
+            metadata={
+                "context_summary": context_summary,
+                "source_user_message_id": user_message.id,
+                "approval_clarification": True,
+            },
+        )
+        db.commit()
+        _finalize_assistant_turn(db, session, assistant_message, context_payload)
+        yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
+        return
     
     requested_provider = request.selected_provider.strip().lower() if isinstance(request.selected_provider, str) and request.selected_provider.strip() else None
     selected_provider = _normalize_preferred_provider(request.selected_provider or preference.preferred_provider or configured_provider_name()) or configured_provider_name()
@@ -3204,6 +3275,68 @@ def confirm_action(
     db.commit()
     db.refresh(action)
     return _serialize_action(action)
+
+
+def update_action(
+    db: Session,
+    session_id: str,
+    action_id: str,
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+    updates: dict[str, Any] | None = None,
+) -> AssistantActionCardResponse | None:
+    action = (
+        db.query(AssistantAction)
+        .filter(AssistantAction.id == action_id, AssistantAction.session_id == session_id)
+        .first()
+    )
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
+    if action is None or session is None or action.status != "pending_confirmation" or not action.requires_confirmation:
+        return None
+
+    applied_updates = dict(updates or {})
+    if not applied_updates:
+        return _serialize_action(action)
+
+    next_input = dict(action.input_payload or {})
+    next_input.update(applied_updates)
+    action.input_payload = next_input
+
+    next_result_payload = dict(action.result_payload or {})
+    existing_preview = next_result_payload.get("preview")
+    preview_payload = dict(existing_preview) if isinstance(existing_preview, dict) else {}
+    preview_payload.update(applied_updates)
+    next_result_payload["preview"] = preview_payload
+    action.result_payload = next_result_payload
+
+    db.commit()
+    db.refresh(action)
+    return _serialize_action(action)
+
+
+def cancel_action(
+    db: Session,
+    session_id: str,
+    action_id: str,
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> bool:
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
+    if session is None:
+        return False
+    action = (
+        db.query(AssistantAction)
+        .filter(AssistantAction.id == action_id, AssistantAction.session_id == session_id)
+        .first()
+    )
+    if action is None:
+        return False
+
+    db.delete(action)
+    db.commit()
+    return True
 
 
 def generate_assistant_reply(

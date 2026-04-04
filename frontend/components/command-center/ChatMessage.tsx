@@ -24,6 +24,8 @@ import { ActionPreviewCard } from './ActionPreviewCard';
 type Props = {
   message: AssistantTranscriptMessage;
   onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void;
+  onUpdateAction?: (action: AssistantActionCard, updates: Record<string, unknown>) => Promise<void> | void;
+  onCancelAction?: (action: AssistantActionCard) => Promise<void> | void;
   onRunDecision?: (runId: string, decision: AgentDecisionType, options?: { targetStepId?: string }) => void;
   onAttachmentPrompt?: (prompt: string) => void;
 };
@@ -697,7 +699,7 @@ function knowledgeBaseSearchPayload(payload: Record<string, any>): KnowledgeBase
   };
 }
 
-function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: AssistantActionCard; onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void; onAttachmentPrompt?: (prompt: string) => void }) {
+function ActionCard({ action, onConfirmAction, onUpdateAction, onCancelAction, onAttachmentPrompt }: { action: AssistantActionCard; onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void; onUpdateAction?: (action: AssistantActionCard, updates: Record<string, unknown>) => Promise<void> | void; onCancelAction?: (action: AssistantActionCard) => Promise<void> | void; onAttachmentPrompt?: (prompt: string) => void }) {
   const router = useRouter();
   const [isConfirming, setIsConfirming] = useState(false);
   const payload = action.result_payload || {};
@@ -729,8 +731,14 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
     }
   };
 
-  const handleCancel = () => {
-    // In a real app we'd call a cancel endpoint, but for now we just don't confirm.
+  const handleCancel = async () => {
+    if (!onCancelAction || isConfirming) return;
+    setIsConfirming(true);
+    try {
+      await Promise.resolve(onCancelAction(action));
+    } finally {
+      setIsConfirming(false);
+    }
   };
 
   // If pending confirmation, use the new structured preview card
@@ -740,10 +748,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
         action={action} 
         onConfirm={handleConfirm} 
         onCancel={handleCancel}
-        onUpdate={(p) => { 
-          // Logic for updating the local session state could go here but for now 
-          // we just pass it to confirm if user saves. 
-        }}
+        onUpdate={(updates) => onUpdateAction ? Promise.resolve(onUpdateAction(action, updates)) : undefined}
       />
     );
   }
@@ -1374,7 +1379,7 @@ function ActionCard({ action, onConfirmAction, onAttachmentPrompt }: { action: A
   );
 }
 
-export default function ChatMessage({ message, onConfirmAction, onRunDecision, onAttachmentPrompt }: Props) {
+export default function ChatMessage({ message, onConfirmAction, onUpdateAction, onCancelAction, onRunDecision, onAttachmentPrompt }: Props) {
   const roleClass = message.role === 'user' ? styles.messageUser : message.role === 'system' ? styles.messageSystem : styles.messageAssistant;
   const roleLabel = message.role === 'user' ? 'You' : message.role === 'system' ? 'System' : 'Ziza';
   const mortgageActions = message.actions.filter((action) => action.tool_name === 'calculateMortgageScenario' && action.status === 'completed');
@@ -1425,7 +1430,7 @@ export default function ChatMessage({ message, onConfirmAction, onRunDecision, o
         {message.actions.length ? (
           <div className={styles.actionList}>
             {actionsForRender.map((action) => (
-              <ActionCard key={action.id} action={action} onConfirmAction={onConfirmAction} onAttachmentPrompt={onAttachmentPrompt} />
+              <ActionCard key={action.id} action={action} onConfirmAction={onConfirmAction} onUpdateAction={onUpdateAction} onCancelAction={onCancelAction} onAttachmentPrompt={onAttachmentPrompt} />
             ))}
           </div>
         ) : null}

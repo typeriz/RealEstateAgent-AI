@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import { fetchJson, sendFormData, sendJson, streamJsonEvents } from '@/lib/api';
+import { fetchJson, sendFormData, sendJson, streamJsonEvents, updateJson } from '@/lib/api';
 import { captureAssistantContext } from '@/lib/assistantPageContext';
 import { consumePendingAssistantContext, persistPendingAssistantContext } from '@/lib/assistantContext';
 import { normalizeAssistantPreferences, normalizeAssistantProviderStatus } from '@/lib/assistantProvider';
@@ -62,6 +62,7 @@ export function useCommandCenter() {
   const [proactiveRecommendations, setProactiveRecommendations] = useState<Recommendation[]>([]);
   const [proactiveRecommendationsError, setProactiveRecommendationsError] = useState<string | null>(null);
   const messagesRef = useRef<HTMLDivElement | null>(null);
+  const sendInFlightRef = useRef(false);
   function scrollTranscriptToLatest() {
     if (messagesRef.current) {
       messagesRef.current.scrollTop = 0;
@@ -137,6 +138,14 @@ export function useCommandCenter() {
     setSession(existing);
     setMessages(existing.messages);
     return existing;
+  }
+
+  function clearDraftComposerState() {
+    setComposerValue('');
+    setAttachments((current) => {
+      current.forEach((attachment) => attachment.previewUrl && URL.revokeObjectURL(attachment.previewUrl));
+      return [];
+    });
   }
 
   async function createSession(entityContext?: AssistantContext, title?: string) {
@@ -270,11 +279,7 @@ export function useCommandCenter() {
   async function startNewChat() {
     setError(null);
     setLeadMemory(null);
-    setComposerValue('');
-    setAttachments((current) => {
-      current.forEach((attachment) => attachment.previewUrl && URL.revokeObjectURL(attachment.previewUrl));
-      return [];
-    });
+    clearDraftComposerState();
     await createSession();
     await refreshSessions();
     await refreshProactiveRecommendations();
@@ -282,6 +287,7 @@ export function useCommandCenter() {
 
   async function openSession(sessionId: string) {
     setError(null);
+    clearDraftComposerState();
     const loaded = await loadSession(sessionId);
     if (loaded && typeof window !== 'undefined') {
       window.localStorage.setItem(STORAGE_KEY, loaded.id);
@@ -378,9 +384,11 @@ export function useCommandCenter() {
   }
 
   async function sendMessage(override?: string) {
+    if (sendInFlightRef.current) return;
     const trimmed = (override ?? composerValue).trim();
     console.log('Composer: sendMessage triggered', { trimmed, attachments: attachments.length });
     if (!trimmed && !attachments.length) return;
+    sendInFlightRef.current = true;
     setLoading(true);
     setError(null);
     let placeholderId: string | null = null;
@@ -498,6 +506,7 @@ export function useCommandCenter() {
         appendFailureArtifact(`Assistant run failed before a response was created: ${message}`);
       }
     } finally {
+      sendInFlightRef.current = false;
       setLoading(false);
       setUploading(false);
       setStreamingMessageId(null);
@@ -534,6 +543,48 @@ export function useCommandCenter() {
       setError(message);
       appendFailureArtifact(`Approval confirmation failed for "${action.title}": ${message}`);
       throw confirmError;
+    }
+  }
+
+  async function updateAction(action: AssistantActionCard, updates: Record<string, unknown>) {
+    if (!session) return;
+    try {
+      const updated = await updateJson<AssistantActionCard>(`/assistant/sessions/${session.id}/actions/${action.id}`, {
+        updates,
+      });
+      setMessages((current) =>
+        current.map((message) =>
+          message.actions.some((item) => item.id === action.id)
+            ? { ...message, actions: message.actions.map((item) => (item.id === action.id ? updated : item)) }
+            : message,
+        ),
+      );
+      await Promise.all([refreshSessions(), loadSession(session.id)]);
+    } catch (updateError) {
+      const message = updateError instanceof Error ? updateError.message : 'Unable to update this action draft.';
+      setError(message);
+      appendFailureArtifact(`Draft update failed for "${action.title}": ${message}`);
+      throw updateError;
+    }
+  }
+
+  async function cancelAction(action: AssistantActionCard) {
+    if (!session) return;
+    try {
+      await fetchJson<{ ok: boolean }>(`/assistant/sessions/${session.id}/actions/${action.id}`, { method: 'DELETE' });
+      setMessages((current) =>
+        current.map((message) =>
+          message.actions.some((item) => item.id === action.id)
+            ? { ...message, actions: message.actions.filter((item) => item.id !== action.id) }
+            : message,
+        ),
+      );
+      await Promise.all([refreshSessions(), loadSession(session.id)]);
+    } catch (cancelError) {
+      const message = cancelError instanceof Error ? cancelError.message : 'Unable to cancel this action draft.';
+      setError(message);
+      appendFailureArtifact(`Draft cancellation failed for "${action.title}": ${message}`);
+      throw cancelError;
     }
   }
 
@@ -600,6 +651,8 @@ export function useCommandCenter() {
     removeSession,
     savePreferences,
     confirmAction,
+    updateAction,
+    cancelAction,
     decideAgentRun,
     sendMessage,
     runAttachmentAction,

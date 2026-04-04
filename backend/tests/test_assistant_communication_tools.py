@@ -530,3 +530,123 @@ def test_create_lead_triggers_post_lead_workflow():
         assert action["result_payload"]["lead"]["name"] == "Test Workflow Contact"
         assert isinstance(action["result_payload"].get("workflow_summary"), list)
         assert len(action["result_payload"]["workflow_summary"]) > 0
+
+
+def test_pending_action_edit_route_persists_preview_updates():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _get_first_lead_id(tc, token)
+        session_id = _create_auth_session(tc, token, route="/command-center")
+
+        staged = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Send a text to the lead saying initial version",
+                "context": {"route": "/command-center", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert staged.status_code == 200
+        action = staged.json()["actions"][0]
+
+        updated = tc.put(
+            f"/api/assistant/sessions/{session_id}/actions/{action['id']}",
+            headers=_auth_headers(token),
+            json={"updates": {"body": "revised version"}},
+        )
+
+        assert updated.status_code == 200
+        payload = updated.json()
+        assert payload["status"] == "pending_confirmation"
+        assert payload["result_payload"]["preview"]["body"] == "revised version"
+
+        session_response = tc.get(f"/api/assistant/sessions/{session_id}", headers=_auth_headers(token))
+        assert session_response.status_code == 200
+        assistant_message = next(message for message in session_response.json()["messages"] if message["role"] == "assistant")
+        refreshed_action = assistant_message["actions"][0]
+        assert refreshed_action["result_payload"]["preview"]["body"] == "revised version"
+
+
+def test_pending_action_cancel_route_clears_staged_action_state():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _get_first_lead_id(tc, token)
+        session_id = _create_auth_session(tc, token, route="/command-center")
+
+        staged = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Send a text to the lead saying cancel me",
+                "context": {"route": "/command-center", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert staged.status_code == 200
+        action = staged.json()["actions"][0]
+
+        canceled = tc.delete(
+            f"/api/assistant/sessions/{session_id}/actions/{action['id']}",
+            headers=_auth_headers(token),
+        )
+
+        assert canceled.status_code == 200
+        assert canceled.json()["ok"] is True
+
+        session_response = tc.get(f"/api/assistant/sessions/{session_id}", headers=_auth_headers(token))
+        assert session_response.status_code == 200
+        assistant_message = next(message for message in session_response.json()["messages"] if message["role"] == "assistant")
+        assert assistant_message["actions"] == []
+
+
+@pytest.mark.parametrize("phrase", ["yes", "go ahead"])
+def test_loose_approval_phrases_require_clarification_when_multiple_pending_items_exist(phrase: str):
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _get_first_lead_id(tc, token)
+        session_id = _create_auth_session(tc, token, route="/command-center")
+
+        first = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Send a text to the lead saying first draft",
+                "context": {"route": "/command-center", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert first.status_code == 200
+        second = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Create a task to call the lead tomorrow",
+                "context": {"route": "/command-center", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert second.status_code == 200
+
+        ambiguous = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": phrase,
+                "context": {"route": "/command-center", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+
+        assert ambiguous.status_code == 200
+        payload = ambiguous.json()
+        assert payload["actions"] == []
+        assert "more than one pending item" in payload["content"].lower()
+
+        session_response = tc.get(f"/api/assistant/sessions/{session_id}", headers=_auth_headers(token))
+        assert session_response.status_code == 200
+        pending_actions = [
+            action
+            for message in session_response.json()["messages"]
+            for action in message["actions"]
+            if action["status"] == "pending_confirmation"
+        ]
+        assert len(pending_actions) == 2

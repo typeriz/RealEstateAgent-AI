@@ -29,6 +29,10 @@ class AssistantActionConfirmRequest(BaseModel):
     updates: dict[str, Any] = Field(default_factory=dict)
 
 
+class AssistantActionUpdateRequest(BaseModel):
+    updates: dict[str, Any] = Field(default_factory=dict)
+
+
 class AgentRunDecisionRequest(BaseModel):
     decision: AgentDecisionType
     target_step_id: str | None = None

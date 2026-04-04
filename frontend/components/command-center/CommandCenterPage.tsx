@@ -66,6 +66,8 @@ export default function CommandCenterPage() {
     removeSession,
     savePreferences,
     confirmAction,
+    updateAction,
+    cancelAction,
     decideAgentRun,
     sendMessage,
     runAttachmentAction,
@@ -218,6 +220,8 @@ export default function CommandCenterPage() {
                 messagesRef={messagesRef}
                 onPromptSelect={setComposerValue}
                 onConfirmAction={confirmAction}
+                onUpdateAction={updateAction}
+                onCancelAction={cancelAction}
                 onRunDecision={decideAgentRun}
                 onAttachmentPrompt={runAttachmentAction}
               />
