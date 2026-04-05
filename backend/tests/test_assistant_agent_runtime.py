@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.core.database import SessionLocal
+from app.models.agent_run import AgentRun
 from app.services import assistant as assistant_service
 from app.services import assistant_tools
 from app.services.agent_goal_packs import GOAL_PACKS, detect_goal_pack
@@ -319,9 +322,112 @@ def test_agent_runtime_does_not_trap_unrelated_follow_up_messages():
                 "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
             },
         )
-
         assert unrelated.status_code == 200
         payload = unrelated.json()
         assert payload["agent_run"] is None
-        assert payload["actions"]
-        assert payload["actions"][0]["tool_name"] == "sendLeadMessage"
+        assert any(action["tool_name"] == "sendLeadMessage" for action in payload["actions"])
+
+
+def test_agent_runtime_returns_clarification_for_ambiguous_same_scope_follow_up():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _create_lead(tc, token)
+        session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
+
+        start = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert start.status_code == 200
+
+        follow_up = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead again",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+
+        assert follow_up.status_code == 200
+        payload = follow_up.json()
+        assert payload["agent_run"] is None
+        assert "could mean continue that run or start a new one" in payload["content"]
+
+
+def test_agent_runtime_new_request_supersedes_previous_active_run():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _create_lead(tc, token)
+        session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
+
+        start = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert start.status_code == 200
+        original_run = start.json()["agent_run"]
+
+        replacement = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Start a new run and review missing items here",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+
+        assert replacement.status_code == 200
+        next_run = replacement.json()["agent_run"]
+        assert next_run["id"] != original_run["id"]
+
+        superseded = tc.get(
+            f"/api/assistant/sessions/{session_id}/runs/{original_run['id']}",
+            headers=_auth_headers(token),
+        )
+        assert superseded.status_code == 200
+        assert superseded.json()["status"] == "superseded"
+        assert superseded.json()["summary"]["headline"] == "Superseded: Handle this lead"
+
+
+def test_agent_runtime_expires_idle_runs_as_stale():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _create_lead(tc, token)
+        session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
+
+        start = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert start.status_code == 200
+        run_id = start.json()["agent_run"]["id"]
+
+        with SessionLocal() as db:
+            run = db.query(AgentRun).filter(AgentRun.id == run_id).first()
+            assert run is not None
+            run.updated_at = datetime.now(timezone.utc) - timedelta(hours=1)
+            db.commit()
+
+        active_run = tc.get(f"/api/assistant/sessions/{session_id}/runs/active", headers=_auth_headers(token))
+        assert active_run.status_code == 200
+        assert active_run.json() is None
+
+        stale_run = tc.get(f"/api/assistant/sessions/{session_id}/runs/{run_id}", headers=_auth_headers(token))
+        assert stale_run.status_code == 200
+        assert stale_run.json()["status"] == "stale"

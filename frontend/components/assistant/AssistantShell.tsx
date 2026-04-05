@@ -10,6 +10,13 @@ import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, resolveApiUrl, sendJson, streamJsonEvents, updateJson } from '@/lib/api';
 import { captureAssistantContext } from '@/lib/assistantPageContext';
 import {
+  ASSISTANT_SESSION_SYNC_EVENT,
+  broadcastAssistantSessionSync,
+  mergeTranscriptMessages,
+  replaceTranscriptMessage,
+  updateRunOnTranscriptMessage,
+} from '@/lib/assistantRuntimeState';
+import {
   ASSISTANT_DEFAULT_MODEL,
   ASSISTANT_DISPLAY_NAME,
   normalizeAssistantPreferences,
@@ -182,6 +189,7 @@ export default function AssistantShell() {
   const [activeTab, setActiveTab] = useState<PopupTab>('chat');
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const messagesRef = useRef<HTMLDivElement | null>(null);
+  const syncSourceRef = useRef(`assistant-shell-${Math.random().toString(36).slice(2)}`);
   const visibleProviders = buildVisibleProviders(providerStatus, preferences?.preferred_provider);
   const orderedMessages = useMemo(() => messages, [messages]);
 
@@ -209,7 +217,7 @@ export default function AssistantShell() {
       try {
         const existing = await fetchJson<AssistantSession>(`/assistant/sessions/${existingId}`);
         setSession(existing);
-        setMessages(existing.messages);
+        setMessages((current) => mergeTranscriptMessages(current, existing.messages));
         return existing;
       } catch {
         window.localStorage.removeItem(STORAGE_KEY);
@@ -286,6 +294,17 @@ export default function AssistantShell() {
     return () => window.removeEventListener('assistant:set-context', onContextEvent as EventListener);
   }, []);
 
+  useEffect(() => {
+    function onSessionSync(event: Event) {
+      const detail = (event as CustomEvent<{ sessionId?: string; sourceId?: string }>).detail;
+      if (detail?.sourceId === syncSourceRef.current) return;
+      if (!session?.id || (detail?.sessionId && detail.sessionId !== session.id)) return;
+      void ensureSession().catch(() => null);
+    }
+    window.addEventListener(ASSISTANT_SESSION_SYNC_EVENT, onSessionSync as EventListener);
+    return () => window.removeEventListener(ASSISTANT_SESSION_SYNC_EVENT, onSessionSync as EventListener);
+  }, [session?.id]);
+
   async function sendMessage(content: string) {
     const trimmed = content.trim();
     if (!trimmed) return;
@@ -307,8 +326,7 @@ export default function AssistantShell() {
       const streamId = `streaming-${Date.now()}`;
       placeholderId = streamId;
       setStreamingMessageId(streamId);
-      setMessages((current) => [
-        ...current,
+      setMessages((current) => mergeTranscriptMessages(current, [
         userMessage,
         {
           id: streamId,
@@ -320,7 +338,7 @@ export default function AssistantShell() {
           agent_run: null,
           created_at: new Date().toISOString(),
         },
-      ]);
+      ]));
       await streamJsonEvents(`/assistant/sessions/${activeSession.id}/messages/stream`, {
         content: trimmed,
         context: messageContext,
@@ -347,21 +365,16 @@ export default function AssistantShell() {
         },
         onRunUpdate: (payload) => {
           const run = payload as AgentRun;
-          setMessages((current) =>
-            current.map((message) =>
-              message.id === placeholderId
-                ? { ...message, agent_run: run, status_text: run.status.replace(/_/g, ' ') }
-                : message,
-            ),
-          );
+          setMessages((current) => updateRunOnTranscriptMessage(current, placeholderId!, run));
         },
         onComplete: (payload) => {
           const finalMessage = payload as AssistantTranscriptMessage;
-          setMessages((current) => current.map((message) => (message.id === placeholderId ? finalMessage : message)));
+          setMessages((current) => replaceTranscriptMessage(current, placeholderId!, finalMessage));
           handleAutoNavigation(finalMessage.actions);
           setStreamingMessageId(null);
         },
       });
+      broadcastAssistantSessionSync(activeSession.id, syncSourceRef.current);
       setInput('');
     } catch (error) {
       if (placeholderId) {
@@ -419,6 +432,7 @@ export default function AssistantShell() {
             : message,
         ),
       );
+      broadcastAssistantSessionSync(session.id, syncSourceRef.current);
       recordRecentAction({ label: updated.title, description: updated.description, route: updated.route || activeContext.route || pathname, workflow: updated.result_payload?.workflow as AssistantWorkflow | undefined, meta: 'Assistant' }, 'action');
       notifySuccess(updated.title);
       handleAutoNavigation([updated]);
@@ -438,6 +452,7 @@ export default function AssistantShell() {
             : message,
         ),
       );
+      broadcastAssistantSessionSync(session.id, syncSourceRef.current);
       recordRecentAction({ label: updated.title, description: updated.description, route: updated.route || activeContext.route || pathname, workflow: updated.result_payload?.workflow as AssistantWorkflow | undefined, meta: 'Assistant' }, 'action');
       notifySuccess(updated.title);
       handleAutoNavigation([updated]);
@@ -465,6 +480,7 @@ export default function AssistantShell() {
             : message,
         ),
       );
+      broadcastAssistantSessionSync(session.id, syncSourceRef.current);
     } catch (error) {
       notifyError(error instanceof Error ? error.message : 'Unable to update the agent run.');
     }
@@ -880,7 +896,7 @@ export default function AssistantShell() {
                 <DailyIntelligencePanel
                   sessionId={session.id}
                   onActionComplete={(message: AssistantTranscriptMessage) => {
-                    setMessages((current) => [...current, message]);
+                    setMessages((current) => mergeTranscriptMessages(current, [message]));
                     setActiveTab('chat');
                   }}
                 />

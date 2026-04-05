@@ -47,6 +47,8 @@ from app.services.team_control import append_audit_log
 
 
 ACTIVE_RUN_STATUSES = {"planning", "running", "waiting_approval", "waiting_input"}
+INACTIVE_RUN_STATUSES = {"completed", "failed", "canceled", "stale", "superseded"}
+ACTIVE_RUN_STALE_AFTER = timedelta(minutes=20)
 LEGACY_RUNTIME_TEMPLATES: list[tuple[str, tuple[str, ...]]] = [
     ("review_missing_items", ("figure out what's missing here", "review missing items", "what's missing here", "take care of whatever is missing here")),
     ("create_follow_up_plan", ("create follow-up plan", "create a follow-up plan", "draft the right follow-up", "take care of this lead and draft the right follow-up")),
@@ -57,6 +59,30 @@ FOLLOW_UP_PATTERNS: list[tuple[AgentDecisionType, tuple[str, ...]]] = [
     ("safe_only", ("run the safe parts only", "only do the internal steps", "don't send anything yet", "safe parts only")),
     ("cancel", ("cancel it", "cancel this", "stop this run", "never mind")),
 ]
+EXPLICIT_CONTINUE_PATTERNS = (
+    "continue this run",
+    "continue the run",
+    "continue with this",
+    "resume this run",
+    "resume the run",
+    "keep going",
+    "finish this run",
+    "continue on this",
+    "use this document",
+    "use that document",
+    "for this lead",
+    "for this document",
+)
+EXPLICIT_NEW_RUN_PATTERNS = (
+    "start a new run",
+    "start over",
+    "new request",
+    "different request",
+    "instead",
+    "separately",
+    "not that",
+    "forget that run",
+)
 
 
 @dataclass
@@ -65,6 +91,16 @@ class AgentRuntimeTurnOutcome:
     run: AgentRunResponse
     suggested_prompts: list[str] = field(default_factory=list)
     snapshots: list[AgentRunResponse] = field(default_factory=list)
+
+
+@dataclass
+class AgentRuntimeRoutingDecision:
+    should_use_runtime: bool
+    route_kind: str = "none"
+    ambiguity_reply: str | None = None
+    active_run_id: str | None = None
+    supersede_active_run_id: str | None = None
+    goal_type: str | None = None
 
 
 def _iso(value: Any) -> str | None:
@@ -223,6 +259,154 @@ def _infer_followup_decision(message: str) -> tuple[AgentDecisionType | None, di
     return None, {}
 
 
+def _context_document_id(context: dict[str, Any]) -> str | None:
+    document = context.get("document")
+    if isinstance(document, dict):
+        value = document.get("document_id") or document.get("id")
+        if value is not None:
+            return str(value)
+    attachments = context.get("attachments")
+    if isinstance(attachments, list) and attachments:
+        first = attachments[0]
+        if isinstance(first, dict):
+            value = first.get("document_id") or first.get("id")
+            if value is not None:
+                return str(value)
+    request_attachment_ids = context.get("request_attachment_ids")
+    if isinstance(request_attachment_ids, list) and request_attachment_ids:
+        return str(request_attachment_ids[0])
+    return None
+
+
+def _scope_identity(goal_type: str | None, context: dict[str, Any]) -> tuple[str | None, str | None, str | None]:
+    entity_type = context.get("entity_type")
+    entity_id = context.get("entity_id")
+    if goal_type in {"handle_document", "review_missing_items"}:
+        return goal_type, "document", _context_document_id(context)
+    return goal_type, str(entity_type) if entity_type else None, str(entity_id) if entity_id is not None else None
+
+
+def _build_runtime_ambiguity_reply(run: AgentRun) -> str:
+    summary_title = (run.summary_payload or {}).get("headline") or run.goal_text
+    status_label = run.status.replace("_", " ")
+    return (
+        f'I still have an active run ({status_label}) for "{summary_title}". '
+        "Your new message could mean continue that run or start a new one. "
+        'Reply with "continue this run", "confirm that", or "start a new run".'
+    )
+
+
+def _mark_run_inactive(run: AgentRun, *, status: str, reason: str) -> None:
+    run.status = status
+    run.completed_at = _now()
+    run.last_error = reason if status == "stale" else run.last_error
+    run.pending_decision = {}
+
+
+def _mark_step_inactive(step: AgentRunStep, reason: str) -> None:
+    if step.status in {"completed", "skipped", "canceled", "failed"}:
+        return
+    step.status = "canceled"
+    step.error_message = reason
+    step.result_payload = {
+        **dict(step.result_payload or {}),
+        "summary": reason,
+        "not_executed": True,
+    }
+    step.completed_at = _now()
+
+
+def _expire_or_supersede_run(db: Session, run: AgentRun, *, status: str, reason: str) -> None:
+    for step in (
+        db.query(AgentRunStep)
+        .filter(AgentRunStep.run_id == run.id, AgentRunStep.status.in_(list(ACTIVE_RUN_STATUSES)))
+        .all()
+    ):
+        _mark_step_inactive(step, reason)
+    _mark_run_inactive(run, status=status, reason=reason)
+    _refresh_summary(db, run)
+    db.commit()
+
+
+def _expire_stale_runs(db: Session, session_id: str, *, user_id: int | None = None, team_id: int | None = None) -> None:
+    query = _resolve_active_run_query(db, session_id)
+    if user_id is not None:
+        query = query.filter(AgentRun.user_id == user_id)
+    if team_id is not None:
+        query = query.filter(AgentRun.team_id == team_id)
+    stale_before = _now() - ACTIVE_RUN_STALE_AFTER
+    stale_runs = [run for run in query.all() if run.updated_at and run.updated_at < stale_before]
+    for run in stale_runs:
+        _expire_or_supersede_run(
+            db,
+            run,
+            status="stale",
+            reason="This run became stale after sitting idle and can no longer be continued safely.",
+        )
+
+
+def classify_agent_runtime_request(
+    db: Session,
+    session: AssistantSession,
+    message: str,
+    context_payload: dict[str, Any],
+) -> AgentRuntimeRoutingDecision:
+    active_run = get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id)
+    goal_type = _classify_goal_type(message, context_payload)
+    if active_run is None:
+        return AgentRuntimeRoutingDecision(
+            should_use_runtime=goal_type is not None,
+            route_kind="new" if goal_type is not None else "none",
+            goal_type=goal_type,
+        )
+    decision, _ = _infer_followup_decision(message)
+    if decision is not None:
+        return AgentRuntimeRoutingDecision(
+            should_use_runtime=True,
+            route_kind="decision",
+            active_run_id=active_run.id,
+            goal_type=active_run.goal_type,
+        )
+    if goal_type is None:
+        return AgentRuntimeRoutingDecision(should_use_runtime=False, route_kind="none", active_run_id=active_run.id)
+
+    normalized = _normalize_text(message)
+    same_scope = _scope_identity(goal_type, context_payload) == _scope_identity(active_run.goal_type, dict(active_run.context_payload or {}))
+    explicit_continue = any(pattern in normalized for pattern in EXPLICIT_CONTINUE_PATTERNS)
+    explicit_new = any(pattern in normalized for pattern in EXPLICIT_NEW_RUN_PATTERNS)
+
+    if explicit_new:
+        return AgentRuntimeRoutingDecision(
+            should_use_runtime=True,
+            route_kind="new",
+            active_run_id=active_run.id,
+            supersede_active_run_id=active_run.id,
+            goal_type=goal_type,
+        )
+    if same_scope and (active_run.status in {"planning", "running"} or explicit_continue):
+        return AgentRuntimeRoutingDecision(
+            should_use_runtime=True,
+            route_kind="continue",
+            active_run_id=active_run.id,
+            goal_type=goal_type,
+        )
+    if same_scope and active_run.status in {"waiting_approval", "waiting_input"}:
+        return AgentRuntimeRoutingDecision(
+            should_use_runtime=False,
+            route_kind="ambiguous",
+            ambiguity_reply=_build_runtime_ambiguity_reply(active_run),
+            active_run_id=active_run.id,
+            goal_type=goal_type,
+        )
+    return AgentRuntimeRoutingDecision(
+        should_use_runtime=True,
+        route_kind="new",
+        active_run_id=active_run.id,
+        supersede_active_run_id=active_run.id,
+        goal_type=goal_type,
+    )
+
+
 def _resolve_active_run_query(db: Session, session_id: str):
     return (
         db.query(AgentRun)
@@ -232,6 +416,7 @@ def _resolve_active_run_query(db: Session, session_id: str):
 
 
 def get_active_run(db: Session, session_id: str, *, user_id: int | None = None, team_id: int | None = None) -> AgentRun | None:
+    _expire_stale_runs(db, session_id, user_id=user_id, team_id=team_id)
     query = _resolve_active_run_query(db, session_id)
     if user_id is not None:
         query = query.filter(AgentRun.user_id == user_id)
@@ -250,13 +435,7 @@ def get_run(db: Session, session_id: str, run_id: str, *, user_id: int | None = 
 
 
 def should_use_agent_runtime(db: Session, session: AssistantSession, message: str, context_payload: dict[str, Any]) -> bool:
-    active_run = get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id)
-    if active_run is not None:
-        decision, _ = _infer_followup_decision(message)
-        if decision is not None:
-            return True
-        return _classify_goal_type(message, context_payload) is not None
-    return _classify_goal_type(message, context_payload) is not None
+    return classify_agent_runtime_request(db, session, message, context_payload).should_use_runtime
 
 
 def attach_run_to_message(db: Session, run_id: str, message_id: str) -> None:
@@ -400,6 +579,8 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
         "team_id": session.team_id,
         "message": message,
         "session_attachments": [],
+        "attachments": list(context_payload.get("attachments") or []),
+        "request_attachment_ids": list(context_payload.get("request_attachment_ids") or []),
     }
     attachments = (
         db.query(AssistantAttachment)
@@ -529,7 +710,14 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
                                 result["lead"] = _serialize_context_lead(lead)
                                 break
     if goal_type in {"handle_document", "review_missing_items"}:
-        primary_attachment = result["session_attachments"][-1] if result["session_attachments"] else None
+        request_attachments = result.get("attachments") if isinstance(result.get("attachments"), list) else []
+        primary_attachment = None
+        if request_attachments:
+            candidate = request_attachments[-1]
+            if isinstance(candidate, dict):
+                primary_attachment = candidate
+        if primary_attachment is None:
+            primary_attachment = result["session_attachments"][-1] if result["session_attachments"] else None
         if primary_attachment is not None:
             result["document"] = primary_attachment
     if goal_type in {"handle_deal", "review_missing_items"}:
@@ -934,6 +1122,12 @@ def _insight_lines(run: AgentRun, steps: list[AgentRunStep]) -> list[str]:
 
 def _next_step_lines(run: AgentRun, steps: list[AgentRunStep]) -> list[str]:
     items: list[str] = []
+    if run.status == "stale":
+        items.append("This run is stale. Start a new run if you still want this work handled.")
+        return _dedupe_lines(items, limit=3)
+    if run.status == "superseded":
+        items.append("This run was superseded by a newer request. Review the newer run for current state.")
+        return _dedupe_lines(items, limit=3)
     if run.status == "waiting_input":
         waiting_for = dict(run.summary_payload or {}).get("waiting_for")
         if isinstance(waiting_for, str) and waiting_for:
@@ -988,6 +1182,10 @@ def _refresh_summary(db: Session, run: AgentRun) -> None:
         headline = f"Paused: {run.goal_text}"
     elif run.status == "waiting_input":
         headline = f"Blocked: {run.goal_text}"
+    elif run.status == "stale":
+        headline = f"Stale: {run.goal_text}"
+    elif run.status == "superseded":
+        headline = f"Superseded: {run.goal_text}"
     elif run.status == "failed":
         headline = f"Blocked: {run.goal_text}"
     elif run.status == "canceled":
@@ -1336,6 +1534,16 @@ def decide_agent_run(
     run = get_run(db, session.id, run_id, user_id=session.user_id, team_id=session.team_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Agent run not found")
+    if run.status not in ACTIVE_RUN_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "assistant_run_inactive",
+                "message": f'This run is {run.status.replace("_", " ")} and can no longer continue.',
+                "run_id": run.id,
+                "run_status": run.status,
+            },
+        )
     snapshots: list[AgentRunResponse] = [serialize_agent_run(db, run)]
     step = _find_target_step(db, run, request.target_step_id)
     decision = request.decision
@@ -1502,6 +1710,7 @@ def execute_agent_runtime_turn(
     message: str,
     context_payload: dict[str, Any],
 ) -> AgentRuntimeTurnOutcome:
+    routing = classify_agent_runtime_request(db, session, message, context_payload)
     active_run = get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id)
     snapshots: list[AgentRunResponse] = []
     if active_run is not None:
@@ -1513,9 +1722,21 @@ def execute_agent_runtime_turn(
                 active_run.id,
                 AgentRunDecisionRequest(decision=decision, updates=inferred_updates),
             )
-        run = active_run
-    else:
-        goal_type = _classify_goal_type(message, context_payload)
+        if routing.supersede_active_run_id == active_run.id:
+            _expire_or_supersede_run(
+                db,
+                active_run,
+                status="superseded",
+                reason=f'A newer request replaced this run before it finished: "{message}".',
+            )
+            snapshots.append(serialize_agent_run(db, active_run))
+            active_run = None
+        elif routing.route_kind == "continue":
+            run = active_run
+        else:
+            run = active_run
+    if active_run is None or routing.route_kind == "new":
+        goal_type = routing.goal_type or _classify_goal_type(message, context_payload)
         if goal_type is None:
             raise HTTPException(status_code=400, detail="Message does not map to an agent runtime goal.")
         context = _build_goal_context(db, session, message, context_payload, goal_type)

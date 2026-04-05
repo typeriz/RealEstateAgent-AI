@@ -88,10 +88,10 @@ from app.services.assistant_context import get_global_assistant_context
 from app.services.assistant_agent_runtime import (
     attach_run_to_message,
     build_active_run_fields,
+    classify_agent_runtime_request,
     execute_agent_runtime_turn,
     get_active_run,
     serialize_agent_run,
-    should_use_agent_runtime,
 )
 from app.services.assistant_orchestrator import (
     OrchestrationTrace,
@@ -2854,7 +2854,28 @@ def post_session_message(
         _finalize_assistant_turn(db, session, assistant_message, context_payload)
         return _serialize_message(db, assistant_message)
 
-    if should_use_agent_runtime(db, session, request.content, context_payload):
+    runtime_routing = classify_agent_runtime_request(db, session, request.content, context_payload)
+    if runtime_routing.ambiguity_reply is not None:
+        assistant_message = _create_message(
+            db,
+            session_id=session.id,
+            role="assistant",
+            content=runtime_routing.ambiguity_reply,
+            provider="deterministic-safety",
+            model="deterministic-safety",
+            suggested_prompts=["Continue this run", "Confirm that", "Start a new run"],
+            metadata={
+                "context_summary": context_summary,
+                "source_user_message_id": user_message.id,
+                "agent_runtime_clarification": True,
+                "active_run_id": runtime_routing.active_run_id,
+            },
+        )
+        db.commit()
+        _finalize_assistant_turn(db, session, assistant_message, context_payload)
+        return _serialize_message(db, assistant_message)
+
+    if runtime_routing.should_use_runtime:
         outcome = execute_agent_runtime_turn(db, session, request.content, context_payload)
         session.route = request.context.route if request.context and request.context.route else session.route
         session.entity_context = context_payload
@@ -2990,7 +3011,30 @@ async def stream_session_message(
     
     yield {"event": "start", "payload": {"session_id": session_id}}
 
-    if should_use_agent_runtime(db, session, request.content, context_payload):
+    runtime_routing = classify_agent_runtime_request(db, session, request.content, context_payload)
+    if runtime_routing.ambiguity_reply is not None:
+        yield {"event": "status", "payload": {"text": "Clarifying whether to continue the active run..."}}
+        assistant_message = _create_message(
+            db,
+            session_id=session.id,
+            role="assistant",
+            content=runtime_routing.ambiguity_reply,
+            provider="deterministic-safety",
+            model="deterministic-safety",
+            suggested_prompts=["Continue this run", "Confirm that", "Start a new run"],
+            metadata={
+                "context_summary": context_summary,
+                "source_user_message_id": user_message.id,
+                "agent_runtime_clarification": True,
+                "active_run_id": runtime_routing.active_run_id,
+            },
+        )
+        db.commit()
+        _finalize_assistant_turn(db, session, assistant_message, context_payload)
+        yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
+        return
+
+    if runtime_routing.should_use_runtime:
         yield {"event": "status", "payload": {"text": "Planning agent run..."}}
         outcome = execute_agent_runtime_turn(db, session, request.content, context_payload)
         for snapshot in outcome.snapshots:

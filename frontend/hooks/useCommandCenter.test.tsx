@@ -655,4 +655,84 @@ describe('useCommandCenter failure visibility', () => {
     expect(result.current.messages.filter((message) => message.role === 'assistant')).toHaveLength(1);
     expect(result.current.messages.filter((message) => message.role === 'user')).toHaveLength(1);
   });
+
+  it('reconciles duplicate run updates and final message replacement into a single assistant artifact', async () => {
+    const finalRun = buildRun();
+    const finalMessage = {
+      id: 'assistant-final',
+      role: 'assistant',
+      content: 'Paused while waiting for approval.',
+      suggested_prompts: [],
+      actions: [],
+      attachments: [],
+      agent_run: finalRun,
+      created_at: new Date().toISOString(),
+    } as AssistantTranscriptMessage;
+    const finalSession = {
+      ...buildSession(),
+      messages: [
+        {
+          id: 'user-final',
+          role: 'user',
+          content: 'Handle this lead',
+          suggested_prompts: [],
+          actions: [],
+          attachments: [],
+          created_at: new Date().toISOString(),
+        },
+        finalMessage,
+      ],
+    };
+
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/assistant/providers/status') {
+        return Promise.resolve({
+          selected_provider: 'ollama',
+          selected_model: 'gemma4:e4b',
+          providers: [],
+        });
+      }
+      if (path === '/assistant/sessions') {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/preferences') {
+        return Promise.resolve({
+          preferred_provider: 'ollama',
+          preferred_model: 'gemma4:e4b',
+          assistant_name: 'Ziza',
+          tone_style: 'direct',
+          confirm_high_risk_actions: true,
+          assistant_auto_mode: 'assist',
+          learning_enabled: true,
+        });
+      }
+      if (path.startsWith('/proactive/recommendations?')) {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/sessions/session-1') {
+        return Promise.resolve(finalSession);
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    streamJsonEvents.mockImplementation(async (_path: string, _body: unknown, handlers: {
+      onRunUpdate?: (payload: AgentRun) => void;
+      onComplete?: (payload: AssistantTranscriptMessage) => void;
+    }) => {
+      handlers.onRunUpdate?.(finalRun);
+      handlers.onRunUpdate?.(finalRun);
+      handlers.onComplete?.(finalMessage);
+      handlers.onComplete?.(finalMessage);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    await act(async () => {
+      await result.current.sendMessage('Handle this lead');
+    });
+
+    expect(result.current.messages.filter((message) => message.agent_run?.id === 'run-1')).toHaveLength(1);
+    expect(result.current.messages.filter((message) => message.role === 'assistant')).toHaveLength(1);
+  });
 });

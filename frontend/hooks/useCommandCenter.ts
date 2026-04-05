@@ -7,6 +7,13 @@ import { captureAssistantContext } from '@/lib/assistantPageContext';
 import { consumePendingAssistantContext, persistPendingAssistantContext } from '@/lib/assistantContext';
 import { normalizeAssistantPreferences, normalizeAssistantProviderStatus } from '@/lib/assistantProvider';
 import {
+  ASSISTANT_SESSION_SYNC_EVENT,
+  broadcastAssistantSessionSync,
+  mergeTranscriptMessages,
+  replaceTranscriptMessage,
+  updateRunOnTranscriptMessage,
+} from '@/lib/assistantRuntimeState';
+import {
   createDraftAttachment,
   describeCommandCenterUploadError,
   type DraftAttachment,
@@ -63,6 +70,7 @@ export function useCommandCenter() {
   const [proactiveRecommendationsError, setProactiveRecommendationsError] = useState<string | null>(null);
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const sendInFlightRef = useRef(false);
+  const syncSourceRef = useRef(`command-center-${Math.random().toString(36).slice(2)}`);
   function scrollTranscriptToLatest() {
     if (messagesRef.current) {
       messagesRef.current.scrollTop = 0;
@@ -136,7 +144,7 @@ export function useCommandCenter() {
     if (!existingId) return null;
     const existing = await fetchJson<AssistantSession>(`/assistant/sessions/${existingId}`);
     setSession(existing);
-    setMessages(existing.messages);
+    setMessages((current) => mergeTranscriptMessages(current, existing.messages));
     return existing;
   }
 
@@ -232,6 +240,17 @@ export function useCommandCenter() {
     window.addEventListener('assistant:set-context', onExternalContext as EventListener);
     return () => window.removeEventListener('assistant:set-context', onExternalContext as EventListener);
   }, []);
+
+  useEffect(() => {
+    function onSessionSync(event: Event) {
+      const detail = (event as CustomEvent<{ sessionId?: string; sourceId?: string }>).detail;
+      if (detail?.sourceId === syncSourceRef.current) return;
+      if (!session?.id || (detail?.sessionId && detail.sessionId !== session.id)) return;
+      void loadSession(session.id).catch(() => null);
+    }
+    window.addEventListener(ASSISTANT_SESSION_SYNC_EVENT, onSessionSync as EventListener);
+    return () => window.removeEventListener(ASSISTANT_SESSION_SYNC_EVENT, onSessionSync as EventListener);
+  }, [session?.id]);
 
   useEffect(() => () => {
     attachments.forEach((attachment) => {
@@ -442,7 +461,7 @@ export function useCommandCenter() {
         created_at: createdAt,
       });
 
-      setMessages((current) => [...current, ...optimisticMessages]);
+      setMessages((current) => mergeTranscriptMessages(current, optimisticMessages));
       setComposerValue('');
       setAttachments((current) => {
         current.forEach((attachment) => attachment.previewUrl && URL.revokeObjectURL(attachment.previewUrl));
@@ -470,9 +489,9 @@ export function useCommandCenter() {
         onStatus: (payload) => {
           console.log('Composer: Received status event', payload);
           if (payload.text) {
-            setMessages((current) => {
-              return current.map(msg => msg.id === placeholderId ? { ...msg, status_text: payload.text } : msg);
-            });
+            setMessages((current) => current.map((msg) => (
+              msg.id === placeholderId ? { ...msg, status_text: payload.text } : msg
+            )));
           }
         },
         onDelta: (payload) => {
@@ -483,20 +502,17 @@ export function useCommandCenter() {
         },
         onRunUpdate: (payload) => {
           const run = payload as AgentRun;
-          setMessages((current) => current.map((message) => (
-            message.id === placeholderId ? { ...message, agent_run: run, status_text: run.status.replace(/_/g, ' ') } : message
-          )));
+          setMessages((current) => updateRunOnTranscriptMessage(current, placeholderId!, run));
         },
         onComplete: (payload) => {
           console.log('Composer: Received complete event', payload);
           const finalMessage = payload as AssistantTranscriptMessage;
-          setMessages((current) => current.map((message) => (
-            message.id === placeholderId ? finalMessage : message
-          )));
+          setMessages((current) => replaceTranscriptMessage(current, placeholderId!, finalMessage));
         },
       });
 
       await Promise.all([refreshSessions(), loadSession(activeSession.id)]);
+      broadcastAssistantSessionSync(activeSession.id, syncSourceRef.current);
     } catch (sendError) {
       const message = sendError instanceof Error ? sendError.message : 'Unable to send the message.';
       setError(message);
@@ -538,6 +554,7 @@ export function useCommandCenter() {
         ),
       );
       await Promise.all([refreshSessions(), loadSession(session.id)]);
+      broadcastAssistantSessionSync(session.id, syncSourceRef.current);
     } catch (confirmError) {
       const message = confirmError instanceof Error ? confirmError.message : 'Unable to confirm this action.';
       setError(message);
@@ -580,6 +597,7 @@ export function useCommandCenter() {
         ),
       );
       await Promise.all([refreshSessions(), loadSession(session.id)]);
+      broadcastAssistantSessionSync(session.id, syncSourceRef.current);
     } catch (cancelError) {
       const message = cancelError instanceof Error ? cancelError.message : 'Unable to cancel this action draft.';
       setError(message);
@@ -597,9 +615,10 @@ export function useCommandCenter() {
         updates: options?.updates || {},
       });
       setMessages((current) => current.map((message) => (
-        message.agent_run?.id === runId ? { ...message, agent_run: updated } : message
+        message.agent_run?.id === runId ? { ...message, agent_run: updated, status_text: updated.status.replace(/_/g, ' ') } : message
       )));
       await Promise.all([refreshSessions(), loadSession(session.id)]);
+      broadcastAssistantSessionSync(session.id, syncSourceRef.current);
     } catch (decisionError) {
       const message = decisionError instanceof Error ? decisionError.message : 'Unable to apply this run decision.';
       setError(message);
@@ -619,12 +638,12 @@ export function useCommandCenter() {
   }, [messages]);
 
   function pushMessage(message: AssistantTranscriptMessage) {
-    setMessages((prev) => [...prev, message]);
+    setMessages((prev) => mergeTranscriptMessages(prev, [message]));
     requestAnimationFrame(() => scrollTranscriptToLatest());
   }
 
   function pushMessages(newMessages: AssistantTranscriptMessage[]) {
-    setMessages((prev) => [...prev, ...newMessages]);
+    setMessages((prev) => mergeTranscriptMessages(prev, newMessages));
     requestAnimationFrame(() => scrollTranscriptToLatest());
   }
 

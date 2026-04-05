@@ -18,6 +18,7 @@ function statusClass(status: AgentRun['status']) {
   if (status === 'running') return styles.running;
   if (status === 'waiting_approval' || status === 'waiting_input') return styles.waiting;
   if (status === 'completed') return styles.completed;
+  if (status === 'stale' || status === 'superseded') return styles.failed;
   return styles.failed;
 }
 
@@ -46,6 +47,11 @@ export default function AgentRunCard({ run, onDecision }: Props) {
   const [showPlan, setShowPlan] = useState(run.status !== 'completed');
   const completedSteps = run.steps.filter((step) => ['completed', 'skipped', 'canceled'].includes(step.status)).length;
   const progressLabel = `${completedSteps}/${run.steps.length} steps`;
+  const lifecycleNote = run.status === 'stale'
+    ? 'This run is stale and will not continue until you start a fresh run.'
+    : run.status === 'superseded'
+      ? 'This run was replaced by a newer request.'
+      : null;
 
   return (
     <section className={styles.card}>
@@ -67,6 +73,7 @@ export default function AgentRunCard({ run, onDecision }: Props) {
         </div>
       </div>
 
+      {lifecycleNote ? <div className={styles.stepMeta}>{lifecycleNote}</div> : null}
       {run.state.last_error ? <div className={styles.stepMeta}>{run.state.last_error}</div> : null}
       <AgentRunSummaryCard summary={run.summary} />
       <PendingAgentApprovalCard run={run} onDecision={onDecision} />
