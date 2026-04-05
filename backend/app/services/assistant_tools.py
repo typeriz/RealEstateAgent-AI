@@ -259,6 +259,7 @@ class SendSmsToolInput(BaseModel):
 
 class SendLeadMessageToolInput(BaseModel):
     lead_reference: str | None = None
+    lead_id: int | None = None
     channel: Literal["sms", "email"]
     body: str = Field(min_length=2)
     subject: str | None = None
@@ -998,7 +999,13 @@ def _handle_send_sms(db: Session, payload: SendSmsToolInput, context: dict[str, 
 
 
 def _handle_send_lead_message(db: Session, payload: SendLeadMessageToolInput, context: dict[str, Any]) -> ToolExecutionResult:
-    lead = resolve_lead_for_message(db, lead_reference=payload.lead_reference, context=context, fallback_message=payload.lead_reference)
+    lead = resolve_lead_for_message(
+        db,
+        lead_reference=payload.lead_reference,
+        lead_id=payload.lead_id,
+        context=context,
+        fallback_message=payload.lead_reference,
+    )
     sent = send_lead_message(
         db,
         lead=lead,

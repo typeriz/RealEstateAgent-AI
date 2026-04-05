@@ -587,7 +587,7 @@ describe('ChatMessage mortgage rendering', () => {
       agent_run: {
         id: 'run-1',
         session_id: 'session-1',
-        status: 'waiting_approval',
+        status: 'awaiting_approval',
         mode: 'assist',
         goal: {
           type: 'handle_lead',
@@ -602,7 +602,7 @@ describe('ChatMessage mortgage rendering', () => {
           steps: [],
         },
         state: {
-          status: 'waiting_approval',
+          status: 'awaiting_approval',
           current_step_index: 6,
           waiting_on: 'Stage the outbound follow-up',
           last_error: null,
@@ -614,7 +614,7 @@ describe('ChatMessage mortgage rendering', () => {
             step_type: 'approval',
             title: 'Stage the outbound follow-up',
             description: 'Pause before sending a message to Jamie Buyer.',
-            status: 'waiting_approval',
+            status: 'awaiting_approval',
             tool_name: 'sendLeadMessage',
             tool_arguments: { lead_reference: '1', channel: 'sms' },
             result_payload: { body: 'Hi Jamie, checking in.' },

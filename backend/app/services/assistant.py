@@ -3318,6 +3318,13 @@ def confirm_action(
         reconcile_learning_state(db, team_id=session.team_id, user_id=session.user_id)
     db.commit()
     db.refresh(action)
+    assistant_message = (
+        db.query(AssistantMessage)
+        .filter(AssistantMessage.id == action.message_id, AssistantMessage.session_id == session.id)
+        .first()
+    )
+    if assistant_message is not None:
+        _finalize_assistant_turn(db, session, assistant_message, context_payload)
     return _serialize_action(action)
 
 
@@ -3356,6 +3363,13 @@ def update_action(
 
     db.commit()
     db.refresh(action)
+    assistant_message = (
+        db.query(AssistantMessage)
+        .filter(AssistantMessage.id == action.message_id, AssistantMessage.session_id == session.id)
+        .first()
+    )
+    if assistant_message is not None:
+        _finalize_assistant_turn(db, session, assistant_message, _hydrate_session_execution_context(db, session))
     return _serialize_action(action)
 
 
@@ -3378,8 +3392,16 @@ def cancel_action(
     if action is None:
         return False
 
+    message_id = action.message_id
     db.delete(action)
     db.commit()
+    assistant_message = (
+        db.query(AssistantMessage)
+        .filter(AssistantMessage.id == message_id, AssistantMessage.session_id == session.id)
+        .first()
+    )
+    if assistant_message is not None:
+        _finalize_assistant_turn(db, session, assistant_message, _hydrate_session_execution_context(db, session))
     return True
 
 

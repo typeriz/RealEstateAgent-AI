@@ -73,7 +73,7 @@ function buildRun(): AgentRun {
   return {
     id: 'run-1',
     session_id: 'session-1',
-    status: 'waiting_approval',
+    status: 'awaiting_approval',
     mode: 'assist',
     goal: {
       type: 'handle_lead',
@@ -86,7 +86,7 @@ function buildRun(): AgentRun {
       steps: [],
     },
     state: {
-      status: 'waiting_approval',
+      status: 'awaiting_approval',
       current_step_index: 0,
       waiting_on: 'Stage outbound follow-up',
       last_error: null,

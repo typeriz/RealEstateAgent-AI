@@ -193,6 +193,18 @@ export default function AssistantShell() {
   const visibleProviders = buildVisibleProviders(providerStatus, preferences?.preferred_provider);
   const orderedMessages = useMemo(() => messages, [messages]);
 
+  function appendFailureArtifact(content: string) {
+    setMessages((current) => mergeTranscriptMessages(current, [{
+      id: `system-failure-${Date.now()}`,
+      role: 'system',
+      content,
+      suggested_prompts: [],
+      actions: [],
+      attachments: [],
+      created_at: new Date().toISOString(),
+    }]));
+  }
+
   async function createFreshSession() {
     const initialContext = buildCurrentAssistantContext(pathname, contextOverride ?? deriveEntityContext(pathname));
     const created = await sendJson<AssistantSession>('/assistant/sessions', {
@@ -217,13 +229,22 @@ export default function AssistantShell() {
       try {
         const existing = await fetchJson<AssistantSession>(`/assistant/sessions/${existingId}`);
         setSession(existing);
-        setMessages((current) => mergeTranscriptMessages(current, existing.messages));
+        setMessages(mergeTranscriptMessages([], existing.messages));
         return existing;
       } catch {
         window.localStorage.removeItem(STORAGE_KEY);
       }
     }
     return createFreshSession();
+  }
+
+  async function refreshSessionState(sessionId: string, options?: { broadcast?: boolean }) {
+    const refreshed = await fetchJson<AssistantSession>(`/assistant/sessions/${sessionId}`);
+    setSession(refreshed);
+    setMessages(mergeTranscriptMessages([], refreshed.messages));
+    if (options?.broadcast) {
+      broadcastAssistantSessionSync(sessionId, syncSourceRef.current);
+    }
   }
 
   async function refreshAssistantMeta() {
@@ -374,11 +395,19 @@ export default function AssistantShell() {
           setStreamingMessageId(null);
         },
       });
-      broadcastAssistantSessionSync(activeSession.id, syncSourceRef.current);
+      await refreshSessionState(activeSession.id, { broadcast: true });
       setInput('');
     } catch (error) {
       if (placeholderId) {
-        setMessages((current) => current.filter((message) => message.id !== placeholderId));
+        setMessages((current) =>
+          current.map((message) => (
+            message.id === placeholderId
+              ? { ...message, content: error instanceof Error ? error.message : 'Assistant request failed.', status_text: 'failed' }
+              : message
+          )),
+        );
+      } else {
+        appendFailureArtifact(error instanceof Error ? error.message : 'Assistant request failed.');
       }
       setStreamingMessageId(null);
       notifyError(error instanceof Error ? error.message : 'Assistant request failed.');
@@ -873,6 +902,7 @@ export default function AssistantShell() {
                             <AgentRunCard
                               run={message.agent_run}
                               onDecision={(decision, options) => decideAgentRun(message.agent_run!.id, decision, options)}
+                              onRetry={() => { void sendMessage(message.agent_run!.goal.goal); }}
                             />
                           ) : null}
                           {message.actions.length ? (

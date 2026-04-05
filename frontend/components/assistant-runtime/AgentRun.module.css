@@ -223,8 +223,7 @@
   color: var(--accent-solid);
 }
 
-.step[data-status='waiting_approval'] .stepStatus,
-.step[data-status='waiting_input'] .stepStatus {
+.step[data-status='waiting_approval'] .stepStatus {
   background: color-mix(in srgb, var(--accent-warning) 12%, var(--surface-3, var(--surface-2)));
   border-color: color-mix(in srgb, var(--accent-warning) 28%, var(--border-1));
   color: var(--accent-warning);
@@ -324,6 +323,51 @@
   border: 1px solid color-mix(in srgb, var(--accent-warning) 30%, var(--border-1));
 }
 
+.failure {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.9rem;
+  border-radius: 15px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--accent-danger) 10%, var(--surface-1)),
+    color-mix(in srgb, var(--accent-danger) 7%, var(--surface-2))
+  );
+  border: 1px solid color-mix(in srgb, var(--accent-danger) 30%, var(--border-1));
+}
+
+.failureTitle {
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: color-mix(in srgb, var(--accent-danger) 88%, var(--text-1));
+}
+
+.failureReason {
+  font-size: 0.8rem;
+  color: var(--text-2);
+}
+
+.failureSection {
+  display: grid;
+  gap: 0.35rem;
+}
+
+.failureSectionTitle {
+  font-size: 0.74rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.failureList {
+  margin: 0;
+  padding-left: 1rem;
+  display: grid;
+  gap: 0.25rem;
+  color: var(--text-2);
+  font-size: 0.8rem;
+}
+
 .approvalTitle {
   font-size: 0.85rem;
   font-weight: 700;
@@ -392,6 +436,12 @@
   background:
     linear-gradient(180deg, rgba(252, 241, 228, 0.96), rgba(244, 236, 226, 0.94));
   border-color: rgba(201, 130, 33, 0.24);
+}
+
+[data-theme='light'] .failure {
+  background:
+    linear-gradient(180deg, rgba(255, 240, 239, 0.96), rgba(246, 231, 228, 0.94));
+  border-color: rgba(190, 55, 35, 0.2);
 }
 
 [data-theme='chrome'] .card,

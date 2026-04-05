@@ -26,7 +26,7 @@ type Props = {
   onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void;
   onUpdateAction?: (action: AssistantActionCard, updates: Record<string, unknown>) => Promise<void> | void;
   onCancelAction?: (action: AssistantActionCard) => Promise<void> | void;
-  onRunDecision?: (runId: string, decision: AgentDecisionType, options?: { targetStepId?: string }) => void;
+  onRunDecision?: (runId: string, decision: AgentDecisionType, options?: { targetStepId?: string; updates?: Record<string, unknown> }) => void;
   onAttachmentPrompt?: (prompt: string) => void;
 };
 
@@ -1425,6 +1425,7 @@ export default function ChatMessage({ message, onConfirmAction, onUpdateAction, 
           <AgentRunCard
             run={message.agent_run}
             onDecision={(decision, options) => onRunDecision?.(message.agent_run!.id, decision, options)}
+            onRetry={() => onAttachmentPrompt?.(message.agent_run!.goal.goal)}
           />
         ) : null}
         {message.actions.length ? (

@@ -662,7 +662,7 @@ export type AgentGoalType =
   | 'review_missing_items'
   | 'create_follow_up_plan';
 
-export type AgentRunStatus = 'planning' | 'running' | 'waiting_approval' | 'waiting_input' | 'completed' | 'failed' | 'canceled' | 'stale' | 'superseded';
+export type AgentRunStatus = 'idle' | 'active' | 'awaiting_approval' | 'completed' | 'failed' | 'stale';
 export type AgentStepType = 'inspect' | 'analyze' | 'tool' | 'approval' | 'summary';
 export type AgentStepStatus = 'pending' | 'running' | 'completed' | 'waiting_approval' | 'skipped' | 'failed' | 'canceled';
 export type AgentStepRiskLevel = 'low' | 'medium' | 'high';

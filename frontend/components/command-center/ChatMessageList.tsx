@@ -12,7 +12,7 @@ type Props = {
   onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void;
   onUpdateAction?: (action: AssistantActionCard, updates: Record<string, unknown>) => Promise<void> | void;
   onCancelAction?: (action: AssistantActionCard) => Promise<void> | void;
-  onRunDecision?: (runId: string, decision: AgentDecisionType, options?: { targetStepId?: string }) => void;
+  onRunDecision?: (runId: string, decision: AgentDecisionType, options?: { targetStepId?: string; updates?: Record<string, unknown> }) => void;
   onAttachmentPrompt?: (prompt: string) => void;
 };
 

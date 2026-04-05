@@ -144,8 +144,15 @@ export function useCommandCenter() {
     if (!existingId) return null;
     const existing = await fetchJson<AssistantSession>(`/assistant/sessions/${existingId}`);
     setSession(existing);
-    setMessages((current) => mergeTranscriptMessages(current, existing.messages));
+    setMessages(mergeTranscriptMessages([], existing.messages));
     return existing;
+  }
+
+  async function refreshSessionState(sessionId: string, options?: { broadcast?: boolean }) {
+    await Promise.all([refreshSessions(), loadSession(sessionId)]);
+    if (options?.broadcast) {
+      broadcastAssistantSessionSync(sessionId, syncSourceRef.current);
+    }
   }
 
   function clearDraftComposerState() {
@@ -511,8 +518,7 @@ export function useCommandCenter() {
         },
       });
 
-      await Promise.all([refreshSessions(), loadSession(activeSession.id)]);
-      broadcastAssistantSessionSync(activeSession.id, syncSourceRef.current);
+      await refreshSessionState(activeSession.id, { broadcast: true });
     } catch (sendError) {
       const message = sendError instanceof Error ? sendError.message : 'Unable to send the message.';
       setError(message);
@@ -553,8 +559,7 @@ export function useCommandCenter() {
             : message,
         ),
       );
-      await Promise.all([refreshSessions(), loadSession(session.id)]);
-      broadcastAssistantSessionSync(session.id, syncSourceRef.current);
+      await refreshSessionState(session.id, { broadcast: true });
     } catch (confirmError) {
       const message = confirmError instanceof Error ? confirmError.message : 'Unable to confirm this action.';
       setError(message);
@@ -576,7 +581,7 @@ export function useCommandCenter() {
             : message,
         ),
       );
-      await Promise.all([refreshSessions(), loadSession(session.id)]);
+      await refreshSessionState(session.id, { broadcast: true });
     } catch (updateError) {
       const message = updateError instanceof Error ? updateError.message : 'Unable to update this action draft.';
       setError(message);
@@ -596,8 +601,7 @@ export function useCommandCenter() {
             : message,
         ),
       );
-      await Promise.all([refreshSessions(), loadSession(session.id)]);
-      broadcastAssistantSessionSync(session.id, syncSourceRef.current);
+      await refreshSessionState(session.id, { broadcast: true });
     } catch (cancelError) {
       const message = cancelError instanceof Error ? cancelError.message : 'Unable to cancel this action draft.';
       setError(message);
@@ -617,8 +621,7 @@ export function useCommandCenter() {
       setMessages((current) => current.map((message) => (
         message.agent_run?.id === runId ? { ...message, agent_run: updated, status_text: updated.status.replace(/_/g, ' ') } : message
       )));
-      await Promise.all([refreshSessions(), loadSession(session.id)]);
-      broadcastAssistantSessionSync(session.id, syncSourceRef.current);
+      await refreshSessionState(session.id, { broadcast: true });
     } catch (decisionError) {
       const message = decisionError instanceof Error ? decisionError.message : 'Unable to apply this run decision.';
       setError(message);

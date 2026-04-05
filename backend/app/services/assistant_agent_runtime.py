@@ -42,13 +42,15 @@ from app.services.assistant_learning import (
 from app.services.assistant_operator_policy import format_operator_response
 from app.services.assistant_tools import execute_tool
 from app.services.autopilot_service import compute_operational_priorities
-from app.services.deal_timeline import compute_deal_timeline
+from app.services.deal_timeline import compute_deal_timeline, serialize_deal_timeline
 from app.services.team_control import append_audit_log
 
 
-ACTIVE_RUN_STATUSES = {"planning", "running", "waiting_approval", "waiting_input"}
-INACTIVE_RUN_STATUSES = {"completed", "failed", "canceled", "stale", "superseded"}
+ACTIVE_RUN_STATUSES = {"active", "awaiting_approval"}
+ACTIVE_QUERY_STATUSES = {"active", "awaiting_approval", "planning", "running", "waiting_approval", "waiting_input"}
+INACTIVE_RUN_STATUSES = {"completed", "failed", "stale", "canceled", "superseded"}
 ACTIVE_RUN_STALE_AFTER = timedelta(minutes=20)
+RUN_DEDUPLICATION_WINDOW = timedelta(seconds=15)
 LEGACY_RUNTIME_TEMPLATES: list[tuple[str, tuple[str, ...]]] = [
     ("review_missing_items", ("figure out what's missing here", "review missing items", "what's missing here", "take care of whatever is missing here")),
     ("create_follow_up_plan", ("create follow-up plan", "create a follow-up plan", "draft the right follow-up", "take care of this lead and draft the right follow-up")),
@@ -103,6 +105,14 @@ class AgentRuntimeRoutingDecision:
     goal_type: str | None = None
 
 
+@dataclass
+class UserIntentDecision:
+    intent: str
+    reason: str
+    decision: AgentDecisionType | None = None
+    ambiguous: bool = False
+
+
 def _iso(value: Any) -> str | None:
     if value is None:
         return None
@@ -120,6 +130,40 @@ def _now() -> datetime:
 
 def _normalize_text(value: str | None) -> str:
     return re.sub(r"\s+", " ", (value or "")).strip().lower()
+
+
+def _normalize_run_status_value(status: str | None) -> str:
+    normalized = _normalize_text(status)
+    if normalized in {"active", "awaiting_approval", "completed", "failed", "stale", "idle"}:
+        return normalized
+    if normalized in {"planning", "running"}:
+        return "active"
+    if normalized == "waiting_approval":
+        return "awaiting_approval"
+    if normalized in {"waiting_input", "canceled"}:
+        return "failed"
+    if normalized == "superseded":
+        return "stale"
+    return "failed" if normalized else "idle"
+
+
+def _normalize_run_record(db: Session, run: AgentRun) -> AgentRun:
+    normalized_status = _normalize_run_status_value(run.status)
+    changed = normalized_status != run.status
+    if normalized_status == "failed" and not run.last_error and run.status == "waiting_input":
+        waiting_for = dict(run.summary_payload or {}).get("waiting_for")
+        if isinstance(waiting_for, str) and waiting_for:
+            run.last_error = waiting_for
+            changed = True
+    if normalized_status == "stale" and not run.last_error and run.status == "superseded":
+        run.last_error = "This run was replaced by a newer request."
+        changed = True
+    if changed:
+        run.status = normalized_status
+        _refresh_summary(db, run)
+        db.commit()
+        db.refresh(run)
+    return run
 
 
 def _parse_relative_datetime(message: str) -> str | None:
@@ -286,6 +330,48 @@ def _scope_identity(goal_type: str | None, context: dict[str, Any]) -> tuple[str
     return goal_type, str(entity_type) if entity_type else None, str(entity_id) if entity_id is not None else None
 
 
+def detect_user_intent(message: str, *, active_run: AgentRun | None, context_payload: dict[str, Any]) -> UserIntentDecision:
+    normalized = _normalize_text(message)
+    decision, _ = _infer_followup_decision(message)
+    if decision is not None:
+        if decision == "edit":
+            return UserIntentDecision(intent="edit_request", reason="matched_followup_edit", decision=decision)
+        return UserIntentDecision(intent="approval_decision", reason="matched_followup_decision", decision=decision)
+    if normalized in {"confirm that", "confirm this", "approve that", "approve this"}:
+        return UserIntentDecision(intent="approval_decision", reason="explicit_confirmation", decision="confirm")
+    if normalized.startswith("change it to") or normalized.startswith("edit it to") or normalized.startswith("change that to"):
+        return UserIntentDecision(intent="edit_request", reason="explicit_edit_request", decision="edit")
+    if normalized.startswith("change it") or normalized.startswith("edit it") or normalized.startswith("change that"):
+        return UserIntentDecision(intent="edit_request", reason="short_edit_request", decision="edit")
+
+    goal_type = _classify_goal_type(message, context_payload)
+    if goal_type is not None:
+        if active_run is None:
+            return UserIntentDecision(intent="new_goal", reason="classified_goal_without_active_run")
+        same_scope = _scope_identity(goal_type, context_payload) == _scope_identity(active_run.goal_type, dict(active_run.context_payload or {}))
+        if same_scope and "again" in normalized:
+            return UserIntentDecision(intent="ambiguous", reason="same_scope_again", ambiguous=True)
+        return UserIntentDecision(intent="new_goal", reason="classified_goal")
+
+    if any(pattern in normalized for pattern in EXPLICIT_CONTINUE_PATTERNS):
+        return UserIntentDecision(intent="continuation", reason="explicit_continue")
+    if any(pattern in normalized for pattern in EXPLICIT_NEW_RUN_PATTERNS):
+        return UserIntentDecision(intent="new_goal", reason="explicit_new_run")
+    if normalized.startswith("what about this one") or normalized.startswith("what about this"):
+        if active_run is None:
+            return UserIntentDecision(intent="new_goal", reason="context_reference_without_active_run")
+        return UserIntentDecision(intent="ambiguous", reason="context_reference_with_active_run", ambiguous=True)
+    if active_run is not None and normalized in {"change it", "edit it", "change that", "edit that"}:
+        return UserIntentDecision(intent="edit_request", reason="active_run_edit", decision="edit")
+    if active_run is not None:
+        return UserIntentDecision(intent="none", reason="default_non_runtime")
+    return UserIntentDecision(intent="new_goal", reason="default_fallback")
+
+
+def detectUserIntent(message: str, *, active_run: AgentRun | None, context_payload: dict[str, Any]) -> UserIntentDecision:
+    return detect_user_intent(message, active_run=active_run, context_payload=context_payload)
+
+
 def _build_runtime_ambiguity_reply(run: AgentRun) -> str:
     summary_title = (run.summary_payload or {}).get("headline") or run.goal_text
     status_label = run.status.replace("_", " ")
@@ -299,7 +385,8 @@ def _build_runtime_ambiguity_reply(run: AgentRun) -> str:
 def _mark_run_inactive(run: AgentRun, *, status: str, reason: str) -> None:
     run.status = status
     run.completed_at = _now()
-    run.last_error = reason if status == "stale" else run.last_error
+    if status in {"stale", "failed"}:
+        run.last_error = reason
     run.pending_decision = {}
 
 
@@ -352,15 +439,17 @@ def classify_agent_runtime_request(
     context_payload: dict[str, Any],
 ) -> AgentRuntimeRoutingDecision:
     active_run = get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id)
+    if active_run is not None:
+        active_run = _normalize_run_record(db, active_run)
     goal_type = _classify_goal_type(message, context_payload)
+    intent = detect_user_intent(message, active_run=active_run, context_payload=context_payload)
     if active_run is None:
         return AgentRuntimeRoutingDecision(
             should_use_runtime=goal_type is not None,
             route_kind="new" if goal_type is not None else "none",
             goal_type=goal_type,
         )
-    decision, _ = _infer_followup_decision(message)
-    if decision is not None:
+    if intent.intent in {"approval_decision", "edit_request"} and intent.decision is not None:
         return AgentRuntimeRoutingDecision(
             should_use_runtime=True,
             route_kind="decision",
@@ -368,6 +457,21 @@ def classify_agent_runtime_request(
             goal_type=active_run.goal_type,
         )
     if goal_type is None:
+        if intent.intent == "continuation":
+            return AgentRuntimeRoutingDecision(
+                should_use_runtime=True,
+                route_kind="continue",
+                active_run_id=active_run.id,
+                goal_type=active_run.goal_type,
+            )
+        if intent.ambiguous:
+            return AgentRuntimeRoutingDecision(
+                should_use_runtime=False,
+                route_kind="ambiguous",
+                ambiguity_reply=_build_runtime_ambiguity_reply(active_run),
+                active_run_id=active_run.id,
+                goal_type=active_run.goal_type,
+            )
         return AgentRuntimeRoutingDecision(should_use_runtime=False, route_kind="none", active_run_id=active_run.id)
 
     normalized = _normalize_text(message)
@@ -375,6 +479,14 @@ def classify_agent_runtime_request(
     explicit_continue = any(pattern in normalized for pattern in EXPLICIT_CONTINUE_PATTERNS)
     explicit_new = any(pattern in normalized for pattern in EXPLICIT_NEW_RUN_PATTERNS)
 
+    if intent.ambiguous:
+        return AgentRuntimeRoutingDecision(
+            should_use_runtime=False,
+            route_kind="ambiguous",
+            ambiguity_reply=_build_runtime_ambiguity_reply(active_run),
+            active_run_id=active_run.id,
+            goal_type=goal_type,
+        )
     if explicit_new:
         return AgentRuntimeRoutingDecision(
             should_use_runtime=True,
@@ -383,14 +495,14 @@ def classify_agent_runtime_request(
             supersede_active_run_id=active_run.id,
             goal_type=goal_type,
         )
-    if same_scope and (active_run.status in {"planning", "running"} or explicit_continue):
+    if same_scope and (_normalize_run_status_value(active_run.status) == "active" or explicit_continue or intent.intent == "continuation"):
         return AgentRuntimeRoutingDecision(
             should_use_runtime=True,
             route_kind="continue",
             active_run_id=active_run.id,
             goal_type=goal_type,
         )
-    if same_scope and active_run.status in {"waiting_approval", "waiting_input"}:
+    if same_scope and _normalize_run_status_value(active_run.status) == "awaiting_approval":
         return AgentRuntimeRoutingDecision(
             should_use_runtime=False,
             route_kind="ambiguous",
@@ -399,10 +511,10 @@ def classify_agent_runtime_request(
             goal_type=goal_type,
         )
     return AgentRuntimeRoutingDecision(
-        should_use_runtime=True,
-        route_kind="new",
+        should_use_runtime=False,
+        route_kind="ambiguous",
+        ambiguity_reply=_build_runtime_ambiguity_reply(active_run),
         active_run_id=active_run.id,
-        supersede_active_run_id=active_run.id,
         goal_type=goal_type,
     )
 
@@ -410,7 +522,7 @@ def classify_agent_runtime_request(
 def _resolve_active_run_query(db: Session, session_id: str):
     return (
         db.query(AgentRun)
-        .filter(AgentRun.session_id == session_id, AgentRun.status.in_(ACTIVE_RUN_STATUSES))
+        .filter(AgentRun.session_id == session_id, AgentRun.status.in_(ACTIVE_QUERY_STATUSES))
         .order_by(AgentRun.updated_at.desc(), AgentRun.created_at.desc())
     )
 
@@ -422,7 +534,11 @@ def get_active_run(db: Session, session_id: str, *, user_id: int | None = None, 
         query = query.filter(AgentRun.user_id == user_id)
     if team_id is not None:
         query = query.filter(AgentRun.team_id == team_id)
-    return query.first()
+    run = query.first()
+    if run is None:
+        return None
+    run = _normalize_run_record(db, run)
+    return run if run.status in ACTIVE_RUN_STATUSES else None
 
 
 def get_run(db: Session, session_id: str, run_id: str, *, user_id: int | None = None, team_id: int | None = None) -> AgentRun | None:
@@ -431,7 +547,10 @@ def get_run(db: Session, session_id: str, run_id: str, *, user_id: int | None = 
         query = query.filter(AgentRun.user_id == user_id)
     if team_id is not None:
         query = query.filter(AgentRun.team_id == team_id)
-    return query.first()
+    run = query.first()
+    if run is None:
+        return None
+    return _normalize_run_record(db, run)
 
 
 def should_use_agent_runtime(db: Session, session: AssistantSession, message: str, context_payload: dict[str, Any]) -> bool:
@@ -489,6 +608,7 @@ def _serialize_step(step: AgentRunStep, metadata: dict[str, Any] | None = None) 
 
 
 def serialize_agent_run(db: Session, run: AgentRun) -> AgentRunResponse:
+    run = _normalize_run_record(db, run)
     steps = (
         db.query(AgentRunStep)
         .filter(AgentRunStep.run_id == run.id)
@@ -723,7 +843,7 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
     if goal_type in {"handle_deal", "review_missing_items"}:
         lead_id = _primary_lead_id(result)
         if lead_id is not None:
-            result["deal_timeline"] = compute_deal_timeline(db, lead_id=lead_id).model_dump()
+            result["deal_timeline"] = serialize_deal_timeline(compute_deal_timeline(db, lead_id=lead_id))
     if goal_type == "prepare_showing":
         lead_events = result.get("lead_events") if isinstance(result.get("lead_events"), list) else []
         showing_event = None
@@ -877,7 +997,7 @@ def _build_plan(goal_type: str, goal_text: str, context: dict[str, Any]) -> tupl
             _make_step(3, "analyze", "Identify missing or risky follow-up items", f"Summarize what appears stalled, overdue, or missing for {lead_name}."),
             _make_step(4, "tool", "Create a follow-up task", f"Prepare the next internal follow-up task for {lead_name}.", tool_name="createTask", tool_arguments={"title": f"Follow up with {lead_name}", "due_date": task_due, "priority": "high", "notes": f"Created by agent runtime for goal: {goal_text}", "related_entity_type": "lead", "related_entity_id": lead_id}),
             _make_step(5, "tool", "Draft the lead follow-up", f"Prepare a follow-up draft for {lead_name}.", tool_name="createLeadFollowup", tool_arguments={"lead_id": lead_id, "tone": "warm"}),
-            _make_step(6, "approval", "Stage the outbound follow-up", f"Pause before sending a message to {lead_name}.", tool_name="sendLeadMessage", tool_arguments={"lead_reference": str(lead_id) if lead_id is not None else None, "channel": "sms" if lead.get("phone") else "email", "body": _lead_follow_up_body(lead), "subject": f"Follow-up for {lead_name}"}, requires_approval=True),
+            _make_step(6, "approval", "Stage the outbound follow-up", f"Pause before sending a message to {lead_name}.", tool_name="sendLeadMessage", tool_arguments={"lead_reference": str(lead_id) if lead_id is not None else None, "lead_id": lead_id, "channel": "sms" if lead.get("phone") else "email", "body": _lead_follow_up_body(lead), "subject": f"Follow-up for {lead_name}"}, requires_approval=True),
             _make_step(7, "summary", "Summarize the run", "Present completed work, anything waiting on approval, and the next steps."),
         ]
     elif goal_type == "handle_deal":
@@ -889,7 +1009,7 @@ def _build_plan(goal_type: str, goal_text: str, context: dict[str, Any]) -> tupl
             _make_step(2, "analyze", "Identify deal risks and missing actions", "Determine what is at risk, overdue, or missing from the current transaction state."),
             _make_step(3, "tool", "Create the next deal task", f"Create the next internal deal task for {lead_name}.", tool_name="createTask", tool_arguments={"title": f"Advance next step for {lead_name}", "due_date": task_due, "priority": "high", "notes": f"Deal follow-up generated for goal: {goal_text}", "related_entity_type": "lead", "related_entity_id": lead_id}),
             _make_step(4, "tool", "Draft a follow-up email", f"Prepare a follow-up draft for {lead_name}.", tool_name="createLeadFollowup", tool_arguments={"lead_id": lead_id, "tone": "professional"}),
-            _make_step(5, "approval", "Stage deal communication", f"Pause before sending the follow-up to {lead_name}.", tool_name="sendEmail" if lead.get("email") else "sendLeadMessage", tool_arguments={"to_email": lead.get("email"), "subject": f"Next steps for {lead_name}", "body": _lead_follow_up_body(lead), "lead_reference": str(lead_id) if lead_id is not None else None, "channel": "sms", "provider": None}, requires_approval=True),
+            _make_step(5, "approval", "Stage deal communication", f"Pause before sending the follow-up to {lead_name}.", tool_name="sendEmail" if lead.get("email") else "sendLeadMessage", tool_arguments={"to_email": lead.get("email"), "subject": f"Next steps for {lead_name}", "body": _lead_follow_up_body(lead), "lead_reference": str(lead_id) if lead_id is not None else None, "lead_id": lead_id, "channel": "sms", "provider": None}, requires_approval=True),
             _make_step(6, "summary", "Summarize the run", "Present completed work, outstanding risks, and any approval gates."),
         ]
     elif goal_type == "handle_document":
@@ -928,7 +1048,7 @@ def _build_plan(goal_type: str, goal_text: str, context: dict[str, Any]) -> tupl
             _make_step(1, "analyze", "Identify the hottest priorities", "Determine which lead, deal, or document needs action first."),
             _make_step(2, "tool", "Create a priority task", "Create the primary internal task for the hottest current priority.", tool_name="createTask", tool_arguments={"title": priority_title, "due_date": task_due, "priority": "high", "notes": "Created from the agent runtime priority review.", "related_entity_type": priority_entity_type, "related_entity_id": priority_entity_id}),
             _make_step(3, "tool", "Draft the highest-value follow-up", f"Prepare the follow-up draft for {priority_lead}.", tool_name="createLeadFollowup", tool_arguments={"lead_id": lead_id, "tone": "warm"}),
-            _make_step(4, "approval", "Stage priority outreach", "Pause before sending any external message tied to the current priority.", tool_name="sendLeadMessage", tool_arguments={"lead_reference": str(lead_id) if lead_id is not None else None, "channel": "sms" if lead.get("phone") else "email", "body": _lead_follow_up_body(lead)}, requires_approval=True),
+            _make_step(4, "approval", "Stage priority outreach", "Pause before sending any external message tied to the current priority.", tool_name="sendLeadMessage", tool_arguments={"lead_reference": str(lead_id) if lead_id is not None else None, "lead_id": lead_id, "channel": "sms" if lead.get("phone") else "email", "body": _lead_follow_up_body(lead)}, requires_approval=True),
             _make_step(5, "summary", "Summarize the run", "Present what was handled and what still needs approval."),
         ]
     elif goal_type == "review_missing_items":
@@ -959,7 +1079,7 @@ def _build_plan(goal_type: str, goal_text: str, context: dict[str, Any]) -> tupl
             _make_step(1, "analyze", "Determine the follow-up plan", "Identify the right internal next step and the most useful draft to prepare."),
             _make_step(2, "tool", "Create an internal follow-up task", "Create the primary internal follow-up task.", tool_name="createTask", tool_arguments={"title": f"Prepare next follow-up for {lead_name}", "due_date": task_due, "priority": "high", "notes": f"Generated by agent runtime for goal: {goal_text}", "related_entity_type": "lead" if lead_id is not None else None, "related_entity_id": lead_id}),
             _make_step(3, "tool", "Draft the follow-up", f"Prepare the outbound follow-up draft for {lead_name}.", tool_name="createLeadFollowup", tool_arguments={"lead_id": lead_id, "tone": "warm"}),
-            _make_step(4, "approval", "Stage the outbound follow-up", "Pause before sending any external follow-up.", tool_name="sendLeadMessage", tool_arguments={"lead_reference": str(lead_id) if lead_id is not None else None, "channel": "sms" if lead.get("phone") else "email", "body": _lead_follow_up_body(lead)}, requires_approval=True),
+            _make_step(4, "approval", "Stage the outbound follow-up", "Pause before sending any external follow-up.", tool_name="sendLeadMessage", tool_arguments={"lead_reference": str(lead_id) if lead_id is not None else None, "lead_id": lead_id, "channel": "sms" if lead.get("phone") else "email", "body": _lead_follow_up_body(lead)}, requires_approval=True),
             _make_step(5, "summary", "Summarize the run", "Present completed work, any pending approval, and the next steps."),
         ]
     return {"summary": plan_summary, "success_criteria": success_criteria, "steps": steps}, steps, plan_summary
@@ -1125,14 +1245,6 @@ def _next_step_lines(run: AgentRun, steps: list[AgentRunStep]) -> list[str]:
     if run.status == "stale":
         items.append("This run is stale. Start a new run if you still want this work handled.")
         return _dedupe_lines(items, limit=3)
-    if run.status == "superseded":
-        items.append("This run was superseded by a newer request. Review the newer run for current state.")
-        return _dedupe_lines(items, limit=3)
-    if run.status == "waiting_input":
-        waiting_for = dict(run.summary_payload or {}).get("waiting_for")
-        if isinstance(waiting_for, str) and waiting_for:
-            items.append(waiting_for)
-        return _dedupe_lines(items, limit=3)
     pending = _pending_approval_lines(steps)
     if pending:
         items.append(f"Review the staged approval item: {pending[0]}")
@@ -1178,18 +1290,12 @@ def _refresh_summary(db: Session, run: AgentRun) -> None:
     waiting_step = next((step for step in steps if step.status == "waiting_approval"), None)
     if run.status == "completed":
         headline = f"Completed: {run.goal_text}"
-    elif run.status == "waiting_approval":
+    elif run.status == "awaiting_approval":
         headline = f"Paused: {run.goal_text}"
-    elif run.status == "waiting_input":
-        headline = f"Blocked: {run.goal_text}"
     elif run.status == "stale":
         headline = f"Stale: {run.goal_text}"
-    elif run.status == "superseded":
-        headline = f"Superseded: {run.goal_text}"
     elif run.status == "failed":
         headline = f"Blocked: {run.goal_text}"
-    elif run.status == "canceled":
-        headline = f"Canceled: {run.goal_text}"
     else:
         headline = f"In progress: {run.goal_text}"
     run.summary_payload = {
@@ -1286,6 +1392,9 @@ def _skip_step(step: AgentRunStep, reason: str) -> None:
 
 
 def _execute_step(db: Session, run: AgentRun, step: AgentRunStep, *, confirmed: bool = False, updates: dict[str, Any] | None = None, safe_only: bool = False) -> bool:
+    if confirmed and step.status == "waiting_approval":
+        step.approval_action_id = None
+        run.pending_decision = {k: v for k, v in dict(run.pending_decision or {}).items() if k == "safe_only"}
     step.status = "running"
     db.flush()
     if step.step_type in {"inspect", "analyze", "summary"}:
@@ -1322,12 +1431,12 @@ def _execute_step(db: Session, run: AgentRun, step: AgentRunStep, *, confirmed: 
         **dict(result.result_payload or {}),
         "summary": dict(result.result_payload or {}).get("summary") or result.description or step.title,
     }
-    step.requires_approval = bool(result.requires_confirmation)
-    if result.status == "pending_confirmation":
+    step.requires_approval = bool(result.requires_confirmation and not confirmed)
+    if result.status == "pending_confirmation" and not confirmed:
         step.status = "waiting_approval"
         step.approval_action_id = step.id
         step.error_message = None
-        run.status = "waiting_approval"
+        run.status = "awaiting_approval"
         run.pending_decision = {
             "target_step_id": step.id,
             "title": step.title,
@@ -1352,8 +1461,24 @@ def _execute_step(db: Session, run: AgentRun, step: AgentRunStep, *, confirmed: 
         )
         _append_audit(db, run, "assistant_agent_waiting_approval", f"Paused agent run for approval: {step.title}", payload={"run_id": run.id, "step_id": step.id, "tool_name": step.tool_name})
         return False
+    if result.status == "pending_confirmation":
+        step.status = "failed"
+        step.error_message = f"Confirmed step {step.title} returned to pending confirmation unexpectedly."
+        run.status = "failed"
+        run.last_error = step.error_message
+        run.pending_decision = {}
+        return False
+    if result.status == "pending_confirmation":
+        step.status = "failed"
+        step.error_message = f"Confirmed step {step.title} returned to pending confirmation unexpectedly."
+        run.status = "failed"
+        run.last_error = step.error_message
+        run.pending_decision = {}
+        return False
     if result.status == "failed":
         step.status = "failed"
+        step.approval_action_id = None
+        step.completed_at = _now()
         step.error_message = result.description
         run.status = "failed"
         run.last_error = result.description
@@ -1375,9 +1500,14 @@ def _execute_step(db: Session, run: AgentRun, step: AgentRunStep, *, confirmed: 
         _append_audit(db, run, "assistant_agent_step_failed", f"Agent step failed: {step.title}", payload={"run_id": run.id, "step_id": step.id, "tool_name": step.tool_name, "error": result.description})
         return False
     step.status = "completed"
+    step.approval_action_id = None
     step.completed_at = _now()
     run.current_step_index = step.step_index + 1
-    run.pending_decision = {k: v for k, v in dict(run.pending_decision or {}).items() if k == "safe_only"}
+    run.pending_decision = {
+        k: v
+        for k, v in dict(run.pending_decision or {}).items()
+        if k == "safe_only" and bool(v)
+    }
     record_agent_run_step_outcome(
         db,
         run_id=run.id,
@@ -1403,12 +1533,17 @@ def _find_target_step(db: Session, run: AgentRun, target_step_id: str | None = N
         .order_by(AgentRunStep.step_index.asc())
         .all()
     )
+    actionable_statuses = {"waiting_approval", "running", "pending"}
     if target_step_id:
-        return next((step for step in steps if step.id == target_step_id), None)
+        targeted = next((step for step in steps if step.id == target_step_id), None)
+        if targeted is not None and targeted.status in actionable_statuses:
+            return targeted
     pending_id = (run.pending_decision or {}).get("target_step_id")
     if pending_id:
-        return next((step for step in steps if step.id == pending_id), None)
-    return next((step for step in steps if step.status in {"waiting_approval", "running", "pending"}), None)
+        pending = next((step for step in steps if step.id == pending_id), None)
+        if pending is not None and pending.status in actionable_statuses:
+            return pending
+    return next((step for step in steps if step.status in actionable_statuses), None)
 
 
 def _run_execution_loop(db: Session, run: AgentRun, snapshots: list[AgentRunResponse]) -> None:
@@ -1419,12 +1554,14 @@ def _run_execution_loop(db: Session, run: AgentRun, snapshots: list[AgentRunResp
         .order_by(AgentRunStep.step_index.asc())
         .all()
     )
-    run.status = "running"
     for step in steps:
         if step.status in {"completed", "skipped", "canceled"}:
             continue
         if step.status == "waiting_approval":
-            break
+            run.status = "awaiting_approval"
+            run.current_step_index = step.step_index
+            return
+        run.status = "active"
         completed = _execute_step(db, run, step, safe_only=safe_only)
         db.commit()
         db.refresh(run)
@@ -1438,7 +1575,11 @@ def _run_execution_loop(db: Session, run: AgentRun, snapshots: list[AgentRunResp
     if all(step.status in {"completed", "skipped"} for step in steps):
         run.status = "completed"
         run.completed_at = _now()
-        run.pending_decision = {k: v for k, v in dict(run.pending_decision or {}).items() if k == "safe_only"}
+        run.pending_decision = {
+            k: v
+            for k, v in dict(run.pending_decision or {}).items()
+            if k == "safe_only" and bool(v)
+        }
         _refresh_summary(db, run)
         db.commit()
         if run.team_id is not None:
@@ -1460,7 +1601,7 @@ def _build_reply(run_response: AgentRunResponse) -> str:
 
 
 def _build_suggested_prompts(run_response: AgentRunResponse) -> list[str]:
-    if run_response.status == "waiting_approval":
+    if run_response.status == "awaiting_approval":
         return ["Confirm that", "Change it", "Run the safe parts only"]
     if run_response.status == "completed":
         return ["Handle this lead", "Take care of this deal", "Review this document and create next steps"]
@@ -1468,13 +1609,32 @@ def _build_suggested_prompts(run_response: AgentRunResponse) -> list[str]:
 
 
 def _create_run(db: Session, session: AssistantSession, goal_type: str, goal_text: str, context: dict[str, Any]) -> AgentRun:
+    scope_identity = _scope_identity(goal_type, context)
+    recent_runs = (
+        db.query(AgentRun)
+        .filter(AgentRun.session_id == session.id)
+        .order_by(AgentRun.created_at.desc())
+        .limit(6)
+        .all()
+    )
+    cutoff = _now() - RUN_DEDUPLICATION_WINDOW
+    for existing in recent_runs:
+        existing = _normalize_run_record(db, existing)
+        if not existing.created_at or existing.created_at < cutoff:
+            continue
+        if _normalize_text(existing.goal_text) != _normalize_text(goal_text):
+            continue
+        if _scope_identity(existing.goal_type, dict(existing.context_payload or {})) != scope_identity:
+            continue
+        return existing
+
     plan_payload, steps, scope_summary = _build_plan(goal_type, goal_text, context)
     run = AgentRun(
         id=uuid4().hex,
         session_id=session.id,
         user_id=session.user_id,
         team_id=session.team_id,
-        status="planning",
+        status="active",
         goal_type=goal_type,
         goal_text=goal_text,
         mode=normalize_auto_mode(context.get("assistant_auto_mode")),
@@ -1488,7 +1648,7 @@ def _create_run(db: Session, session: AssistantSession, goal_type: str, goal_tex
         context_payload=context,
         plan_payload=plan_payload,
         summary_payload={
-            "headline": f"Planning: {goal_text}",
+            "headline": f"Started: {goal_text}",
             "bullets": [],
             "waiting_for": None,
             "title": _summary_title_for_goal(goal_type),
@@ -1534,6 +1694,7 @@ def decide_agent_run(
     run = get_run(db, session.id, run_id, user_id=session.user_id, team_id=session.team_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Agent run not found")
+    run = _normalize_run_record(db, run)
     if run.status not in ACTIVE_RUN_STATUSES:
         raise HTTPException(
             status_code=409,
@@ -1549,8 +1710,9 @@ def decide_agent_run(
     decision = request.decision
     safe_only = bool((run.pending_decision or {}).get("safe_only"))
     if decision == "cancel":
-        run.status = "canceled"
+        run.status = "failed"
         run.completed_at = _now()
+        run.last_error = "This run was canceled before completion."
         for item in db.query(AgentRunStep).filter(AgentRunStep.run_id == run.id, AgentRunStep.status.in_(["pending", "running", "waiting_approval"])).all():
             item.status = "canceled"
             item.completed_at = _now()
@@ -1592,9 +1754,13 @@ def decide_agent_run(
                 context=dict(run.context_payload or {}),
                 signal="skipped",
             )
-        run.status = "running"
+        run.status = "active"
         run.current_step_index = step.step_index + 1
-        run.pending_decision = {k: v for k, v in dict(run.pending_decision or {}).items() if k == "safe_only"}
+        run.pending_decision = {
+            k: v
+            for k, v in dict(run.pending_decision or {}).items()
+            if k == "safe_only" and bool(v)
+        }
         _append_audit(db, run, "assistant_agent_decision", f"Skipped agent step: {step.title}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
     elif decision == "safe_only":
         run.pending_decision = {
@@ -1617,7 +1783,7 @@ def decide_agent_run(
                     metadata={"reason": "safe_only"},
                 )
             run.current_step_index = step.step_index + 1
-        run.status = "running"
+        run.status = "active"
         if request.updates.get("complete_when_safe"):
             for item in db.query(AgentRunStep).filter(AgentRunStep.run_id == run.id, AgentRunStep.status == "pending").all():
                 policy = get_action_policy(item.tool_name or "", dict(item.tool_arguments or {}))
@@ -1649,7 +1815,7 @@ def decide_agent_run(
             "preview": preview,
             "summary": existing_payload.get("summary") or f"Updated preview for {step.title}",
         }
-        run.status = "waiting_approval"
+        run.status = "awaiting_approval"
         run.pending_decision = {
             **dict(run.pending_decision or {}),
             "target_step_id": step.id,
@@ -1681,9 +1847,9 @@ def decide_agent_run(
         return AgentRuntimeTurnOutcome(reply=_build_reply(response), run=response, suggested_prompts=_build_suggested_prompts(response), snapshots=snapshots)
     else:
         updates = dict(request.updates or {})
-        run.status = "running"
+        run.status = "active"
         completed = _execute_step(db, run, step, confirmed=decision == "confirm", updates=updates, safe_only=safe_only)
-        if not completed and run.status == "waiting_approval":
+        if not completed and run.status == "awaiting_approval":
             _append_audit(db, run, "assistant_agent_decision", f"Updated approval step: {step.title}", decision=decision, payload={"run_id": run.id, "step_id": step.id})
             db.commit()
             response = serialize_agent_run(db, run)
@@ -1714,19 +1880,20 @@ def execute_agent_runtime_turn(
     active_run = get_active_run(db, session.id, user_id=session.user_id, team_id=session.team_id)
     snapshots: list[AgentRunResponse] = []
     if active_run is not None:
-        decision, inferred_updates = _infer_followup_decision(message)
-        if decision is not None:
+        intent = detect_user_intent(message, active_run=active_run, context_payload=context_payload)
+        if intent.intent in {"approval_decision", "edit_request"} and intent.decision is not None:
+            _, inferred_updates = _infer_followup_decision(message)
             return decide_agent_run(
                 db,
                 session,
                 active_run.id,
-                AgentRunDecisionRequest(decision=decision, updates=inferred_updates),
+                AgentRunDecisionRequest(decision=intent.decision, updates=inferred_updates),
             )
         if routing.supersede_active_run_id == active_run.id:
             _expire_or_supersede_run(
                 db,
                 active_run,
-                status="superseded",
+                status="stale",
                 reason=f'A newer request replaced this run before it finished: "{message}".',
             )
             snapshots.append(serialize_agent_run(db, active_run))
@@ -1757,7 +1924,9 @@ def execute_agent_runtime_turn(
         if required_context is not None and (run.context_payload or {}).get(required_context[0]):
             required_context = None
     if required_context is not None:
-        run.status = "waiting_input"
+        run.status = "failed"
+        run.completed_at = _now()
+        run.last_error = required_context[1]
         run.summary_payload = {
             "headline": f"Blocked: {run.goal_text}",
             "bullets": [],

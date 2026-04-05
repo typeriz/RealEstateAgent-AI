@@ -24,7 +24,24 @@ def _ensure_lead_access(lead: Lead, context: dict[str, Any]) -> None:
             raise HTTPException(status_code=403, detail="You do not have access to this lead")
 
 
-def resolve_lead_for_message(db: Session, *, lead_reference: str | None, context: dict[str, Any], fallback_message: str | None = None) -> Lead:
+def resolve_lead_for_message(
+    db: Session,
+    *,
+    lead_reference: str | None,
+    context: dict[str, Any],
+    fallback_message: str | None = None,
+    lead_id: int | None = None,
+) -> Lead:
+    resolved_id = lead_id
+    if resolved_id is None and isinstance(lead_reference, str) and lead_reference.strip().isdigit():
+        resolved_id = int(lead_reference.strip())
+    if resolved_id is not None:
+        lead = db.query(Lead).filter(Lead.id == resolved_id).first()
+        if lead is None:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        _ensure_lead_access(lead, context)
+        return lead
+
     message = lead_reference or fallback_message or ""
     resolution = resolve_lead_reference(db, message=message, context=context)
     if resolution.status == "ambiguous":

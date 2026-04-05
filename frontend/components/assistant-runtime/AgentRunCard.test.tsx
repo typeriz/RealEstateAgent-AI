@@ -10,7 +10,7 @@ function buildRun(overrides: Partial<AgentRun> = {}): AgentRun {
   return {
     id: 'run-1',
     session_id: 'session-1',
-    status: 'waiting_approval',
+    status: 'awaiting_approval',
     mode: 'assist',
     goal: {
       type: 'handle_lead',
@@ -25,7 +25,7 @@ function buildRun(overrides: Partial<AgentRun> = {}): AgentRun {
       steps: [],
     },
     state: {
-      status: 'waiting_approval',
+      status: 'awaiting_approval',
       current_step_index: 6,
       waiting_on: 'Stage outbound follow-up',
       last_error: null,
@@ -53,7 +53,7 @@ function buildRun(overrides: Partial<AgentRun> = {}): AgentRun {
         step_type: 'approval',
         title: 'Stage outbound follow-up',
         description: 'Pause before sending the follow-up.',
-        status: 'waiting_approval',
+        status: 'awaiting_approval',
         tool_name: 'sendLeadMessage',
         tool_arguments: { lead_reference: '1', channel: 'sms' },
         result_payload: { preview: { subject: 'Follow-up for Jamie Buyer' } },
@@ -133,7 +133,7 @@ describe('AgentRunCard', () => {
       },
     })} onDecision={jest.fn()} />);
 
-    expect(screen.getByText('Assistant run failed: Stream connection dropped')).toBeInTheDocument();
+    expect(screen.getAllByText('Assistant run failed: Stream connection dropped')).toHaveLength(2);
     expect(screen.getByText('failed')).toBeInTheDocument();
   });
 });

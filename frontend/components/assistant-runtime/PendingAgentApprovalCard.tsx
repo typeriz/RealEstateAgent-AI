@@ -9,7 +9,7 @@ type Props = {
 };
 
 export default function PendingAgentApprovalCard({ run, onDecision }: Props) {
-  if (run.status !== 'waiting_approval') return null;
+  if (run.status !== 'awaiting_approval') return null;
   const preview = run.pending_decision?.preview;
   const previewText = preview ? JSON.stringify(preview, null, 2) : null;
   const title = typeof run.pending_decision?.title === 'string' ? run.pending_decision.title : 'Approval required';
