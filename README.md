@@ -73,8 +73,30 @@ Backend:
 - **Grounded KB Answers**: California real estate knowledge questions route into the internal KB first, then can fall back to web-backed synthesis when the KB does not fully cover the question.
 - **Document + KB Reasoning**: Disclosure packets, contracts, and financing documents can be analyzed against domain concepts from the California real estate KB.
 - **Approval-Aware Actions**: The assistant can propose or execute actions based on risk classification, with approvals preserved for higher-risk changes and all external communication.
+- **Reliable Document Follow-Through**: Document-origin turns can now preserve both informational actions (read/analyze/compare) and downstream operational actions (such as task creation) in the same assistant response instead of collapsing to task-only traces.
 - **Lead-Aware Guidance**: Active lead context, deal timeline status, missing actions, and risk alerts can shape assistant replies in `/command-center` and lead detail pages.
 - **Downloads-Aware Workflows**: The assistant can find generated files, reference them in chat, and attach eligible files into draft email flows.
+
+## Recent Hardening Highlights
+
+Recent backend and workflow hardening improved the parts of the app that previously felt most brittle under repeated real use.
+
+- **Runtime trust hardening**:
+  - stronger new-request vs continuation handling in the assistant runtime
+  - fewer stale/overlapping active-run issues
+  - clearer failure visibility and more durable run-state behavior
+  - better action/approval lifecycle integrity in Command Center flows
+- **Document workflow hardening**:
+  - document-origin actions now preserve a clearer action trace in assistant responses
+  - document-derived tasks use more reliable persistence and duplicate prevention
+  - repeated “create tasks from this document” flows now surface duplicate-prevented outcomes instead of silently redoing work
+  - uploaded-document comparison flows now preserve upstream read/analysis provenance in the response
+- **Comparison and extraction trust improvements**:
+  - stronger California KB comparison heuristics around negation and generic alias over-crediting
+  - safer multi-document handling so the backend is less likely to silently pick the wrong PDF when multiple files are in context
+  - better surfacing of structured recommended next actions from document analysis/comparison
+- **Regression coverage**:
+  - targeted backend tests now cover document task staging, repeated document-task dedupe, KB comparison flows, and assistant runtime lifecycle edge cases
 
 ## Document Intelligence
 
@@ -98,6 +120,10 @@ Backend:
   - informational only
   - not legal advice
   - comparison and extraction logic stays grounded in retrieved text and KB entries
+- **Workflow completion behavior**:
+  - document analysis can stage downstream tasks from extracted deadlines, action items, and comparison gaps
+  - repeated document-task requests now attempt to dedupe by stable document/finding identity instead of blindly recreating work
+  - assistant responses preserve document read / analysis / comparison provenance more explicitly when those steps occurred in the turn
 
 ## Deal Intelligence
 
