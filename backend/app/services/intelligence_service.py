@@ -2,13 +2,18 @@ from __future__ import annotations
 
 import json
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from app.models import Lead, AssistantAttachment, AssistantMessage
-from app.db import create_task
 from app.services.assistant_llm import generate_json_response, configured_provider_name, model_for_provider
+from app.services.document_task_persistence import (
+    DocumentTaskOrigin,
+    DocumentTaskPersistenceError,
+    persist_document_task,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -161,41 +166,71 @@ def sync_document_intelligence(db: Session, *, lead: Lead, attachments: list[Ass
         if not intel:
             continue
 
-        # 1. Create Tasks for Deadlines
-        for deadline in intel.get("deadlines", []):
-            try:
-                create_task(db, {
-                    "team_id": lead.team_id,
-                    "owner_user_id": lead.assigned_agent_id,
-                    "title": f"DEADLINE: {deadline['title']}",
-                    "due_date": deadline.get("date"),
-                    "notes": f"Extracted from {attachment.original_filename}: {deadline.get('description')}",
-                    "priority": "high",
-                    "status": "open",
-                    "related_entity_type": "lead",
-                    "related_entity_id": lead.id,
-                })
-            except Exception as e:
-                logger.error(f"Failed to create task for deadline: {e}")
-
-        # 2. Create Tasks for Action Items
-        for item in intel.get("action_items", []):
-            try:
-                create_task(db, {
-                    "team_id": lead.team_id,
-                    "owner_user_id": lead.assigned_agent_id,
-                    "title": item["title"],
-                    "notes": f"Extracted from {attachment.original_filename}: {item.get('description')}",
-                    "priority": item.get("priority", "medium"),
-                    "status": "open",
-                    "related_entity_type": "lead",
-                    "related_entity_id": lead.id,
-                })
-            except Exception as e:
-                logger.error(f"Failed to create task for action item: {e}")
-
-        # Mark as processed in caption (simple way without new DB flags)
-        attachment.caption = f"{attachment.caption or ''} [{processed_key}]"
-        db.commit()
+        try:
+            with db.begin_nested():
+                for deadline in intel.get("deadlines", []):
+                    title = str(deadline.get("title") or "").strip()
+                    if not title:
+                        continue
+                    due_date = None
+                    raw_due_date = deadline.get("date")
+                    if raw_due_date:
+                        normalized = str(raw_due_date).replace("Z", "+00:00")
+                        try:
+                            parsed = datetime.fromisoformat(normalized)
+                            due_date = parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+                        except ValueError:
+                            raise DocumentTaskPersistenceError(
+                                f"Invalid due date extracted from {attachment.original_filename}: {raw_due_date}"
+                            )
+                    persist_document_task(
+                        db,
+                        team_id=lead.team_id,
+                        owner_user_id=lead.assigned_agent_id,
+                        title=f"DEADLINE: {title}",
+                        due_date=due_date,
+                        priority="high",
+                        notes=f"Extracted from {attachment.original_filename}: {deadline.get('description')}",
+                        related_entity_type="lead",
+                        related_entity_id=lead.id,
+                        origin=DocumentTaskOrigin(
+                            document_id=attachment.document_id or attachment.id,
+                            filename=attachment.original_filename,
+                            finding_type="document_sync_deadline",
+                            finding_key=f"{title}:{raw_due_date or 'missing'}",
+                            require_due_date=True,
+                        ),
+                        origin_action_path="/assistant/finalize",
+                    )
+                for item in intel.get("action_items", []):
+                    title = str(item.get("title") or "").strip()
+                    if not title:
+                        continue
+                    persist_document_task(
+                        db,
+                        team_id=lead.team_id,
+                        owner_user_id=lead.assigned_agent_id,
+                        title=title,
+                        due_date=None,
+                        priority=str(item.get("priority") or "medium"),
+                        notes=f"Extracted from {attachment.original_filename}: {item.get('description')}",
+                        related_entity_type="lead",
+                        related_entity_id=lead.id,
+                        origin=DocumentTaskOrigin(
+                            document_id=attachment.document_id or attachment.id,
+                            filename=attachment.original_filename,
+                            finding_type="document_sync_action_item",
+                            finding_key=title,
+                        ),
+                        origin_action_path="/assistant/finalize",
+                    )
+                attachment.caption = f"{attachment.caption or ''} [{processed_key}]".strip()
+            db.commit()
+        except DocumentTaskPersistenceError:
+            db.rollback()
+            raise
+        except Exception:
+            db.rollback()
+            raise
 
     logger.info(f"Finished processing documents for lead {lead.id}")

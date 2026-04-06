@@ -6,6 +6,7 @@ from typing import Any, Callable, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, Field
+from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.db import create_lead_interaction, create_task, get_all_tasks, get_lead_by_id, update_lead, update_task, create_lead_note, search_lead_notes
@@ -56,6 +57,11 @@ from app.services.document_intelligence import (
 from app.services.document_kb_comparison import (
     analyze_document_against_ca_real_estate_kb,
     serialize_document_kb_comparison,
+)
+from app.services.document_task_persistence import (
+    DocumentTaskOrigin,
+    DocumentTaskPersistenceError,
+    persist_document_task,
 )
 from app.services.deal_timeline import build_deal_timeline_answer, compute_deal_timeline, serialize_deal_timeline
 from app.services.finance_workspace import (
@@ -184,6 +190,11 @@ class CreateTaskToolInput(BaseModel):
     lead_reference: str | None = None
     related_entity_type: Literal["listing", "lead", "pipeline"] | None = None
     related_entity_id: int | None = None
+    source_document_id: str | None = None
+    source_document_name: str | None = None
+    source_finding_type: str | None = None
+    source_finding_key: str | None = None
+    require_due_date: bool = False
 
 
 class UpdateTaskToolInput(BaseModel):
@@ -611,36 +622,84 @@ def _handle_create_task(db: Session, payload: CreateTaskToolInput, context: dict
             related_entity_id = None
     resolved_related_type = payload.related_entity_type or related_entity_type
     resolved_related_id = payload.related_entity_id if payload.related_entity_id is not None else related_entity_id
-    task = create_task(
-        db,
-        {
-            "team_id": context.get("team_id"),
-            "owner_user_id": context.get("user_id"),
-            "title": payload.title,
-            "due_date": payload.due_date or datetime.now(timezone.utc) + timedelta(hours=24),
-            "priority": payload.priority,
-            "status": "open",
-            "related_entity_type": resolved_related_type,
-            "related_entity_id": resolved_related_id,
-            "notes": payload.notes,
-            "origin_type": "assistant",
-            "origin_id": context.get("session_id"),
-            "origin_title": "Assistant task",
-            "origin_action_path": "/command-center",
-        },
-    )
-    if resolved_related_type == "lead" and resolved_related_id is not None:
-        create_lead_interaction(
+    if payload.source_document_id and payload.source_finding_type and payload.source_finding_key:
+        try:
+            task, created = persist_document_task(
+                db,
+                team_id=context.get("team_id"),
+                owner_user_id=context.get("user_id"),
+                title=payload.title,
+                due_date=payload.due_date,
+                priority=payload.priority,
+                notes=payload.notes,
+                related_entity_type=resolved_related_type or "lead",
+                related_entity_id=resolved_related_id,
+                origin=DocumentTaskOrigin(
+                    document_id=payload.source_document_id,
+                    filename=payload.source_document_name or "document.pdf",
+                    finding_type=payload.source_finding_type,  # type: ignore[arg-type]
+                    finding_key=payload.source_finding_key,
+                    require_due_date=payload.require_due_date,
+                ),
+            )
+            db.flush()
+            db.refresh(task)
+        except DocumentTaskPersistenceError as exc:
+            return ToolExecutionResult(
+                tool_name="createTask",
+                title="Task creation failed",
+                description=str(exc),
+                status="failed",
+                result_payload={"error": str(exc)},
+            )
+        if not created:
+            return ToolExecutionResult(
+                tool_name="createTask",
+                title="Task already exists",
+                description=f"{task.title} is already tracked from this document finding.",
+                status="completed",
+                route=_task_route(task.id),
+                entity_type="task",
+                entity_id=str(task.id),
+                result_payload={
+                    "task_id": task.id,
+                    "title": task.title,
+                    "due_date": task.due_date.isoformat(),
+                    "duplicate_prevented": True,
+                    "workflow": {"type": "task.edit", "task_id": task.id},
+                },
+            )
+    else:
+        task = create_task(
             db,
             {
-                "lead_id": resolved_related_id,
-                "interaction_type": "note",
-                "direction": "internal",
-                "channel": "note",
-                "content": f"Task created: {task.title}",
-                "interaction_metadata": {"task_id": task.id, "due_date": task.due_date.isoformat(), "priority": task.priority},
+                "team_id": context.get("team_id"),
+                "owner_user_id": context.get("user_id"),
+                "title": payload.title,
+                "due_date": payload.due_date or datetime.now(timezone.utc) + timedelta(hours=24),
+                "priority": payload.priority,
+                "status": "open",
+                "related_entity_type": resolved_related_type,
+                "related_entity_id": resolved_related_id,
+                "notes": payload.notes,
+                "origin_type": "assistant",
+                "origin_id": context.get("session_id"),
+                "origin_title": "Assistant task",
+                "origin_action_path": "/command-center",
             },
         )
+        if resolved_related_type == "lead" and resolved_related_id is not None:
+            create_lead_interaction(
+                db,
+                {
+                    "lead_id": resolved_related_id,
+                    "interaction_type": "note",
+                    "direction": "internal",
+                    "channel": "note",
+                    "content": f"Task created: {task.title}",
+                    "interaction_metadata": {"task_id": task.id, "due_date": task.due_date.isoformat(), "priority": task.priority},
+                },
+            )
     return ToolExecutionResult(
         tool_name="createTask",
         title="Task created",
@@ -2435,10 +2494,27 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
     definition = TOOLS.get(tool_name)
     if definition is None:
         return ToolExecutionResult(tool_name=tool_name, title="Unknown action", description=f"Tool {tool_name} is not registered.", status="failed")
-    payload = definition.input_model(**raw_input)
+    try:
+        payload = definition.input_model(**raw_input)
+    except ValidationError as exc:
+        if db is not None:
+            db.rollback()
+        return ToolExecutionResult(
+            tool_name=tool_name,
+            title=f"{tool_name} failed",
+            description="The action input was invalid.",
+            status="failed",
+            result_payload={"error": exc.errors()},
+        )
     policy = get_action_policy(tool_name, raw_input)
     auto_mode = normalize_auto_mode(context.get("assistant_auto_mode"))
-    base_auto_allowed = should_auto_execute(tool_name, raw_input, auto_mode=auto_mode)
+    document_internal_task = (
+        tool_name in {"createTask", "createReminder"}
+        and bool(raw_input.get("source_document_id"))
+        and bool(raw_input.get("source_finding_type"))
+        and bool(raw_input.get("source_finding_key"))
+    )
+    base_auto_allowed = should_auto_execute(tool_name, raw_input, auto_mode=auto_mode) or document_internal_task
     learning_decision = can_auto_execute_with_learning(
         db,
         team_id=context.get("team_id"),
@@ -2448,10 +2524,12 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
         context=context,
         base_allowed=base_auto_allowed,
     )
-    if not confirmed and learning_decision.allowed:
+    if not confirmed and (learning_decision.allowed or document_internal_task):
         try:
             result = definition.handler(db, payload, context)
         except Exception as e:
+            if db is not None:
+                db.rollback()
             error_detail = getattr(e, "detail", str(e))
             return ToolExecutionResult(
                 tool_name=tool_name,
@@ -2463,8 +2541,8 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
                     "execution": {
                         "risk": policy.risk,
                         "auto_mode": auto_mode,
-                        "auto_executed": False,
-                        "label": execution_label(auto_mode=auto_mode, auto_executed=False, risk=policy.risk),
+                        "auto_executed": bool(document_internal_task),
+                        "label": execution_label(auto_mode=auto_mode, auto_executed=bool(document_internal_task), risk=policy.risk),
                         "learning_applied": learning_decision.explanation is not None,
                         "learning_explanation": learning_decision.explanation,
                         "learning_confidence": learning_decision.confidence,
@@ -2476,15 +2554,15 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
             "execution": {
                 "risk": policy.risk,
                 "auto_mode": auto_mode,
-                "auto_executed": policy.is_mutation,
-                "label": execution_label(auto_mode=auto_mode, auto_executed=policy.is_mutation, risk=policy.risk),
+                "auto_executed": bool(policy.is_mutation or document_internal_task),
+                "label": execution_label(auto_mode=auto_mode, auto_executed=bool(policy.is_mutation or document_internal_task), risk=policy.risk),
                 "learning_applied": learning_decision.explanation is not None,
                 "learning_explanation": learning_decision.explanation,
                 "learning_confidence": learning_decision.confidence,
             },
         }
         return result
-    if policy.is_mutation and not confirmed:
+    if policy.is_mutation and not confirmed and not document_internal_task:
         preview_execution = {
             "risk": policy.risk,
             "auto_mode": auto_mode,
@@ -2585,6 +2663,8 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
         }
         return result
     except Exception as e:
+        if db is not None:
+            db.rollback()
         error_detail = getattr(e, "detail", str(e))
         return ToolExecutionResult(
             tool_name=tool_name,

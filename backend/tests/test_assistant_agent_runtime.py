@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -11,6 +12,7 @@ from app.core.database import SessionLocal
 from app.models.agent_run import AgentRun
 from app.services import assistant as assistant_service
 from app.services import assistant_tools
+from app.services import assistant_agent_runtime
 from app.services.agent_goal_packs import GOAL_PACKS, detect_goal_pack
 
 
@@ -259,6 +261,29 @@ def test_agent_runtime_summary_includes_rich_sections_after_safe_only():
         assert updated["completed"]
         assert updated["auto_actions"]
         assert updated["next_steps"]
+
+
+def test_agent_runtime_summary_preserves_structured_document_next_steps():
+    run = SimpleNamespace(status="completed", last_error=None)
+    steps = [
+        SimpleNamespace(
+            status="completed",
+            tool_name="analyzeDocumentIntelligence",
+            result_payload={
+                "type": "document_intelligence",
+                "recommended_actions": [
+                    {
+                        "label": "Create deadline task for Close of Escrow",
+                        "arguments": {"title": "Close of Escrow"},
+                    }
+                ],
+            },
+        )
+    ]
+
+    next_steps = assistant_agent_runtime._next_step_lines(run, steps)  # type: ignore[attr-defined]
+
+    assert "Create deadline task for Close of Escrow" in next_steps
 
 
 def test_agent_runtime_change_it_keeps_run_waiting_for_approval():

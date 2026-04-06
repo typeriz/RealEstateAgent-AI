@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import logging
 
 logger = logging.getLogger(__name__)
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import re
 from typing import Any, AsyncIterator
@@ -128,6 +130,29 @@ RETIRED_OLLAMA_MODELS = {
     "gemma4-xl:latest",
 }
 
+DOCUMENT_INFORMATIONAL_TOOLS = {
+    "getDocumentContent",
+    "analyzeDocumentIntelligence",
+    "compareDocumentToKnowledgeBase",
+    "searchCaliforniaRealEstateKnowledgeBase",
+    "reviewManagedDownload",
+    "reviewCurrentPage",
+}
+DOCUMENT_FOLLOWUP_TOOLS = {
+    "createTask",
+    "updateTask",
+}
+DOCUMENT_TURN_STATE_KEY = "document_turn_state"
+
+
+@dataclass
+class DocumentTurnExecutionState:
+    informational_action_ids: list[str] = field(default_factory=list)
+    followup_action_ids: list[str] = field(default_factory=list)
+    dedupe_results: list[dict[str, Any]] = field(default_factory=list)
+    task_failures: list[str] = field(default_factory=list)
+    document_origin_context: dict[str, Any] = field(default_factory=dict)
+
 
 def _iso(value) -> str:
     if value is None:
@@ -169,6 +194,90 @@ def _normalize_preferred_model(provider: str | None, model: str | None) -> str |
     }:
         return "deterministic-fallback"
     return normalized_model
+
+
+def _append_unique(values: list[str], value: str | None) -> None:
+    normalized = str(value or "").strip()
+    if normalized and normalized not in values:
+        values.append(normalized)
+
+
+def _load_document_turn_state(message: AssistantMessage) -> DocumentTurnExecutionState:
+    metadata = dict(message.message_metadata or {})
+    raw_state = metadata.get(DOCUMENT_TURN_STATE_KEY)
+    if not isinstance(raw_state, dict):
+        return DocumentTurnExecutionState()
+    return DocumentTurnExecutionState(
+        informational_action_ids=[str(item) for item in raw_state.get("informational_action_ids", []) if str(item).strip()],
+        followup_action_ids=[str(item) for item in raw_state.get("followup_action_ids", []) if str(item).strip()],
+        dedupe_results=[dict(item) for item in raw_state.get("dedupe_results", []) if isinstance(item, dict)],
+        task_failures=[str(item) for item in raw_state.get("task_failures", []) if str(item).strip()],
+        document_origin_context=dict(raw_state.get("document_origin_context") or {}),
+    )
+
+
+def _store_document_turn_state(message: AssistantMessage, state: DocumentTurnExecutionState) -> None:
+    metadata = dict(message.message_metadata or {})
+    metadata[DOCUMENT_TURN_STATE_KEY] = {
+        "informational_action_ids": list(state.informational_action_ids),
+        "followup_action_ids": list(state.followup_action_ids),
+        "dedupe_results": list(state.dedupe_results),
+        "task_failures": list(state.task_failures),
+        "document_origin_context": dict(state.document_origin_context),
+    }
+    message.message_metadata = metadata
+
+
+def _is_document_followup_action(
+    tool_name: str,
+    raw_input: dict[str, Any] | None = None,
+    result_payload: dict[str, Any] | None = None,
+    state: DocumentTurnExecutionState | None = None,
+) -> bool:
+    payload = raw_input or {}
+    result = result_payload or {}
+    if str(tool_name or "") not in DOCUMENT_FOLLOWUP_TOOLS:
+        return False
+    if payload.get("source_document_id") or payload.get("source_finding_type") or payload.get("source_finding_key"):
+        return True
+    if result.get("duplicate_prevented") is True:
+        return True
+    if state and state.document_origin_context and result.get("task_id"):
+        return True
+    return False
+
+
+def _action_sort_bucket(action: AssistantAction) -> tuple[int, str]:
+    if action.tool_name in DOCUMENT_INFORMATIONAL_TOOLS:
+        return (0, action.tool_name)
+    if _is_document_followup_action(
+        action.tool_name,
+        raw_input=dict(action.input_payload or {}),
+        result_payload=dict(action.result_payload or {}),
+    ):
+        return (1, action.tool_name)
+    return (2, action.tool_name)
+
+
+def _ordered_message_actions(message: AssistantMessage, actions: list[AssistantAction]) -> list[AssistantAction]:
+    state = _load_document_turn_state(message)
+    explicit_ids = []
+    for action_id in state.informational_action_ids + state.followup_action_ids:
+        if action_id not in explicit_ids:
+            explicit_ids.append(action_id)
+    if explicit_ids:
+        order_map = {action_id: index for index, action_id in enumerate(explicit_ids)}
+        return sorted(
+            actions,
+            key=lambda action: (
+                0 if action.id in order_map else 1,
+                order_map.get(action.id, 10**6),
+                *_action_sort_bucket(action),
+                _iso(action.created_at),
+                action.id,
+            ),
+        )
+    return sorted(actions, key=lambda action: (*_action_sort_bucket(action), _iso(action.created_at), action.id))
 
 
 def _get_or_create_preferences(
@@ -272,6 +381,79 @@ def _serialize_message(db: Session, message: AssistantMessage) -> AssistantMessa
         .order_by(AssistantAction.created_at.asc())
         .all()
     )
+    state = _load_document_turn_state(message)
+    serialized_actions = [_serialize_action(item) for item in _ordered_message_actions(message, list(actions))]
+    existing_tool_names = {item.tool_name for item in serialized_actions}
+    if state.document_origin_context:
+        document_id = str(state.document_origin_context.get("document_id") or "").strip()
+        filename = str(state.document_origin_context.get("filename") or "document").strip() or "document"
+        source_tool = str(state.document_origin_context.get("tool_name") or "").strip()
+        if document_id and "getDocumentContent" not in existing_tool_names:
+            serialized_actions.insert(0, AssistantActionCardResponse(
+                id=f"synthetic-document-content-{message.id}",
+                tool_name="getDocumentContent",
+                title=f"Read document: {filename}",
+                description="Document content was retrieved for this turn.",
+                status="completed",
+                requires_confirmation=False,
+                route=None,
+                entity_type=None,
+                entity_id=document_id,
+                result_payload={"document_id": document_id, "filename": filename, "synthetic": True},
+                error_message=None,
+                created_at=_iso(message.created_at),
+            ))
+            existing_tool_names.add("getDocumentContent")
+        if source_tool == "analyzeDocumentIntelligence" and "analyzeDocumentIntelligence" not in existing_tool_names:
+            serialized_actions.insert(0, AssistantActionCardResponse(
+                id=f"synthetic-document-analysis-{message.id}",
+                tool_name="analyzeDocumentIntelligence",
+                title=f"Document analysis: {filename}",
+                description="Document intelligence was executed for this turn.",
+                status="completed",
+                requires_confirmation=False,
+                route=None,
+                entity_type=None,
+                entity_id=document_id or None,
+                result_payload={"document_id": document_id, "filename": filename, "synthetic": True},
+                error_message=None,
+                created_at=_iso(message.created_at),
+            ))
+            existing_tool_names.add("analyzeDocumentIntelligence")
+        if source_tool == "compareDocumentToKnowledgeBase" and "compareDocumentToKnowledgeBase" not in existing_tool_names:
+            serialized_actions.insert(0, AssistantActionCardResponse(
+                id=f"synthetic-document-compare-{message.id}",
+                tool_name="compareDocumentToKnowledgeBase",
+                title=f"Document comparison: {filename}",
+                description="Document comparison against the California knowledge base was executed for this turn.",
+                status="completed",
+                requires_confirmation=False,
+                route=None,
+                entity_type=None,
+                entity_id=document_id or None,
+                result_payload={"document_id": document_id, "filename": filename, "synthetic": True},
+                error_message=None,
+                created_at=_iso(message.created_at),
+            ))
+            existing_tool_names.add("compareDocumentToKnowledgeBase")
+    if state.dedupe_results:
+        for item in state.dedupe_results:
+            if item.get("duplicate_prevented") is True and "createTask" not in existing_tool_names:
+                serialized_actions.append(AssistantActionCardResponse(
+                    id=str(item.get("action_id") or f"synthetic-create-task-{message.id}"),
+                    tool_name="createTask",
+                    title="Task already exists",
+                    description="This document finding already has a tracked task.",
+                    status="completed",
+                    requires_confirmation=False,
+                    route=None,
+                    entity_type="task",
+                    entity_id=str(item.get("task_id") or "") or None,
+                    result_payload={"task_id": item.get("task_id"), "duplicate_prevented": True, "synthetic": True},
+                    error_message=None,
+                    created_at=_iso(message.created_at),
+                ))
+                break
     attachments = list_message_attachments(db, message.id)
     metadata = dict(message.message_metadata or {})
     agent_run = None
@@ -292,7 +474,7 @@ def _serialize_message(db: Session, message: AssistantMessage) -> AssistantMessa
         provider=message.provider,
         model=message.model,
         suggested_prompts=list(message.suggested_prompts or []),
-        actions=[_serialize_action(item) for item in actions],
+        actions=serialized_actions,
         attachments=[_serialize_attachment(item) for item in attachments],
         agent_run=agent_run,
         created_at=_iso(message.created_at),
@@ -1391,6 +1573,11 @@ def _comparison_task_requested(message: str) -> bool:
     return any(phrase in normalized for phrase in ("create task", "create tasks", "reminder", "reminders", "follow-up task", "follow up task"))
 
 
+def _extract_explicit_document_id(message: str) -> str | None:
+    match = re.search(r"\b(?:document|pdf|attachment)\s+([0-9a-f]{32})\b", message, flags=re.IGNORECASE)
+    return match.group(1) if match else None
+
+
 def _pdf_documents_from_context(context: dict[str, Any]) -> list[dict[str, str]]:
     candidates: list[dict[str, str]] = []
     seen: set[str] = set()
@@ -1412,10 +1599,59 @@ def _pdf_documents_from_context(context: dict[str, Any]) -> list[dict[str, str]]
     return candidates
 
 
+def _select_pdf_document_from_context(message: str, context: dict[str, Any]) -> tuple[dict[str, str] | None, str | None]:
+    pdf_documents = _pdf_documents_from_context(context)
+    if not pdf_documents:
+        return None, "I need a PDF or document attached first."
+
+    request_pdfs = [
+        item for item in (context.get("attachments") or [])
+        if isinstance(item, dict) and str(item.get("kind") or "").lower() == "pdf"
+    ]
+    if len(request_pdfs) == 1:
+        document_id = str(request_pdfs[0].get("document_id") or request_pdfs[0].get("id") or "").strip()
+        selected = next((item for item in pdf_documents if item["document_id"] == document_id), None)
+        if selected is not None:
+            return selected, None
+
+    explicit_document_id = _extract_explicit_document_id(message)
+    if explicit_document_id:
+        selected = next((item for item in pdf_documents if item["document_id"] == explicit_document_id), None)
+        if selected is not None:
+            return selected, None
+
+    if len(pdf_documents) == 1:
+        return pdf_documents[0], None
+
+    normalized = message.lower()
+    matches = []
+    for item in pdf_documents:
+        filename = str(item.get("filename") or "").strip().lower()
+        stem = filename.rsplit(".", 1)[0]
+        if filename and filename in normalized:
+            matches.append(item)
+        elif stem and stem in normalized:
+            matches.append(item)
+    deduped = []
+    seen_ids: set[str] = set()
+    for item in matches:
+        if item["document_id"] in seen_ids:
+            continue
+        seen_ids.add(item["document_id"])
+        deduped.append(item)
+    if len(deduped) == 1:
+        return deduped[0], None
+
+    options = ", ".join(item["filename"] for item in pdf_documents[:4])
+    return None, f"I found multiple PDFs in this conversation, so I need you to specify which one to use: {options}."
+
+
 def _ensure_document_tool_action(plan: dict[str, Any], *, message: str, context: dict[str, Any]) -> dict[str, Any]:
     existing_actions = [item for item in plan.get("actions", []) if isinstance(item, dict)]
-    if any(str(item.get("tool_name") or "") in {"getDocumentContent", "analyzeDocumentIntelligence", "compareDocumentToKnowledgeBase"} for item in existing_actions):
-        return plan
+    has_document_action = any(
+        str(item.get("tool_name") or "") in {"getDocumentContent", "analyzeDocumentIntelligence", "compareDocumentToKnowledgeBase"}
+        for item in existing_actions
+    )
     already_in_plan = {
         str(item.get("arguments", {}).get("document_id"))
         for item in existing_actions
@@ -1435,20 +1671,50 @@ def _ensure_document_tool_action(plan: dict[str, Any], *, message: str, context:
         return plan
 
     injected: list[dict[str, Any]] = []
-    for document in pdf_documents:
-        doc_id = document["document_id"]
-        if doc_id in already_in_plan or doc_id in already_retrieved:
-            continue
-        injected.append(
-            {
-                "tool_name": "getDocumentContent",
-                "arguments": {
-                    "document_id": doc_id,
-                    "chunk_index": 0,
-                    "chunk_size": 4000,
-                },
-            }
-        )
+    if not has_document_action:
+        for document in pdf_documents:
+            doc_id = document["document_id"]
+            if doc_id in already_in_plan or doc_id in already_retrieved:
+                continue
+            injected.append(
+                {
+                    "tool_name": "getDocumentContent",
+                    "arguments": {
+                        "document_id": doc_id,
+                        "chunk_index": 0,
+                        "chunk_size": 4000,
+                    },
+                }
+            )
+
+    needs_primary_document_action = not any(
+        str(item.get("tool_name") or "") in {"analyzeDocumentIntelligence", "compareDocumentToKnowledgeBase"}
+        for item in existing_actions
+    )
+    selected_document, _ = _select_pdf_document_from_context(message, context)
+    if needs_primary_document_action and selected_document is not None:
+        if _is_document_kb_comparison_request(message, context):
+            injected.append(
+                {
+                    "tool_name": "compareDocumentToKnowledgeBase",
+                    "arguments": {
+                        "document_id": selected_document["document_id"],
+                        "query": message,
+                        "top_k": 8,
+                        "max_concepts": 6,
+                    },
+                }
+            )
+        elif _is_document_intelligence_request(message, context):
+            injected.append(
+                {
+                    "tool_name": "analyzeDocumentIntelligence",
+                    "arguments": {
+                        "document_id": selected_document["document_id"],
+                        "query": message,
+                    },
+                }
+            )
 
     if not injected:
         return plan
@@ -1561,9 +1827,13 @@ def _download_review_reference_from_message(message: str, context: dict[str, Any
         return None
     normalized = message.strip()
     normalized_lower = normalized.lower()
-    if _has_active_download_context(context) and any(
+    if (
+        _has_active_download_context(context)
+        and str(context.get("route") or "").startswith("/downloads")
+        and any(
         phrase in normalized_lower
         for phrase in ("what else did you find", "what else matters", "compare that", "compare it", "summarize that", "summarize it", "review that", "review it")
+        )
     ):
         return str(context.get("active_download_name") or context.get("active_download_query") or "").strip() or None
     patterns = (
@@ -1621,7 +1891,11 @@ def _is_download_review_request(message: str, context: dict[str, Any]) -> bool:
         "pdf",
         "download",
     )
-    if _has_active_download_context(context) and any(term in normalized for term in review_terms):
+    if (
+        _has_active_download_context(context)
+        and str(context.get("route") or "").startswith("/downloads")
+        and any(term in normalized for term in review_terms)
+    ):
         return True
     if not any(term in normalized for term in review_terms):
         return False
@@ -1788,7 +2062,16 @@ def _is_deal_timeline_request(message: str, context: dict[str, Any]) -> bool:
     return in_lead_context and any(term in normalized for term in timeline_terms)
 
 
-def _kb_followup_plan_from_history(history: list[AssistantMessageResponse]) -> dict[str, Any] | None:
+def _kb_followup_plan_from_history(
+    history: list[AssistantMessageResponse],
+    *,
+    message: str = "",
+    context: dict[str, Any] | None = None,
+) -> dict[str, Any] | None:
+    if context and _comparison_task_requested(message) and (
+        _is_document_intelligence_request(message, context) or _is_document_kb_comparison_request(message, context)
+    ):
+        return None
     if not history:
         return None
     latest_message = history[-1]
@@ -1933,7 +2216,14 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     elif _is_document_kb_comparison_without_document(message, context):
         reply = "I can compare a document against the California real estate knowledge base, but I need a PDF or document attached to do that review."
     elif _is_document_kb_comparison_request(message, context):
-        document = _pdf_documents_from_context(context)[0]
+        document, selection_error = _select_pdf_document_from_context(message, context)
+        if document is None:
+            reply = selection_error or "I need a PDF or document attached first."
+            return {
+                "reply": reply,
+                "suggested_prompts": ["Compare purchase_agreement.pdf", "Summarize disclosures.pdf", "Use the document I just uploaded"],
+                "actions": actions,
+            }
         comparison = analyze_document_against_ca_real_estate_kb(
             db,
             document_id=document["document_id"],
@@ -1959,7 +2249,14 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     elif _is_document_intelligence_without_document(message, context):
         reply = "I can analyze the document type, key fields, deadlines, and action items, but I need a PDF or document attached first."
     elif _is_document_intelligence_request(message, context):
-        document = _pdf_documents_from_context(context)[0]
+        document, selection_error = _select_pdf_document_from_context(message, context)
+        if document is None:
+            reply = selection_error or "I need a PDF or document attached first."
+            return {
+                "reply": reply,
+                "suggested_prompts": ["Summarize purchase_agreement.pdf", "Compare disclosures.pdf", "Create tasks from the latest uploaded PDF"],
+                "actions": actions,
+            }
         analysis = analyze_document_intelligence(
             db,
             document_id=document["document_id"],
@@ -2656,16 +2953,59 @@ def _persist_assistant_plan(
                     existing.append(str(p))
             assistant_message.suggested_prompts = existing[:6]
 
+    db.flush()
+
     session.route = request.context.route if request.context and request.context.route else session.route
     session.entity_context = dict(context_payload)
     if not session.title:
         session.title = request.content[:72]
     session.summary = context_summary
 
-    for item in plan.get("actions", [])[:4]:
+    db.commit()
+    db.refresh(assistant_message)
+    db.refresh(session)
+
+    document_turn_state = _load_document_turn_state(assistant_message)
+    raw_planned_actions = [item for item in plan.get("actions", [])[:6] if isinstance(item, dict)]
+    informational_actions = [
+        item for item in raw_planned_actions
+        if str(item.get("tool_name") or "") in DOCUMENT_INFORMATIONAL_TOOLS
+    ]
+    followup_actions = [
+        item for item in raw_planned_actions
+        if _is_document_followup_action(
+            str(item.get("tool_name") or ""),
+            raw_input=item.get("arguments") if isinstance(item.get("arguments"), dict) else {},
+            state=document_turn_state,
+        )
+    ]
+    planned_actions = informational_actions + [
+        item for item in raw_planned_actions
+        if item not in informational_actions and item not in followup_actions
+    ] + [
+        item for item in followup_actions
+        if item not in informational_actions
+    ]
+    executed_action_signatures: set[tuple[str, str]] = set()
+
+    for item in planned_actions:
         tool_name = str(item.get("tool_name") or "")
         raw_input = item.get("arguments") if isinstance(item.get("arguments"), dict) else {}
+        informational_tool = tool_name in DOCUMENT_INFORMATIONAL_TOOLS
+        signature = (tool_name, json.dumps(raw_input, sort_keys=True, default=str))
+        if signature in executed_action_signatures:
+            continue
+        executed_action_signatures.add(signature)
+
         result = execute_tool(db, tool_name, raw_input, context_payload, confirmed=False)
+        if (
+            result.tool_name == "createTask"
+            and raw_input.get("source_document_id")
+            and result.status == "failed"
+        ):
+            failure_title = str(raw_input.get("title") or "document follow-up")
+            error_text = str(result.description or result.result_payload.get("error") or "Task creation failed.")
+            document_turn_state.task_failures.append(f"{failure_title}: {error_text}")
         if result.tool_name == "getDocumentContent" and result.status == "completed":
             retrieved = set(str(item) for item in (context_payload.get("retrieved_document_ids") or []))
             doc_id = result.result_payload.get("document_id")
@@ -2674,11 +3014,14 @@ def _persist_assistant_plan(
             context_payload["retrieved_document_ids"] = sorted(retrieved)
         _promote_context_from_tool_result(context_payload, result)
         session.entity_context = dict(context_payload)
-        _create_action_row(
+        action_payload = result.result_payload
+        if informational_tool and isinstance(action_payload, dict):
+            action_payload = {**action_payload}
+        action_row = _create_action_row(
             db,
             session_id=session.id,
             message_id=assistant_message.id,
-            tool_name=result.tool_name,
+            tool_name=tool_name,
             title=result.title,
             description=result.description,
             status=result.status,
@@ -2687,9 +3030,52 @@ def _persist_assistant_plan(
             entity_type=result.entity_type,
             entity_id=result.entity_id,
             input_payload=raw_input,
-            result_payload=result.result_payload,
+            result_payload=action_payload,
             context_payload=context_payload,
+            error_message=result.description if result.status == "failed" else None,
         )
+        if informational_tool:
+            _append_unique(document_turn_state.informational_action_ids, action_row.id)
+            if isinstance(action_payload, dict):
+                document_turn_state.document_origin_context.update(
+                    {
+                        key: value
+                        for key, value in {
+                            "document_id": action_payload.get("document_id") or raw_input.get("document_id"),
+                            "filename": action_payload.get("filename") or document_turn_state.document_origin_context.get("filename"),
+                            "tool_name": result.tool_name,
+                        }.items()
+                        if value is not None
+                    }
+                )
+        elif _is_document_followup_action(
+            result.tool_name,
+            raw_input=raw_input,
+            result_payload=action_payload if isinstance(action_payload, dict) else {},
+            state=document_turn_state,
+        ):
+            _append_unique(document_turn_state.followup_action_ids, action_row.id)
+            if isinstance(action_payload, dict) and action_payload.get("duplicate_prevented") is True:
+                document_turn_state.dedupe_results.append(
+                    {
+                        "action_id": action_row.id,
+                        "tool_name": result.tool_name,
+                        "task_id": action_payload.get("task_id"),
+                        "duplicate_prevented": True,
+                    }
+                )
+        _store_document_turn_state(assistant_message, document_turn_state)
+        db.flush()
+
+    if document_turn_state.task_failures:
+        failure_lines = "\n".join(f"- {item}" for item in document_turn_state.task_failures[:3])
+        notice = (
+            "Document follow-up task persistence did not complete cleanly. "
+            "Do not treat those task creations as successful.\n"
+            f"{failure_lines}"
+        )
+        if notice not in assistant_message.content:
+            assistant_message.content = f"{assistant_message.content}\n\n{notice}".strip()
 
     db.commit()
     db.refresh(assistant_message)
@@ -2709,17 +3095,27 @@ def _finalize_assistant_turn(db: Session, session: AssistantSession, assistant_m
             )
             try:
                 sync_lead_intelligence(db, lead=lead, messages=history_rows)
-                
-                # Also process document attachments for deadlines
-                attachments = (
-                    db.query(AssistantAttachment)
-                    .filter(AssistantAttachment.session_id == session.id)
-                    .all()
-                )
-                if attachments:
-                    sync_document_intelligence(db, lead=lead, attachments=attachments)
             except Exception as e:
-                logger.error(f"Intelligence sync error: {e}")
+                db.rollback()
+                logger.error(f"Lead intelligence sync error: {e}")
+            attachments = (
+                db.query(AssistantAttachment)
+                .filter(AssistantAttachment.session_id == session.id)
+                .all()
+            )
+            if attachments:
+                try:
+                    sync_document_intelligence(db, lead=lead, attachments=attachments)
+                except Exception as e:
+                    db.rollback()
+                    logger.error(f"Document intelligence sync error: {e}")
+                    notice = (
+                        "Background document sync failed, so document-derived tasks may not be fully saved. "
+                        f"Reason: {e}"
+                    )
+                    if notice not in (assistant_message.content or ""):
+                        assistant_message.content = f"{assistant_message.content}\n\n{notice}".strip()
+                        db.commit()
     db.refresh(session)
 
 def _should_use_deterministic_plan(db: Session, message: str, context_payload: dict[str, Any]) -> bool:
@@ -2744,7 +3140,11 @@ def _should_use_deterministic_plan(db: Session, message: str, context_payload: d
     )
 
 def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | None, context_payload: dict[str, Any], preference: AssistantPreference, history: list[AssistantMessageResponse], selected_provider: str | None, selected_model: str | None) -> tuple[str, str, dict[str, Any]]:
-    kb_followup_plan = _kb_followup_plan_from_history(history)
+    kb_followup_plan = _kb_followup_plan_from_history(
+        history,
+        message=message,
+        context=context_payload,
+    )
     if kb_followup_plan is not None:
         return "fallback", "deterministic-fallback", kb_followup_plan
     if _should_use_deterministic_plan(db, message, context_payload):
@@ -2941,7 +3341,15 @@ def post_session_message(
             action.id not in old_action_ids and action.status == "completed" and not action.requires_confirmation
             for action in serialized.actions
         )
-        
+        has_document_informational_completion = any(
+            action.id not in old_action_ids
+            and action.status == "completed"
+            and action.tool_name in {"analyzeDocumentIntelligence", "compareDocumentToKnowledgeBase"}
+            for action in serialized.actions
+        )
+
+        if has_document_informational_completion:
+            break
         if not has_new_automatic_completion:
             break
 
@@ -3097,7 +3505,11 @@ async def stream_session_message(
         used_model = selected_model
         
         # 1. Deterministic check (first step only — don't short-circuit follow-up reasoning)
-        kb_followup_plan = _kb_followup_plan_from_history(current_history)
+        kb_followup_plan = _kb_followup_plan_from_history(
+            current_history,
+            message=request.content,
+            context=context_payload,
+        )
         if kb_followup_plan is not None:
             plan = kb_followup_plan
             used_provider = "fallback"

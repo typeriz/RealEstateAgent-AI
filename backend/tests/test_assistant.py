@@ -1,4 +1,5 @@
 import atexit
+from datetime import datetime
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -7,9 +8,14 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.db import create_listing
 from app.main import app
 from app.api.routes import assistant as assistant_route
+from app.models.assistant_attachment import AssistantAttachment
 from app.models.assistant_preference import AssistantPreference
+from app.models.assistant_session import AssistantSession
+from app.models.lead import Lead
+from app.models.task import Task
 from app.services import assistant as assistant_service
 from app.services import assistant_tools
+from app.services import intelligence_service
 from app.core.database import SessionLocal
 from app.services.california_real_estate_kb import build_grounded_ca_real_estate_answer, search_ca_real_estate_kb
 from app.services.document_intelligence import analyze_document_text, build_document_intelligence_answer
@@ -1207,6 +1213,230 @@ def test_assistant_document_comparison_can_stage_review_tasks():
     assert task_actions
     assert all(action["status"] == "completed" for action in task_actions)
     assert all(action["result_payload"]["execution"]["auto_executed"] is True for action in task_actions)
+
+
+def test_assistant_document_requests_require_disambiguation_with_multiple_pdfs():
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    first_upload = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("purchase_agreement.pdf", _build_test_pdf("Purchase Agreement close of escrow 2026-04-30"), "application/pdf")},
+    )
+    second_upload = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("disclosures.pdf", _build_test_pdf("Disclosure Package Transfer Disclosure Statement"), "application/pdf")},
+    )
+    assert first_upload.status_code == 200
+    assert second_upload.status_code == 200
+
+    message_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={"content": "Summarize this document", "context": {"route": "/command-center"}},
+    )
+
+    assert message_response.status_code == 200
+    payload = message_response.json()
+    assert "multiple pdfs" in payload["content"].lower()
+    assert not any(action["tool_name"] == "analyzeDocumentIntelligence" for action in payload["actions"])
+
+
+def test_assistant_document_task_failures_are_visible_and_do_not_poison_later_turns(monkeypatch):
+    pdf_bytes = _build_test_pdf("Residential Purchase Agreement close of escrow 2026-04-30")
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("purchase_agreement.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+
+    original_analyze = assistant_service.analyze_document_intelligence
+
+    def _broken_analysis(*args, **kwargs):
+        result = original_analyze(*args, **kwargs)
+        broken_actions = list(result.recommended_actions)
+        broken_actions[0] = {
+            "tool_name": "createTask",
+            "arguments": {
+                **broken_actions[0]["arguments"],
+                "source_document_id": result.document_id,
+                "due_date": "2026-99-40",
+            },
+        }
+        return result.__class__(**{**result.__dict__, "recommended_actions": tuple(broken_actions)})
+
+    monkeypatch.setattr(assistant_service, "analyze_document_intelligence", _broken_analysis)
+
+    failed_response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Create tasks from this document",
+            "context": {"route": "/command-center"},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+
+    assert failed_response.status_code == 200
+    failed_payload = failed_response.json()
+    failed_actions = [action for action in failed_payload["actions"] if action["tool_name"] == "createTask"]
+    assert any(action["status"] == "failed" for action in failed_actions)
+    assert "did not complete cleanly" in failed_payload["content"].lower()
+
+    follow_up = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={"content": "Show my tasks for today", "context": {"route": "/command-center"}},
+    )
+
+    assert follow_up.status_code == 200
+    assert any(action["tool_name"] == "listTasks" for action in follow_up.json()["actions"])
+
+
+def test_assistant_repeated_document_task_requests_prevent_duplicates():
+    pdf_bytes = _build_test_pdf(
+        "Residential Purchase Agreement close of escrow 2026-04-30 inspection contingency 2026-04-12 initial deposit $25,000 purchase price $925,000"
+    )
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("purchase_agreement.pdf", pdf_bytes, "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+
+    first = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Create tasks from this document",
+            "context": {"route": "/command-center"},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+    assert first.status_code == 200
+
+    second = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={"content": "Create tasks from this document", "context": {"route": "/command-center"}},
+    )
+    assert second.status_code == 200
+    second_payload = second.json()
+
+    duplicate_prevented = [
+        action for action in second_payload["actions"]
+        if action["tool_name"] == "createTask" and action["result_payload"].get("duplicate_prevented") is True
+    ]
+    assert duplicate_prevented
+
+    with SessionLocal() as db:
+        tasks = db.query(Task).filter(Task.origin_type == "document_finding").all()
+        origin_ids = [task.origin_id for task in tasks]
+    assert len(origin_ids) == len(set(origin_ids))
+
+
+def test_background_document_sync_failure_is_visible(monkeypatch):
+    lead_id = _create_test_lead(f"Document Sync {uuid4().hex[:6]}", email=f"sync.{uuid4().hex[:8]}@example.com")
+    session_response = client.post(
+        "/api/assistant/sessions",
+        json={"route": f"/leads/{lead_id}", "entity_context": {"entity_type": "lead", "entity_id": lead_id}},
+    )
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    upload_response = client.post(
+        f"/api/assistant/sessions/{session_id}/attachments",
+        files={"file": ("notes.pdf", _build_test_pdf("General real estate notes"), "application/pdf")},
+    )
+    assert upload_response.status_code == 200
+    attachment = upload_response.json()["attachment"]
+
+    monkeypatch.setattr(assistant_service, "sync_document_intelligence", lambda *args, **kwargs: (_ for _ in ()).throw(RuntimeError("sync exploded")))
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={
+            "content": "Review this attachment and summarize it.",
+            "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            "attachment_ids": [attachment["id"]],
+        },
+    )
+
+    assert response.status_code == 200
+    assert "background document sync failed" in response.json()["content"].lower()
+
+
+def test_sync_document_intelligence_rolls_back_failed_document_task_batch(monkeypatch):
+    lead_id = _create_test_lead(f"Rollback Lead {uuid4().hex[:6]}", email=f"rollback.{uuid4().hex[:8]}@example.com")
+
+    with SessionLocal() as db:
+        session = AssistantSession(id=uuid4().hex, user_id=None, team_id=None, title="Rollback", route="/command-center", entity_context={})
+        db.add(session)
+        db.flush()
+        attachment = AssistantAttachment(
+            id=uuid4().hex,
+            session_id=session.id,
+            document_id=None,
+            original_filename="broken.pdf",
+            stored_filename=f"broken-{uuid4().hex}.pdf",
+            file_kind="pdf",
+            content_type="application/pdf",
+            size_bytes=12,
+            url="/tmp/broken.pdf",
+            extracted_text="Broken deadline document",
+        )
+        db.add(attachment)
+        db.commit()
+        lead = db.query(Lead).filter(Lead.id == lead_id).first()
+        assert lead is not None
+
+        monkeypatch.setattr(
+            intelligence_service,
+            "extract_document_intelligence",
+            lambda db, text: {
+                "deadlines": [{"title": "Close of Escrow", "date": "2026-99-40", "description": "Broken"}],
+                "action_items": [{"title": "Call escrow", "description": "Should not persist after rollback", "priority": "high"}],
+            },
+        )
+
+        try:
+            intelligence_service.sync_document_intelligence(db, lead=lead, attachments=[attachment])
+            assert False, "Expected sync_document_intelligence to fail"
+        except Exception as exc:
+            assert "invalid due date" in str(exc).lower()
+        assert db.query(Task).filter(Task.origin_type == "document_finding", Task.related_entity_id == lead_id).count() == 0
+        db.refresh(attachment)
+        assert "doc_intel_" not in (attachment.caption or "")
+
+
+def test_document_origin_task_requires_due_date_for_deadlines():
+    with SessionLocal() as db:
+        result = assistant_tools.execute_tool(
+            db,
+            "createTask",
+            {
+                "title": "Close of Escrow",
+                "priority": "high",
+                "related_entity_type": "lead",
+                "related_entity_id": 1,
+                "source_document_id": "doc-1",
+                "source_document_name": "purchase_agreement.pdf",
+                "source_finding_type": "deadline",
+                "source_finding_key": "Close of Escrow:missing",
+                "require_due_date": True,
+            },
+            {"team_id": 1, "user_id": 1, "assistant_auto_mode": "assist"},
+        )
+
+        assert result.status == "failed"
+        assert "usable due date" in result.description.lower()
 
 
 def test_assistant_document_comparison_without_attachment_requests_document():

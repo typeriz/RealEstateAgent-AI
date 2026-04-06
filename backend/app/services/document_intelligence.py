@@ -559,12 +559,53 @@ _EXTRACTORS = {
 }
 
 
-def _recommended_actions(filename: str, deadlines: tuple[ExtractedDeadline, ...], action_items: tuple[ExtractedActionItem, ...], related_entity_type: str | None, related_entity_id: int | None) -> tuple[dict[str, object], ...]:
+def _recommended_actions(
+    document_id: str,
+    filename: str,
+    deadlines: tuple[ExtractedDeadline, ...],
+    action_items: tuple[ExtractedActionItem, ...],
+    related_entity_type: str | None,
+    related_entity_id: int | None,
+) -> tuple[dict[str, object], ...]:
     actions: list[dict[str, object]] = []
     for item in deadlines[:2]:
-        actions.append({"tool_name": "createTask", "arguments": {"title": item.title, "due_date": item.date, "priority": "high", "notes": f"Extracted from {filename}: {item.description}", "related_entity_type": related_entity_type, "related_entity_id": related_entity_id}})
+        actions.append(
+            {
+                "tool_name": "createTask",
+                "arguments": {
+                    "title": item.title,
+                    "due_date": item.date,
+                    "priority": "high",
+                    "notes": f"Extracted from {filename}: {item.description}",
+                    "related_entity_type": related_entity_type,
+                    "related_entity_id": related_entity_id,
+                    "source_document_id": document_id,
+                    "source_document_name": filename,
+                    "source_finding_type": "deadline",
+                    "source_finding_key": f"{item.title}:{item.date or 'missing'}",
+                    "require_due_date": True,
+                },
+                "label": f"Create deadline task for {item.title}",
+            }
+        )
     for item in action_items[: max(0, 3 - len(actions))]:
-        actions.append({"tool_name": "createTask", "arguments": {"title": item.title, "priority": item.priority, "notes": f"Extracted from {filename}: {item.description}", "related_entity_type": related_entity_type, "related_entity_id": related_entity_id}})
+        actions.append(
+            {
+                "tool_name": "createTask",
+                "arguments": {
+                    "title": item.title,
+                    "priority": item.priority,
+                    "notes": f"Extracted from {filename}: {item.description}",
+                    "related_entity_type": related_entity_type,
+                    "related_entity_id": related_entity_id,
+                    "source_document_id": document_id,
+                    "source_document_name": filename,
+                    "source_finding_type": "action_item",
+                    "source_finding_key": item.title,
+                },
+                "label": f"Create follow-up task for {item.title}",
+            }
+        )
     return tuple(actions)
 
 
@@ -595,7 +636,7 @@ def analyze_document_text(
         action_items,
         risks,
         evidence,
-        _recommended_actions(filename, deadlines, action_items, related_entity_type, related_entity_id),
+        _recommended_actions(document_id, filename, deadlines, action_items, related_entity_type, related_entity_id),
         compare_prompt,
         knowledge_base_focus_query_for_document_type(classification.document_type),
         disclaimer_required,

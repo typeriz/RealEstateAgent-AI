@@ -1264,10 +1264,24 @@ def _next_step_lines(run: AgentRun, steps: list[AgentRunStep]) -> list[str]:
             for action in list(payload.get("recommended_actions") or [])[:2]:
                 if isinstance(action, str) and action:
                     items.append(action)
+                elif isinstance(action, dict):
+                    label = str(action.get("label") or "").strip()
+                    title = str((action.get("arguments") or {}).get("title") or "").strip() if isinstance(action.get("arguments"), dict) else ""
+                    if label:
+                        items.append(label)
+                    elif title:
+                        items.append(title)
         elif payload.get("type") == "document_kb_comparison":
             for action in list(payload.get("recommended_actions") or [])[:2]:
                 if isinstance(action, str) and action:
                     items.append(action)
+                elif isinstance(action, dict):
+                    label = str(action.get("label") or "").strip()
+                    title = str((action.get("arguments") or {}).get("title") or "").strip() if isinstance(action.get("arguments"), dict) else ""
+                    if label:
+                        items.append(label)
+                    elif title:
+                        items.append(title)
     if run.status == "failed" and run.last_error:
         items.append(run.last_error)
     if not items and run.status == "completed":

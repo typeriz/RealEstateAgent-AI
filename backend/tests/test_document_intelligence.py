@@ -3,6 +3,7 @@ from uuid import uuid4
 from app.core.database import SessionLocal
 from app.models.document import Document
 from app.services.document_intelligence import analyze_document_intelligence, classify_document_text
+from app.services.document_kb_comparison import analyze_document_text_against_ca_real_estate_kb
 
 
 def _create_document(text: str, filename: str = "document.pdf") -> str:
@@ -118,3 +119,27 @@ def test_inspection_report_extracts_follow_up_issues():
 
     assert result.document_type == "inspection_report"
     assert any("leak" in item.description.lower() or "electrical" in item.description.lower() for item in result.action_items)
+
+
+def test_document_kb_comparison_treats_negated_disclosure_as_not_found():
+    result = analyze_document_text_against_ca_real_estate_kb(
+        document_id="doc-negated",
+        filename="disclosures.pdf",
+        raw_text="Disclosure package. No natural hazard disclosure was included in this excerpt.",
+        query="Does this packet include a natural hazard disclosure?",
+    )
+
+    coverage = {item.concept: item for item in result.coverage}
+    assert coverage["Natural Hazard Disclosure"].status == "not_found"
+
+
+def test_document_kb_comparison_does_not_overcredit_generic_title_aliases():
+    result = analyze_document_text_against_ca_real_estate_kb(
+        document_id="doc-title",
+        filename="settlement_notes.pdf",
+        raw_text="Escrow notes mention a title fee, escrow fee, and recording fee. No policy or title insurance wording appears.",
+        query="Does this mention title insurance?",
+    )
+
+    coverage = {item.concept: item for item in result.coverage}
+    assert coverage["Title Insurance"].status in {"unclear", "not_found"}

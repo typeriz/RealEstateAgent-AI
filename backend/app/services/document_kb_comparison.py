@@ -49,6 +49,16 @@ _STOPWORDS = {
     "to",
     "with",
 }
+_GENERIC_ALIASES = {
+    "agency",
+    "disclosure",
+    "disclosures",
+    "title",
+    "escrow",
+    "loan",
+    "mortgage",
+    "property",
+}
 _EXPLICIT_CONCEPT_ALIASES = {
     "tds": "transfer disclosure statement",
     "transfer disclosure statement": "transfer disclosure statement",
@@ -231,6 +241,15 @@ def _concept_aliases(group: list[CaliforniaRealEstateKbMatch]) -> tuple[str, ...
     return tuple(deduped)
 
 
+def _is_strong_alias(alias: str) -> bool:
+    normalized = _normalize_text(alias)
+    if not normalized or normalized in _GENERIC_ALIASES:
+        return False
+    if normalized in {"tds", "spq", "nhd", "apr", "arm", "ltv", "dti"}:
+        return True
+    return " " in normalized or "/" in normalized
+
+
 def _extract_evidence_snippet(raw_text: str, normalized_text: str, aliases: tuple[str, ...], fallback_terms: list[str]) -> str:
     candidates = [*aliases, *fallback_terms]
     raw_lower = raw_text.lower()
@@ -253,7 +272,24 @@ def _extract_evidence_snippet(raw_text: str, normalized_text: str, aliases: tupl
 def _alias_occurrence_negated(normalized_text: str, alias: str) -> bool:
     for match in re.finditer(re.escape(alias), normalized_text):
         lookback = normalized_text[max(0, match.start() - 40):match.start()]
-        if any(phrase in lookback for phrase in (" no ", " not ", " without ", " missing ", " absent ", " unclear ", " no clear ", " not clearly ")):
+        lookahead = normalized_text[match.end():min(len(normalized_text), match.end() + 35)]
+        if any(
+            phrase in lookback or phrase in lookahead
+            for phrase in (
+                " no ",
+                " not ",
+                " without ",
+                " missing ",
+                " absent ",
+                " unclear ",
+                " no clear ",
+                " not clearly ",
+                " omitted ",
+                " omitted from ",
+                " not included ",
+                " not provided ",
+            )
+        ):
             return True
     return False
 
@@ -270,8 +306,14 @@ def _classify_concept(group: list[CaliforniaRealEstateKbMatch], *, raw_text: str
     ]
     explicit_requested = any(alias in _normalize_text(query) for alias in aliases)
 
-    exact_aliases = [alias for alias in aliases if alias and alias in normalized_text and not _alias_occurrence_negated(normalized_text, alias)]
-    negated_aliases = [alias for alias in aliases if alias and alias in normalized_text and _alias_occurrence_negated(normalized_text, alias)]
+    exact_aliases = [
+        alias for alias in aliases
+        if alias and _is_strong_alias(alias) and alias in normalized_text and not _alias_occurrence_negated(normalized_text, alias)
+    ]
+    negated_aliases = [
+        alias for alias in aliases
+        if alias and _is_strong_alias(alias) and alias in normalized_text and _alias_occurrence_negated(normalized_text, alias)
+    ]
     token_hits = [token for token in significant_tokens if token in normalized_text]
 
     if exact_aliases:
@@ -298,7 +340,8 @@ def _classify_concept(group: list[CaliforniaRealEstateKbMatch], *, raw_text: str
             aliases_checked=aliases,
         )
 
-    if len(token_hits) >= max(2, min(3, len(significant_tokens))):
+    threshold = max(2, min(3, len(significant_tokens)))
+    if len(token_hits) >= threshold and not explicit_requested:
         snippet = _extract_evidence_snippet(raw_text, normalized_text, aliases, token_hits)
         return ComparisonCoverageItem(
             concept=base_entry.subtopic,
@@ -374,6 +417,7 @@ def _follow_up_suggestions(coverage: list[ComparisonCoverageItem]) -> tuple[str,
 
 def _recommended_actions(
     filename: str,
+    document_id: str,
     coverage: list[ComparisonCoverageItem],
     *,
     related_entity_type: str | None,
@@ -392,6 +436,10 @@ def _recommended_actions(
                     "notes": f"Document comparison did not clearly confirm {item.concept}. Reason: {item.reason}",
                     "related_entity_type": related_entity_type,
                     "related_entity_id": related_entity_id,
+                    "source_document_id": document_id,
+                    "source_document_name": filename,
+                    "source_finding_type": "comparison_gap",
+                    "source_finding_key": item.concept,
                 },
                 "label": f"Create review task for {item.concept}",
             }
@@ -451,6 +499,7 @@ def analyze_document_text_against_ca_real_estate_kb(
         follow_up_suggestions=_follow_up_suggestions(coverage),
         recommended_actions=_recommended_actions(
             filename,
+            document_id,
             coverage,
             related_entity_type=related_entity_type,
             related_entity_id=related_entity_id,
