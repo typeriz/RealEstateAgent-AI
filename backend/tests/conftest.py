@@ -17,7 +17,6 @@ TMP_DIR = TESTS_DIR / ".tmp"
 TMP_DIR.mkdir(parents=True, exist_ok=True)
 
 TEST_DOWNLOADS_DIR = TMP_DIR / f"downloads_{os.getpid()}"
-TEST_DB_PATH = TMP_DIR / f"realestate_ai_app_test_{os.getpid()}.db"
 TEST_DB_NAME = f"realestate_ai_test_{os.getpid()}"
 
 
@@ -45,27 +44,16 @@ def _resolve_base_database_url() -> str | None:
 
 
 BASE_DATABASE_URL = _resolve_base_database_url()
-USE_POSTGRES_TEST_DB: Final[bool] = bool(BASE_DATABASE_URL and BASE_DATABASE_URL.startswith("postgresql"))
+if not BASE_DATABASE_URL or not BASE_DATABASE_URL.startswith("postgresql"):
+    raise RuntimeError("Tests now require a PostgreSQL DATABASE_URL/TEST_DATABASE_URL.")
 
-if USE_POSTGRES_TEST_DB:
-    _base_url = make_url(BASE_DATABASE_URL)
-    TEST_DATABASE_URL = _base_url.set(database=TEST_DB_NAME).render_as_string(hide_password=False)
-    TEST_ADMIN_DATABASE_URL = _base_url.set(database="postgres").render_as_string(hide_password=False)
-else:
-    TEST_DATABASE_URL = f"sqlite:///{TEST_DB_PATH.as_posix()}"
-    TEST_ADMIN_DATABASE_URL = None
+USE_POSTGRES_TEST_DB: Final[bool] = True
+_base_url = make_url(BASE_DATABASE_URL)
+TEST_DATABASE_URL = _base_url.set(database=TEST_DB_NAME).render_as_string(hide_password=False)
+TEST_ADMIN_DATABASE_URL = _base_url.set(database="postgres").render_as_string(hide_password=False)
 
 os.environ["DATABASE_URL"] = TEST_DATABASE_URL
 os.environ["DOWNLOADS_DIR"] = TEST_DOWNLOADS_DIR.as_posix()
-
-
-def _remove_sqlite_artifacts(path: Path) -> None:
-    for candidate in (path, path.with_name(path.name + "-wal"), path.with_name(path.name + "-shm")):
-        if candidate.exists():
-            try:
-                candidate.unlink()
-            except PermissionError:
-                pass
 
 
 def _connect_postgres(url: str):
@@ -135,9 +123,6 @@ def isolated_test_environment():
 
     yield
 
-    if USE_POSTGRES_TEST_DB:
-        _teardown_postgres_test_db()
-    else:
-        _remove_sqlite_artifacts(TEST_DB_PATH)
+    _teardown_postgres_test_db()
     if TEST_DOWNLOADS_DIR.exists():
         shutil.rmtree(TEST_DOWNLOADS_DIR, ignore_errors=True)

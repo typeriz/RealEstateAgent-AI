@@ -8,8 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.api.routes import assistant, auth, automation, billing, dashboard, downloads, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team
 from app.core.config import PRIVATE_DEV_CORS_ORIGIN_REGEX, settings
-from app.core.database import SessionLocal, engine, initialize_database
-from app.core.schema_migrations import ensure_sqlite_legacy_columns
+from app.core.database import SessionLocal, initialize_database
 from app.db.seed import seed_core_data, seed_demo_data
 from app.middleware.csrf import CSRFMiddleware
 from app.middleware.auth_context import AuthContextMiddleware
@@ -64,7 +63,6 @@ ensure_downloads_dir()
 
 def initialize_schema() -> None:
     initialize_database()
-    ensure_sqlite_legacy_columns(engine)
 
 
 initialize_schema()

@@ -196,6 +196,8 @@ Recent backend and workflow hardening improved the parts of the app that previou
 
 Local development is now configured to use PostgreSQL with pgvector instead of SQLite so dev behavior stays closer to UAT/production.
 
+SQLite fallback is no longer supported for app runtime or backend tests in this repo.
+
 - The backend now defaults to the local PostgreSQL database even when `backend/.env` is missing.
 - Local backend `DATABASE_URL`:
   - `postgresql+psycopg2://realestate:realestate@127.0.0.1:5432/realestate_ai`
