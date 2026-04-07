@@ -37,6 +37,7 @@ describe('assistantProvider normalization', () => {
       tone_style: 'warm',
       confirm_high_risk_actions: true,
       assistant_auto_mode: 'assist',
+      learning_enabled: true,
     });
 
     expect(normalized?.preferred_provider).toBe('ollama');

@@ -108,6 +108,8 @@ function buildCommandCenterValue(): ReturnType<typeof useCommandCenter> {
     savePreferences,
     confirmAction: jest.fn(),
     decideAgentRun: jest.fn(),
+    updateAction: jest.fn(),
+    cancelAction: jest.fn(),
     sendMessage: jest.fn(),
     runAttachmentAction: jest.fn(),
     promptTemplates: [{ id: 't1', label: 'Buyer Follow-Up', prompt: 'Draft a buyer follow-up' }],

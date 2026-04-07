@@ -53,7 +53,7 @@ function buildRun(overrides: Partial<AgentRun> = {}): AgentRun {
         step_type: 'approval',
         title: 'Stage outbound follow-up',
         description: 'Pause before sending the follow-up.',
-        status: 'awaiting_approval',
+        status: 'waiting_approval',
         tool_name: 'sendLeadMessage',
         tool_arguments: { lead_reference: '1', channel: 'sms' },
         result_payload: { preview: { subject: 'Follow-up for Jamie Buyer' } },

@@ -113,7 +113,7 @@ export function describeDraftAttachmentState(attachment: DraftAttachment) {
 
 export function summarizeDraftAttachments(attachments: DraftAttachment[]): DraftAttachmentSummary {
   const summary = attachments.reduce(
-    (counts, attachment) => {
+    (counts: Omit<DraftAttachmentSummary, 'headline' | 'detail'>, attachment) => {
       counts.total += 1;
       counts.hasDocuments = counts.hasDocuments || attachment.kind === 'pdf';
       if (attachment.status === 'queued') counts.queued += 1;

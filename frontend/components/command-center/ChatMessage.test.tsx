@@ -2,7 +2,7 @@ import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
-import type { AssistantTranscriptMessage } from '@/types/dashboard';
+import type { AssistantAttachment, AssistantTranscriptMessage } from '@/types/dashboard';
 import ChatMessage from './ChatMessage';
 
 jest.mock('next/navigation', () => ({
@@ -152,20 +152,21 @@ describe('ChatMessage mortgage rendering', () => {
   it('shows document follow-through controls for uploaded pdf attachments', async () => {
     const user = userEvent.setup();
     const onAttachmentPrompt = jest.fn();
+    const attachment: AssistantAttachment = {
+      id: 'att-1',
+      source: 'upload',
+      file_name: 'disclosures.pdf',
+      original_filename: 'disclosures.pdf',
+      kind: 'pdf',
+      size_bytes: 4096,
+      content_type: 'application/pdf',
+      url: 'https://example.com/disclosures.pdf',
+      caption: 'Disclosure packet uploaded.',
+      created_at: new Date().toISOString(),
+    };
     const message = {
       ...baseMessage([]),
-      attachments: [
-        {
-          id: 'att-1',
-          file_name: 'disclosures.pdf',
-          original_filename: 'disclosures.pdf',
-          kind: 'pdf',
-          size_bytes: 4096,
-          content_type: 'application/pdf',
-          url: 'https://example.com/disclosures.pdf',
-          caption: 'Disclosure packet uploaded.',
-        },
-      ],
+      attachments: [attachment],
     };
 
     render(<ChatMessage message={message} onAttachmentPrompt={onAttachmentPrompt} />);
@@ -614,7 +615,7 @@ describe('ChatMessage mortgage rendering', () => {
             step_type: 'approval',
             title: 'Stage the outbound follow-up',
             description: 'Pause before sending a message to Jamie Buyer.',
-            status: 'awaiting_approval',
+            status: 'waiting_approval',
             tool_name: 'sendLeadMessage',
             tool_arguments: { lead_reference: '1', channel: 'sms' },
             result_payload: { body: 'Hi Jamie, checking in.' },

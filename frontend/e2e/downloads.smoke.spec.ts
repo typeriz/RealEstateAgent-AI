@@ -1,8 +1,8 @@
 import { expect, test } from './fixtures';
-import { json, mockApi, text } from './api';
+import { json, mockAuthenticatedApi, text } from './api';
 
 test('downloads shelf previews artifacts and keeps reuse controls available', async ({ page }) => {
-  await mockApi(page, {
+  await mockAuthenticatedApi(page, {
     'GET /downloads?sort=newest': () =>
       json({
         items: [

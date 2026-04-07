@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { json, mockApi } from './api';
+import { json, mockAuthenticatedApi } from './api';
 
 const MINIMAL_PDF_BYTES = Buffer.from(
   '%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Count 0 >>\nendobj\ntrailer\n<< /Root 1 0 R >>\n%%EOF\n',
@@ -11,7 +11,7 @@ test('command center keeps document review affordances and staged attachments vi
     window.localStorage.setItem('assistant-session-id', 'session-1');
   });
 
-  await mockApi(page, {
+  await mockAuthenticatedApi(page, {
     'GET /assistant/providers/status': () =>
       json({
         selected_provider: 'ollama',

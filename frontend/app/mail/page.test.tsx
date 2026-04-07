@@ -12,12 +12,12 @@ const openBlobFile = jest.fn();
 const resolveApiUrl = jest.fn((path: string) => `resolved:${path}`);
 
 jest.mock('@/lib/api', () => ({
-  fetchJson: (...args: unknown[]) => fetchJson(...args),
-  sendJson: (...args: unknown[]) => sendJson(...args),
-  sendFormData: (...args: unknown[]) => sendFormData(...args),
-  downloadBlobFile: (...args: unknown[]) => downloadBlobFile(...args),
-  openBlobFile: (...args: unknown[]) => openBlobFile(...args),
-  resolveApiUrl: (...args: unknown[]) => resolveApiUrl(...args),
+  fetchJson: (path: string, init?: RequestInit) => fetchJson(path, init),
+  sendJson: (path: string, body?: unknown) => sendJson(path, body),
+  sendFormData: (path: string, body: FormData) => sendFormData(path, body),
+  downloadBlobFile: (url: string, filename: string) => downloadBlobFile(url, filename),
+  openBlobFile: (url: string, filename: string) => openBlobFile(url, filename),
+  resolveApiUrl: (path: string) => resolveApiUrl(path),
 }));
 
 describe('MailPage', () => {

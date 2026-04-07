@@ -17,11 +17,11 @@ const streamJsonEvents = jest.fn();
 const resolveApiUrl = jest.fn((path: string) => `resolved:${path}`);
 
 jest.mock('@/lib/api', () => ({
-  fetchJson: (...args: unknown[]) => fetchJson(...args),
-  resolveApiUrl: (...args: unknown[]) => resolveApiUrl(...args),
-  sendJson: (...args: unknown[]) => sendJson(...args),
-  updateJson: (...args: unknown[]) => updateJson(...args),
-  streamJsonEvents: (...args: unknown[]) => streamJsonEvents(...args),
+  fetchJson: (path: string, init?: RequestInit) => fetchJson(path, init),
+  resolveApiUrl: (path: string) => resolveApiUrl(path),
+  sendJson: (path: string, body?: unknown) => sendJson(path, body),
+  updateJson: (path: string, body?: unknown) => updateJson(path, body),
+  streamJsonEvents: (path: string, body: unknown, handlers: unknown) => streamJsonEvents(path, body, handlers),
 }));
 
 function buildAgentRun(overrides: Record<string, unknown> = {}) {
@@ -31,7 +31,7 @@ function buildAgentRun(overrides: Record<string, unknown> = {}) {
     step_type: 'approval',
     title: 'Stage the outbound follow-up',
     description: 'Pause before sending a message to Jamie Buyer.',
-    status: 'awaiting_approval',
+    status: 'waiting_approval',
     tool_name: 'sendLeadMessage',
     tool_arguments: { lead_reference: '1', channel: 'sms' },
     result_payload: { body: 'Hi Jamie, checking in.' },
@@ -154,6 +154,7 @@ describe('AssistantShell', () => {
           assistant_name: 'Avery',
           tone_style: 'executive',
           confirm_high_risk_actions: true,
+          assistant_auto_mode: 'assist',
           learning_enabled: true,
         });
       }

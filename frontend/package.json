@@ -9,6 +9,7 @@
     "start": "next start",
     "qa:doctor": "node ./scripts/playwright/doctor.cjs",
     "qa:serve": "node ./scripts/playwright/serve-local.cjs",
+    "qa:smoke:live": "node ./scripts/playwright/run-live-smoke.cjs",
     "qa:e2e": "npm run qa:doctor && playwright test --config=playwright.config.js",
     "qa:e2e:headed": "npm run qa:doctor && playwright test --config=playwright.config.js --headed",
     "test": "jest --runInBand",

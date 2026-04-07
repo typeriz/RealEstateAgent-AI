@@ -1,6 +1,16 @@
 import { test as base } from 'playwright/test';
 
-import { resolveBaseUrl } from '../scripts/playwright/harness.cjs';
+const { resolveBaseUrl } = require('../scripts/playwright/harness.cjs') as typeof import('../scripts/playwright/harness');
+
+const AUTH_BYPASS_COOKIE = {
+  name: 'playwright-smoke-auth',
+  value: '1',
+  domain: new URL(resolveBaseUrl()).hostname,
+  path: '/',
+  httpOnly: false,
+  secure: false,
+  sameSite: 'Lax' as const,
+};
 
 const appOrigin = new URL(resolveBaseUrl()).origin;
 
@@ -13,8 +23,29 @@ function isFirstPartyUrl(rawUrl: string) {
 }
 
 export const test = base.extend({
-  page: async ({ page }, use) => {
+  page: async ({ page, context }, use) => {
     const failures: string[] = [];
+
+    await context.addCookies([AUTH_BYPASS_COOKIE]);
+    await page.addInitScript(() => {
+      if (!/^https?:$/.test(window.location.protocol)) {
+        return;
+      }
+
+      try {
+        const storage = globalThis.localStorage;
+        if (storage && typeof storage.setItem === 'function') {
+          storage.setItem('playwright-smoke-auth', '1');
+        }
+      } catch {}
+
+      try {
+        const storage = globalThis.sessionStorage;
+        if (storage && typeof storage.setItem === 'function') {
+          storage.setItem('playwright-smoke-auth', '1');
+        }
+      } catch {}
+    });
 
     const onPageError = (error: Error) => {
       failures.push(`Unhandled page error: ${error.stack || error.message}`);

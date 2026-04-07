@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { json, mockApi } from './api';
+import { json, mockAuthenticatedApi } from './api';
 
 test('automation review queue exposes intervention controls and clears after action', async ({ page }) => {
   let reviewQueue = [
@@ -18,7 +18,7 @@ test('automation review queue exposes intervention controls and clears after act
     },
   ];
 
-  await mockApi(page, {
+  await mockAuthenticatedApi(page, {
     'GET /automation/preferences': () =>
       json({
         automation_mode: 'review_before_send',

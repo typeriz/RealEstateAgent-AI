@@ -60,7 +60,7 @@ describe('api error parsing', () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       body: { getReader: () => reader },
-    } as Response);
+    } as unknown as Response);
 
     const onStatus = jest.fn();
     const onComplete = jest.fn();
@@ -82,7 +82,7 @@ describe('api error parsing', () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
       body: { getReader: () => reader },
-    } as Response);
+    } as unknown as Response);
 
     await expect(streamJsonEvents('/assistant/test-stream', {}, { onComplete: jest.fn() })).rejects.toThrow(
       'Assistant stream ended before completion.',

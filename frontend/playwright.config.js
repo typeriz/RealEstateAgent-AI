@@ -7,6 +7,7 @@ const {
 
 const baseURL = resolveBaseUrl();
 const browserPath = resolveBrowserExecutablePath();
+const useLiveApp = process.env.PLAYWRIGHT_USE_LIVE_APP === '1';
 
 module.exports = defineConfig({
   testDir: './e2e',
@@ -37,11 +38,15 @@ module.exports = defineConfig({
       args: ['--no-sandbox', '--disable-dev-shm-usage'],
     },
   },
-  webServer: {
-    command: 'node ./scripts/playwright/serve-local.cjs',
-    url: `${baseURL}/login`,
-    cwd: __dirname,
-    reuseExistingServer: !process.env.CI,
-    timeout: 120_000,
-  },
+  ...(useLiveApp
+    ? {}
+    : {
+        webServer: {
+          command: 'node ./scripts/playwright/serve-local.cjs',
+          url: `${baseURL}/login`,
+          cwd: __dirname,
+          reuseExistingServer: !process.env.CI,
+          timeout: 120_000,
+        },
+      }),
 });

@@ -1,5 +1,5 @@
 import { expect, test } from './fixtures';
-import { json, mockApi } from './api';
+import { json, mockAuthenticatedApi } from './api';
 
 test('calendar month view keeps dense days readable and exposes overflow focus', async ({ page }) => {
   const now = new Date();
@@ -13,7 +13,7 @@ test('calendar month view keeps dense days readable and exposes overflow focus',
     web_link: `https://calendar.google.com/event?eid=evt-${index + 1}`,
   }));
 
-  await mockApi(page, {
+  await mockAuthenticatedApi(page, {
     'GET /tasks': () => json([]),
     'GET /leads': () => json([]),
     'GET /integrations/calendar/events': () =>

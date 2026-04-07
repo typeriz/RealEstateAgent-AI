@@ -180,7 +180,7 @@ describe('useCommandCenter failure visibility', () => {
       } as AssistantTranscriptMessage);
     });
 
-    let confirmError: Error | null = null;
+    let confirmError: unknown = null;
     await act(async () => {
       try {
         await result.current.confirmAction(action);
@@ -189,7 +189,7 @@ describe('useCommandCenter failure visibility', () => {
       }
     });
 
-    expect(confirmError?.message).toBe('Approval backend unavailable');
+    expect((confirmError as Error | null)?.message).toBe('Approval backend unavailable');
 
     await waitFor(() => {
       expect(result.current.messages.some((message) => message.content.includes('Approval confirmation failed for "Stage outbound follow-up": Approval backend unavailable'))).toBe(true);
@@ -280,7 +280,8 @@ describe('useCommandCenter failure visibility', () => {
     expect(updateJson).toHaveBeenCalledWith('/assistant/sessions/session-1/actions/action-1', { updates: { body: 'Revised follow-up.' } });
     await waitFor(() => {
       const updatedAction = result.current.messages[0]?.actions[0];
-      expect(updatedAction?.result_payload?.preview?.body).toBe('Revised follow-up.');
+      const preview = updatedAction?.result_payload?.preview as { body?: string } | undefined;
+      expect(preview?.body).toBe('Revised follow-up.');
     });
   });
 
@@ -385,7 +386,7 @@ describe('useCommandCenter failure visibility', () => {
       } as AssistantTranscriptMessage);
     });
 
-    let decisionError: Error | null = null;
+    let decisionError: unknown = null;
     await act(async () => {
       try {
         await result.current.decideAgentRun('run-1', 'confirm', { targetStepId: 'step-1' });
@@ -394,7 +395,7 @@ describe('useCommandCenter failure visibility', () => {
       }
     });
 
-    expect(decisionError?.message).toBe('Run decision could not be applied');
+    expect((decisionError as Error | null)?.message).toBe('Run decision could not be applied');
 
     await waitFor(() => {
       expect(result.current.messages.some((message) => message.content.includes('Run decision "confirm" failed: Run decision could not be applied'))).toBe(true);
