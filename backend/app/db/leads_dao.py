@@ -2,12 +2,18 @@ from sqlalchemy.orm import Session
 from app.models.lead import Lead
 
 
-def get_lead_by_id(db: Session, lead_id: int) -> Lead | None:
-    return db.query(Lead).filter(Lead.id == lead_id).first()
+def get_lead_by_id(db: Session, lead_id: int, team_id: int | None = None) -> Lead | None:
+    query = db.query(Lead).filter(Lead.id == lead_id)
+    if team_id is not None:
+        query = query.filter(Lead.team_id == team_id)
+    return query.first()
 
 
-def get_all_leads(db: Session) -> list[Lead]:
-    return db.query(Lead).order_by(Lead.created_at.desc()).all()
+def get_all_leads(db: Session, team_id: int | None = None) -> list[Lead]:
+    query = db.query(Lead)
+    if team_id is not None:
+        query = query.filter(Lead.team_id == team_id)
+    return query.order_by(Lead.created_at.desc()).all()
 
 
 def create_lead(db: Session, lead_data: dict) -> Lead:

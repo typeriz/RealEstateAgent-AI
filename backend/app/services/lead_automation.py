@@ -6,7 +6,6 @@ from typing import Any
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from app.db.automation_preferences import DEFAULT_AGENT_KEY, get_automation_preferences
 from app.db.automation_log import append_automation_event
 from app.db.lead_interactions_dao import get_interactions_for_lead
 from app.db.leads_dao import get_all_leads
@@ -41,7 +40,7 @@ def _sequence_draft_kind(lead: Lead, sequence: dict[str, Any], snapshot) -> str:
     return "follow_up"
 
 
-def run_sequence_automation(db: Session, *, limit: int = 50) -> dict[str, Any]:
+def run_sequence_automation(db: Session, *, limit: int = 50, team_id: int | None = None) -> dict[str, Any]:
     processed = 0
     drafts_prepared = 0
     messages_sent = 0
@@ -50,9 +49,8 @@ def run_sequence_automation(db: Session, *, limit: int = 50) -> dict[str, Any]:
     paused = 0
     completed = 0
     now = datetime.now(timezone.utc)
-    team = get_team(db)
-
-    for lead in get_all_leads(db)[:limit]:
+    for lead in get_all_leads(db, team_id=team_id)[:limit]:
+        team = get_team(db, lead.team_id)
         preferences = resolve_automation_preferences_for_lead(db, lead)
         interactions = get_interactions_for_lead(db, lead.id)
         snapshot = build_conversion_snapshot(lead, interactions)

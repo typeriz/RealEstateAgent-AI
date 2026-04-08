@@ -7,6 +7,16 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 DEFAULT_DATABASE_URL = "postgresql+psycopg2://realestate:realestate@127.0.0.1:5432/realestate_ai"
 BACKEND_DIR = Path(__file__).resolve().parents[2]
+DEFAULT_SECRET_KEY = "your-secret-key-here"
+INSECURE_SECRET_KEY_VALUES = {
+    "",
+    DEFAULT_SECRET_KEY,
+    "changeme",
+    "change-me",
+    "secret",
+    "default",
+    "placeholder",
+}
 PRIVATE_DEV_CORS_ORIGIN_REGEX = (
     r"^https?://("
     r"localhost|127\.0\.0\.1|"
@@ -27,7 +37,7 @@ class Settings(BaseSettings):
     database_url: str = DEFAULT_DATABASE_URL
 
     # Security configuration
-    secret_key: str = "your-secret-key-here"  # In production, use environment variable
+    secret_key: str = DEFAULT_SECRET_KEY
     frontend_base_url: str = "http://localhost:3000"
     backend_base_url: str = "http://localhost:8000"
     downloads_dir: str | None = None
@@ -138,7 +148,19 @@ class Settings(BaseSettings):
         frontend_origin = extract_origin(self.frontend_base_url)
         if frontend_origin and frontend_origin not in self.cors_origins:
             self.cors_origins.append(frontend_origin)
+        if not self.is_development and self.uses_insecure_secret_key:
+            raise ValueError("SECRET_KEY must be explicitly configured outside development/test.")
         return self
+
+    @property
+    def is_development(self) -> bool:
+        normalized = (self.app_env or "").strip().lower()
+        return normalized in {"development", "dev", "local", "test", "testing"}
+
+    @property
+    def uses_insecure_secret_key(self) -> bool:
+        normalized = (self.secret_key or "").strip().lower()
+        return normalized in INSECURE_SECRET_KEY_VALUES or len(self.secret_key.strip()) < 32
 
 
 def extract_origin(url: str | None) -> str | None:

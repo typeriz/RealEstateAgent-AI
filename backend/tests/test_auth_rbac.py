@@ -93,6 +93,17 @@ def test_invalid_bearer_token_is_rejected():
     assert response.status_code == 401
 
 
+def test_host_testserver_no_longer_bypasses_auth():
+    response = client.get(
+        "/api/leads",
+        headers={
+            "Host": "testserver",
+        },
+    )
+    assert response.status_code == 401
+    assert response.json()["detail"] == "Authentication required"
+
+
 def test_unauthorized_api_responses_keep_cors_headers():
     response = client.get(
         "/api/dashboard/stats",
@@ -145,3 +156,16 @@ def test_cross_team_lead_access_is_blocked():
 
     cross_team_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(team_one["access_token"]))
     assert cross_team_response.status_code == 404
+
+
+def test_sequence_templates_require_authenticated_team_lead_or_broker():
+    unauthenticated = client.get("/api/leads/sequence-templates")
+    assert unauthenticated.status_code == 401
+
+    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    forbidden = client.get("/api/leads/sequence-templates", headers=_auth_headers(agent["access_token"]))
+    assert forbidden.status_code == 403
+
+    broker = _login("riz@northstarrealty.ai", "Password123!")
+    allowed = client.get("/api/leads/sequence-templates", headers=_auth_headers(broker["access_token"]))
+    assert allowed.status_code == 200

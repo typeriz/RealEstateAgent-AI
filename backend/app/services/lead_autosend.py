@@ -28,6 +28,16 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def _parse_iso(value: str | None) -> datetime | None:
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def _latest_inbound_text(snapshot: LeadConversionSnapshot) -> str:
     for message in reversed(snapshot.conversation_messages):
         if message["direction"] == "inbound":
@@ -149,9 +159,9 @@ def evaluate_auto_send_guardrails(
     }
 
 
-def build_review_queue(db: Session) -> list[dict[str, Any]]:
+def build_review_queue(db: Session, *, team_id: int | None = None) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
-    for lead in get_all_leads(db):
+    for lead in get_all_leads(db, team_id=team_id):
         sequence = dict(lead.follow_up_sequence or {})
         for draft in reversed(list(lead.followup_drafts or [])):
             metadata = dict(draft.get("metadata") or {})
@@ -205,6 +215,7 @@ def update_lead_automation_state(
     db: Session,
     *,
     lead_id: int,
+    team_id: int | None = None,
     enabled: bool | None = None,
     force_manual: bool | None = None,
     require_review: bool | None = None,
@@ -212,7 +223,7 @@ def update_lead_automation_state(
     automation_mode: str | None = None,
     sequence_template_id: str | None = None,
 ) -> Lead:
-    lead = get_lead_by_id(db, lead_id)
+    lead = get_lead_by_id(db, lead_id, team_id=team_id)
     if lead is None:
         raise ValueError("Lead not found")
     sequence = dict(lead.follow_up_sequence or {})
@@ -249,7 +260,7 @@ def update_lead_automation_state(
         sequence["mode"] = None
     lead.follow_up_sequence = sequence
     persist_after_automation_update(db, lead)
-    team = get_team(db)
+    team = get_team(db, lead.team_id)
     append_audit_log(
         db,
         team_id=team.id,
@@ -269,8 +280,9 @@ def resolve_review_queue_item(
     draft_id: str,
     action: str,
     provider: str | None = None,
+    team_id: int | None = None,
 ) -> dict[str, Any]:
-    lead = get_lead_by_id(db, lead_id)
+    lead = get_lead_by_id(db, lead_id, team_id=team_id)
     if lead is None:
         raise ValueError("Lead not found")
     sequence = dict(lead.follow_up_sequence or {})
@@ -312,6 +324,8 @@ def resolve_review_queue_item(
     elif action == "approve_send":
         channel = str(target.get("channel") or "email")
         body = str(target.get("body") or "")
+        if channel == "text" and not lead.phone:
+            raise ValueError("Lead does not have a phone number for SMS delivery.")
         if lead.team_id:
             track_usage_and_enforce_limit(db, lead.team_id, METRIC_AUTO_MESSAGES)
         if channel == "text" and lead.phone:
@@ -335,6 +349,7 @@ def resolve_review_queue_item(
         metrics["last_outcome_summary"] = "Agent approved and sent queued automation draft."
         sequence["status"] = "active"
         sequence["execution_status"] = "sent"
+        sequence["last_executed_at"] = now.isoformat()
         _clear_review_state(sequence)
         sequence["pause_reason"] = None
         completed, next_index, next_label, next_scheduled_for = _resolve_next_sequence_step(db, sequence, now)
@@ -342,10 +357,12 @@ def resolve_review_queue_item(
             sequence["current_step_index"] = next_index
             sequence["current_step"] = next_label
             sequence["scheduled_for"] = next_scheduled_for
+            lead.next_follow_up_at = _parse_iso(next_scheduled_for)
         else:
             sequence["status"] = "completed"
             sequence["execution_status"] = "completed"
             sequence["scheduled_for"] = None
+            lead.next_follow_up_at = None
     else:
         raise ValueError("Unsupported review action")
 
@@ -354,7 +371,7 @@ def resolve_review_queue_item(
     target["metadata"] = metadata
     lead.followup_drafts = drafts
     lead.follow_up_sequence = sequence
-    team = get_team(db)
+    team = get_team(db, lead.team_id)
     resolve_approval_queue_item(
         db,
         lead_id,

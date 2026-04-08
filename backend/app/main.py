@@ -10,7 +10,6 @@ from app.api.routes import assistant, auth, automation, billing, dashboard, down
 from app.core.config import PRIVATE_DEV_CORS_ORIGIN_REGEX, settings
 from app.core.database import SessionLocal, initialize_database
 from app.db.seed import seed_core_data, seed_demo_data
-from app.middleware.csrf import CSRFMiddleware
 from app.middleware.auth_context import AuthContextMiddleware
 from app.middleware.security import RateLimitMiddleware
 from app.models import (
@@ -89,7 +88,6 @@ app = FastAPI(
 
 app.add_middleware(AuthContextMiddleware)
 app.add_middleware(RateLimitMiddleware, max_requests=400, window_seconds=60)
-app.add_middleware(CSRFMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origins,

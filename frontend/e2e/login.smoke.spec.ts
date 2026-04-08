@@ -7,7 +7,7 @@ test('login page loads through the deterministic local harness', async ({ page }
   expect(response?.ok()).toBeTruthy();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByRole('heading', { name: 'Sign in to your team workspace' })).toBeVisible();
-  await expect(page.getByLabel('Email')).toHaveValue('riz@northstarrealty.ai');
-  await expect(page.getByLabel('Password')).toHaveValue('Password123!');
+  await expect(page.getByLabel('Email')).toHaveValue('');
+  await expect(page.getByLabel('Password')).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Sign In' })).toBeEnabled();
 });

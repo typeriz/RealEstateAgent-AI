@@ -142,10 +142,19 @@ def get_automation_performance_route(
     current_user=Depends(require_current_user),
 ):
     require_billing_feature(db, current_user, "automation_center")
-    return [LeadAutomationPerformanceResponse(**item) for item in build_lead_automation_performance(db, search=search, status=status, limit=limit)]
+    return [
+        LeadAutomationPerformanceResponse(**item)
+        for item in build_lead_automation_performance(
+            db,
+            search=search,
+            status=status,
+            limit=limit,
+            team_id=current_user.team_id,
+        )
+    ]
 
 
 @router.get("/review-queue", response_model=list[AutomationReviewQueueItemResponse])
 def get_review_queue_route(db: Session = Depends(get_db), current_user=Depends(require_roles("broker", "team_lead"))):
     require_billing_feature(db, current_user, "approvals")
-    return [AutomationReviewQueueItemResponse(**item) for item in build_review_queue(db)]
+    return [AutomationReviewQueueItemResponse(**item) for item in build_review_queue(db, team_id=current_user.team_id)]

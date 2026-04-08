@@ -17,6 +17,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self.window_seconds = window_seconds
 
     def _limit_for_path(self, path: str) -> tuple[int, int]:
+        if path.startswith("/api/auth/login"):
+            return 10, 60
+        if path.startswith("/api/auth/"):
+            return 30, 60
         if path.startswith("/api/assistant/sessions/") and (path.endswith("/messages") or path.endswith("/messages/stream")):
             return 30, 60
         if path.startswith("/api/assistant"):

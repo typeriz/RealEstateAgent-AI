@@ -10,15 +10,27 @@ from fastapi import HTTPException
 from app.core.config import settings
 
 
+def _require_secret_configured(secret: str | None, label: str) -> str | None:
+    if secret:
+        return secret
+    if settings.is_development:
+        return None
+    raise HTTPException(status_code=503, detail=f"{label} is not configured on the backend.")
+
+
 def validate_shared_webhook_secret(secret: str | None) -> None:
-    expected = settings.lead_webhook_secret
-    if expected and secret != expected:
+    expected = _require_secret_configured(settings.lead_webhook_secret, "LEAD_WEBHOOK_SECRET")
+    if expected is None:
+        return
+    if not secret:
+        raise HTTPException(status_code=401, detail="Missing webhook secret")
+    if secret != expected:
         raise HTTPException(status_code=401, detail="Invalid webhook secret")
 
 
 def validate_facebook_signature(signature: str | None, body: bytes) -> None:
-    secret = settings.facebook_app_secret
-    if not secret:
+    secret = _require_secret_configured(settings.facebook_app_secret, "FACEBOOK_APP_SECRET")
+    if secret is None:
         return
     if not signature or not signature.startswith("sha256="):
         raise HTTPException(status_code=401, detail="Missing Facebook webhook signature")
@@ -28,8 +40,8 @@ def validate_facebook_signature(signature: str | None, body: bytes) -> None:
 
 
 def validate_twilio_signature(signature: str | None, request_url: str, body: bytes) -> None:
-    token = settings.twilio_auth_token
-    if not token:
+    token = _require_secret_configured(settings.twilio_auth_token, "TWILIO_AUTH_TOKEN")
+    if token is None:
         return
     if not signature:
         raise HTTPException(status_code=401, detail="Missing Twilio signature")

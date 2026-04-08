@@ -5,9 +5,10 @@ import AuthShell from './AuthShell';
 import { AuthProvider } from './AuthProvider';
 
 const replaceMock = jest.fn();
+let pathname = '/dashboard';
 
 jest.mock('next/navigation', () => ({
-  usePathname: () => '/dashboard',
+  usePathname: () => pathname,
   useRouter: () => ({
     replace: replaceMock,
   }),
@@ -23,6 +24,7 @@ describe('AuthShell', () => {
   beforeEach(() => {
     jest.useFakeTimers();
     replaceMock.mockReset();
+    pathname = '/dashboard';
     window.localStorage.clear();
   });
 
@@ -113,5 +115,27 @@ describe('AuthShell', () => {
     expect(window.localStorage.getItem('reauth-token')).toBeNull();
     expect(window.localStorage.getItem('reauth-user')).toBeNull();
     expect(replaceMock).toHaveBeenCalledWith('/login');
+  });
+
+  it('keeps invite routes public when no session is present', async () => {
+    pathname = '/invite/test-token';
+    Object.defineProperty(global, 'fetch', {
+      writable: true,
+      value: jest.fn(),
+    });
+
+    render(
+      <AuthProvider>
+        <AuthShell>
+          <div>Invite</div>
+        </AuthShell>
+      </AuthProvider>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText('Invite')).toBeInTheDocument();
+    });
+
+    expect(replaceMock).not.toHaveBeenCalledWith('/login');
   });
 });

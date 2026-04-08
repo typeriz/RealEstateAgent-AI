@@ -23,12 +23,33 @@ def _login_token() -> str:
     return response.json()["access_token"]
 
 
+client.headers.update(_auth_headers(_login_token()))
+
+
+def _seed_reference_lead() -> int:
+    response = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Reference Lead",
+                "email": f"reference-{uuid4().hex[:8]}@example.com",
+                "phone": "5557070707",
+                "message": "Is this still available? We may need help understanding financing and next steps.",
+            },
+        },
+    )
+    assert response.status_code == 200
+    return response.json()["id"]
+
+
 def test_leads_list_returns_conversion_fields():
+    lead_id = _seed_reference_lead()
     response = client.get("/api/leads")
     assert response.status_code == 200
     payload = response.json()
-    assert payload
-    lead = payload[0]
+    lead = next(item for item in payload if item["id"] == lead_id)
     assert "ai_summary" in lead
     assert "tags" in lead
     assert "score_details" in lead
@@ -37,8 +58,7 @@ def test_leads_list_returns_conversion_fields():
 
 
 def test_lead_detail_returns_conversion_snapshot_and_thread():
-    leads = client.get("/api/leads")
-    lead_id = leads.json()[0]["id"]
+    lead_id = _seed_reference_lead()
 
     response = client.get(f"/api/leads/{lead_id}")
     assert response.status_code == 200
@@ -51,8 +71,7 @@ def test_lead_detail_returns_conversion_snapshot_and_thread():
 
 
 def test_smart_draft_generation_returns_email_or_text_draft():
-    leads = client.get("/api/leads")
-    lead_id = leads.json()[0]["id"]
+    lead_id = _seed_reference_lead()
 
     response = client.post(
         f"/api/leads/{lead_id}/smart-drafts/generate",
@@ -381,6 +400,8 @@ def test_review_queue_approval_uses_template_delay_and_clears_review_state():
     assert row["performance_status"] in {"Active", "Replied"}
     assert row["review_required_count"] == 0
     assert row["last_outcome_summary"] == "Agent approved and sent queued automation draft."
+    last_run_at = datetime.fromisoformat(row["last_automation_run_at"].replace("Z", "+00:00"))
+    assert datetime.now(timezone.utc) - last_run_at < timedelta(minutes=1)
 
 
 
@@ -460,6 +481,41 @@ def test_automation_workflow_end_to_end_status_transitions_and_reporting():
     assert after_row["last_outcome_summary"] == "Agent approved and sent queued automation draft."
     assert after_row["next_scheduled_run_at"]
     assert after_row["last_automation_run_at"]
+
+
+def test_review_queue_approval_rejects_sms_send_when_phone_is_missing():
+    token = _login_token()
+    headers = _auth_headers(token)
+    client.put("/api/automation/preferences", headers=headers, json={"automation_mode": "review_before_send"})
+    intake = client.post(
+        "/api/leads/intake",
+        headers=headers,
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Missing Phone Review Lead",
+                "message": "Text me the next steps when you can.",
+            },
+        },
+    )
+    assert intake.status_code == 200
+    lead_id = intake.json()["id"]
+
+    run_response = client.post("/api/leads/automation/run?limit=100", headers=headers, json={})
+    assert run_response.status_code == 200
+
+    queue = client.get("/api/automation/review-queue", headers=headers)
+    assert queue.status_code == 200
+    item = next(row for row in queue.json() if row["lead_id"] == lead_id)
+
+    approved = client.post(
+        f"/api/leads/{lead_id}/followup-drafts/{item['draft_id']}/review",
+        headers=headers,
+        json={"action": "approve_send"},
+    )
+    assert approved.status_code == 422
+    assert "phone number" in approved.json()["detail"].lower()
 
 
 

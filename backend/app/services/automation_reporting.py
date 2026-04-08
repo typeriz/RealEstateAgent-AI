@@ -29,14 +29,14 @@ def _performance_status(lead, sequence: dict[str, Any], metrics: dict[str, Any],
         return "Awaiting review"
     if sequence.get("execution_status") == "manual_only" or bool(sequence.get("force_manual")):
         return "Manual"
+    if sequence.get("status") in {"paused", "stopped"} or sequence.get("execution_status") == "paused":
+        return "Paused"
     if int(metrics.get("delivery_failures", 0)) > 0:
         return "Failed"
     if reply_detected:
         return "Replied"
     if sequence.get("status") in {"reply_needed", "paused_on_reply"}:
         return "Awaiting reply"
-    if sequence.get("status") == "stopped":
-        return "Paused"
     return "Active"
 
 
@@ -46,10 +46,11 @@ def build_lead_automation_performance(
     search: str | None = None,
     status: str | None = None,
     limit: int = 100,
+    team_id: int | None = None,
 ) -> list[dict[str, Any]]:
     needle = (search or "").strip().lower()
     rows: list[dict[str, Any]] = []
-    for lead in get_all_leads(db):
+    for lead in get_all_leads(db, team_id=team_id):
         sequence = dict(lead.follow_up_sequence or {})
         if not sequence.get("template_id") and not sequence.get("last_executed_at"):
             continue

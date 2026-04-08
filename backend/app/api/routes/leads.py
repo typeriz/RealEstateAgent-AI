@@ -6,7 +6,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Body, Depends, Header, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
-from app.core.auth import require_current_user
+from app.core.auth import require_current_user, require_roles
 from app.core.database import get_db
 from app.db import (
     create_task,
@@ -233,12 +233,17 @@ async def ingest_source_webhook(
 
 
 @router.get("/sequence-templates", response_model=list[LeadSequenceTemplateResponse])
-def get_sequence_templates(db: Session = Depends(get_db)):
+def get_sequence_templates(db: Session = Depends(get_db), current_user=Depends(require_roles("broker", "team_lead"))):
     return [LeadSequenceTemplateResponse(**serialize_sequence_template(item)) for item in list_sequence_templates(db)]
 
 
 @router.put("/sequence-templates/{template_id}", response_model=LeadSequenceTemplateResponse)
-def update_sequence_template_route(template_id: str, request: LeadSequenceTemplateUpdateRequest, db: Session = Depends(get_db)):
+def update_sequence_template_route(
+    template_id: str,
+    request: LeadSequenceTemplateUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("broker", "team_lead")),
+):
     template = update_sequence_template(db, template_id, request.model_dump(exclude_none=True))
     if template is None:
         raise HTTPException(status_code=404, detail="Sequence template not found")
@@ -248,16 +253,19 @@ def update_sequence_template_route(template_id: str, request: LeadSequenceTempla
 @router.post("/automation/run", response_model=LeadAutomationRunResponse)
 def run_lead_automation(limit: int = Query(default=50, ge=1, le=200), db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     require_billing_feature(db, current_user, "automation_execution")
-    return LeadAutomationRunResponse(**run_sequence_automation(db, limit=limit))
+    return LeadAutomationRunResponse(**run_sequence_automation(db, limit=limit, team_id=current_user.team_id))
 
 
 @router.put("/{lead_id}/automation-state", response_model=LeadResponse)
 def update_lead_automation_state_route(lead_id: int, request: LeadAutomationStateUpdateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     require_billing_feature(db, current_user, "automation_center")
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
     try:
         lead = update_lead_automation_state(
             db,
             lead_id=lead_id,
+            team_id=current_user.team_id,
             enabled=request.enabled,
             force_manual=request.force_manual,
             require_review=request.require_review,
@@ -279,10 +287,19 @@ def resolve_review_queue_item_route(
     current_user=Depends(require_current_user),
 ):
     require_billing_feature(db, current_user, "approvals")
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
     try:
-        resolved = resolve_review_queue_item(db, lead_id=lead_id, draft_id=draft_id, action=request.action, provider=request.provider)
+        resolved = resolve_review_queue_item(
+            db,
+            lead_id=lead_id,
+            draft_id=draft_id,
+            action=request.action,
+            provider=request.provider,
+            team_id=current_user.team_id,
+        )
     except ValueError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=422 if "phone number" in str(exc).lower() else 404, detail=str(exc)) from exc
     lead = resolved["lead"]
     return _serialize_lead(lead, get_interactions_for_lead(db, lead_id), get_notes_for_lead(db, lead_id))
 

@@ -28,8 +28,12 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 const TOKEN_KEY = 'reauth-token';
 const USER_KEY = 'reauth-user';
-const PUBLIC_PATHS = new Set(['/login']);
 const SESSION_BOOTSTRAP_TIMEOUT_MS = 8000;
+
+function isPublicPath(pathname: string | null): boolean {
+  if (!pathname) return false;
+  return pathname === '/login' || pathname.startsWith('/invite/');
+}
 
 function readCachedUser(): AuthUser | null {
   if (typeof window === 'undefined') return null;
@@ -114,7 +118,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (loading) return;
-    if (!user && !PUBLIC_PATHS.has(pathname)) {
+    if (!user && !isPublicPath(pathname)) {
       router.replace('/login');
     }
     if (user && pathname === '/login') {
