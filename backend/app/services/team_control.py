@@ -266,7 +266,7 @@ def resolve_approval_queue_item(db: Session, lead_id: int, draft_id: str, *, act
     item = db.query(ApprovalQueueItem).filter(ApprovalQueueItem.id == f"approval-{lead_id}-{draft_id}").first()
     if item is None:
         return
-    item.status = {"approve": "approved", "edit": "approved", "reject": "rejected", "pause": "paused"}.get(action, action)
+    item.status = {"approve": "approved", "edit": "approved", "reject": "rejected", "pause": "paused", "manual": "manual_only"}.get(action, action)
     item.resolver_name = resolver_name
     item.resolved_at = datetime.now(timezone.utc)
     db.commit()

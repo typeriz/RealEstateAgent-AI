@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -176,6 +176,31 @@ def build_review_queue(db: Session) -> list[dict[str, Any]]:
     return items
 
 
+def _clear_review_state(sequence: dict[str, Any]) -> None:
+    sequence["review_required"] = False
+    sequence["review_reason"] = None
+    sequence["blocked_reason"] = None
+
+
+def _resolve_next_sequence_step(db: Session, sequence: dict[str, Any], now: datetime) -> tuple[bool, int, str | None, str | None]:
+    current_index = int(sequence.get("current_step_index", 0))
+    template_id = sequence.get("template_id")
+    template = get_sequence_template(db, str(template_id)) if template_id else None
+    stages = list(template.stages or []) if template is not None else []
+    next_index = current_index + 1
+    if next_index >= len(stages):
+        touchpoints = list(sequence.get("touchpoints") or [])
+        if next_index >= len(touchpoints):
+            return True, current_index, None, None
+        next_label = str(touchpoints[next_index] or "").strip() or None
+        return False, next_index, next_label, now.isoformat()
+
+    next_stage = stages[next_index]
+    delay_hours = int(next_stage.get("delay_hours", 0) or 0)
+    next_label = str(next_stage.get("label") or sequence.get("current_step") or "").strip() or None
+    return False, next_index, next_label, (now + timedelta(hours=delay_hours)).isoformat()
+
+
 def update_lead_automation_state(
     db: Session,
     *,
@@ -259,24 +284,31 @@ def resolve_review_queue_item(
         raise ValueError("Draft not found")
 
     metadata = dict(target.get("metadata") or {})
+    metrics = dict(sequence.get("metrics") or {})
+    now = _now()
     if action == "discard":
         metadata["approval_state"] = "discarded"
         target["status"] = "draft"
         sequence["status"] = "active"
         sequence["execution_status"] = "discarded"
-        sequence["review_required"] = False
+        _clear_review_state(sequence)
+        sequence["pause_reason"] = None
+        metrics["last_outcome_summary"] = "Queued automation draft discarded by agent."
     elif action == "mark_manual":
         metadata["approval_state"] = "manual_only"
         sequence["force_manual"] = True
         sequence["status"] = "active"
         sequence["execution_status"] = "manual_only"
-        sequence["review_required"] = False
+        _clear_review_state(sequence)
+        sequence["pause_reason"] = None
+        metrics["last_outcome_summary"] = "Lead moved to manual handling from the review queue."
     elif action == "pause_automation":
         metadata["approval_state"] = "paused"
         sequence["status"] = "paused"
         sequence["pause_reason"] = "Paused from review queue"
         sequence["execution_status"] = "paused"
-        sequence["review_required"] = False
+        _clear_review_state(sequence)
+        metrics["last_outcome_summary"] = "Lead automation paused from the review queue."
     elif action == "approve_send":
         channel = str(target.get("channel") or "email")
         body = str(target.get("body") or "")
@@ -298,20 +330,18 @@ def resolve_review_queue_item(
             )
         target["status"] = "sent"
         metadata["approval_state"] = "approved_and_sent"
-        lead.last_contacted_at = _now()
-        metrics = dict(sequence.get("metrics") or {})
+        lead.last_contacted_at = now
         metrics["sent"] = int(metrics.get("sent", 0)) + 1
         metrics["last_outcome_summary"] = "Agent approved and sent queued automation draft."
-        sequence["metrics"] = metrics
         sequence["status"] = "active"
         sequence["execution_status"] = "sent"
-        sequence["review_required"] = False
-        touchpoints = list(sequence.get("touchpoints") or [])
-        current_index = int(sequence.get("current_step_index", 0))
-        if current_index + 1 < len(touchpoints):
-            sequence["current_step_index"] = current_index + 1
-            sequence["current_step"] = touchpoints[current_index + 1]
-            sequence["scheduled_for"] = _now().isoformat()
+        _clear_review_state(sequence)
+        sequence["pause_reason"] = None
+        completed, next_index, next_label, next_scheduled_for = _resolve_next_sequence_step(db, sequence, now)
+        if not completed:
+            sequence["current_step_index"] = next_index
+            sequence["current_step"] = next_label
+            sequence["scheduled_for"] = next_scheduled_for
         else:
             sequence["status"] = "completed"
             sequence["execution_status"] = "completed"
@@ -319,12 +349,19 @@ def resolve_review_queue_item(
     else:
         raise ValueError("Unsupported review action")
 
-    metadata["review_resolved_at"] = _now().isoformat()
+    sequence["metrics"] = metrics
+    metadata["review_resolved_at"] = now.isoformat()
     target["metadata"] = metadata
     lead.followup_drafts = drafts
     lead.follow_up_sequence = sequence
     team = get_team(db)
-    resolve_approval_queue_item(db, lead_id, draft_id, action="approve" if action == "approve_send" else "reject" if action == "discard" else "pause", resolver_name="Broker")
+    resolve_approval_queue_item(
+        db,
+        lead_id,
+        draft_id,
+        action="approve" if action == "approve_send" else "reject" if action == "discard" else "manual" if action == "mark_manual" else "pause",
+        resolver_name="Broker",
+    )
     append_automation_event(
         event_type="review-queue-action",
         title="Automation review item updated",

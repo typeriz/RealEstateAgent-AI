@@ -109,17 +109,28 @@ def _teardown_postgres_test_db() -> None:
 if USE_POSTGRES_TEST_DB:
     _prepare_postgres_test_db()
 
+import app.main as app_main
+
+
+def _bootstrap_test_app_state() -> None:
+    app_main.start_automation_worker = lambda: None
+    app_main.stop_automation_worker = lambda: None
+    app_main.initialize_schema()
+    with app_main.SessionLocal() as db:
+        if app_main.settings.seed_demo_data:
+            app_main.seed_demo_data(db)
+        else:
+            app_main.seed_core_data(db)
+
+
+_bootstrap_test_app_state()
+
 
 @pytest.fixture(scope="session", autouse=True)
 def isolated_test_environment():
     if TEST_DOWNLOADS_DIR.exists():
         shutil.rmtree(TEST_DOWNLOADS_DIR, ignore_errors=True)
     TEST_DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
-
-    import app.main as app_main
-
-    app_main.start_automation_worker = lambda: None
-    app_main.stop_automation_worker = lambda: None
 
     yield
 

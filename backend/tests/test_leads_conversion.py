@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -5,6 +8,19 @@ from app.core.config import settings
 
 
 client = TestClient(app)
+
+
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _login_token() -> str:
+    response = client.post(
+        "/api/auth/login",
+        json={"email": "riz@northstarrealty.ai", "password": "Password123!"},
+    )
+    assert response.status_code == 200
+    return response.json()["access_token"]
 
 
 def test_leads_list_returns_conversion_fields():
@@ -277,6 +293,7 @@ def test_review_queue_item_supports_manual_handoff_and_pause_actions():
     assert manual_payload["force_manual"] is True
     assert manual_payload["execution_status"] == "manual_only"
     assert manual_payload["review_required"] is False
+    assert manual_payload["metrics"]["last_outcome_summary"] == "Lead moved to manual handling from the review queue."
 
     intake_pause = client.post(
         "/api/leads/intake",
@@ -307,6 +324,143 @@ def test_review_queue_item_supports_manual_handoff_and_pause_actions():
     assert pause_payload["execution_status"] == "paused"
     assert pause_payload["pause_reason"] == "Paused from review queue"
     assert pause_payload["review_required"] is False
+    assert pause_payload["metrics"]["last_outcome_summary"] == "Lead automation paused from the review queue."
+
+    performance = client.get("/api/automation/performance")
+    assert performance.status_code == 200
+    manual_row = next(item for item in performance.json() if item["lead_id"] == manual_lead_id)
+    assert manual_row["performance_status"] == "Manual"
+
+    performance = client.get("/api/automation/performance")
+    pause_row = next(item for item in performance.json() if item["lead_id"] == pause_lead_id)
+    assert pause_row["performance_status"] == "Paused"
+
+
+def test_review_queue_approval_uses_template_delay_and_clears_review_state():
+    token = _login_token()
+    headers = _auth_headers(token)
+    client.put("/api/automation/preferences", headers=headers, json={"automation_mode": "review_before_send"})
+    intake = client.post(
+        "/api/leads/intake",
+        headers=headers,
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Approved Review Lead",
+                "phone": "5555050505",
+                "message": "Can you explain lender options before we decide?",
+            },
+        },
+    )
+    assert intake.status_code == 200
+    lead_id = intake.json()["id"]
+
+    client.post("/api/leads/automation/run?limit=100", headers=headers, json={})
+    queue = client.get("/api/automation/review-queue", headers=headers).json()
+    item = next(row for row in queue if row["lead_id"] == lead_id)
+
+    approved = client.post(
+        f"/api/leads/{lead_id}/followup-drafts/{item['draft_id']}/review",
+        headers=headers,
+        json={"action": "approve_send"},
+    )
+    assert approved.status_code == 200
+    payload = approved.json()
+    sequence = payload["follow_up_sequence"]
+    scheduled_for = datetime.fromisoformat(sequence["scheduled_for"].replace("Z", "+00:00"))
+    assert sequence["current_step"] == "Same-day follow-up"
+    assert sequence["execution_status"] == "sent"
+    assert sequence["review_required"] is False
+    assert sequence["metrics"]["last_outcome_summary"] == "Agent approved and sent queued automation draft."
+    assert scheduled_for - datetime.now(timezone.utc) > timedelta(hours=3, minutes=30)
+
+    performance = client.get("/api/automation/performance", headers=headers)
+    assert performance.status_code == 200
+    row = next(item for item in performance.json() if item["lead_id"] == lead_id)
+    assert row["performance_status"] in {"Active", "Replied"}
+    assert row["review_required_count"] == 0
+    assert row["last_outcome_summary"] == "Agent approved and sent queued automation draft."
+
+
+
+def test_automation_workflow_end_to_end_status_transitions_and_reporting():
+    token = _login_token()
+    headers = _auth_headers(token)
+    client.put(
+        "/api/automation/preferences",
+        headers=headers,
+        json={
+            "automation_mode": "review_before_send",
+            "safe_auto_send_enabled": False,
+            "human_review_on_financing": True,
+        },
+    )
+    intake = client.post(
+        "/api/leads/intake",
+        headers=headers,
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Workflow Validation Lead",
+                "phone": "5556060606",
+                "message": "Can you explain lender options and rates before we tour homes?",
+            },
+        },
+    )
+    assert intake.status_code == 200
+    lead_id = intake.json()["id"]
+
+    run_response = client.post("/api/leads/automation/run?limit=100", headers=headers, json={})
+    assert run_response.status_code == 200
+
+    queue = client.get("/api/automation/review-queue", headers=headers)
+    assert queue.status_code == 200
+    item = next(row for row in queue.json() if row["lead_id"] == lead_id)
+    assert item["safety_decision"] == "review_required"
+    assert "review" in item["review_reason"].lower()
+
+    analytics = client.get("/api/automation/analytics", headers=headers)
+    assert analytics.status_code == 200
+    assert analytics.json()["holds"] >= 1
+
+    performance_before = client.get("/api/automation/performance", headers=headers)
+    assert performance_before.status_code == 200
+    before_row = next(row for row in performance_before.json() if row["lead_id"] == lead_id)
+    assert before_row["performance_status"] == "Awaiting review"
+    assert before_row["review_required_count"] >= 1
+
+    approved = client.post(
+        f"/api/leads/{lead_id}/followup-drafts/{item['draft_id']}/review",
+        headers=headers,
+        json={"action": "approve_send"},
+    )
+    assert approved.status_code == 200
+    approved_payload = approved.json()["follow_up_sequence"]
+    assert approved_payload["review_required"] is False
+    assert approved_payload["execution_status"] == "sent"
+    assert approved_payload["current_step"] == "Same-day follow-up"
+    assert approved_payload["metrics"]["sent"] >= 1
+    assert approved_payload["metrics"]["last_outcome_summary"] == "Agent approved and sent queued automation draft."
+
+    detail = client.get(f"/api/leads/{lead_id}", headers=headers)
+    assert detail.status_code == 200
+    assert any(
+        (entry.get("channel") or "").lower() in {"email", "text"}
+        and (entry.get("direction") or "").lower() == "outbound"
+        for entry in detail.json()["interactions"]
+    )
+
+    performance_after = client.get("/api/automation/performance", headers=headers)
+    assert performance_after.status_code == 200
+    after_row = next(row for row in performance_after.json() if row["lead_id"] == lead_id)
+    assert after_row["performance_status"] in {"Active", "Replied"}
+    assert after_row["review_required_count"] == 0
+    assert after_row["last_outcome_summary"] == "Agent approved and sent queued automation draft."
+    assert after_row["next_scheduled_run_at"]
+    assert after_row["last_automation_run_at"]
+
 
 
 def test_lead_automation_state_supports_mode_override_and_template_reassignment():

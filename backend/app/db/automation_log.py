@@ -88,7 +88,7 @@ def build_automation_analytics() -> dict:
             counts["worker_runs"] += 1
         elif event_type == "recommendation-escalated":
             counts["escalations"] += 1
-        elif event_type in {"sla-hold", "recommendation-held"}:
+        elif event_type in {"sla-hold", "recommendation-held", "automation-review-required", "automation-blocked", "automation-paused"}:
             counts["holds"] += 1
         elif event_type == "sla-task-created":
             counts["sla_tasks_created"] += 1

@@ -57,3 +57,34 @@ def test_automation_preferences_and_review_queue_shape():
     queue_response = client.get("/api/automation/review-queue")
     assert queue_response.status_code == 200
     assert isinstance(queue_response.json(), list)
+
+
+def test_automation_analytics_counts_guardrail_holds():
+    client.put(
+        "/api/automation/preferences",
+        json={
+            "automation_mode": "review_before_send",
+            "safe_auto_send_enabled": False,
+            "human_review_on_financing": True,
+        },
+    )
+    intake = client.post(
+        "/api/leads/intake",
+        json={
+            "source": "website",
+            "sequence_template_id": "new-lead-speed-to-lead",
+            "payload": {
+                "name": "Analytics Hold Lead",
+                "phone": "5559090909",
+                "message": "Can you explain lender options and mortgage rates?",
+            },
+        },
+    )
+    assert intake.status_code == 200
+
+    run_response = client.post("/api/leads/automation/run?limit=100", json={})
+    assert run_response.status_code == 200
+
+    analytics_response = client.get("/api/automation/analytics")
+    assert analytics_response.status_code == 200
+    assert analytics_response.json()["holds"] >= 1

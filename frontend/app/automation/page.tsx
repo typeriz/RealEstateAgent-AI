@@ -466,7 +466,10 @@ export default function AutomationPage() {
             <select value={performanceStatus} onChange={(event) => setPerformanceStatus(event.target.value)}>
               <option value="all">All statuses</option>
               <option value="Active">Active</option>
+              <option value="Awaiting review">Awaiting review</option>
               <option value="Awaiting reply">Awaiting reply</option>
+              <option value="Blocked">Blocked</option>
+              <option value="Manual">Manual</option>
               <option value="Replied">Replied</option>
               <option value="Paused">Paused</option>
               <option value="Completed">Completed</option>
@@ -499,6 +502,11 @@ export default function AutomationPage() {
                   {item.automation_mode_override ? <span className={styles.flag}>Override: {humanizeStatus(item.automation_mode_override)}</span> : null}
                 </div>
               ) : null}
+              <p className={styles.logSummary}>{item.last_outcome_summary}</p>
+              <div className={styles.logTime}>
+                {item.next_scheduled_run_at ? `Next run ${formatTimestamp(item.next_scheduled_run_at)}` : 'No next run scheduled'}
+                {item.last_automation_run_at ? ` · Last run ${formatTimestamp(item.last_automation_run_at)}` : ''}
+              </div>
               <div className={styles.fieldGrid}>
                 <label className={styles.field}>
                   <span>Lead mode override</span>
@@ -572,8 +580,9 @@ export default function AutomationPage() {
 
 function statusClassName(status: string, stylesMap: Record<string, string>) {
   if (status === 'Active') return stylesMap.statusActive;
-  if (status === 'Awaiting reply' || status === 'Paused' || status === 'Failed') return stylesMap.statusWaiting;
   if (status === 'Completed' || status === 'Replied') return stylesMap.statusDone;
+  if (status === 'Awaiting review' || status === 'Awaiting reply' || status === 'Paused' || status === 'Failed' || status === 'Manual') return stylesMap.statusWaiting;
+  if (status === 'Blocked') return stylesMap.statusWarn;
   return stylesMap.statusWarn;
 }
 

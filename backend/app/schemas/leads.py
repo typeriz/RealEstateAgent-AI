@@ -101,8 +101,11 @@ class LeadScoreDetailsResponse(BaseModel):
 class LeadSequenceResponse(BaseModel):
     template: str = ""
     template_id: str | None = None
+    enabled: bool = True
     mode: str | None = None
     mode_override: str | None = None
+    force_manual: bool = False
+    require_review: bool = False
     status: str = ""
     current_step: str = ""
     current_step_index: int = 0
@@ -119,6 +122,7 @@ class LeadSequenceResponse(BaseModel):
     blocked_reason: str | None = None
     unanswered_outbound_count: int = 0
     last_guardrail_decision: str | None = None
+    metrics: dict[str, Any] = Field(default_factory=dict)
 
 
 class LeadAppointmentIntentResponse(BaseModel):

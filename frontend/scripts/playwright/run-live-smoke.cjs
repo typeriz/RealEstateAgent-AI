@@ -1,6 +1,6 @@
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, spawnSync } = require('child_process');
 
 const {
   resolveApiBaseUrl,
@@ -35,6 +35,24 @@ class EnvironmentError extends Error {
 
 function log(message) {
   process.stdout.write(`[live-smoke] ${message}\n`);
+}
+
+function isHeadedMode() {
+  const value = String(process.env.PLAYWRIGHT_HEADLESS ?? '').trim().toLowerCase();
+  return value === '0' || value === 'false' || value === 'no';
+}
+
+function hasDisplayServer() {
+  return Boolean(process.env.DISPLAY || process.env.WAYLAND_DISPLAY);
+}
+
+function hasCommand(command) {
+  const result = spawnSync('bash', ['-lc', `command -v ${command}`], {
+    cwd: frontendDir,
+    env: process.env,
+    stdio: 'ignore',
+  });
+  return result.status === 0;
 }
 
 function logError(message) {
@@ -368,7 +386,7 @@ function startLocalNextServer(baseUrl, apiBaseUrl) {
 
 async function runPlaywright(baseUrl, apiBaseUrl, extraArgs) {
   const browserPath = resolveBrowserExecutablePath();
-  const args = [
+  const playwrightArgs = [
     path.join(frontendDir, 'node_modules', 'playwright', 'cli.js'),
     'test',
     '--config=playwright.config.js',
@@ -383,10 +401,24 @@ async function runPlaywright(baseUrl, apiBaseUrl, extraArgs) {
     PLAYWRIGHT_BROWSER_PATH: browserPath,
   };
 
+  let command = process.execPath;
+  let args = playwrightArgs;
+
+  if (isHeadedMode() && !hasDisplayServer()) {
+    if (!hasCommand('xvfb-run')) {
+      throw new EnvironmentError(
+        'Headed Playwright requires a display server or xvfb-run. Install xvfb or provide a valid DISPLAY.',
+      );
+    }
+    command = 'xvfb-run';
+    args = ['-a', process.execPath, ...playwrightArgs];
+    log('No display server detected. Launching headed Playwright under xvfb-run -a.');
+  }
+
   log(`Launching Playwright smoke suite against ${baseUrl}.`);
 
   return await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, args, {
+    const child = spawn(command, args, {
       cwd: frontendDir,
       env,
       stdio: 'inherit',

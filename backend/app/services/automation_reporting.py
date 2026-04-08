@@ -23,6 +23,12 @@ def _performance_status(lead, sequence: dict[str, Any], metrics: dict[str, Any],
         return "Paused"
     if sequence.get("status") == "completed":
         return "Completed"
+    if sequence.get("status") == "blocked":
+        return "Blocked"
+    if sequence.get("status") == "queued_for_review" or bool(sequence.get("review_required")):
+        return "Awaiting review"
+    if sequence.get("execution_status") == "manual_only" or bool(sequence.get("force_manual")):
+        return "Manual"
     if int(metrics.get("delivery_failures", 0)) > 0:
         return "Failed"
     if reply_detected:
