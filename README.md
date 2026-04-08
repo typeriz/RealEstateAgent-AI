@@ -65,6 +65,7 @@ Backend:
 - **Finance Scenario Comparisons**: Mortgage tooling supports multi-scenario comparisons, including fixed-rate and ARM variants, with structured result cards in the Command Center.
 - **Deal Timeline Intelligence**: Lead pages and assistant responses can unify documents, deadlines, notes, tasks, calendar events, and risks into a single timeline with milestones, missing actions, and next-best-action guidance.
 - **Lead CRM**: Full lifecycle lead management with interaction history, follow-up drafting, stage tracking, and assistant-aware context.
+- **Automation Control Center**: `/automation` is a real lead-automation operations surface backed by review queue state, performance reporting, analytics, persisted outbound interactions, and sequence scheduling.
 - **AI Listing Studio**: Draft high-converting property descriptions for MLS, Zillow, or Redfin from uploaded photos.
 - **Premium UI**: Glassmorphic, high-contrast UI built with reusable tokens and focused on fast operational workflows.
 
@@ -80,6 +81,25 @@ Backend:
 ## Recent Hardening Highlights
 
 Recent backend and workflow hardening improved the parts of the app that previously felt most brittle under repeated real use.
+
+### Automation + Auth Validation Updates
+
+Recent fixes specifically hardened the `/automation` workflow and local backend test reliability:
+
+- **Automation review queue progression**:
+  - reviewed drafts now clear stale review-required state correctly
+  - `approve_send` advances the sequence to the next template step
+  - next scheduled run now follows the template delay instead of reporting misleading immediate progression
+  - `mark_manual` is preserved as manual handling instead of collapsing into pause/reject semantics
+- **Automation reporting truthfulness**:
+  - automation performance/reporting now exposes additional states such as Awaiting review, Manual, Blocked, Replied, Paused, Completed, and Failed more consistently
+  - last outcome summaries and timing fields are surfaced so `/automation` reflects what the backend actually did
+- **API contract hardening**:
+  - lead sequence responses now include automation sequence fields needed by the UI and tests, including sequence metrics
+  - when validating outbound activity, the canonical supported contract is the lead detail payload (`/api/leads/{id}` with `interactions`) rather than assuming a dedicated GET interactions endpoint
+- **Backend test bootstrap repair**:
+  - isolated backend tests now bootstrap schema + seed state early enough for auth-dependent tests to log in reliably
+  - local auth validation and focused automation workflow tests are green again in the project backend venv
 
 - **Runtime trust hardening**:
   - stronger new-request vs continuation handling in the assistant runtime
@@ -216,6 +236,12 @@ wsl -d Ubuntu -u root service postgresql start
 ./backend/run-dev.sh
 ```
 
+For backend tests in this repo, prefer the project venv explicitly:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python -m pytest <test-path>
+```
+
 `backend/run-dev.sh` now checks PostgreSQL connectivity before starting Uvicorn.
 It binds to `0.0.0.0` by default so the API is reachable from both WSL and Windows browsers on the same workstation.
 It also resolves `backend/.env` relative to the repo instead of the current shell directory, and runs `uvicorn` via the backend Python interpreter for more reliable WSL-native startup.
@@ -242,6 +268,16 @@ Override with `FRONTEND_HOST` or `FRONTEND_PORT` if needed.
 - Swagger docs: `http://localhost:8000/docs`
 - Alternate WSL access: `http://<wsl-ip>:3000` and `http://<wsl-ip>:8000`
 - When using the alternate WSL URLs, keep `FRONTEND_BASE_URL`, `BACKEND_BASE_URL`, and any OAuth callback URLs aligned to that same hostname.
+
+### Focused Validation Commands
+
+These commands reflect the currently validated local workflow checks:
+
+```bash
+PYTHONPATH=backend backend/.venv/bin/python -m pytest backend/tests/test_auth_rbac.py -k 'login'
+PYTHONPATH=backend backend/.venv/bin/python -m pytest backend/tests/test_leads_conversion.py -k 'automation_workflow_end_to_end_status_transitions_and_reporting or review_queue_approval_uses_template_delay_and_clears_review_state'
+npm --prefix frontend run build
+```
 
 ### Clean-Slate Local Startup
 
