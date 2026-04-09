@@ -30,6 +30,7 @@ type DraftRecord = {
 };
 
 type StudioTone = 'professional' | 'friendly' | 'urgent' | 'luxury';
+type LeaderboardSort = 'sent_rate' | 'mail_open_rate' | 'sent_count';
 
 type StudioPreset = {
   id?: string;
@@ -193,6 +194,7 @@ export default function LeadStudioPage() {
   const [lastUsedPresetId, setLastUsedPresetId] = useState<string | null>(null);
   const [backendPresets, setBackendPresets] = useState<LeadStudioPresetSuggestion[]>([]);
   const [globalMetrics, setGlobalMetrics] = useState<LeadStudioMetricSummary[]>([]);
+  const [leaderboardSort, setLeaderboardSort] = useState<LeaderboardSort>('sent_rate');
 
   useEffect(() => {
     async function load() {
@@ -342,6 +344,20 @@ export default function LeadStudioPage() {
     }
     return buildPresetCards(selectedLead);
   }, [backendPresets, selectedLead]);
+
+  const rankedGlobalMetrics = useMemo(() => {
+    const items = [...globalMetrics];
+    items.sort((a, b) => {
+      if (leaderboardSort === 'sent_count') {
+        return b.sent_count - a.sent_count || b.selected_count - a.selected_count;
+      }
+      if (leaderboardSort === 'mail_open_rate') {
+        return b.mail_open_rate - a.mail_open_rate || b.mail_opened_count - a.mail_opened_count;
+      }
+      return b.sent_rate - a.sent_rate || b.sent_count - a.sent_count;
+    });
+    return items;
+  }, [globalMetrics, leaderboardSort]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -713,9 +729,17 @@ export default function LeadStudioPage() {
                   <span className={styles.panelEyebrow}>Preset leaderboard</span>
                   <h2 className={styles.panelTitle}>Best-performing presets</h2>
                 </div>
+                <div className={styles.searchWrap} style={{ minWidth: 160 }}>
+                  <label className={styles.searchLabel} htmlFor="leaderboard-sort">Sort by</label>
+                  <select id="leaderboard-sort" className={styles.textInput} value={leaderboardSort} onChange={(event) => setLeaderboardSort(event.target.value as LeaderboardSort)}>
+                    <option value="sent_rate">Sent rate</option>
+                    <option value="mail_open_rate">Mail-open rate</option>
+                    <option value="sent_count">Total sends</option>
+                  </select>
+                </div>
               </div>
               <div className={styles.sideList}>
-                {globalMetrics.length ? globalMetrics.slice(0, 3).map((metric) => (
+                {rankedGlobalMetrics.length ? rankedGlobalMetrics.slice(0, 3).map((metric) => (
                   <article key={metric.preset_id} className={styles.miniCard}>
                     <div className={styles.miniCardHeader}>
                       <div>

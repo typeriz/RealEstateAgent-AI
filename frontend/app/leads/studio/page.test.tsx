@@ -258,6 +258,18 @@ describe('LeadStudioPage', () => {
     expect(screen.getByText('50% sent')).toBeInTheDocument();
   });
 
+  it('lets the leaderboard sort by sent rate, mail-open rate, or total sends', async () => {
+    const user = userEvent.setup();
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByLabelText('Sort by')).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'mail_open_rate');
+    expect(screen.getByLabelText('Sort by')).toHaveValue('mail_open_rate');
+
+    await user.selectOptions(screen.getByLabelText('Sort by'), 'sent_count');
+    expect(screen.getByLabelText('Sort by')).toHaveValue('sent_count');
+  });
+
   it('offers structured preset cards that can set the draft path visually', async () => {
     const user = userEvent.setup();
     render(<LeadStudioPage />);
