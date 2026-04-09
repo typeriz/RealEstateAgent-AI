@@ -112,7 +112,7 @@ function inferPresetFromLead(lead: LeadSummary | LeadDetail): StudioPreset {
   };
 }
 
-function loadStoredStudioPrefs(): Partial<{ tone: StudioTone; draftType: StudioDraftType; preferredQueue: 'all' | 'reply_needed' | 'hot' }> {
+function loadStoredStudioPrefs(): Partial<{ tone: StudioTone; draftType: StudioDraftType; preferredQueue: 'all' | 'reply_needed' | 'hot'; leaderboardSort: LeaderboardSort }> {
   if (typeof window === 'undefined') return {};
   try {
     const raw = window.localStorage.getItem(STUDIO_PREFS_KEY);
@@ -163,6 +163,13 @@ function buildPresetCards(lead: LeadSummary | LeadDetail | null): Array<StudioPr
   ];
 }
 
+function formatPresetLabel(presetId: string) {
+  if (presetId === 'fast-reply') return 'Fast reply';
+  if (presetId === 'new-intro') return 'New intro';
+  if (presetId === 'representation') return 'Representation pitch';
+  return presetId;
+}
+
 function buildLeadSnapshot(lead: LeadSummary | LeadDetail | null) {
   if (!lead) return 'No lead selected yet.';
   return [
@@ -201,6 +208,8 @@ export default function LeadStudioPage() {
       setLoading(true);
       try {
         const workflow = consumeAssistantWorkflow();
+        const storedPrefs = loadStoredStudioPrefs();
+        setLeaderboardSort((storedPrefs.leaderboardSort as LeaderboardSort | undefined) || 'sent_rate');
         const [leadList, metrics] = await Promise.all([
           fetchJson<LeadSummary[]>('/leads'),
           fetchJson<LeadStudioMetricSummary[]>('/leads/analytics/studio-metrics').catch(() => []),
@@ -212,7 +221,6 @@ export default function LeadStudioPage() {
           workflow?.type === 'lead.message' || workflow?.type === 'lead.note'
             ? workflow.lead_id || null
             : null;
-        const storedPrefs = loadStoredStudioPrefs();
         const workflowQueue = workflow?.type === 'lead.message' ? workflow.preferred_queue || storedPrefs.preferredQueue || 'all' : storedPrefs.preferredQueue || 'all';
         setPreferredQueue(workflowQueue);
         const prioritizedLeads =
@@ -363,9 +371,9 @@ export default function LeadStudioPage() {
     if (typeof window === 'undefined') return;
     window.localStorage.setItem(
       STUDIO_PREFS_KEY,
-      JSON.stringify({ tone, draftType, preferredQueue }),
+      JSON.stringify({ tone, draftType, preferredQueue, leaderboardSort }),
     );
-  }, [tone, draftType, preferredQueue]);
+  }, [tone, draftType, preferredQueue, leaderboardSort]);
 
   async function refreshSelectedLead(leadId: number) {
     const [detail, presets] = await Promise.all([
@@ -739,11 +747,11 @@ export default function LeadStudioPage() {
                 </div>
               </div>
               <div className={styles.sideList}>
-                {rankedGlobalMetrics.length ? rankedGlobalMetrics.slice(0, 3).map((metric) => (
+                {rankedGlobalMetrics.length ? rankedGlobalMetrics.slice(0, 3).map((metric, index) => (
                   <article key={metric.preset_id} className={styles.miniCard}>
                     <div className={styles.miniCardHeader}>
                       <div>
-                        <div className={styles.studioHeadline}>{metric.preset_id}</div>
+                        <div className={styles.studioHeadline}>#{index + 1} · {formatPresetLabel(metric.preset_id)}</div>
                         <div className={styles.watchMeta}>{metric.lead_count} leads · {metric.selected_count} selections</div>
                       </div>
                       <span className={styles.historyKind}>{Math.round(metric.sent_rate * 100)}% sent</span>

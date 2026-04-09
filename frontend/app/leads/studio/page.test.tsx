@@ -253,7 +253,7 @@ describe('LeadStudioPage', () => {
     render(<LeadStudioPage />);
 
     expect(await screen.findByText('Best-performing presets')).toBeInTheDocument();
-    expect(screen.getByText('fast-reply')).toBeInTheDocument();
+    expect(screen.getByText('#1 · Fast reply')).toBeInTheDocument();
     expect(screen.getByText('4 leads · 10 selections')).toBeInTheDocument();
     expect(screen.getByText('50% sent')).toBeInTheDocument();
   });
@@ -268,6 +268,9 @@ describe('LeadStudioPage', () => {
 
     await user.selectOptions(screen.getByLabelText('Sort by'), 'sent_count');
     expect(screen.getByLabelText('Sort by')).toHaveValue('sent_count');
+
+    const stored = JSON.parse(window.localStorage.getItem('lead-studio-preferences') || '{}');
+    expect(stored.leaderboardSort).toBe('sent_count');
   });
 
   it('offers structured preset cards that can set the draft path visually', async () => {
