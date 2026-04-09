@@ -1,0 +1,419 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
+
+import ToastStack from '@/components/ui/ToastStack';
+import { useToastStack } from '@/hooks/useToastStack';
+import { fetchJson } from '@/lib/api';
+import { consumeAssistantWorkflow, persistAssistantWorkflow } from '@/lib/assistantWorkflow';
+import type { GeneratedMessage, LeadDetail, LeadSummary } from '@/types/dashboard';
+
+import styles from '../../workspace/page.module.css';
+
+type StudioDraftType = 'new_lead_intro' | 'right_to_represent' | 'simple_reply';
+
+type DraftRecord = {
+  id: string;
+  leadId: number;
+  type: StudioDraftType;
+  title: string;
+  subject: string;
+  body: string;
+  status: string;
+  updatedAt: string;
+};
+
+const studioModes: Array<{ value: StudioDraftType; label: string; hint: string }> = [
+  {
+    value: 'new_lead_intro',
+    label: 'New lead intro',
+    hint: 'Fast first-touch email for a newly captured buyer or seller lead.',
+  },
+  {
+    value: 'right_to_represent',
+    label: 'Right-to-represent',
+    hint: 'A confidence-building outreach draft that frames representation clearly.',
+  },
+  {
+    value: 'simple_reply',
+    label: 'Simple reply',
+    hint: 'A concise email response grounded in the latest conversation context.',
+  },
+];
+
+function toDraftType(template?: string | null, subject?: string | null): StudioDraftType {
+  const normalizedTemplate = String(template || '').toLowerCase();
+  const normalizedSubject = String(subject || '').toLowerCase();
+  if (normalizedTemplate.includes('right') || normalizedSubject.includes('represent')) return 'right_to_represent';
+  if (normalizedTemplate.includes('reply') || normalizedSubject.includes('reply')) return 'simple_reply';
+  return 'new_lead_intro';
+}
+
+function formatDate(value?: string | null) {
+  if (!value) return 'Just now';
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return 'Just now';
+  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(parsed);
+}
+
+function buildLeadSnapshot(lead: LeadSummary | LeadDetail | null) {
+  if (!lead) return 'No lead selected yet.';
+  return [
+    lead.property_address || lead.next_best_action || 'No property context yet.',
+    lead.ai_summary || lead.latest_message_preview || 'No AI summary yet.',
+    lead.notes || 'No internal notes saved.',
+  ].join(' · ');
+}
+
+export default function LeadStudioPage() {
+  const router = useRouter();
+  const { toasts, dismissToast, notifyError } = useToastStack();
+
+  const [leads, setLeads] = useState<LeadSummary[]>([]);
+  const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
+  const [selectedLead, setSelectedLead] = useState<LeadDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadingLead, setLoadingLead] = useState(false);
+  const [draftType, setDraftType] = useState<StudioDraftType>('new_lead_intro');
+  const [search, setSearch] = useState('');
+  const [subject, setSubject] = useState('');
+  const [body, setBody] = useState('');
+  const [toneNotes, setToneNotes] = useState('Professional, warm, and direct.');
+
+  useEffect(() => {
+    async function load() {
+      setLoading(true);
+      try {
+        const workflow = consumeAssistantWorkflow();
+        const leadList = await fetchJson<LeadSummary[]>('/leads');
+        setLeads(leadList);
+
+        const workflowLeadId =
+          workflow?.type === 'lead.message' || workflow?.type === 'lead.note'
+            ? workflow.lead_id || null
+            : null;
+        const initialLeadId = workflowLeadId || leadList[0]?.id || null;
+        setSelectedLeadId(initialLeadId);
+
+        if (initialLeadId) {
+          setLoadingLead(true);
+          const detail = await fetchJson<LeadDetail>(`/leads/${initialLeadId}`);
+          setSelectedLead(detail);
+          if (workflow?.type === 'lead.message') {
+            setDraftType('simple_reply');
+            setSubject(workflow.subject || `Reply to ${detail.name}`);
+            setBody(workflow.body || '');
+          } else {
+            setSubject(`Introduction for ${detail.name}`);
+            setBody(`Hi ${detail.name},\n\nThanks for reaching out. I wanted to introduce myself and help you with the next best step.\n`);
+          }
+        }
+      } catch (error) {
+        notifyError(error instanceof Error ? error.message : 'Unable to load the lead studio.');
+      } finally {
+        setLoading(false);
+        setLoadingLead(false);
+      }
+    }
+
+    void load();
+  }, [notifyError]);
+
+  useEffect(() => {
+    if (!selectedLead) return;
+    if (draftType === 'new_lead_intro') {
+      setSubject(`Introduction for ${selectedLead.name}`);
+      setBody(`Hi ${selectedLead.name},\n\nThanks for reaching out about ${selectedLead.property_address || 'your search'}. I wanted to introduce myself and help you take the next step.\n\nBest,\n${selectedLead.name ? 'Your agent' : ''}`.trim());
+      return;
+    }
+    if (draftType === 'right_to_represent') {
+      setSubject(`Representation options for ${selectedLead.name}`);
+      setBody(`Hi ${selectedLead.name},\n\nI wanted to outline how I represent clients through the search, negotiation, and closing process so you know exactly what support looks like.\n\nBest,\nYour agent`);
+      return;
+    }
+    setSubject(`Reply to ${selectedLead.name}`);
+    setBody(`Hi ${selectedLead.name},\n\nThanks for the note. I wanted to follow up on ${selectedLead.property_address || 'your inquiry'} and keep things moving.\n\nBest,\nYour agent`);
+  }, [draftType, selectedLeadId]);
+
+  async function selectLead(leadId: number) {
+    setSelectedLeadId(leadId);
+    setLoadingLead(true);
+    try {
+      const detail = await fetchJson<LeadDetail>(`/leads/${leadId}`);
+      setSelectedLead(detail);
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to load lead details.');
+    } finally {
+      setLoadingLead(false);
+    }
+  }
+
+  const filteredLeads = useMemo(() => {
+    const needle = search.trim().toLowerCase();
+    if (!needle) return leads;
+    return leads.filter((lead) => {
+      const haystack = `${lead.name} ${lead.email || ''} ${lead.phone || ''} ${lead.property_address || ''} ${lead.notes || ''}`.toLowerCase();
+      return haystack.includes(needle);
+    });
+  }, [leads, search]);
+
+  const draftHistory = useMemo<DraftRecord[]>(() => {
+    if (!selectedLead) return [];
+    return (selectedLead.followup_drafts || [])
+      .filter((draft) => (draft.channel || 'email').toLowerCase() === 'email')
+      .map((draft: GeneratedMessage, index) => ({
+        id: draft.id,
+        leadId: selectedLead.id,
+        type: toDraftType(draft.template, draft.subject),
+        title: draft.subject || `Draft ${index + 1}`,
+        subject: draft.subject || '',
+        body: draft.body,
+        status: draft.status || 'draft',
+        updatedAt: new Date().toISOString(),
+      }))
+      .slice()
+      .reverse();
+  }, [selectedLead]);
+
+  const selectedMode = studioModes.find((item) => item.value === draftType) || studioModes[0];
+
+  function openInMailComposer() {
+    if (!selectedLead) return;
+    persistAssistantWorkflow({
+      type: 'mail.compose',
+      to_email: selectedLead.email || '',
+      subject,
+      body,
+    });
+    router.push('/mail');
+  }
+
+  if (loading) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.state}>Loading lead studio…</div>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className={styles.page}>
+        <section className={styles.topBar}>
+          <div className={styles.titleBlock}>
+            <span className={styles.eyebrow}>Lead communications</span>
+            <h1 className={styles.title}>Drafting studio</h1>
+            <p className={styles.subtitle}>
+              A dedicated email drafting surface for first-touch lead intros, right-to-represent outreach, and simple replies.
+            </p>
+          </div>
+          <div className={styles.toolbarActions}>
+            <div className={styles.modeTabs} role="tablist" aria-label="Lead communication draft types">
+              {studioModes.map((mode) => (
+                <button
+                  key={mode.value}
+                  type="button"
+                  role="tab"
+                  aria-selected={draftType === mode.value}
+                  className={draftType === mode.value ? styles.modeTabActive : styles.modeTab}
+                  onClick={() => setDraftType(mode.value)}
+                >
+                  {mode.label}
+                </button>
+              ))}
+            </div>
+            <Link href="/leads" className={styles.secondaryLink}>Back to leads</Link>
+          </div>
+        </section>
+
+        <div className={styles.summaryRow}>
+          <section className={styles.summaryCard}>
+            <span className={styles.summaryLabel}>Selected lead</span>
+            <strong className={styles.summaryValue}>{selectedLead?.name || 'Choose a lead'}</strong>
+            <span className={styles.summaryDetail}>{selectedLead?.email || selectedLead?.phone || 'No contact channel on file'}</span>
+          </section>
+          <section className={styles.summaryCard}>
+            <span className={styles.summaryLabel}>Studio mode</span>
+            <strong className={styles.summaryValue}>{selectedMode.label}</strong>
+            <span className={styles.summaryDetail}>{selectedMode.hint}</span>
+          </section>
+          <section className={styles.summaryCard}>
+            <span className={styles.summaryLabel}>Available drafts</span>
+            <strong className={styles.summaryValue}>{draftHistory.length}</strong>
+            <span className={styles.summaryDetail}>Existing email drafts already saved on this lead.</span>
+          </section>
+        </div>
+
+        <div className={styles.studioLayout}>
+          <aside className={styles.studioRail}>
+            <section className={styles.surfaceCard}>
+              <div className={styles.panelHeaderCompact}>
+                <div>
+                  <span className={styles.panelEyebrow}>Lead queue</span>
+                  <h2 className={styles.panelTitle}>Choose a lead</h2>
+                </div>
+              </div>
+              <div className={styles.searchWrap}>
+                <label className={styles.searchLabel} htmlFor="lead-studio-search">Find lead</label>
+                <input
+                  id="lead-studio-search"
+                  className={styles.textInput}
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search by name, email, address"
+                />
+              </div>
+              <div className={styles.queueList} style={{ marginTop: 12 }}>
+                {filteredLeads.map((lead) => (
+                  <article
+                    key={lead.id}
+                    className={`${styles.queueRow} ${selectedLeadId === lead.id ? styles.queueRowActive : ''}`}
+                  >
+                    <button type="button" className={styles.rowShell} onClick={() => void selectLead(lead.id)}>
+                      <div className={styles.rowHeader}>
+                        <div className={styles.rowTitleBlock}>
+                          <h3 className={styles.rowTitle}>{lead.name}</h3>
+                          <div className={styles.rowMeta}>{lead.email || lead.phone || 'No contact info yet'}</div>
+                        </div>
+                        <div className={styles.rowStatus}>
+                          <span className={styles.historyKind}>{lead.stage.replaceAll('_', ' ')}</span>
+                        </div>
+                      </div>
+                      <div className={styles.rowPreview}>{lead.latest_message_preview || lead.next_best_action || 'No recent conversation captured yet.'}</div>
+                    </button>
+                  </article>
+                ))}
+                {!filteredLeads.length ? <div className={styles.emptyState}>No leads match that search yet.</div> : null}
+              </div>
+            </section>
+          </aside>
+
+          <main className={styles.studioMain}>
+            <section className={styles.surfaceCard}>
+              <div className={styles.panelHeaderCompact}>
+                <div>
+                  <span className={styles.panelEyebrow}>Draft builder</span>
+                  <h2 className={styles.panelTitle}>{selectedMode.label}</h2>
+                </div>
+                <div className={styles.panelDescription}>
+                  Email-only v1. Reuses the same mail handoff pattern already used across lead workflows.
+                </div>
+              </div>
+
+              {loadingLead ? <div className={styles.emptyState}>Loading lead context…</div> : null}
+              {!loadingLead && !selectedLead ? <div className={styles.emptyState}>Select a lead to start drafting.</div> : null}
+
+              {selectedLead ? (
+                <div className={styles.formStack}>
+                  <div className={styles.studioFields}>
+                    <div className={styles.searchWrap}>
+                      <label className={styles.searchLabel} htmlFor="draft-subject">Subject</label>
+                      <input id="draft-subject" className={styles.textInput} value={subject} onChange={(event) => setSubject(event.target.value)} />
+                    </div>
+                    <div className={styles.searchWrap}>
+                      <label className={styles.searchLabel} htmlFor="draft-tone">Direction</label>
+                      <input id="draft-tone" className={styles.textInput} value={toneNotes} onChange={(event) => setToneNotes(event.target.value)} />
+                    </div>
+                  </div>
+                  <div className={styles.searchWrap}>
+                    <label className={styles.searchLabel} htmlFor="draft-body">Body</label>
+                    <textarea id="draft-body" className={styles.studioTextarea} value={body} onChange={(event) => setBody(event.target.value)} />
+                  </div>
+                  <div className={styles.rowActions}>
+                    <button type="button" className={styles.primaryButton} onClick={openInMailComposer} disabled={!selectedLead.email || !body.trim()}>
+                      Open in mail composer
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.secondaryButton}
+                      onClick={() => navigator.clipboard?.writeText(body)}
+                      disabled={!body.trim()}
+                    >
+                      Copy draft
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+            </section>
+          </main>
+
+          <aside className={styles.studioPreviewRail}>
+            <section className={styles.surfaceCard}>
+              <div className={styles.panelHeaderCompact}>
+                <div>
+                  <span className={styles.panelEyebrow}>Lead context</span>
+                  <h2 className={styles.panelTitle}>Snapshot</h2>
+                </div>
+              </div>
+              <div className={styles.copyBlock}>
+                <span>Context</span>
+                <p>{buildLeadSnapshot(selectedLead)}</p>
+              </div>
+              <div className={styles.detailFactGrid}>
+                <div className={styles.factCard}>
+                  <span className={styles.factLabel}>Stage</span>
+                  <strong>{selectedLead?.stage?.replaceAll('_', ' ') || '—'}</strong>
+                </div>
+                <div className={styles.factCard}>
+                  <span className={styles.factLabel}>Heat</span>
+                  <strong>{selectedLead?.heat_score || '—'}</strong>
+                </div>
+                <div className={styles.factCard}>
+                  <span className={styles.factLabel}>Next action</span>
+                  <strong>{selectedLead?.next_best_action || 'None suggested'}</strong>
+                </div>
+                <div className={styles.factCard}>
+                  <span className={styles.factLabel}>Follow-up due</span>
+                  <strong>{formatDate(selectedLead?.next_follow_up_at)}</strong>
+                </div>
+              </div>
+            </section>
+
+            <section className={styles.surfaceCard}>
+              <div className={styles.panelHeaderCompact}>
+                <div>
+                  <span className={styles.panelEyebrow}>Saved drafts</span>
+                  <h2 className={styles.panelTitle}>Existing email history</h2>
+                </div>
+              </div>
+              <div className={styles.sideList}>
+                {draftHistory.length ? (
+                  draftHistory.map((draft) => (
+                    <article key={draft.id} className={styles.miniCard}>
+                      <div className={styles.miniCardHeader}>
+                        <div>
+                          <div className={styles.studioHeadline}>{draft.title}</div>
+                          <div className={styles.watchMeta}>{formatDate(draft.updatedAt)}</div>
+                        </div>
+                        <span className={styles.historyKind}>{draft.status}</span>
+                      </div>
+                      <div className={styles.rowPreview}>{draft.body}</div>
+                      <div className={styles.miniCardActions}>
+                        <button
+                          type="button"
+                          className={styles.inlineGhostButton}
+                          onClick={() => {
+                            setDraftType(draft.type);
+                            setSubject(draft.subject);
+                            setBody(draft.body);
+                          }}
+                        >
+                          Load into editor
+                        </button>
+                      </div>
+                    </article>
+                  ))
+                ) : (
+                  <div className={styles.emptyState}>No saved email drafts on this lead yet.</div>
+                )}
+              </div>
+            </section>
+          </aside>
+        </div>
+      </div>
+      <ToastStack toasts={toasts} onDismiss={dismissToast} />
+    </>
+  );
+}

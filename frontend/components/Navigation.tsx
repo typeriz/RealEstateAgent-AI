@@ -13,6 +13,7 @@ const navItems = [
   { href: '/downloads', label: 'Downloads', description: 'Managed file shelf', icon: <path d="M6 18.5h12M12 4.5v9m0 0 3.5-3.5M12 13.5 8.5 10M5.5 18.5v-2.25A1.75 1.75 0 0 1 7.25 14.5h9.5a1.75 1.75 0 0 1 1.75 1.75v2.25" /> },
   { href: '/finance', label: 'Finance', description: 'Mortgage workspace', icon: <path d="M5 18h14M7.5 15V9m4.5 6V6m4.5 9v-4M6 6h12M12 4.5v13" /> },
   { href: '/leads', label: 'Leads', description: 'CRM follow-up', icon: <path d="M12 12a3.5 3.5 0 1 0-3.5-3.5A3.5 3.5 0 0 0 12 12Zm-5.5 7v-1.5A4.5 4.5 0 0 1 11 13h2a4.5 4.5 0 0 1 4.5 4.5V19" /> },
+  { href: '/leads/studio', label: 'Lead Studio', description: 'Drafting studio', icon: <path d="M6 18.5h12M7.5 5.5h9a1.5 1.5 0 0 1 1.5 1.5v10a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 17V7a1.5 1.5 0 0 1 1.5-1.5Zm2.5 3h5M10 11h5M10 14.5h3" /> },
   { href: '/address-book', label: 'Address Book', description: 'Contact directory', icon: <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 4.5A2.5 2.5 0 0 1 6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5z" /> },
   { href: '/pipeline', label: 'Pipeline', description: 'Deals in motion', icon: <path d="M5 16V8h4v8zm5 0V5h4v11zm5 0v-6h4v6z" /> },
   { href: '/tasks', label: 'Tasks', description: 'Due and overdue', icon: <path d="M8 7h10M8 12h10M8 17h6M4.5 7h.01M4.5 12h.01M4.5 17h.01" /> },
