@@ -253,6 +253,7 @@ describe('LeadStudioPage', () => {
     render(<LeadStudioPage />);
 
     expect(await screen.findByText('Best-performing presets')).toBeInTheDocument();
+    expect(screen.getByText('Best closer: Fast reply · Best opener: Fast reply · Most used: Fast reply')).toBeInTheDocument();
     expect(screen.getByText('#1 · Fast reply')).toBeInTheDocument();
     expect(screen.getByText('4 leads · 10 selections')).toBeInTheDocument();
     expect(screen.getByText('50% sent')).toBeInTheDocument();

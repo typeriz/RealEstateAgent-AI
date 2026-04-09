@@ -367,6 +367,18 @@ export default function LeadStudioPage() {
     return items;
   }, [globalMetrics, leaderboardSort]);
 
+  const leaderboardHighlights = useMemo(() => {
+    if (!globalMetrics.length) return [] as string[];
+    const bestCloser = [...globalMetrics].sort((a, b) => (b.sent_rate - a.sent_rate) || (b.sent_count - a.sent_count))[0];
+    const bestOpener = [...globalMetrics].sort((a, b) => (b.mail_open_rate - a.mail_open_rate) || (b.mail_opened_count - a.mail_opened_count))[0];
+    const mostUsed = [...globalMetrics].sort((a, b) => b.selected_count - a.selected_count)[0];
+    const lines = [] as string[];
+    if (bestCloser) lines.push(`Best closer: ${formatPresetLabel(bestCloser.preset_id)}`);
+    if (bestOpener) lines.push(`Best opener: ${formatPresetLabel(bestOpener.preset_id)}`);
+    if (mostUsed) lines.push(`Most used: ${formatPresetLabel(mostUsed.preset_id)}`);
+    return Array.from(new Set(lines));
+  }, [globalMetrics]);
+
   useEffect(() => {
     if (typeof window === 'undefined') return;
     window.localStorage.setItem(
@@ -736,6 +748,9 @@ export default function LeadStudioPage() {
                 <div>
                   <span className={styles.panelEyebrow}>Preset leaderboard</span>
                   <h2 className={styles.panelTitle}>Best-performing presets</h2>
+                  {leaderboardHighlights.length ? (
+                    <div className={styles.watchMeta}>{leaderboardHighlights.join(' · ')}</div>
+                  ) : null}
                 </div>
                 <div className={styles.searchWrap} style={{ minWidth: 160 }}>
                   <label className={styles.searchLabel} htmlFor="leaderboard-sort">Sort by</label>
