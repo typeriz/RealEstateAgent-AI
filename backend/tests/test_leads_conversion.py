@@ -160,6 +160,29 @@ def test_lead_studio_events_are_logged_for_preset_and_mail_actions():
     assert detail.status_code == 200
 
 
+def test_lead_studio_metrics_roll_up_acceptance_events():
+    lead_id = _seed_reference_lead()
+
+    for payload in [
+        {"event_type": "preset_selected", "preset_id": "fast-reply", "draft_kind": "simple_reply", "tone": "urgent"},
+        {"event_type": "mail_opened", "preset_id": "fast-reply", "draft_kind": "simple_reply", "tone": "urgent"},
+        {"event_type": "draft_sent", "preset_id": "fast-reply", "draft_kind": "simple_reply", "tone": "urgent"},
+    ]:
+        response = client.post(f"/api/leads/{lead_id}/studio-events", json=payload)
+        assert response.status_code == 200
+
+    response = client.get(f"/api/leads/{lead_id}/studio-metrics")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload
+    assert payload[0]["preset_id"] == "fast-reply"
+    assert payload[0]["selected_count"] == 1
+    assert payload[0]["mail_opened_count"] == 1
+    assert payload[0]["sent_count"] == 1
+    assert payload[0]["mail_open_rate"] == 1.0
+    assert payload[0]["sent_rate"] == 1.0
+
+
 def test_reply_suggestions_are_generated_from_thread_context():
     response = client.post(
         "/api/leads/intake",

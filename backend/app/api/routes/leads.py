@@ -41,6 +41,7 @@ from app.schemas.leads import (
     LeadStudioDraftGenerateRequest,
     LeadStudioEventRequest,
     LeadStudioEventResponse,
+    LeadStudioMetricSummaryResponse,
     LeadStudioPresetSuggestionResponse,
     ReplySuggestionRequest,
     ReplySuggestionResponse,
@@ -696,6 +697,18 @@ def generate_lead_studio_draft_route(
     drafts = list(lead.followup_drafts or [])
     drafts.append(draft.model_dump())
     lead.followup_drafts = drafts
+    studio_events = list(lead.studio_events or [])
+    studio_events.append(
+        {
+            "event_type": "draft_generated",
+            "preset_id": None,
+            "draft_kind": request.draft_kind,
+            "tone": request.tone,
+            "metadata": {"source": "studio-generate"},
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    lead.studio_events = studio_events
     interactions = get_interactions_for_lead(db, lead_id)
     snapshot = build_conversion_snapshot(lead, interactions)
     persist_conversion_snapshot(lead, snapshot)
@@ -750,15 +763,62 @@ def create_lead_studio_event_route(
     return LeadStudioEventResponse(**event)
 
 
-@router.get("/{lead_id}/studio-presets", response_model=list[LeadStudioPresetSuggestionResponse])
-def list_lead_studio_presets_route(
+@router.get("/{lead_id}/studio-metrics", response_model=list[LeadStudioMetricSummaryResponse])
+def list_lead_studio_metrics_route(
     lead_id: int,
     db: Session = Depends(get_db),
     current_user=Depends(require_current_user),
 ):
     lead = get_lead_by_id(db, lead_id)
     _ensure_lead_access(lead, current_user)
-    return suggest_lead_studio_presets(lead=lead)
+    metrics: dict[str, dict[str, int | str]] = {}
+    for event in lead.studio_events or []:
+        preset_id = str(event.get("preset_id") or "unknown")
+        bucket = metrics.setdefault(
+            preset_id,
+            {
+                "preset_id": preset_id,
+                "selected_count": 0,
+                "generated_count": 0,
+                "edited_saved_count": 0,
+                "mail_opened_count": 0,
+                "sent_ready_count": 0,
+                "sent_count": 0,
+            },
+        )
+        event_type = event.get("event_type")
+        if event_type == "preset_selected":
+            bucket["selected_count"] += 1
+        elif event_type == "draft_generated":
+            bucket["generated_count"] += 1
+        elif event_type == "draft_edited_saved":
+            bucket["edited_saved_count"] += 1
+        elif event_type == "mail_opened":
+            bucket["mail_opened_count"] += 1
+        elif event_type == "draft_sent_ready":
+            bucket["sent_ready_count"] += 1
+        elif event_type == "draft_sent":
+            bucket["sent_count"] += 1
+
+    output: list[LeadStudioMetricSummaryResponse] = []
+    for bucket in metrics.values():
+        selected_count = int(bucket["selected_count"])
+        mail_opened_count = int(bucket["mail_opened_count"])
+        sent_count = int(bucket["sent_count"])
+        output.append(
+            LeadStudioMetricSummaryResponse(
+                preset_id=str(bucket["preset_id"]),
+                selected_count=selected_count,
+                generated_count=int(bucket["generated_count"]),
+                edited_saved_count=int(bucket["edited_saved_count"]),
+                mail_opened_count=mail_opened_count,
+                sent_ready_count=int(bucket["sent_ready_count"]),
+                sent_count=sent_count,
+                mail_open_rate=(mail_opened_count / selected_count) if selected_count else 0.0,
+                sent_rate=(sent_count / selected_count) if selected_count else 0.0,
+            )
+        )
+    return sorted(output, key=lambda item: (item.sent_count, item.mail_opened_count, item.selected_count), reverse=True)
 
 
 @router.post("/{lead_id}/reply-suggestions", response_model=list[ReplySuggestionResponse])
@@ -824,9 +884,13 @@ def update_follow_up_draft_route(
         raise HTTPException(status_code=404, detail="Follow-up draft not found")
 
     lead.followup_drafts = drafts
+    studio_events = list(lead.studio_events or [])
+    studio_event_type = "draft_edited_saved"
     if request.status == "sent-ready":
+        studio_event_type = "draft_sent_ready"
         lead.reply = updated_draft["body"]
     if request.status == "sent":
+        studio_event_type = "draft_sent"
         lead.reply = updated_draft["body"]
         lead.last_contacted_at = datetime.now(timezone.utc)
         draft_channel = (updated_draft.get("channel") or "email").lower()
@@ -855,6 +919,17 @@ def update_follow_up_draft_route(
                     "notes": "Auto-created after logging the outbound follow-up as sent.",
                 },
             )
+    studio_events.append(
+        {
+            "event_type": studio_event_type,
+            "preset_id": None,
+            "draft_kind": (updated_draft.get("metadata") or {}).get("studio_draft_kind"),
+            "tone": updated_draft.get("tone"),
+            "metadata": {"draft_id": draft_id},
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    lead.studio_events = studio_events
     db.commit()
     db.refresh(lead)
     return GeneratedMessageResponse(**updated_draft)

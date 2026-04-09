@@ -226,7 +226,7 @@ class LeadStudioPresetSuggestionResponse(BaseModel):
 
 
 class LeadStudioEventRequest(BaseModel):
-    event_type: Literal["preset_selected", "mail_opened"]
+    event_type: Literal["preset_selected", "mail_opened", "draft_generated", "draft_edited_saved", "draft_sent_ready", "draft_sent"]
     preset_id: str | None = None
     draft_kind: LeadStudioDraftKind | None = None
     tone: LeadDraftTone | None = None
@@ -234,12 +234,24 @@ class LeadStudioEventRequest(BaseModel):
 
 
 class LeadStudioEventResponse(BaseModel):
-    event_type: Literal["preset_selected", "mail_opened"]
+    event_type: Literal["preset_selected", "mail_opened", "draft_generated", "draft_edited_saved", "draft_sent_ready", "draft_sent"]
     preset_id: str | None = None
     draft_kind: LeadStudioDraftKind | None = None
     tone: LeadDraftTone | None = None
     metadata: dict[str, Any] = Field(default_factory=dict)
     created_at: str
+
+
+class LeadStudioMetricSummaryResponse(BaseModel):
+    preset_id: str
+    selected_count: int = 0
+    generated_count: int = 0
+    edited_saved_count: int = 0
+    mail_opened_count: int = 0
+    sent_ready_count: int = 0
+    sent_count: int = 0
+    mail_open_rate: float = 0.0
+    sent_rate: float = 0.0
 
 
 class ReplySuggestionRequest(BaseModel):

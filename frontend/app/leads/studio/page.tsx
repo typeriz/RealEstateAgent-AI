@@ -357,7 +357,7 @@ export default function LeadStudioPage() {
   }
 
   async function logStudioEvent(event: {
-    event_type: 'preset_selected' | 'mail_opened';
+    event_type: 'preset_selected' | 'mail_opened' | 'draft_generated' | 'draft_edited_saved';
     preset_id?: string | null;
     draft_kind?: StudioDraftType;
     tone?: StudioTone;
@@ -384,6 +384,13 @@ export default function LeadStudioPage() {
       setSubject(draft.subject || '');
       setBody(draft.body || '');
       setActiveDraftId(draft.id);
+      await logStudioEvent({
+        event_type: 'draft_generated',
+        preset_id: lastUsedPresetId,
+        draft_kind: draftType,
+        tone,
+        metadata: { draft_id: draft.id },
+      });
       await refreshSelectedLead(selectedLead.id);
       notifySuccess(openComposer ? 'Draft generated and opened in mail.' : 'Draft generated and saved to follow-up drafts.');
       if (openComposer) {
@@ -420,6 +427,13 @@ export default function LeadStudioPage() {
         subject,
         body,
         tone,
+      });
+      await logStudioEvent({
+        event_type: 'draft_edited_saved',
+        preset_id: lastUsedPresetId,
+        draft_kind: draftType,
+        tone,
+        metadata: { draft_id: activeDraftId },
       });
       await refreshSelectedLead(selectedLead.id);
       notifySuccess('Draft edits saved back to the lead.');

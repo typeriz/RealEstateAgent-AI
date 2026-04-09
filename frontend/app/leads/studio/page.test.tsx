@@ -274,4 +274,32 @@ describe('LeadStudioPage', () => {
       preset_id: 'fast-reply',
     })));
   });
+
+  it('logs generated and edited-save acceptance events for draft usefulness tracking', async () => {
+    const user = userEvent.setup();
+    updateJson.mockResolvedValue({
+      id: 'draft-1',
+      type: 'email',
+      subject: 'Saved reply updated',
+      body: 'Saved body updated',
+      channel: 'email',
+      template: 'lead_studio_simple_reply',
+      status: 'draft',
+      metadata: { origin: 'lead_studio', studio_draft_kind: 'simple_reply' },
+    });
+
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByRole('heading', { name: 'Drafting studio' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Generate draft' }));
+    await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/1/studio-events', expect.objectContaining({
+      event_type: 'draft_generated',
+    })));
+
+    await user.click(screen.getByRole('button', { name: 'Load into editor' }));
+    await user.click(screen.getByRole('button', { name: 'Save edits to lead' }));
+    await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/1/studio-events', expect.objectContaining({
+      event_type: 'draft_edited_saved',
+    })));
+  });
 });
