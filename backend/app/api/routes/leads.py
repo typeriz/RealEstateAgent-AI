@@ -38,6 +38,7 @@ from app.schemas.leads import (
     LeadResponse,
     LeadSendMessageRequest,
     LeadSendMessageResponse,
+    LeadStudioDraftGenerateRequest,
     ReplySuggestionRequest,
     ReplySuggestionResponse,
     LeadSequenceTemplateResponse,
@@ -57,7 +58,7 @@ from app.services.reply_suggestions import generate_reply_suggestions
 from app.services.lead_autosend import resolve_review_queue_item, update_lead_automation_state
 from app.services.lead_scoring import compute_next_best_action, normalize_preferences
 from app.services.lead_sequences import list_sequence_templates, serialize_sequence_template, update_sequence_template
-from app.services.lead_communications import send_lead_message
+from app.services.lead_communications import generate_lead_studio_draft, send_lead_message
 from app.services.post_lead_create_workflow import run_post_lead_create_workflow
 from app.services.deal_timeline import compute_deal_timeline, invalidate_deal_timeline_cache, serialize_deal_timeline
 from app.services.webhook_security import validate_facebook_signature, validate_shared_webhook_secret
@@ -667,6 +668,46 @@ def generate_smart_draft_route(
     persist_conversion_snapshot(lead, snapshot)
     db.commit()
     db.refresh(lead)
+    return draft
+
+
+@router.post("/{lead_id}/studio-drafts/generate", response_model=GeneratedMessageResponse)
+def generate_lead_studio_draft_route(
+    lead_id: int,
+    request: LeadStudioDraftGenerateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    require_billing_feature(db, current_user, "smart_drafts")
+    track_usage_and_enforce_limit(db, current_user.team_id, METRIC_AI_MESSAGES)
+
+    draft = generate_lead_studio_draft(
+        lead=lead,
+        draft_kind=request.draft_kind,
+        tone=request.tone,
+        goal=request.goal,
+        extra_instructions=request.extra_instructions,
+    )
+    drafts = list(lead.followup_drafts or [])
+    drafts.append(draft.model_dump())
+    lead.followup_drafts = drafts
+    interactions = get_interactions_for_lead(db, lead_id)
+    snapshot = build_conversion_snapshot(lead, interactions)
+    persist_conversion_snapshot(lead, snapshot)
+    db.commit()
+    db.refresh(lead)
+    save_generation_history(
+        "lead",
+        {
+            "lead_id": lead.id,
+            "draft_kind": request.draft_kind,
+            "tone": request.tone,
+            "goal": request.goal,
+        },
+        draft.model_dump(),
+    )
     return draft
 
 

@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
-import { fetchJson } from '@/lib/api';
+import { fetchJson, sendJson } from '@/lib/api';
 import { consumeAssistantWorkflow, persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import type { GeneratedMessage, LeadDetail, LeadSummary } from '@/types/dashboard';
 
@@ -43,11 +43,15 @@ const studioModes: Array<{ value: StudioDraftType; label: string; hint: string }
   },
 ];
 
-function toDraftType(template?: string | null, subject?: string | null): StudioDraftType {
+function toDraftType(template?: string | null, subject?: string | null, metadata?: Record<string, unknown> | null): StudioDraftType {
+  const metadataKind = String(metadata?.studio_draft_kind || '').toLowerCase();
+  if (metadataKind === 'new_lead_intro') return 'new_lead_intro';
+  if (metadataKind === 'right_to_represent') return 'right_to_represent';
+  if (metadataKind === 'reply' || metadataKind === 'simple_reply') return 'simple_reply';
   const normalizedTemplate = String(template || '').toLowerCase();
   const normalizedSubject = String(subject || '').toLowerCase();
   if (normalizedTemplate.includes('right') || normalizedSubject.includes('represent')) return 'right_to_represent';
-  if (normalizedTemplate.includes('reply') || normalizedSubject.includes('reply')) return 'simple_reply';
+  if (normalizedTemplate.includes('reply') || normalizedSubject.includes('reply') || normalizedTemplate.includes('simple')) return 'simple_reply';
   return 'new_lead_intro';
 }
 
@@ -69,7 +73,7 @@ function buildLeadSnapshot(lead: LeadSummary | LeadDetail | null) {
 
 export default function LeadStudioPage() {
   const router = useRouter();
-  const { toasts, dismissToast, notifyError } = useToastStack();
+  const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
 
   const [leads, setLeads] = useState<LeadSummary[]>([]);
   const [selectedLeadId, setSelectedLeadId] = useState<number | null>(null);
@@ -81,6 +85,8 @@ export default function LeadStudioPage() {
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [toneNotes, setToneNotes] = useState('Professional, warm, and direct.');
+  const [goal, setGoal] = useState('');
+  const [working, setWorking] = useState(false);
 
   useEffect(() => {
     async function load() {
@@ -126,15 +132,18 @@ export default function LeadStudioPage() {
     if (draftType === 'new_lead_intro') {
       setSubject(`Introduction for ${selectedLead.name}`);
       setBody(`Hi ${selectedLead.name},\n\nThanks for reaching out about ${selectedLead.property_address || 'your search'}. I wanted to introduce myself and help you take the next step.\n\nBest,\n${selectedLead.name ? 'Your agent' : ''}`.trim());
+      setGoal('Make a strong first impression and invite a reply.');
       return;
     }
     if (draftType === 'right_to_represent') {
       setSubject(`Representation options for ${selectedLead.name}`);
       setBody(`Hi ${selectedLead.name},\n\nI wanted to outline how I represent clients through the search, negotiation, and closing process so you know exactly what support looks like.\n\nBest,\nYour agent`);
+      setGoal('Explain representation clearly and build confidence.');
       return;
     }
     setSubject(`Reply to ${selectedLead.name}`);
     setBody(`Hi ${selectedLead.name},\n\nThanks for the note. I wanted to follow up on ${selectedLead.property_address || 'your inquiry'} and keep things moving.\n\nBest,\nYour agent`);
+    setGoal('Answer the lead naturally and move the conversation forward.');
   }, [draftType, selectedLeadId]);
 
   async function selectLead(leadId: number) {
@@ -166,7 +175,7 @@ export default function LeadStudioPage() {
       .map((draft: GeneratedMessage, index) => ({
         id: draft.id,
         leadId: selectedLead.id,
-        type: toDraftType(draft.template, draft.subject),
+        type: toDraftType(draft.template, draft.subject, draft.metadata || null),
         title: draft.subject || `Draft ${index + 1}`,
         subject: draft.subject || '',
         body: draft.body,
@@ -178,6 +187,34 @@ export default function LeadStudioPage() {
   }, [selectedLead]);
 
   const selectedMode = studioModes.find((item) => item.value === draftType) || studioModes[0];
+
+  async function generateDraft() {
+    if (!selectedLead) return;
+    setWorking(true);
+    try {
+      const draft = await sendJson<GeneratedMessage>(`/leads/${selectedLead.id}/studio-drafts/generate`, {
+        draft_kind: draftType === 'simple_reply' ? 'reply' : draftType,
+        tone: toneNotes.toLowerCase().includes('luxury')
+          ? 'luxury'
+          : toneNotes.toLowerCase().includes('urgent')
+            ? 'urgent'
+            : toneNotes.toLowerCase().includes('friendly')
+              ? 'friendly'
+              : 'professional',
+        goal: goal.trim() || null,
+        extra_instructions: toneNotes.trim() || null,
+      });
+      setSubject(draft.subject || '');
+      setBody(draft.body || '');
+      const detail = await fetchJson<LeadDetail>(`/leads/${selectedLead.id}`);
+      setSelectedLead(detail);
+      notifySuccess('Draft generated and saved to follow-up drafts.');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to generate draft.');
+    } finally {
+      setWorking(false);
+    }
+  }
 
   function openInMailComposer() {
     if (!selectedLead) return;
@@ -318,11 +355,18 @@ export default function LeadStudioPage() {
                     </div>
                   </div>
                   <div className={styles.searchWrap}>
+                    <label className={styles.searchLabel} htmlFor="draft-goal">Draft goal</label>
+                    <input id="draft-goal" className={styles.textInput} value={goal} onChange={(event) => setGoal(event.target.value)} placeholder="What this draft should accomplish" />
+                  </div>
+                  <div className={styles.searchWrap}>
                     <label className={styles.searchLabel} htmlFor="draft-body">Body</label>
                     <textarea id="draft-body" className={styles.studioTextarea} value={body} onChange={(event) => setBody(event.target.value)} />
                   </div>
                   <div className={styles.rowActions}>
-                    <button type="button" className={styles.primaryButton} onClick={openInMailComposer} disabled={!selectedLead.email || !body.trim()}>
+                    <button type="button" className={styles.primaryButton} onClick={() => void generateDraft()} disabled={working || !selectedLead}>
+                      {working ? 'Generating…' : 'Generate draft'}
+                    </button>
+                    <button type="button" className={styles.secondaryButton} onClick={openInMailComposer} disabled={!selectedLead.email || !body.trim()}>
                       Open in mail composer
                     </button>
                     <button
