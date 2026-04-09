@@ -8,7 +8,7 @@ import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import { consumeAssistantWorkflow, persistAssistantWorkflow } from '@/lib/assistantWorkflow';
-import type { GeneratedMessage, LeadDetail, LeadStudioPresetSuggestion, LeadSummary } from '@/types/dashboard';
+import type { GeneratedMessage, LeadDetail, LeadStudioMetricSummary, LeadStudioPresetSuggestion, LeadSummary } from '@/types/dashboard';
 
 import styles from '../../workspace/page.module.css';
 
@@ -192,14 +192,19 @@ export default function LeadStudioPage() {
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [lastUsedPresetId, setLastUsedPresetId] = useState<string | null>(null);
   const [backendPresets, setBackendPresets] = useState<LeadStudioPresetSuggestion[]>([]);
+  const [globalMetrics, setGlobalMetrics] = useState<LeadStudioMetricSummary[]>([]);
 
   useEffect(() => {
     async function load() {
       setLoading(true);
       try {
         const workflow = consumeAssistantWorkflow();
-        const leadList = await fetchJson<LeadSummary[]>('/leads');
+        const [leadList, metrics] = await Promise.all([
+          fetchJson<LeadSummary[]>('/leads'),
+          fetchJson<LeadStudioMetricSummary[]>('/leads/analytics/studio-metrics').catch(() => []),
+        ]);
         setLeads(leadList);
+        setGlobalMetrics(Array.isArray(metrics) ? metrics : []);
 
         const workflowLeadId =
           workflow?.type === 'lead.message' || workflow?.type === 'lead.note'
@@ -392,6 +397,8 @@ export default function LeadStudioPage() {
         metadata: { draft_id: draft.id },
       });
       await refreshSelectedLead(selectedLead.id);
+      const metrics = await fetchJson<LeadStudioMetricSummary[]>('/leads/analytics/studio-metrics').catch(() => []);
+      setGlobalMetrics(Array.isArray(metrics) ? metrics : []);
       notifySuccess(openComposer ? 'Draft generated and opened in mail.' : 'Draft generated and saved to follow-up drafts.');
       if (openComposer) {
         await logStudioEvent({
@@ -436,6 +443,8 @@ export default function LeadStudioPage() {
         metadata: { draft_id: activeDraftId },
       });
       await refreshSelectedLead(selectedLead.id);
+      const metrics = await fetchJson<LeadStudioMetricSummary[]>('/leads/analytics/studio-metrics').catch(() => []);
+      setGlobalMetrics(Array.isArray(metrics) ? metrics : []);
       notifySuccess('Draft edits saved back to the lead.');
     } catch (error) {
       notifyError(error instanceof Error ? error.message : 'Unable to save draft edits.');
@@ -698,6 +707,46 @@ export default function LeadStudioPage() {
           </main>
 
           <aside className={styles.studioPreviewRail}>
+            <section className={styles.surfaceCard}>
+              <div className={styles.panelHeaderCompact}>
+                <div>
+                  <span className={styles.panelEyebrow}>Preset leaderboard</span>
+                  <h2 className={styles.panelTitle}>Best-performing presets</h2>
+                </div>
+              </div>
+              <div className={styles.sideList}>
+                {globalMetrics.length ? globalMetrics.slice(0, 3).map((metric) => (
+                  <article key={metric.preset_id} className={styles.miniCard}>
+                    <div className={styles.miniCardHeader}>
+                      <div>
+                        <div className={styles.studioHeadline}>{metric.preset_id}</div>
+                        <div className={styles.watchMeta}>{metric.lead_count} leads · {metric.selected_count} selections</div>
+                      </div>
+                      <span className={styles.historyKind}>{Math.round(metric.sent_rate * 100)}% sent</span>
+                    </div>
+                    <div className={styles.detailFactGrid}>
+                      <div className={styles.factCard}>
+                        <span className={styles.factLabel}>Mail open</span>
+                        <strong>{Math.round(metric.mail_open_rate * 100)}%</strong>
+                      </div>
+                      <div className={styles.factCard}>
+                        <span className={styles.factLabel}>Generated</span>
+                        <strong>{metric.generated_count}</strong>
+                      </div>
+                      <div className={styles.factCard}>
+                        <span className={styles.factLabel}>Edited</span>
+                        <strong>{metric.edited_saved_count}</strong>
+                      </div>
+                      <div className={styles.factCard}>
+                        <span className={styles.factLabel}>Sent</span>
+                        <strong>{metric.sent_count}</strong>
+                      </div>
+                    </div>
+                  </article>
+                )) : <div className={styles.emptyState}>No preset performance data yet.</div>}
+              </div>
+            </section>
+
             <section className={styles.surfaceCard}>
               <div className={styles.panelHeaderCompact}>
                 <div>

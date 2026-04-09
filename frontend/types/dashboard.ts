@@ -158,6 +158,19 @@ export interface LeadStudioPresetSuggestion {
   ai_informed: boolean;
 }
 
+export interface LeadStudioMetricSummary {
+  preset_id: string;
+  lead_count: number;
+  selected_count: number;
+  generated_count: number;
+  edited_saved_count: number;
+  mail_opened_count: number;
+  sent_ready_count: number;
+  sent_count: number;
+  mail_open_rate: number;
+  sent_rate: number;
+}
+
 export interface SavedView {
   id: string;
   name: string;

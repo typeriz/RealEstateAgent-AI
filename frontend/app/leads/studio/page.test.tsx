@@ -124,6 +124,34 @@ describe('LeadStudioPage', () => {
           },
         ]);
       }
+      if (path === '/leads/analytics/studio-metrics') {
+        return Promise.resolve([
+          {
+            preset_id: 'fast-reply',
+            lead_count: 4,
+            selected_count: 10,
+            generated_count: 8,
+            edited_saved_count: 3,
+            mail_opened_count: 6,
+            sent_ready_count: 2,
+            sent_count: 5,
+            mail_open_rate: 0.6,
+            sent_rate: 0.5,
+          },
+          {
+            preset_id: 'representation',
+            lead_count: 3,
+            selected_count: 6,
+            generated_count: 4,
+            edited_saved_count: 2,
+            mail_opened_count: 3,
+            sent_ready_count: 1,
+            sent_count: 2,
+            mail_open_rate: 0.5,
+            sent_rate: 0.33,
+          },
+        ]);
+      }
       return Promise.reject(new Error(`Unexpected fetch: ${path}`));
     });
     sendJson.mockImplementation((path: string) => {
@@ -219,6 +247,15 @@ describe('LeadStudioPage', () => {
     expect(await screen.findByText('AI suggests a quick response is best.')).toBeInTheDocument();
     expect(screen.getByText('AI-informed')).toBeInTheDocument();
     expect(screen.getByText('The lead is hot and reply-needed.')).toBeInTheDocument();
+  });
+
+  it('shows a small global leaderboard for best-performing presets', async () => {
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByText('Best-performing presets')).toBeInTheDocument();
+    expect(screen.getByText('fast-reply')).toBeInTheDocument();
+    expect(screen.getByText('4 leads · 10 selections')).toBeInTheDocument();
+    expect(screen.getByText('50% sent')).toBeInTheDocument();
   });
 
   it('offers structured preset cards that can set the draft path visually', async () => {
