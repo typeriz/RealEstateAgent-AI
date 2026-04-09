@@ -191,4 +191,14 @@ describe('LeadStudioPage', () => {
 
     expect(await screen.findByRole('tab', { name: 'Reply needed' })).toHaveAttribute('aria-selected', 'true');
   });
+
+  it('offers structured preset cards that can set the draft path visually', async () => {
+    const user = userEvent.setup();
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByText('Preset cards')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Representation pitch/i }));
+    expect(screen.getByRole('tab', { name: 'Right-to-represent' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('Draft goal')).toHaveValue('Explain representation clearly and build confidence.');
+  });
 });

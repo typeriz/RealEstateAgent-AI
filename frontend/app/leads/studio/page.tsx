@@ -33,6 +33,8 @@ type StudioPreset = {
   draftType: StudioDraftType;
   tone: StudioTone;
   goal: string;
+  label?: string;
+  description?: string;
 };
 
 const studioModes: Array<{ value: StudioDraftType; label: string; hint: string }> = [
@@ -100,6 +102,41 @@ function inferPresetFromLead(lead: LeadSummary | LeadDetail): StudioPreset {
     tone: lead.stage === 'new' ? 'friendly' : 'professional',
     goal: 'Make a strong first impression and invite a reply.',
   };
+}
+
+function buildPresetCards(lead: LeadSummary | LeadDetail | null): Array<StudioPreset & { id: string; badge: string }> {
+  const name = lead?.name || 'this lead';
+  const isHot = lead?.heat_score === 'hot';
+  const needsReply = !!lead?.reply_needed;
+  return [
+    {
+      id: 'fast-reply',
+      badge: needsReply ? 'Recommended' : 'Fast path',
+      label: 'Fast reply',
+      description: `Quick response draft for ${name} with momentum built in.`,
+      draftType: 'simple_reply',
+      tone: isHot ? 'urgent' : 'friendly',
+      goal: 'Answer the lead naturally and move the conversation forward.',
+    },
+    {
+      id: 'new-intro',
+      badge: lead?.stage === 'new' ? 'New lead' : 'Fresh touch',
+      label: 'New intro',
+      description: `First-touch introduction that establishes trust and direction.`,
+      draftType: 'new_lead_intro',
+      tone: lead?.stage === 'new' ? 'friendly' : 'professional',
+      goal: 'Make a strong first impression and invite a reply.',
+    },
+    {
+      id: 'representation',
+      badge: isHot ? 'High-conviction' : 'Strategic',
+      label: 'Representation pitch',
+      description: 'Frame how you guide the client through search, negotiation, and close.',
+      draftType: 'right_to_represent',
+      tone: isHot ? 'luxury' : 'professional',
+      goal: 'Explain representation clearly and build confidence.',
+    },
+  ];
 }
 
 function buildLeadSnapshot(lead: LeadSummary | LeadDetail | null) {
@@ -253,6 +290,7 @@ export default function LeadStudioPage() {
   }, [selectedLead]);
 
   const selectedMode = studioModes.find((item) => item.value === draftType) || studioModes[0];
+  const presetCards = useMemo(() => buildPresetCards(selectedLead), [selectedLead]);
 
   async function refreshSelectedLead(leadId: number) {
     const detail = await fetchJson<LeadDetail>(`/leads/${leadId}`);
@@ -441,6 +479,37 @@ export default function LeadStudioPage() {
                 </div>
                 <div className={styles.panelDescription}>
                   Email-only v1. Reuses the same mail handoff pattern already used across lead workflows.
+                </div>
+              </div>
+
+              <div className={styles.previewStack}>
+                <div className={styles.copyBlock}>
+                  <span>Preset cards</span>
+                  <p>Choose a visual starting point, then fine-tune tone, goal, and instructions.</p>
+                </div>
+                <div className={styles.sideList}>
+                  {presetCards.map((preset) => {
+                    const active = draftType === preset.draftType && tone === preset.tone && goal === preset.goal;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        className={active ? styles.navButton + ' ' + styles.navButtonActive : styles.navButton}
+                        onClick={() => {
+                          setDraftType(preset.draftType);
+                          setTone(preset.tone);
+                          setGoal(preset.goal);
+                        }}
+                      >
+                        <div className={styles.navCopy}>
+                          <span className={styles.historyKind}>{preset.badge}</span>
+                          <strong className={styles.navLabel}>{preset.label}</strong>
+                          <span className={styles.navHint}>{preset.description}</span>
+                        </div>
+                        <span className={styles.navCount}>{preset.tone.slice(0, 1).toUpperCase()}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
