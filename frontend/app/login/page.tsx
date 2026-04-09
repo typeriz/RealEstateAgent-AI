@@ -38,15 +38,31 @@ export default function LoginPage() {
         <p className={styles.subtitle}>Broker and agent access is now authenticated and tenant-scoped.</p>
         <label className={styles.field}>
           <span>Email</span>
-          <input className={styles.input} value={email} onChange={(event) => setEmail(event.target.value)} />
+          <input
+            className={styles.input}
+            type="email"
+            name="email"
+            autoComplete="email"
+            inputMode="email"
+            spellCheck={false}
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
         </label>
         <label className={styles.field}>
           <span>Password</span>
-          <input className={styles.input} type="password" value={password} onChange={(event) => setPassword(event.target.value)} />
+          <input
+            className={styles.input}
+            type="password"
+            name="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
         </label>
-        {error ? <div className={styles.error}>{error}</div> : null}
+        {error ? <div className={styles.error} aria-live="polite">{error}</div> : null}
         <button type="button" className={styles.button} onClick={submit} disabled={working}>
-          {working ? 'Signing in...' : 'Sign In'}
+          {working ? 'Signing in…' : 'Sign In'}
         </button>
       </section>
     </main>

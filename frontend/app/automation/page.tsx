@@ -193,7 +193,7 @@ export default function AutomationPage() {
   }
 
   if (loading || !preferences || !analytics || !workerStatus || !providerStatus) {
-    return <main className={styles.page}><section className={styles.panel}>Loading automation rules...</section></main>;
+    return <main className={styles.page}><section className={styles.panel}>Loading automation rules…</section></main>;
   }
 
   return (
@@ -276,10 +276,10 @@ export default function AutomationPage() {
 
           <div className={styles.toolbar}>
             <button type="button" className={styles.buttonPrimary} onClick={savePreferences} disabled={saving}>
-              {saving ? 'Saving...' : 'Save automation rules'}
+              {saving ? 'Saving…' : 'Save Global Automation Rules'}
             </button>
             <button type="button" className={styles.buttonSecondary} onClick={runAutomation} disabled={running}>
-              {running ? 'Running...' : 'Run now'}
+              {running ? 'Running…' : 'Run Automation Now'}
             </button>
           </div>
         </section>
@@ -314,7 +314,7 @@ export default function AutomationPage() {
               <div className={styles.emptyState}>
                 <div style={{ fontSize: '2rem', marginBottom: '12px' }}>✨</div>
                 <div>Only blocked or risky messages surface here by default.</div>
-                <div style={{ fontSize: '0.8rem', opacity: 0.6, marginTop: '4px' }}>Currently healthy automation flow</div>
+                <div style={{ fontSize: '0.8rem', opacity: 0.6, marginTop: '4px' }}>No interventions needed right now.</div>
               </div>
             )}
           </div>
@@ -348,7 +348,7 @@ export default function AutomationPage() {
             {workerStatus.last_error ? <div className={styles.warningText}>Last error: {workerStatus.last_error}</div> : null}
             <div className={styles.toolbar}>
               <button type="button" className={styles.buttonSecondary} onClick={saveWorkerControls} disabled={savingWorker}>
-                {savingWorker ? 'Saving...' : 'Save runtime'}
+                {savingWorker ? 'Saving…' : 'Save Runtime Settings'}
               </button>
             </div>
           </section>
@@ -459,7 +459,7 @@ export default function AutomationPage() {
         <div className={styles.fieldGrid}>
           <label className={styles.field}>
             <span>Search leads</span>
-            <input type="text" value={performanceSearch} placeholder="Search name, source, or sequence step" onChange={(event) => setPerformanceSearch(event.target.value)} />
+            <input type="text" name="lead-search" value={performanceSearch} placeholder="Search by lead, source, or step…" onChange={(event) => setPerformanceSearch(event.target.value)} />
           </label>
           <label className={styles.field}>
             <span>Status</span>
@@ -550,7 +550,7 @@ export default function AutomationPage() {
               </div>
               <div className={styles.toolbar}>
                 <button type="button" className={styles.buttonSecondary} onClick={() => saveLeadControls(item.lead_id)}>
-                  Save lead controls
+                  Save Lead Overrides
                 </button>
               </div>
             </article>

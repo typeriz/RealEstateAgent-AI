@@ -63,7 +63,7 @@ describe('AuthShell', () => {
       </AuthProvider>,
     );
 
-    expect(screen.getByText('Loading session...')).toBeInTheDocument();
+    expect(screen.getByText('Loading session…')).toBeInTheDocument();
 
     await act(async () => {
       jest.advanceTimersByTime(8000);
@@ -109,7 +109,7 @@ describe('AuthShell', () => {
     );
 
     await waitFor(() => {
-      expect(screen.getByText('Redirecting to login...')).toBeInTheDocument();
+      expect(screen.getByText('Redirecting to login…')).toBeInTheDocument();
     });
 
     expect(window.localStorage.getItem('reauth-token')).toBeNull();

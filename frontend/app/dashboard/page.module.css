@@ -237,17 +237,31 @@
 
 .queueRow {
   display: grid;
+  width: 100%;
   gap: 8px;
   border-radius: 20px;
   border: 1px solid rgba(255, 255, 255, 0.06);
   background: var(--surface-2);
   padding: 16px;
   cursor: pointer;
+  text-align: left;
 }
 
 .queueRowActive {
   border-color: color-mix(in srgb, var(--accent-solid) 28%, transparent);
   background: color-mix(in srgb, var(--accent-solid) 8%, transparent);
+}
+
+.queueRow:focus-visible,
+.queueButton:focus-visible,
+.queueButtonActive:focus-visible,
+.buttonPrimary:focus-visible,
+.buttonSecondary:focus-visible,
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-solid) 70%, white 10%);
+  outline-offset: 2px;
 }
 
 .queueRowHeader,

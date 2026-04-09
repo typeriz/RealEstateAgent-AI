@@ -28,23 +28,24 @@ export const test = base.extend({
 
     await context.addCookies([AUTH_BYPASS_COOKIE]);
     await page.addInitScript(() => {
-      if (!/^https?:$/.test(window.location.protocol)) {
+      if (typeof window === 'undefined' || !/^https?:$/.test(window.location.protocol)) {
         return;
       }
 
-      try {
-        const storage = globalThis.localStorage;
-        if (storage && typeof storage.setItem === 'function') {
+      const persistSmokeAuth = (kind: 'localStorage' | 'sessionStorage') => {
+        try {
+          const storage = window[kind];
+          if (!storage || typeof storage.setItem !== 'function') {
+            return;
+          }
           storage.setItem('playwright-smoke-auth', '1');
+        } catch {
+          // Some browser contexts can deny storage access during early bootstrap.
         }
-      } catch {}
+      };
 
-      try {
-        const storage = globalThis.sessionStorage;
-        if (storage && typeof storage.setItem === 'function') {
-          storage.setItem('playwright-smoke-auth', '1');
-        }
-      } catch {}
+      persistSmokeAuth('localStorage');
+      persistSmokeAuth('sessionStorage');
     });
 
     const onPageError = (error: Error) => {

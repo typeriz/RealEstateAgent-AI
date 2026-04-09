@@ -370,7 +370,7 @@ export default function DashboardPage() {
   }
 
   if (!stats) {
-    return <main className={styles.state}>Loading dashboard...</main>;
+    return <main className={styles.state}>Loading dashboard…</main>;
   }
 
   const summaryCards = [
@@ -426,7 +426,6 @@ export default function DashboardPage() {
                   type="button"
                   className={activeDashboardQueue === queue.id ? styles.queueButtonActive : styles.queueButton}
                   aria-pressed={activeDashboardQueue === queue.id}
-                  aria-label={queue.label}
                   onClick={() => setActiveDashboardQueue(queue.id)}
                 >
                   <div className={styles.queueButtonCopy}>
@@ -454,9 +453,11 @@ export default function DashboardPage() {
             {activeItems.length ? (
               <div className={styles.queueList}>
                 {activeItems.map((item) => (
-                  <article
+                  <button
                     key={item.key}
+                    type="button"
                     className={selectedItem?.key === item.key ? `${styles.queueRow} ${styles.queueRowActive}` : styles.queueRow}
+                    aria-pressed={selectedItem?.key === item.key}
                     onClick={() => setSelectedDashboardItem(item.key)}
                   >
                     <div className={styles.queueRowHeader}>
@@ -468,7 +469,7 @@ export default function DashboardPage() {
                     </div>
                     <div className={styles.queueSupporting}>{item.supporting}</div>
                     <p className={styles.queuePreview}>{item.preview}</p>
-                  </article>
+                  </button>
                 ))}
               </div>
             ) : (
@@ -583,6 +584,7 @@ function renderDetailCard(
             <input
               className={styles.input}
               type="datetime-local"
+              name={`task-due-${task.id}`}
               value={draft.due_date}
               onChange={(event) =>
                 actions.setTaskDrafts((current) => ({
@@ -600,6 +602,7 @@ function renderDetailCard(
             <label className={styles.fieldLabel}>Priority</label>
             <select
               className={styles.select}
+              name={`task-priority-${task.id}`}
               value={draft.priority}
               onChange={(event) =>
                 actions.setTaskDrafts((current) => ({
@@ -621,6 +624,7 @@ function renderDetailCard(
             <label className={styles.fieldLabel}>Notes</label>
             <textarea
               className={styles.textarea}
+              name={`task-notes-${task.id}`}
               value={draft.notes}
               onChange={(event) =>
                 actions.setTaskDrafts((current) => ({
