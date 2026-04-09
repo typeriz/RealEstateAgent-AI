@@ -7,9 +7,11 @@ import LeadDetailPage from './page';
 const fetchJson = jest.fn();
 const sendJson = jest.fn();
 const updateJson = jest.fn();
+const push = jest.fn();
+const persistAssistantWorkflow = jest.fn();
 
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push }),
 }));
 
 jest.mock('@/lib/api', () => ({
@@ -33,7 +35,7 @@ jest.mock('@/components/ui/ScoreBadge', () => ({ value }: { value: string }) => 
 jest.mock('@/components/ui/ToastStack', () => () => <div />);
 jest.mock('@/components/system/systemMemory', () => ({ recordRecentAction: jest.fn() }));
 jest.mock('@/lib/assistantWorkflow', () => ({
-  persistAssistantWorkflow: jest.fn(),
+  persistAssistantWorkflow: (...args: unknown[]) => persistAssistantWorkflow(...args),
   dispatchAssistantWorkflow: jest.fn(),
 }));
 
@@ -105,6 +107,8 @@ describe('LeadDetailPage workspace', () => {
     fetchJson.mockReset();
     sendJson.mockReset();
     updateJson.mockReset();
+    push.mockReset();
+    persistAssistantWorkflow.mockReset();
 
     fetchJson.mockImplementation((path: string, options?: RequestInit) => {
       if (options?.method === 'DELETE' && path === '/leads/1/notes/10') {
@@ -201,6 +205,21 @@ describe('LeadDetailPage workspace', () => {
 
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/1/notes', { content: 'Client wants a faster close.' }));
     await waitFor(() => expect(timelineFetchCount()).toBe(2));
+  });
+
+  it('opens the lead studio from the detail header with lead context', async () => {
+    const user = userEvent.setup();
+    render(<LeadDetailPage params={{ id: '1' }} />);
+
+    expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Open Lead Studio' }));
+
+    expect(persistAssistantWorkflow).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'lead.message',
+      lead_id: 1,
+      channel: 'email',
+    }));
+    expect(push).toHaveBeenCalledWith('/leads/studio');
   });
 
   it('refetches deal timeline after creating a lead task from the task tab', async () => {

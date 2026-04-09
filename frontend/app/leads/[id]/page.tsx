@@ -116,6 +116,24 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     router.push('/mail');
   }
 
+  function startLeadStudioWorkflow() {
+    if (!lead) return;
+    recordRecentAction({ label: 'Open Lead Studio', description: lead.name, route: '/leads/studio', meta: 'Lead workflow' }, 'action');
+    persistAssistantWorkflow({
+      type: 'lead.message',
+      lead_id: lead.id,
+      lead_name: lead.name,
+      lead_email: lead.email,
+      lead_phone: lead.phone,
+      lead_context: lead.next_best_action || lead.property_address || 'Lead follow-up and next-step review.',
+      channel: 'email',
+      subject: `Reply to ${lead.name}`,
+      body: `Hi ${lead.name},\n\nI wanted to follow up on your search and share a quick next step based on your current goals.\n`,
+    });
+    openAssistant(`Open the lead communication drafting studio for ${lead.name}.`);
+    router.push('/leads/studio');
+  }
+
   function startLeadCalendarWorkflow() {
     if (!lead) return;
     const startsAt = lead.next_follow_up_at || new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
@@ -590,6 +608,9 @@ export default function LeadDetailPage({ params }: { params: Params }) {
             </button>
             <button type="button" className={styles.secondaryAction} onClick={startLeadMailWorkflow}>
               Open Mail
+            </button>
+            <button type="button" className={styles.secondaryAction} onClick={startLeadStudioWorkflow}>
+              Open Lead Studio
             </button>
             <button type="button" className={styles.secondaryAction} onClick={startLeadCalendarWorkflow}>
               Open Calendar

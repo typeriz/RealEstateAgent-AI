@@ -340,6 +340,22 @@ export default function LeadsPage() {
     router.push('/command-center');
   }
 
+  function openLeadStudio() {
+    if (!selected) return;
+    persistAssistantWorkflow({
+      type: 'lead.message',
+      lead_id: selected.id,
+      lead_name: selected.name,
+      lead_email: selected.email,
+      lead_phone: selected.phone,
+      lead_context: selected.next_best_action || selected.property_address || 'Lead follow-up and next-step review.',
+      channel: 'email',
+      subject: `Reply to ${selected.name}`,
+      body: conversationDraft.trim() || `Hi ${selected.name},\n\nI wanted to follow up with a quick update and next step.\n`,
+    });
+    router.push('/leads/studio');
+  }
+
   async function addConversationMessage() {
     if (!selected || !conversationDraft.trim()) return;
     setWorking(true);
@@ -1118,9 +1134,14 @@ export default function LeadsPage() {
                     {composerPrimaryActionLabel}
                   </button>
                   {threadWorkspaceMode === 'draft' ? (
-                    <button type="button" className={styles.buttonSecondary} onClick={generateSmartDraft} disabled={working}>
-                      {working ? 'Generating...' : 'Generate Smart Draft'}
-                    </button>
+                    <>
+                      <button type="button" className={styles.buttonSecondary} onClick={generateSmartDraft} disabled={working}>
+                        {working ? 'Generating...' : 'Generate Smart Draft'}
+                      </button>
+                      <button type="button" className={styles.buttonSecondary} onClick={openLeadStudio}>
+                        Open Lead Studio
+                      </button>
+                    </>
                   ) : null}
                   <button type="button" className={styles.buttonSecondary} onClick={scheduleFollowUp}>
                     Schedule Follow-Up

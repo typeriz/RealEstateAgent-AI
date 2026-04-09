@@ -10,6 +10,7 @@ const updateJson = jest.fn();
 const notifyError = jest.fn();
 const notifySuccess = jest.fn();
 const push = jest.fn();
+const persistAssistantWorkflow = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
@@ -19,6 +20,11 @@ jest.mock('@/lib/api', () => ({
   fetchJson: (...args: unknown[]) => fetchJson(...args),
   sendJson: (...args: unknown[]) => sendJson(...args),
   updateJson: (...args: unknown[]) => updateJson(...args),
+}));
+
+jest.mock('@/lib/assistantWorkflow', () => ({
+  dispatchAssistantWorkflow: jest.fn(),
+  persistAssistantWorkflow: (...args: unknown[]) => persistAssistantWorkflow(...args),
 }));
 
 jest.mock('@/hooks/useToastStack', () => ({
@@ -159,6 +165,7 @@ describe('LeadsPage', () => {
     notifyError.mockReset();
     notifySuccess.mockReset();
     push.mockReset();
+    persistAssistantWorkflow.mockReset();
 
     fetchJson.mockImplementation((path: string) => {
       if (path === '/leads') {
@@ -264,6 +271,22 @@ describe('LeadsPage', () => {
 
     await user.click(screen.getByRole('checkbox', { name: 'Select Rzwan Aziz' }));
     expect(screen.getByText('Create Follow-Up Tasks')).toBeInTheDocument();
+  });
+
+  it('opens the lead studio from the draft workspace with selected lead context', async () => {
+    const user = userEvent.setup();
+    render(<LeadsPage />);
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Rzwan Aziz' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Draft' }));
+    await user.click(screen.getByRole('button', { name: 'Open Lead Studio' }));
+
+    expect(persistAssistantWorkflow).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'lead.message',
+      lead_id: 1,
+      channel: 'email',
+    }));
+    expect(push).toHaveBeenCalledWith('/leads/studio');
   });
 
   it('switches the active conversation when selecting a different lead', async () => {
