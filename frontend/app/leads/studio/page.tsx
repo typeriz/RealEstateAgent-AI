@@ -27,6 +27,14 @@ type DraftRecord = {
   metadata?: Record<string, unknown> | null;
 };
 
+type StudioTone = 'professional' | 'friendly' | 'urgent' | 'luxury';
+
+type StudioPreset = {
+  draftType: StudioDraftType;
+  tone: StudioTone;
+  goal: string;
+};
+
 const studioModes: Array<{ value: StudioDraftType; label: string; hint: string }> = [
   {
     value: 'new_lead_intro',
@@ -64,6 +72,36 @@ function formatDate(value?: string | null) {
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(parsed);
 }
 
+const toneOptions: Array<{ value: StudioTone; label: string; description: string }> = [
+  { value: 'professional', label: 'Professional', description: 'Clear, steady, and credible.' },
+  { value: 'friendly', label: 'Friendly', description: 'Warm and conversational without getting loose.' },
+  { value: 'urgent', label: 'Urgent', description: 'High momentum and time-sensitive.' },
+  { value: 'luxury', label: 'Luxury', description: 'Polished, high-touch, and premium.' },
+];
+
+function inferPresetFromLead(lead: LeadSummary | LeadDetail): StudioPreset {
+  const text = `${lead.next_best_action || ''} ${lead.latest_message_preview || ''} ${lead.ai_summary || ''}`.toLowerCase();
+  if (text.includes('represent') || text.includes('agreement')) {
+    return {
+      draftType: 'right_to_represent',
+      tone: lead.heat_score === 'hot' ? 'luxury' : 'professional',
+      goal: 'Explain representation clearly and build confidence.',
+    };
+  }
+  if (lead.reply_needed || text.includes('reply') || text.includes('tour') || text.includes('weekend')) {
+    return {
+      draftType: 'simple_reply',
+      tone: lead.heat_score === 'hot' ? 'urgent' : 'friendly',
+      goal: 'Answer the lead naturally and move the conversation forward.',
+    };
+  }
+  return {
+    draftType: 'new_lead_intro',
+    tone: lead.stage === 'new' ? 'friendly' : 'professional',
+    goal: 'Make a strong first impression and invite a reply.',
+  };
+}
+
 function buildLeadSnapshot(lead: LeadSummary | LeadDetail | null) {
   if (!lead) return 'No lead selected yet.';
   return [
@@ -86,7 +124,8 @@ export default function LeadStudioPage() {
   const [search, setSearch] = useState('');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
-  const [toneNotes, setToneNotes] = useState('Professional, warm, and direct.');
+  const [tone, setTone] = useState<StudioTone>('professional');
+  const [extraInstructions, setExtraInstructions] = useState('');
   const [goal, setGoal] = useState('');
   const [working, setWorking] = useState(false);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
@@ -110,8 +149,13 @@ export default function LeadStudioPage() {
           setLoadingLead(true);
           const detail = await fetchJson<LeadDetail>(`/leads/${initialLeadId}`);
           setSelectedLead(detail);
+          const preset = inferPresetFromLead(detail);
+          setDraftType(preset.draftType);
+          setTone(preset.tone);
+          setGoal(preset.goal);
           if (workflow?.type === 'lead.message') {
             setDraftType('simple_reply');
+            setTone(detail.heat_score === 'hot' ? 'urgent' : 'friendly');
             setSubject(workflow.subject || `Reply to ${detail.name}`);
             setBody(workflow.body || '');
           } else {
@@ -135,17 +179,20 @@ export default function LeadStudioPage() {
     if (draftType === 'new_lead_intro') {
       setSubject(`Introduction for ${selectedLead.name}`);
       setBody(`Hi ${selectedLead.name},\n\nThanks for reaching out about ${selectedLead.property_address || 'your search'}. I wanted to introduce myself and help you take the next step.\n\nBest,\n${selectedLead.name ? 'Your agent' : ''}`.trim());
+      setTone(selectedLead.stage === 'new' ? 'friendly' : 'professional');
       setGoal('Make a strong first impression and invite a reply.');
       return;
     }
     if (draftType === 'right_to_represent') {
       setSubject(`Representation options for ${selectedLead.name}`);
       setBody(`Hi ${selectedLead.name},\n\nI wanted to outline how I represent clients through the search, negotiation, and closing process so you know exactly what support looks like.\n\nBest,\nYour agent`);
+      setTone(selectedLead.heat_score === 'hot' ? 'luxury' : 'professional');
       setGoal('Explain representation clearly and build confidence.');
       return;
     }
     setSubject(`Reply to ${selectedLead.name}`);
     setBody(`Hi ${selectedLead.name},\n\nThanks for the note. I wanted to follow up on ${selectedLead.property_address || 'your inquiry'} and keep things moving.\n\nBest,\nYour agent`);
+    setTone(selectedLead.heat_score === 'hot' ? 'urgent' : 'friendly');
     setGoal('Answer the lead naturally and move the conversation forward.');
   }, [draftType, selectedLeadId]);
 
@@ -205,15 +252,9 @@ export default function LeadStudioPage() {
     try {
       const draft = await sendJson<GeneratedMessage>(`/leads/${selectedLead.id}/studio-drafts/generate`, {
         draft_kind: draftType,
-        tone: toneNotes.toLowerCase().includes('luxury')
-          ? 'luxury'
-          : toneNotes.toLowerCase().includes('urgent')
-            ? 'urgent'
-            : toneNotes.toLowerCase().includes('friendly')
-              ? 'friendly'
-              : 'professional',
+        tone,
         goal: goal.trim() || null,
-        extra_instructions: toneNotes.trim() || null,
+        extra_instructions: extraInstructions.trim() || null,
       });
       setSubject(draft.subject || '');
       setBody(draft.body || '');
@@ -237,7 +278,7 @@ export default function LeadStudioPage() {
       await updateJson<GeneratedMessage>(`/leads/${selectedLead.id}/followup-drafts/${activeDraftId}`, {
         subject,
         body,
-        tone: toneNotes.trim() || undefined,
+        tone,
       });
       await refreshSelectedLead(selectedLead.id);
       notifySuccess('Draft edits saved back to the lead.');
@@ -382,14 +423,26 @@ export default function LeadStudioPage() {
                       <input id="draft-subject" className={styles.textInput} value={subject} onChange={(event) => setSubject(event.target.value)} />
                     </div>
                     <div className={styles.searchWrap}>
-                      <label className={styles.searchLabel} htmlFor="draft-tone">Direction</label>
-                      <input id="draft-tone" className={styles.textInput} value={toneNotes} onChange={(event) => setToneNotes(event.target.value)} />
+                      <label className={styles.searchLabel} htmlFor="draft-tone">Tone</label>
+                      <select id="draft-tone" className={styles.textInput} value={tone} onChange={(event) => setTone(event.target.value as StudioTone)}>
+                        {toneOptions.map((option) => (
+                          <option key={option.value} value={option.value}>{option.label}</option>
+                        ))}
+                      </select>
                     </div>
+                  </div>
+                  <div className={styles.copyBlock}>
+                    <span>Tone profile</span>
+                    <p>{toneOptions.find((option) => option.value === tone)?.description || 'Clear and adaptable.'}</p>
                   </div>
                   <div className={styles.searchWrap}>
                     <label className={styles.searchLabel} htmlFor="draft-goal">Draft goal</label>
                     <input id="draft-goal" className={styles.textInput} value={goal} onChange={(event) => setGoal(event.target.value)} placeholder="What this draft should accomplish" />
                   </div>
++                  <div className={styles.searchWrap}>
++                    <label className={styles.searchLabel} htmlFor="draft-instructions">Extra instructions</label>
++                    <textarea id="draft-instructions" className={styles.studioTextarea} value={extraInstructions} onChange={(event) => setExtraInstructions(event.target.value)} />
++                  </div>
                   <div className={styles.searchWrap}>
                     <label className={styles.searchLabel} htmlFor="draft-body">Body</label>
                     <textarea id="draft-body" className={styles.studioTextarea} value={body} onChange={(event) => setBody(event.target.value)} />
@@ -478,8 +531,9 @@ export default function LeadStudioPage() {
                             setDraftType(draft.type);
                             setSubject(draft.subject);
                             setBody(draft.body);
-                            setToneNotes(String(draft.tone || 'Professional, warm, and direct.'));
+                            setTone((String(draft.tone || 'professional').toLowerCase()) as StudioTone);
                             setGoal(String(draft.metadata?.goal || ''));
+                            setExtraInstructions(String(draft.metadata?.extra_instructions || ''));
                           }}
                         >
                           Load into editor

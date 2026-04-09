@@ -342,6 +342,11 @@ export default function LeadsPage() {
 
   function openLeadStudio() {
     if (!selected) return;
+    const suggestedSubject = selected.reply_needed
+      ? `Reply to ${selected.name}`
+      : selected.stage === 'new'
+        ? `Introduction for ${selected.name}`
+        : `Follow-up with ${selected.name}`;
     persistAssistantWorkflow({
       type: 'lead.message',
       lead_id: selected.id,
@@ -350,7 +355,7 @@ export default function LeadsPage() {
       lead_phone: selected.phone,
       lead_context: selected.next_best_action || selected.property_address || 'Lead follow-up and next-step review.',
       channel: 'email',
-      subject: `Reply to ${selected.name}`,
+      subject: suggestedSubject,
       body: conversationDraft.trim() || `Hi ${selected.name},\n\nI wanted to follow up with a quick update and next step.\n`,
     });
     router.push('/leads/studio');
@@ -694,6 +699,9 @@ export default function LeadsPage() {
             <span className={styles.workspaceStat}>Reply needed: {stats.replyNeeded}</span>
             <span className={styles.workspaceStat}>Hot: {stats.hotLeads}</span>
             <span className={styles.workspaceStat}>Appointments ready: {stats.appointmentsReady}</span>
+            <button type="button" className={styles.workspaceStudioCta} onClick={openLeadStudio} disabled={!selected}>
+              Open Lead Studio
+            </button>
           </div>
         </div>
         <div className={styles.workspaceActions}>
@@ -894,7 +902,12 @@ export default function LeadsPage() {
                   </article>
                 ))
               ) : (
-                <div className={styles.emptyState}>{queueEmptyMessage}</div>
+                <div className={styles.emptyState}>
+                  <div>{queueEmptyMessage}</div>
+                  <button type="button" className={styles.buttonSecondary} onClick={openLeadStudio} disabled={!selected}>
+                    Open Lead Studio
+                  </button>
+                </div>
               )}
             </div>
           </section>
@@ -1150,7 +1163,12 @@ export default function LeadsPage() {
               </section>
             </>
           ) : (
-            <div className={styles.emptyState}>Select a lead from the queue to review the conversation, see the clearest next move, and work the thread.</div>
+            <div className={styles.emptyState}>
+              <div>Select a lead from the queue to review the conversation, see the clearest next move, and work the thread.</div>
+              <button type="button" className={styles.buttonSecondary} onClick={() => router.push('/leads/studio')}>
+                Open Lead Studio
+              </button>
+            </div>
           )}
         </section>
 

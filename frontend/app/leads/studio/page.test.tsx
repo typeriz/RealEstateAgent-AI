@@ -131,10 +131,12 @@ describe('LeadStudioPage', () => {
     expect(await screen.findByRole('heading', { name: 'Drafting studio' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('tab', { name: 'Simple reply' }));
+    await user.selectOptions(screen.getByLabelText('Tone'), 'urgent');
     await user.click(screen.getByRole('button', { name: 'Generate draft' }));
 
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/1/studio-drafts/generate', expect.objectContaining({
       draft_kind: 'simple_reply',
+      tone: 'urgent',
     })));
     expect(notifySuccess).toHaveBeenCalledWith('Draft generated and saved to follow-up drafts.');
   });
@@ -179,5 +181,6 @@ describe('LeadStudioPage', () => {
 
     expect(await screen.findByText('Saved reply')).toBeInTheDocument();
     expect(screen.getByText('Existing email history')).toBeInTheDocument();
+    expect(screen.getByText('Tone profile')).toBeInTheDocument();
   });
 });

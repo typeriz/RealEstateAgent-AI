@@ -110,6 +110,7 @@
 }
 
 .workspaceStat,
+.workspaceStudioCta,
 .metaPill,
 .replyBadge,
 .newTag,
@@ -129,6 +130,7 @@
 }
 
 .workspaceStat,
+.workspaceStudioCta,
 .metaPill,
 .touchpoint,
 .tag,
@@ -139,6 +141,7 @@
 
 .replyBadge,
 .newTag,
+.workspaceStudioCta,
 .queueButtonActive,
 .filterActive,
 .modeTabActive {

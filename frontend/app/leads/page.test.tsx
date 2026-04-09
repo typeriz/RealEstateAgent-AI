@@ -245,6 +245,7 @@ describe('LeadsPage', () => {
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('Add a new inquiry without leaving the queue')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'More Filters' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Open Lead Studio' }).length).toBeGreaterThan(0);
   });
 
   it('filters the lead list from the queue rail', async () => {
@@ -279,7 +280,7 @@ describe('LeadsPage', () => {
 
     expect(await screen.findByRole('heading', { level: 2, name: 'Rzwan Aziz' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Draft' }));
-    await user.click(screen.getByRole('button', { name: 'Open Lead Studio' }));
+    await user.click(screen.getAllByRole('button', { name: 'Open Lead Studio' })[0]);
 
     expect(persistAssistantWorkflow).toHaveBeenCalledWith(expect.objectContaining({
       type: 'lead.message',
