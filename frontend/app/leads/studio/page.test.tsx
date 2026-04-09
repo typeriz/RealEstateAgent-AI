@@ -6,6 +6,7 @@ import LeadStudioPage from './page';
 
 const fetchJson = jest.fn();
 const sendJson = jest.fn();
+const updateJson = jest.fn();
 const push = jest.fn();
 const notifyError = jest.fn();
 const notifySuccess = jest.fn();
@@ -19,6 +20,7 @@ jest.mock('next/navigation', () => ({
 jest.mock('@/lib/api', () => ({
   fetchJson: (...args: unknown[]) => fetchJson(...args),
   sendJson: (...args: unknown[]) => sendJson(...args),
+  updateJson: (...args: unknown[]) => updateJson(...args),
 }));
 
 jest.mock('@/lib/assistantWorkflow', () => ({
@@ -93,6 +95,7 @@ describe('LeadStudioPage', () => {
     fetchJson.mockReset();
     sendJson.mockReset();
     push.mockReset();
+    updateJson.mockReset();
     notifyError.mockReset();
     notifySuccess.mockReset();
     persistAssistantWorkflow.mockReset();
@@ -134,6 +137,41 @@ describe('LeadStudioPage', () => {
       draft_kind: 'simple_reply',
     })));
     expect(notifySuccess).toHaveBeenCalledWith('Draft generated and saved to follow-up drafts.');
+  });
+
+  it('saves edited draft content back to the lead via the update route', async () => {
+    const user = userEvent.setup();
+    updateJson.mockResolvedValue({
+      id: 'draft-1',
+      type: 'email',
+      subject: 'Saved reply updated',
+      body: 'Saved body updated',
+      channel: 'email',
+      template: 'lead_studio_simple_reply',
+      status: 'draft',
+      metadata: { origin: 'lead_studio', studio_draft_kind: 'simple_reply' },
+    });
+
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByText('Saved reply')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Load into editor' }));
+
+    const subjectInput = screen.getByLabelText('Subject');
+    await user.clear(subjectInput);
+    await user.type(subjectInput, 'Saved reply updated');
+
+    const bodyInput = screen.getByLabelText('Body');
+    await user.clear(bodyInput);
+    await user.type(bodyInput, 'Saved body updated');
+
+    await user.click(screen.getByRole('button', { name: 'Save edits to lead' }));
+
+    await waitFor(() => expect(updateJson).toHaveBeenCalledWith('/leads/1/followup-drafts/draft-1', expect.objectContaining({
+      subject: 'Saved reply updated',
+      body: 'Saved body updated',
+    })));
+    expect(notifySuccess).toHaveBeenCalledWith('Draft edits saved back to the lead.');
   });
 
   it('loads saved studio draft history using metadata-aware kind detection', async () => {

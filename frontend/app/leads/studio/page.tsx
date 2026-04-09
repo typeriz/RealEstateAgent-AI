@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
-import { fetchJson, sendJson } from '@/lib/api';
+import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import { consumeAssistantWorkflow, persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import type { GeneratedMessage, LeadDetail, LeadSummary } from '@/types/dashboard';
 
@@ -23,6 +23,8 @@ type DraftRecord = {
   body: string;
   status: string;
   updatedAt: string;
+  tone?: string | null;
+  metadata?: Record<string, unknown> | null;
 };
 
 const studioModes: Array<{ value: StudioDraftType; label: string; hint: string }> = [
@@ -87,6 +89,7 @@ export default function LeadStudioPage() {
   const [toneNotes, setToneNotes] = useState('Professional, warm, and direct.');
   const [goal, setGoal] = useState('');
   const [working, setWorking] = useState(false);
+  const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -180,13 +183,21 @@ export default function LeadStudioPage() {
         subject: draft.subject || '',
         body: draft.body,
         status: draft.status || 'draft',
-        updatedAt: new Date().toISOString(),
+        updatedAt: String(draft.metadata?.generated_at || new Date().toISOString()),
+        tone: draft.tone,
+        metadata: draft.metadata || null,
       }))
       .slice()
       .reverse();
   }, [selectedLead]);
 
   const selectedMode = studioModes.find((item) => item.value === draftType) || studioModes[0];
+
+  async function refreshSelectedLead(leadId: number) {
+    const detail = await fetchJson<LeadDetail>(`/leads/${leadId}`);
+    setSelectedLead(detail);
+    return detail;
+  }
 
   async function generateDraft() {
     if (!selectedLead) return;
@@ -206,11 +217,32 @@ export default function LeadStudioPage() {
       });
       setSubject(draft.subject || '');
       setBody(draft.body || '');
-      const detail = await fetchJson<LeadDetail>(`/leads/${selectedLead.id}`);
-      setSelectedLead(detail);
+      setActiveDraftId(draft.id);
+      await refreshSelectedLead(selectedLead.id);
       notifySuccess('Draft generated and saved to follow-up drafts.');
     } catch (error) {
       notifyError(error instanceof Error ? error.message : 'Unable to generate draft.');
+    } finally {
+      setWorking(false);
+    }
+  }
+
+  async function saveEditedDraft() {
+    if (!selectedLead || !activeDraftId) {
+      notifyError('Generate or load a saved draft before saving edits.');
+      return;
+    }
+    setWorking(true);
+    try {
+      await updateJson<GeneratedMessage>(`/leads/${selectedLead.id}/followup-drafts/${activeDraftId}`, {
+        subject,
+        body,
+        tone: toneNotes.trim() || undefined,
+      });
+      await refreshSelectedLead(selectedLead.id);
+      notifySuccess('Draft edits saved back to the lead.');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to save draft edits.');
     } finally {
       setWorking(false);
     }
@@ -366,6 +398,9 @@ export default function LeadStudioPage() {
                     <button type="button" className={styles.primaryButton} onClick={() => void generateDraft()} disabled={working || !selectedLead}>
                       {working ? 'Generating…' : 'Generate draft'}
                     </button>
+                    <button type="button" className={styles.secondaryButton} onClick={() => void saveEditedDraft()} disabled={working || !activeDraftId || !body.trim()}>
+                      Save edits to lead
+                    </button>
                     <button type="button" className={styles.secondaryButton} onClick={openInMailComposer} disabled={!selectedLead.email || !body.trim()}>
                       Open in mail composer
                     </button>
@@ -439,9 +474,12 @@ export default function LeadStudioPage() {
                           type="button"
                           className={styles.inlineGhostButton}
                           onClick={() => {
+                            setActiveDraftId(draft.id);
                             setDraftType(draft.type);
                             setSubject(draft.subject);
                             setBody(draft.body);
+                            setToneNotes(String(draft.tone || 'Professional, warm, and direct.'));
+                            setGoal(String(draft.metadata?.goal || ''));
                           }}
                         >
                           Load into editor
