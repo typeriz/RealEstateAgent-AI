@@ -12,6 +12,8 @@ import type { GeneratedMessage, LeadDetail, LeadSummary } from '@/types/dashboar
 
 import styles from '../../workspace/page.module.css';
 
+const STUDIO_PREFS_KEY = 'lead-studio-preferences';
+
 type StudioDraftType = 'new_lead_intro' | 'right_to_represent' | 'simple_reply';
 
 type DraftRecord = {
@@ -35,6 +37,8 @@ type StudioPreset = {
   goal: string;
   label?: string;
   description?: string;
+  previewSubject?: string;
+  previewBody?: string;
 };
 
 const studioModes: Array<{ value: StudioDraftType; label: string; hint: string }> = [
@@ -104,6 +108,16 @@ function inferPresetFromLead(lead: LeadSummary | LeadDetail): StudioPreset {
   };
 }
 
+function loadStoredStudioPrefs(): Partial<{ tone: StudioTone; draftType: StudioDraftType; preferredQueue: 'all' | 'reply_needed' | 'hot' }> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(STUDIO_PREFS_KEY);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
 function buildPresetCards(lead: LeadSummary | LeadDetail | null): Array<StudioPreset & { id: string; badge: string }> {
   const name = lead?.name || 'this lead';
   const isHot = lead?.heat_score === 'hot';
@@ -114,6 +128,8 @@ function buildPresetCards(lead: LeadSummary | LeadDetail | null): Array<StudioPr
       badge: needsReply ? 'Recommended' : 'Fast path',
       label: 'Fast reply',
       description: `Quick response draft for ${name} with momentum built in.`,
+      previewSubject: `Reply to ${lead?.name || 'lead'}`,
+      previewBody: `Hi ${lead?.name || 'there'}, I wanted to reply quickly and keep the next step moving.`,
       draftType: 'simple_reply',
       tone: isHot ? 'urgent' : 'friendly',
       goal: 'Answer the lead naturally and move the conversation forward.',
@@ -123,6 +139,8 @@ function buildPresetCards(lead: LeadSummary | LeadDetail | null): Array<StudioPr
       badge: lead?.stage === 'new' ? 'New lead' : 'Fresh touch',
       label: 'New intro',
       description: `First-touch introduction that establishes trust and direction.`,
+      previewSubject: `Introduction for ${lead?.name || 'lead'}`,
+      previewBody: `Hi ${lead?.name || 'there'}, thanks for reaching out — I wanted to introduce myself and help with the next step.`,
       draftType: 'new_lead_intro',
       tone: lead?.stage === 'new' ? 'friendly' : 'professional',
       goal: 'Make a strong first impression and invite a reply.',
@@ -132,6 +150,8 @@ function buildPresetCards(lead: LeadSummary | LeadDetail | null): Array<StudioPr
       badge: isHot ? 'High-conviction' : 'Strategic',
       label: 'Representation pitch',
       description: 'Frame how you guide the client through search, negotiation, and close.',
+      previewSubject: 'How I can represent you through the process',
+      previewBody: 'I can help frame search strategy, negotiation support, and the decisions that protect the client through closing.',
       draftType: 'right_to_represent',
       tone: isHot ? 'luxury' : 'professional',
       goal: 'Explain representation clearly and build confidence.',
@@ -167,6 +187,7 @@ export default function LeadStudioPage() {
   const [goal, setGoal] = useState('');
   const [working, setWorking] = useState(false);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
+  const [lastUsedPresetId, setLastUsedPresetId] = useState<string | null>(null);
 
   useEffect(() => {
     async function load() {
@@ -180,7 +201,8 @@ export default function LeadStudioPage() {
           workflow?.type === 'lead.message' || workflow?.type === 'lead.note'
             ? workflow.lead_id || null
             : null;
-        const workflowQueue = workflow?.type === 'lead.message' ? workflow.preferred_queue || 'all' : 'all';
+        const storedPrefs = loadStoredStudioPrefs();
+        const workflowQueue = workflow?.type === 'lead.message' ? workflow.preferred_queue || storedPrefs.preferredQueue || 'all' : storedPrefs.preferredQueue || 'all';
         setPreferredQueue(workflowQueue);
         const prioritizedLeads =
           workflowQueue === 'reply_needed'
@@ -196,8 +218,8 @@ export default function LeadStudioPage() {
           const detail = await fetchJson<LeadDetail>(`/leads/${initialLeadId}`);
           setSelectedLead(detail);
           const preset = inferPresetFromLead(detail);
-          setDraftType(preset.draftType);
-          setTone(preset.tone);
+          setDraftType((storedPrefs.draftType as StudioDraftType | undefined) || preset.draftType);
+          setTone((storedPrefs.tone as StudioTone | undefined) || preset.tone);
           setGoal(preset.goal);
           if (workflow?.type === 'lead.message') {
             setDraftType('simple_reply');
@@ -292,13 +314,21 @@ export default function LeadStudioPage() {
   const selectedMode = studioModes.find((item) => item.value === draftType) || studioModes[0];
   const presetCards = useMemo(() => buildPresetCards(selectedLead), [selectedLead]);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(
+      STUDIO_PREFS_KEY,
+      JSON.stringify({ tone, draftType, preferredQueue }),
+    );
+  }, [tone, draftType, preferredQueue]);
+
   async function refreshSelectedLead(leadId: number) {
     const detail = await fetchJson<LeadDetail>(`/leads/${leadId}`);
     setSelectedLead(detail);
     return detail;
   }
 
-  async function generateDraft() {
+  async function generateDraft(openComposer = false) {
     if (!selectedLead) return;
     setWorking(true);
     try {
@@ -312,7 +342,16 @@ export default function LeadStudioPage() {
       setBody(draft.body || '');
       setActiveDraftId(draft.id);
       await refreshSelectedLead(selectedLead.id);
-      notifySuccess('Draft generated and saved to follow-up drafts.');
+      notifySuccess(openComposer ? 'Draft generated and opened in mail.' : 'Draft generated and saved to follow-up drafts.');
+      if (openComposer) {
+        persistAssistantWorkflow({
+          type: 'mail.compose',
+          to_email: selectedLead.email || '',
+          subject: draft.subject || '',
+          body: draft.body,
+        });
+        router.push('/mail');
+      }
     } catch (error) {
       notifyError(error instanceof Error ? error.message : 'Unable to generate draft.');
     } finally {
@@ -496,15 +535,18 @@ export default function LeadStudioPage() {
                         type="button"
                         className={active ? styles.navButton + ' ' + styles.navButtonActive : styles.navButton}
                         onClick={() => {
+                          setLastUsedPresetId(preset.id);
                           setDraftType(preset.draftType);
                           setTone(preset.tone);
                           setGoal(preset.goal);
                         }}
                       >
                         <div className={styles.navCopy}>
-                          <span className={styles.historyKind}>{preset.badge}</span>
+                          <span className={styles.historyKind}>{lastUsedPresetId === preset.id ? 'Last used' : preset.badge}</span>
                           <strong className={styles.navLabel}>{preset.label}</strong>
                           <span className={styles.navHint}>{preset.description}</span>
+                          <span className={styles.rowPreview}>{preset.previewSubject}</span>
+                          <span className={styles.navHint}>{preset.previewBody}</span>
                         </div>
                         <span className={styles.navCount}>{preset.tone.slice(0, 1).toUpperCase()}</span>
                       </button>
@@ -551,6 +593,9 @@ export default function LeadStudioPage() {
                   <div className={styles.rowActions}>
                     <button type="button" className={styles.primaryButton} onClick={() => void generateDraft()} disabled={working || !selectedLead}>
                       {working ? 'Generating…' : 'Generate draft'}
+                    </button>
+                    <button type="button" className={styles.secondaryButton} onClick={() => void generateDraft(true)} disabled={working || !selectedLead || !selectedLead.email}>
+                      Generate + open mail
                     </button>
                     <button type="button" className={styles.secondaryButton} onClick={() => void saveEditedDraft()} disabled={working || !activeDraftId || !body.trim()}>
                       Save edits to lead

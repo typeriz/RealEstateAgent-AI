@@ -93,6 +93,7 @@ const leadDetail = {
 
 describe('LeadStudioPage', () => {
   beforeEach(() => {
+    window.localStorage.clear();
     fetchJson.mockReset();
     sendJson.mockReset();
     push.mockReset();
@@ -197,8 +198,37 @@ describe('LeadStudioPage', () => {
     render(<LeadStudioPage />);
 
     expect(await screen.findByText('Preset cards')).toBeInTheDocument();
+    expect(screen.getByText('How I can represent you through the process')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Representation pitch/i }));
     expect(screen.getByRole('tab', { name: 'Right-to-represent' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByLabelText('Draft goal')).toHaveValue('Explain representation clearly and build confidence.');
+  });
+
+  it('persists last used tone and draft type in local storage', async () => {
+    const user = userEvent.setup();
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByRole('heading', { name: 'Drafting studio' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Representation pitch/i }));
+    await user.selectOptions(screen.getByLabelText('Tone'), 'luxury');
+
+    const stored = JSON.parse(window.localStorage.getItem('lead-studio-preferences') || '{}');
+    expect(stored.draftType).toBe('right_to_represent');
+    expect(stored.tone).toBe('luxury');
+  });
+
+  it('supports speed mode with generate and open mail in one click', async () => {
+    const user = userEvent.setup();
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByRole('heading', { name: 'Drafting studio' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Generate + open mail' }));
+
+    await waitFor(() => expect(persistAssistantWorkflow).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'mail.compose',
+      subject: 'Generated reply',
+      body: 'Generated body',
+    })));
+    expect(push).toHaveBeenCalledWith('/mail');
   });
 });
