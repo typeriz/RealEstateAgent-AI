@@ -183,6 +183,26 @@ def test_lead_studio_metrics_roll_up_acceptance_events():
     assert payload[0]["sent_rate"] == 1.0
 
 
+def test_global_lead_studio_metrics_aggregate_across_leads():
+    lead_a = _seed_reference_lead()
+    lead_b = _seed_reference_lead()
+
+    client.post(f"/api/leads/{lead_a}/studio-events", json={"event_type": "preset_selected", "preset_id": "fast-reply", "draft_kind": "simple_reply", "tone": "urgent"})
+    client.post(f"/api/leads/{lead_a}/studio-events", json={"event_type": "mail_opened", "preset_id": "fast-reply", "draft_kind": "simple_reply", "tone": "urgent"})
+    client.post(f"/api/leads/{lead_b}/studio-events", json={"event_type": "preset_selected", "preset_id": "fast-reply", "draft_kind": "simple_reply", "tone": "urgent"})
+    client.post(f"/api/leads/{lead_b}/studio-events", json={"event_type": "draft_sent", "preset_id": "fast-reply", "draft_kind": "simple_reply", "tone": "urgent"})
+
+    response = client.get("/api/leads/analytics/studio-metrics")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload
+    assert payload[0]["preset_id"] == "fast-reply"
+    assert payload[0]["lead_count"] >= 2
+    assert payload[0]["selected_count"] >= 2
+    assert payload[0]["mail_opened_count"] >= 1
+    assert payload[0]["sent_count"] >= 1
+
+
 def test_reply_suggestions_are_generated_from_thread_context():
     response = client.post(
         "/api/leads/intake",

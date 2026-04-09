@@ -727,6 +727,25 @@ def generate_lead_studio_draft_route(
     return draft
 
 
+@router.get("/analytics/studio-metrics", response_model=list[LeadStudioMetricSummaryResponse])
+def list_global_lead_studio_metrics_route(
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    leads = get_all_leads(db)
+    visible_leads = []
+    for lead in leads:
+        try:
+            _ensure_lead_access(lead, current_user)
+            visible_leads.append(lead)
+        except HTTPException:
+            continue
+    metrics: dict[str, dict[str, Any]] = {}
+    for lead in visible_leads:
+        _accumulate_studio_metrics(metrics, lead.id, list(lead.studio_events or []))
+    return _serialize_studio_metric_buckets(metrics)
+
+
 @router.get("/{lead_id}/studio-presets", response_model=list[LeadStudioPresetSuggestionResponse])
 def list_lead_studio_presets_route(
     lead_id: int,
@@ -763,21 +782,14 @@ def create_lead_studio_event_route(
     return LeadStudioEventResponse(**event)
 
 
-@router.get("/{lead_id}/studio-metrics", response_model=list[LeadStudioMetricSummaryResponse])
-def list_lead_studio_metrics_route(
-    lead_id: int,
-    db: Session = Depends(get_db),
-    current_user=Depends(require_current_user),
-):
-    lead = get_lead_by_id(db, lead_id)
-    _ensure_lead_access(lead, current_user)
-    metrics: dict[str, dict[str, int | str]] = {}
-    for event in lead.studio_events or []:
+def _accumulate_studio_metrics(metrics: dict[str, dict[str, Any]], lead_id: int, events: list[dict[str, Any]]) -> None:
+    for event in events:
         preset_id = str(event.get("preset_id") or "unknown")
         bucket = metrics.setdefault(
             preset_id,
             {
                 "preset_id": preset_id,
+                "lead_ids": set(),
                 "selected_count": 0,
                 "generated_count": 0,
                 "edited_saved_count": 0,
@@ -786,6 +798,8 @@ def list_lead_studio_metrics_route(
                 "sent_count": 0,
             },
         )
+        cast_lead_ids = bucket["lead_ids"]
+        cast_lead_ids.add(lead_id)
         event_type = event.get("event_type")
         if event_type == "preset_selected":
             bucket["selected_count"] += 1
@@ -800,6 +814,8 @@ def list_lead_studio_metrics_route(
         elif event_type == "draft_sent":
             bucket["sent_count"] += 1
 
+
+def _serialize_studio_metric_buckets(metrics: dict[str, dict[str, Any]]) -> list[LeadStudioMetricSummaryResponse]:
     output: list[LeadStudioMetricSummaryResponse] = []
     for bucket in metrics.values():
         selected_count = int(bucket["selected_count"])
@@ -808,6 +824,7 @@ def list_lead_studio_metrics_route(
         output.append(
             LeadStudioMetricSummaryResponse(
                 preset_id=str(bucket["preset_id"]),
+                lead_count=len(bucket["lead_ids"]),
                 selected_count=selected_count,
                 generated_count=int(bucket["generated_count"]),
                 edited_saved_count=int(bucket["edited_saved_count"]),
@@ -819,6 +836,19 @@ def list_lead_studio_metrics_route(
             )
         )
     return sorted(output, key=lambda item: (item.sent_count, item.mail_opened_count, item.selected_count), reverse=True)
+
+
+@router.get("/{lead_id}/studio-metrics", response_model=list[LeadStudioMetricSummaryResponse])
+def list_lead_studio_metrics_route(
+    lead_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    metrics: dict[str, dict[str, Any]] = {}
+    _accumulate_studio_metrics(metrics, lead.id, list(lead.studio_events or []))
+    return _serialize_studio_metric_buckets(metrics)
 
 
 @router.post("/{lead_id}/reply-suggestions", response_model=list[ReplySuggestionResponse])

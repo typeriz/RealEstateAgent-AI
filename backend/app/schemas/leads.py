@@ -244,6 +244,7 @@ class LeadStudioEventResponse(BaseModel):
 
 class LeadStudioMetricSummaryResponse(BaseModel):
     preset_id: str
+    lead_count: int = 0
     selected_count: int = 0
     generated_count: int = 0
     edited_saved_count: int = 0
