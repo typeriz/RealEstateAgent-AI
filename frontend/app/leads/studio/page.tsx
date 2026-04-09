@@ -122,6 +122,7 @@ export default function LeadStudioPage() {
   const [loadingLead, setLoadingLead] = useState(false);
   const [draftType, setDraftType] = useState<StudioDraftType>('new_lead_intro');
   const [search, setSearch] = useState('');
+  const [preferredQueue, setPreferredQueue] = useState<'all' | 'reply_needed' | 'hot'>('all');
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const [tone, setTone] = useState<StudioTone>('professional');
@@ -142,7 +143,15 @@ export default function LeadStudioPage() {
           workflow?.type === 'lead.message' || workflow?.type === 'lead.note'
             ? workflow.lead_id || null
             : null;
-        const initialLeadId = workflowLeadId || leadList[0]?.id || null;
+        const workflowQueue = workflow?.type === 'lead.message' ? workflow.preferred_queue || 'all' : 'all';
+        setPreferredQueue(workflowQueue);
+        const prioritizedLeads =
+          workflowQueue === 'reply_needed'
+            ? [...leadList].sort((a, b) => Number(b.reply_needed) - Number(a.reply_needed))
+            : workflowQueue === 'hot'
+              ? [...leadList].sort((a, b) => (a.heat_score === 'hot' ? 1 : 0) - (b.heat_score === 'hot' ? 1 : 0)).reverse()
+              : leadList;
+        const initialLeadId = workflowLeadId || prioritizedLeads[0]?.id || null;
         setSelectedLeadId(initialLeadId);
 
         if (initialLeadId) {
@@ -210,13 +219,18 @@ export default function LeadStudioPage() {
   }
 
   const filteredLeads = useMemo(() => {
+    const queueFiltered = leads.filter((lead) => {
+      if (preferredQueue === 'reply_needed') return lead.reply_needed;
+      if (preferredQueue === 'hot') return lead.heat_score === 'hot';
+      return true;
+    });
     const needle = search.trim().toLowerCase();
-    if (!needle) return leads;
-    return leads.filter((lead) => {
+    if (!needle) return queueFiltered;
+    return queueFiltered.filter((lead) => {
       const haystack = `${lead.name} ${lead.email || ''} ${lead.phone || ''} ${lead.property_address || ''} ${lead.notes || ''}`.toLowerCase();
       return haystack.includes(needle);
     });
-  }, [leads, search]);
+  }, [leads, preferredQueue, search]);
 
   const draftHistory = useMemo<DraftRecord[]>(() => {
     if (!selectedLead) return [];
@@ -374,6 +388,24 @@ export default function LeadStudioPage() {
                   onChange={(event) => setSearch(event.target.value)}
                   placeholder="Search by name, email, address"
                 />
+              </div>
+              <div className={styles.modeTabs} role="tablist" aria-label="Lead studio queue presets">
+                {[
+                  { value: 'all', label: 'All leads' },
+                  { value: 'reply_needed', label: 'Reply needed' },
+                  { value: 'hot', label: 'Hot leads' },
+                ].map((queue) => (
+                  <button
+                    key={queue.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={preferredQueue === queue.value}
+                    className={preferredQueue === queue.value ? styles.modeTabActive : styles.modeTab}
+                    onClick={() => setPreferredQueue(queue.value as 'all' | 'reply_needed' | 'hot')}
+                  >
+                    {queue.label}
+                  </button>
+                ))}
               </div>
               <div className={styles.queueList} style={{ marginTop: 12 }}>
                 {filteredLeads.map((lead) => (

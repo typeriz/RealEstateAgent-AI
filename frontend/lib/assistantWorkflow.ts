@@ -24,6 +24,7 @@ export type AssistantWorkflow =
       channel?: 'sms' | 'email';
       subject?: string;
       body?: string;
+      preferred_queue?: 'all' | 'reply_needed' | 'hot';
     }
   | {
       type: 'workspace.studio';

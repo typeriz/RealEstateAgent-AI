@@ -286,6 +286,21 @@ describe('LeadsPage', () => {
       type: 'lead.message',
       lead_id: 1,
       channel: 'email',
+      preferred_queue: 'reply_needed',
+    }));
+    expect(push).toHaveBeenCalledWith('/leads/studio');
+  });
+
+  it('opens the lead studio without a selected lead by routing to the studio with a queue preference', async () => {
+    const user = userEvent.setup();
+    render(<LeadsPage />);
+
+    expect(await screen.findByRole('heading', { name: 'Lead inbox' })).toBeInTheDocument();
+    await user.click(screen.getAllByRole('button', { name: 'Open Lead Studio' })[0]);
+
+    expect(persistAssistantWorkflow).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'lead.message',
+      preferred_queue: 'reply_needed',
     }));
     expect(push).toHaveBeenCalledWith('/leads/studio');
   });

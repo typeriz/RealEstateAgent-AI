@@ -341,7 +341,15 @@ export default function LeadsPage() {
   }
 
   function openLeadStudio() {
-    if (!selected) return;
+    if (!selected) {
+      persistAssistantWorkflow({
+        type: 'lead.message',
+        channel: 'email',
+        preferred_queue: stats.replyNeeded ? 'reply_needed' : stats.hotLeads ? 'hot' : 'all',
+      });
+      router.push('/leads/studio');
+      return;
+    }
     const suggestedSubject = selected.reply_needed
       ? `Reply to ${selected.name}`
       : selected.stage === 'new'
@@ -357,6 +365,7 @@ export default function LeadsPage() {
       channel: 'email',
       subject: suggestedSubject,
       body: conversationDraft.trim() || `Hi ${selected.name},\n\nI wanted to follow up with a quick update and next step.\n`,
+      preferred_queue: selected.reply_needed ? 'reply_needed' : selected.heat_score === 'hot' ? 'hot' : 'all',
     });
     router.push('/leads/studio');
   }

@@ -12,6 +12,7 @@ const notifyError = jest.fn();
 const notifySuccess = jest.fn();
 const persistAssistantWorkflow = jest.fn();
 const consumeAssistantWorkflow = jest.fn();
+const preferredQueueWorkflow = { type: 'lead.message', preferred_queue: 'reply_needed', channel: 'email' };
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
@@ -182,5 +183,12 @@ describe('LeadStudioPage', () => {
     expect(await screen.findByText('Saved reply')).toBeInTheDocument();
     expect(screen.getByText('Existing email history')).toBeInTheDocument();
     expect(screen.getByText('Tone profile')).toBeInTheDocument();
+  });
+
+  it('honors preferred queue workflow hints for reply-needed leads', async () => {
+    consumeAssistantWorkflow.mockReturnValueOnce(preferredQueueWorkflow);
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByRole('tab', { name: 'Reply needed' })).toHaveAttribute('aria-selected', 'true');
   });
 });
