@@ -8,7 +8,7 @@ import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import { consumeAssistantWorkflow, persistAssistantWorkflow } from '@/lib/assistantWorkflow';
-import type { GeneratedMessage, LeadDetail, LeadSummary } from '@/types/dashboard';
+import type { GeneratedMessage, LeadDetail, LeadStudioPresetSuggestion, LeadSummary } from '@/types/dashboard';
 
 import styles from '../../workspace/page.module.css';
 
@@ -39,6 +39,8 @@ type StudioPreset = {
   description?: string;
   previewSubject?: string;
   previewBody?: string;
+  reason?: string;
+  aiInformed?: boolean;
 };
 
 const studioModes: Array<{ value: StudioDraftType; label: string; hint: string }> = [
@@ -188,6 +190,7 @@ export default function LeadStudioPage() {
   const [working, setWorking] = useState(false);
   const [activeDraftId, setActiveDraftId] = useState<string | null>(null);
   const [lastUsedPresetId, setLastUsedPresetId] = useState<string | null>(null);
+  const [backendPresets, setBackendPresets] = useState<LeadStudioPresetSuggestion[]>([]);
 
   useEffect(() => {
     async function load() {
@@ -215,8 +218,12 @@ export default function LeadStudioPage() {
 
         if (initialLeadId) {
           setLoadingLead(true);
-          const detail = await fetchJson<LeadDetail>(`/leads/${initialLeadId}`);
+          const [detail, presets] = await Promise.all([
+            fetchJson<LeadDetail>(`/leads/${initialLeadId}`),
+            fetchJson<LeadStudioPresetSuggestion[]>(`/leads/${initialLeadId}/studio-presets`).catch(() => []),
+          ]);
           setSelectedLead(detail);
+          setBackendPresets(Array.isArray(presets) ? presets : []);
           const preset = inferPresetFromLead(detail);
           setDraftType((storedPrefs.draftType as StudioDraftType | undefined) || preset.draftType);
           setTone((storedPrefs.tone as StudioTone | undefined) || preset.tone);
@@ -268,8 +275,7 @@ export default function LeadStudioPage() {
     setSelectedLeadId(leadId);
     setLoadingLead(true);
     try {
-      const detail = await fetchJson<LeadDetail>(`/leads/${leadId}`);
-      setSelectedLead(detail);
+      await refreshSelectedLead(leadId);
     } catch (error) {
       notifyError(error instanceof Error ? error.message : 'Unable to load lead details.');
     } finally {
@@ -312,7 +318,24 @@ export default function LeadStudioPage() {
   }, [selectedLead]);
 
   const selectedMode = studioModes.find((item) => item.value === draftType) || studioModes[0];
-  const presetCards = useMemo(() => buildPresetCards(selectedLead), [selectedLead]);
+  const presetCards = useMemo(() => {
+    if (backendPresets.length) {
+      return backendPresets.map((preset) => ({
+        id: preset.id,
+        badge: preset.badge,
+        draftType: preset.draft_kind,
+        tone: preset.tone,
+        goal: preset.goal,
+        label: preset.label,
+        description: preset.description,
+        previewSubject: preset.preview_subject,
+        previewBody: preset.preview_body,
+        reason: preset.reason,
+        aiInformed: preset.ai_informed,
+      }));
+    }
+    return buildPresetCards(selectedLead);
+  }, [backendPresets, selectedLead]);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -323,8 +346,12 @@ export default function LeadStudioPage() {
   }, [tone, draftType, preferredQueue]);
 
   async function refreshSelectedLead(leadId: number) {
-    const detail = await fetchJson<LeadDetail>(`/leads/${leadId}`);
+    const [detail, presets] = await Promise.all([
+      fetchJson<LeadDetail>(`/leads/${leadId}`),
+      fetchJson<LeadStudioPresetSuggestion[]>(`/leads/${leadId}/studio-presets`).catch(() => []),
+    ]);
     setSelectedLead(detail);
+    setBackendPresets(Array.isArray(presets) ? presets : []);
     return detail;
   }
 
@@ -543,10 +570,12 @@ export default function LeadStudioPage() {
                       >
                         <div className={styles.navCopy}>
                           <span className={styles.historyKind}>{lastUsedPresetId === preset.id ? 'Last used' : preset.badge}</span>
+                          {preset.aiInformed ? <span className={styles.historyKind}>AI-informed</span> : null}
                           <strong className={styles.navLabel}>{preset.label}</strong>
                           <span className={styles.navHint}>{preset.description}</span>
                           <span className={styles.rowPreview}>{preset.previewSubject}</span>
                           <span className={styles.navHint}>{preset.previewBody}</span>
+                          {preset.reason ? <span className={styles.navHint}>{preset.reason}</span> : null}
                         </div>
                         <span className={styles.navCount}>{preset.tone.slice(0, 1).toUpperCase()}</span>
                       </button>

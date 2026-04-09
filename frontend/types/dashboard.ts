@@ -144,6 +144,20 @@ export interface GeneratedMessage {
   metadata?: Record<string, unknown>;
 }
 
+export interface LeadStudioPresetSuggestion {
+  id: string;
+  draft_kind: 'new_lead_intro' | 'right_to_represent' | 'simple_reply';
+  tone: 'professional' | 'friendly' | 'urgent' | 'luxury';
+  goal: string;
+  label: string;
+  description: string;
+  badge: string;
+  preview_subject: string;
+  preview_body: string;
+  reason: string;
+  ai_informed: boolean;
+}
+
 export interface SavedView {
   id: string;
   name: string;

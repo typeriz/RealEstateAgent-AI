@@ -211,6 +211,20 @@ class LeadStudioDraftGenerateRequest(BaseModel):
     extra_instructions: str | None = Field(default=None, max_length=2000)
 
 
+class LeadStudioPresetSuggestionResponse(BaseModel):
+    id: str
+    draft_kind: LeadStudioDraftKind
+    tone: LeadDraftTone
+    goal: str
+    label: str
+    description: str
+    badge: str
+    preview_subject: str
+    preview_body: str
+    reason: str
+    ai_informed: bool = False
+
+
 class ReplySuggestionRequest(BaseModel):
     tone: ReplySuggestionTone = "friendly"
     strategy: ReplySuggestionStrategy = "auto"

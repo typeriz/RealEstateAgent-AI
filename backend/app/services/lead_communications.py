@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.models.lead import Lead
 from app.schemas.generated_messages import GeneratedMessageResponse
+from app.schemas.leads import LeadStudioPresetSuggestionResponse
 from app.services.assistant import parse_json_payload
 from app.services.assistant_crm_updates import resolve_lead_reference
 from app.services.assistant_llm import configured_provider_name, fallback_provider_name, generate_json_response, model_for_provider, provider_is_configured
@@ -173,6 +174,112 @@ def generate_lead_studio_draft(
             "generated_at": datetime.now(timezone.utc).isoformat(),
         },
     )
+
+
+def suggest_lead_studio_presets(*, lead: Lead) -> list[LeadStudioPresetSuggestionResponse]:
+    suggestions = _heuristic_studio_presets(lead)
+    ai_overlay = _ai_studio_preset_overlay(lead=lead, fallback=suggestions)
+    if ai_overlay:
+        merged: list[LeadStudioPresetSuggestionResponse] = []
+        overlay_by_id = {item.id: item for item in ai_overlay}
+        for item in suggestions:
+            merged.append(overlay_by_id.get(item.id, item))
+        return merged
+    return suggestions
+
+
+def _heuristic_studio_presets(lead: Lead) -> list[LeadStudioPresetSuggestionResponse]:
+    name = lead.lead_name or "this lead"
+    hot = getattr(lead, "heat_score", None) == "hot"
+    reply_needed = bool(getattr(lead, "reply_needed", False) or (lead.lead_message or "").strip())
+    return [
+        LeadStudioPresetSuggestionResponse(
+            id="fast-reply",
+            draft_kind="simple_reply",
+            tone="urgent" if hot else "friendly",
+            goal="Answer the lead naturally and move the conversation forward.",
+            label="Fast reply",
+            description=f"Quick response draft for {name} with momentum built in.",
+            badge="Recommended" if reply_needed else "Fast path",
+            preview_subject=f"Reply to {name}",
+            preview_body=f"Hi {name}, I wanted to reply quickly and keep the next step moving.",
+            reason="Lead activity suggests a timely response is the clearest next move.",
+            ai_informed=False,
+        ),
+        LeadStudioPresetSuggestionResponse(
+            id="new-intro",
+            draft_kind="new_lead_intro",
+            tone="friendly" if (lead.status or "new") == "new" else "professional",
+            goal="Make a strong first impression and invite a reply.",
+            label="New intro",
+            description="First-touch introduction that establishes trust and direction.",
+            badge="New lead" if (lead.status or "new") == "new" else "Fresh touch",
+            preview_subject=f"Introduction for {name}",
+            preview_body=f"Hi {name}, thanks for reaching out — I wanted to introduce myself and help with the next step.",
+            reason="Useful when you need a clear first-touch email instead of a narrow reply.",
+            ai_informed=False,
+        ),
+        LeadStudioPresetSuggestionResponse(
+            id="representation",
+            draft_kind="right_to_represent",
+            tone="luxury" if hot else "professional",
+            goal="Explain representation clearly and build confidence.",
+            label="Representation pitch",
+            description="Frame how you guide the client through search, negotiation, and close.",
+            badge="High-conviction" if hot else "Strategic",
+            preview_subject="How I can represent you through the process",
+            preview_body="I can help frame search strategy, negotiation support, and the decisions that protect the client through closing.",
+            reason="Useful when the client needs confidence in process, advocacy, and representation.",
+            ai_informed=False,
+        ),
+    ]
+
+
+def _ai_studio_preset_overlay(*, lead: Lead, fallback: list[LeadStudioPresetSuggestionResponse]) -> list[LeadStudioPresetSuggestionResponse] | None:
+    provider = configured_provider_name().lower()
+    candidates = [provider]
+    fallback_provider = fallback_provider_name().lower()
+    if fallback_provider not in candidates:
+        candidates.append(fallback_provider)
+
+    system_prompt = (
+        "You suggest the best lead communication preset cards for a real-estate CRM drafting studio. "
+        "Return JSON only as an array with exactly three objects, preserving the ids fast-reply, new-intro, and representation. "
+        "Each object must contain: id, draft_kind, tone, goal, label, description, badge, preview_subject, preview_body, reason. "
+        "Do not invent facts. Improve prioritization and messaging using the lead context."
+    )
+    user_prompt = (
+        f"Lead name: {lead.lead_name}\n"
+        f"Lead stage: {lead.status}\n"
+        f"Heat score: {getattr(lead, 'heat_score', None)}\n"
+        f"Property context: {lead.property_address}\n"
+        f"Latest lead message: {lead.lead_message}\n"
+        f"Notes: {lead.notes}\n"
+        f"Fallback suggestions: {[item.model_dump() for item in fallback]}\n"
+        "Refine the preset suggestions while preserving the same ids and valid draft_kind/tone values."
+    )
+
+    for candidate in candidates:
+        if candidate == "fallback" or not provider_is_configured(candidate):
+            continue
+        model = model_for_provider(candidate)
+        llm_result = generate_json_response(provider=candidate, model=model, system_prompt=system_prompt, user_prompt=user_prompt)
+        if not llm_result:
+            continue
+        parsed = parse_json_payload(llm_result.content)
+        if not isinstance(parsed, list):
+            continue
+        results: list[LeadStudioPresetSuggestionResponse] = []
+        try:
+            for item in parsed:
+                if not isinstance(item, dict):
+                    raise ValueError("preset item must be an object")
+                results.append(LeadStudioPresetSuggestionResponse(**item, ai_informed=True))
+        except Exception:
+            continue
+        if len(results) == 3:
+            return results
+    return None
 
 
 def _studio_template_name(draft_kind: StudioDraftKind) -> str:

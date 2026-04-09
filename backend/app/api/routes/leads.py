@@ -39,6 +39,7 @@ from app.schemas.leads import (
     LeadSendMessageRequest,
     LeadSendMessageResponse,
     LeadStudioDraftGenerateRequest,
+    LeadStudioPresetSuggestionResponse,
     ReplySuggestionRequest,
     ReplySuggestionResponse,
     LeadSequenceTemplateResponse,
@@ -58,7 +59,7 @@ from app.services.reply_suggestions import generate_reply_suggestions
 from app.services.lead_autosend import resolve_review_queue_item, update_lead_automation_state
 from app.services.lead_scoring import compute_next_best_action, normalize_preferences
 from app.services.lead_sequences import list_sequence_templates, serialize_sequence_template, update_sequence_template
-from app.services.lead_communications import generate_lead_studio_draft, send_lead_message
+from app.services.lead_communications import generate_lead_studio_draft, send_lead_message, suggest_lead_studio_presets
 from app.services.post_lead_create_workflow import run_post_lead_create_workflow
 from app.services.deal_timeline import compute_deal_timeline, invalidate_deal_timeline_cache, serialize_deal_timeline
 from app.services.webhook_security import validate_facebook_signature, validate_shared_webhook_secret
@@ -709,6 +710,17 @@ def generate_lead_studio_draft_route(
         draft.model_dump(),
     )
     return draft
+
+
+@router.get("/{lead_id}/studio-presets", response_model=list[LeadStudioPresetSuggestionResponse])
+def list_lead_studio_presets_route(
+    lead_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    return suggest_lead_studio_presets(lead=lead)
 
 
 @router.post("/{lead_id}/reply-suggestions", response_model=list[ReplySuggestionResponse])

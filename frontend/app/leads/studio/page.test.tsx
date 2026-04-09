@@ -107,6 +107,23 @@ describe('LeadStudioPage', () => {
     fetchJson.mockImplementation((path: string) => {
       if (path === '/leads') return Promise.resolve([leadSummary]);
       if (path === '/leads/1') return Promise.resolve(leadDetail);
+      if (path === '/leads/1/studio-presets') {
+        return Promise.resolve([
+          {
+            id: 'fast-reply',
+            draft_kind: 'simple_reply',
+            tone: 'urgent',
+            goal: 'Answer the lead naturally and move the conversation forward.',
+            label: 'Fast reply',
+            description: 'AI suggests a quick response is best.',
+            badge: 'Recommended',
+            preview_subject: 'Reply to Rzwan Aziz',
+            preview_body: 'Hi Rzwan Aziz, I wanted to reply quickly and keep the next step moving.',
+            reason: 'The lead is hot and reply-needed.',
+            ai_informed: true,
+          },
+        ]);
+      }
       return Promise.reject(new Error(`Unexpected fetch: ${path}`));
     });
     sendJson.mockImplementation((path: string) => {
@@ -193,15 +210,22 @@ describe('LeadStudioPage', () => {
     expect(await screen.findByRole('tab', { name: 'Reply needed' })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('renders backend-generated preset suggestions when available', async () => {
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByText('AI suggests a quick response is best.')).toBeInTheDocument();
+    expect(screen.getByText('AI-informed')).toBeInTheDocument();
+    expect(screen.getByText('The lead is hot and reply-needed.')).toBeInTheDocument();
+  });
+
   it('offers structured preset cards that can set the draft path visually', async () => {
     const user = userEvent.setup();
     render(<LeadStudioPage />);
 
     expect(await screen.findByText('Preset cards')).toBeInTheDocument();
-    expect(screen.getByText('How I can represent you through the process')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Representation pitch/i }));
-    expect(screen.getByRole('tab', { name: 'Right-to-represent' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByLabelText('Draft goal')).toHaveValue('Explain representation clearly and build confidence.');
+    await user.click(screen.getByRole('button', { name: /Fast reply/i }));
+    expect(screen.getByRole('tab', { name: 'Simple reply' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText('Draft goal')).toHaveValue('Answer the lead naturally and move the conversation forward.');
   });
 
   it('persists last used tone and draft type in local storage', async () => {
@@ -209,11 +233,11 @@ describe('LeadStudioPage', () => {
     render(<LeadStudioPage />);
 
     expect(await screen.findByRole('heading', { name: 'Drafting studio' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Representation pitch/i }));
+    await user.click(screen.getByRole('button', { name: /Fast reply/i }));
     await user.selectOptions(screen.getByLabelText('Tone'), 'luxury');
 
     const stored = JSON.parse(window.localStorage.getItem('lead-studio-preferences') || '{}');
-    expect(stored.draftType).toBe('right_to_represent');
+    expect(stored.draftType).toBe('simple_reply');
     expect(stored.tone).toBe('luxury');
   });
 

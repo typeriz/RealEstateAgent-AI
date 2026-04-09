@@ -110,6 +110,19 @@ def test_lead_studio_draft_generation_uses_canonical_simple_reply_and_persists_m
     )
 
 
+def test_lead_studio_preset_suggestions_return_structured_cards():
+    lead_id = _seed_reference_lead()
+
+    response = client.get(f"/api/leads/{lead_id}/studio-presets")
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload) == 3
+    assert {item["id"] for item in payload} == {"fast-reply", "new-intro", "representation"}
+    assert all(item["draft_kind"] in {"simple_reply", "new_lead_intro", "right_to_represent"} for item in payload)
+    assert all(item["preview_subject"] for item in payload)
+    assert all("reason" in item for item in payload)
+
+
 def test_reply_suggestions_are_generated_from_thread_context():
     response = client.post(
         "/api/leads/intake",
