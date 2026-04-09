@@ -123,6 +123,43 @@ def test_lead_studio_preset_suggestions_return_structured_cards():
     assert all("reason" in item for item in payload)
 
 
+def test_lead_studio_events_are_logged_for_preset_and_mail_actions():
+    lead_id = _seed_reference_lead()
+
+    response = client.post(
+        f"/api/leads/{lead_id}/studio-events",
+        json={
+            "event_type": "preset_selected",
+            "preset_id": "fast-reply",
+            "draft_kind": "simple_reply",
+            "tone": "urgent",
+            "metadata": {"source": "preset-card"},
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["event_type"] == "preset_selected"
+    assert payload["preset_id"] == "fast-reply"
+
+    response = client.post(
+        f"/api/leads/{lead_id}/studio-events",
+        json={
+            "event_type": "mail_opened",
+            "preset_id": "fast-reply",
+            "draft_kind": "simple_reply",
+            "tone": "urgent",
+            "metadata": {"source": "generate-open-mail"},
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["event_type"] == "mail_opened"
+    assert payload["metadata"]["source"] == "generate-open-mail"
+
+    detail = client.get(f"/api/leads/{lead_id}")
+    assert detail.status_code == 200
+
+
 def test_reply_suggestions_are_generated_from_thread_context():
     response = client.post(
         "/api/leads/intake",

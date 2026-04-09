@@ -139,6 +139,9 @@ describe('LeadStudioPage', () => {
           metadata: { origin: 'lead_studio', studio_draft_kind: 'simple_reply' },
         });
       }
+      if (path === '/leads/1/studio-events') {
+        return Promise.resolve({ status: 'ok' });
+      }
       return Promise.reject(new Error(`Unexpected send: ${path}`));
     });
   });
@@ -253,6 +256,22 @@ describe('LeadStudioPage', () => {
       subject: 'Generated reply',
       body: 'Generated body',
     })));
+    expect(sendJson).toHaveBeenCalledWith('/leads/1/studio-events', expect.objectContaining({
+      event_type: 'mail_opened',
+    }));
     expect(push).toHaveBeenCalledWith('/mail');
+  });
+
+  it('logs preset selection events when a preset card is chosen', async () => {
+    const user = userEvent.setup();
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByText('AI suggests a quick response is best.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Fast reply/i }));
+
+    await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/1/studio-events', expect.objectContaining({
+      event_type: 'preset_selected',
+      preset_id: 'fast-reply',
+    })));
   });
 });

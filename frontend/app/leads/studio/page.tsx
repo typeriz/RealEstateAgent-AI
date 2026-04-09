@@ -32,6 +32,7 @@ type DraftRecord = {
 type StudioTone = 'professional' | 'friendly' | 'urgent' | 'luxury';
 
 type StudioPreset = {
+  id?: string;
   draftType: StudioDraftType;
   tone: StudioTone;
   goal: string;
@@ -355,6 +356,21 @@ export default function LeadStudioPage() {
     return detail;
   }
 
+  async function logStudioEvent(event: {
+    event_type: 'preset_selected' | 'mail_opened';
+    preset_id?: string | null;
+    draft_kind?: StudioDraftType;
+    tone?: StudioTone;
+    metadata?: Record<string, unknown>;
+  }) {
+    if (!selectedLead) return;
+    try {
+      await sendJson(`/leads/${selectedLead.id}/studio-events`, event);
+    } catch {
+      // lightweight logging should never block the drafting flow
+    }
+  }
+
   async function generateDraft(openComposer = false) {
     if (!selectedLead) return;
     setWorking(true);
@@ -371,6 +387,13 @@ export default function LeadStudioPage() {
       await refreshSelectedLead(selectedLead.id);
       notifySuccess(openComposer ? 'Draft generated and opened in mail.' : 'Draft generated and saved to follow-up drafts.');
       if (openComposer) {
+        await logStudioEvent({
+          event_type: 'mail_opened',
+          preset_id: lastUsedPresetId,
+          draft_kind: draftType,
+          tone,
+          metadata: { source: 'generate-open-mail' },
+        });
         persistAssistantWorkflow({
           type: 'mail.compose',
           to_email: selectedLead.email || '',
@@ -407,8 +430,15 @@ export default function LeadStudioPage() {
     }
   }
 
-  function openInMailComposer() {
+  async function openInMailComposer() {
     if (!selectedLead) return;
+    await logStudioEvent({
+      event_type: 'mail_opened',
+      preset_id: lastUsedPresetId,
+      draft_kind: draftType,
+      tone,
+      metadata: { source: 'open-mail-composer' },
+    });
     persistAssistantWorkflow({
       type: 'mail.compose',
       to_email: selectedLead.email || '',
@@ -563,6 +593,13 @@ export default function LeadStudioPage() {
                         className={active ? styles.navButton + ' ' + styles.navButtonActive : styles.navButton}
                         onClick={() => {
                           setLastUsedPresetId(preset.id);
+                          void logStudioEvent({
+                            event_type: 'preset_selected',
+                            preset_id: preset.id,
+                            draft_kind: preset.draftType,
+                            tone: preset.tone,
+                            metadata: { source: preset.aiInformed ? 'ai-preset-card' : 'heuristic-preset-card' },
+                          });
                           setDraftType(preset.draftType);
                           setTone(preset.tone);
                           setGoal(preset.goal);
@@ -629,7 +666,7 @@ export default function LeadStudioPage() {
                     <button type="button" className={styles.secondaryButton} onClick={() => void saveEditedDraft()} disabled={working || !activeDraftId || !body.trim()}>
                       Save edits to lead
                     </button>
-                    <button type="button" className={styles.secondaryButton} onClick={openInMailComposer} disabled={!selectedLead.email || !body.trim()}>
+                    <button type="button" className={styles.secondaryButton} onClick={() => void openInMailComposer()} disabled={!selectedLead.email || !body.trim()}>
                       Open in mail composer
                     </button>
                     <button

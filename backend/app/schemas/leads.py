@@ -225,6 +225,23 @@ class LeadStudioPresetSuggestionResponse(BaseModel):
     ai_informed: bool = False
 
 
+class LeadStudioEventRequest(BaseModel):
+    event_type: Literal["preset_selected", "mail_opened"]
+    preset_id: str | None = None
+    draft_kind: LeadStudioDraftKind | None = None
+    tone: LeadDraftTone | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+
+
+class LeadStudioEventResponse(BaseModel):
+    event_type: Literal["preset_selected", "mail_opened"]
+    preset_id: str | None = None
+    draft_kind: LeadStudioDraftKind | None = None
+    tone: LeadDraftTone | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    created_at: str
+
+
 class ReplySuggestionRequest(BaseModel):
     tone: ReplySuggestionTone = "friendly"
     strategy: ReplySuggestionStrategy = "auto"

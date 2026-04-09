@@ -39,6 +39,8 @@ from app.schemas.leads import (
     LeadSendMessageRequest,
     LeadSendMessageResponse,
     LeadStudioDraftGenerateRequest,
+    LeadStudioEventRequest,
+    LeadStudioEventResponse,
     LeadStudioPresetSuggestionResponse,
     ReplySuggestionRequest,
     ReplySuggestionResponse,
@@ -710,6 +712,42 @@ def generate_lead_studio_draft_route(
         draft.model_dump(),
     )
     return draft
+
+
+@router.get("/{lead_id}/studio-presets", response_model=list[LeadStudioPresetSuggestionResponse])
+def list_lead_studio_presets_route(
+    lead_id: int,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    return suggest_lead_studio_presets(lead=lead)
+
+
+@router.post("/{lead_id}/studio-events", response_model=LeadStudioEventResponse)
+def create_lead_studio_event_route(
+    lead_id: int,
+    request: LeadStudioEventRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    events = list(lead.studio_events or [])
+    event = {
+        "event_type": request.event_type,
+        "preset_id": request.preset_id,
+        "draft_kind": request.draft_kind,
+        "tone": request.tone,
+        "metadata": request.metadata or {},
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    events.append(event)
+    lead.studio_events = events
+    db.commit()
+    db.refresh(lead)
+    return LeadStudioEventResponse(**event)
 
 
 @router.get("/{lead_id}/studio-presets", response_model=list[LeadStudioPresetSuggestionResponse])

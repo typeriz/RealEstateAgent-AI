@@ -38,6 +38,7 @@ class Lead(Base):
     # Generated response
     reply = Column(Text, nullable=True)
     followup_drafts = Column(JSON, default=list)
+    studio_events = Column(JSON, default=list)
 
     # Metadata
     created_at = Column(DateTime(timezone=True), server_default=func.now())
