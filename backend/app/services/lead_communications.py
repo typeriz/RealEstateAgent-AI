@@ -17,7 +17,7 @@ from app.services.sms_integrations import sync_sms_timeline
 
 
 MessageChannel = Literal["sms", "email"]
-StudioDraftKind = Literal["new_lead_intro", "right_to_represent", "reply"]
+StudioDraftKind = Literal["new_lead_intro", "right_to_represent", "simple_reply"]
 
 
 def _ensure_lead_access(lead: Lead, context: dict[str, Any]) -> None:
@@ -179,7 +179,7 @@ def _studio_template_name(draft_kind: StudioDraftKind) -> str:
     mapping: dict[StudioDraftKind, str] = {
         "new_lead_intro": "lead_studio_new_lead_intro",
         "right_to_represent": "lead_studio_right_to_represent",
-        "reply": "lead_studio_simple_reply",
+        "simple_reply": "lead_studio_simple_reply",
     }
     return mapping[draft_kind]
 
@@ -211,7 +211,7 @@ def _fallback_studio_copy(
         )
         return subject, body
 
-    if draft_kind == "reply":
+    if draft_kind == "simple_reply":
         latest_message = (lead.lead_message or "your note").strip()
         subject = f"Re: {property_ref}"
         body = (

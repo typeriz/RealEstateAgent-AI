@@ -85,6 +85,31 @@ def test_smart_draft_generation_returns_email_or_text_draft():
     assert payload["body"]
 
 
+def test_lead_studio_draft_generation_uses_canonical_simple_reply_and_persists_metadata():
+    lead_id = _seed_reference_lead()
+
+    response = client.post(
+        f"/api/leads/{lead_id}/studio-drafts/generate",
+        json={"draft_kind": "simple_reply", "tone": "professional", "goal": "Get a quick response"},
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["type"] == "email"
+    assert payload["channel"] == "email"
+    assert payload["template"] == "lead_studio_simple_reply"
+    assert payload["metadata"]["origin"] == "lead_studio"
+    assert payload["metadata"]["studio_draft_kind"] == "simple_reply"
+
+    detail = client.get(f"/api/leads/{lead_id}")
+    assert detail.status_code == 200
+    saved = detail.json()["followup_drafts"]
+    assert any(
+        draft.get("template") == "lead_studio_simple_reply"
+        and (draft.get("metadata") or {}).get("studio_draft_kind") == "simple_reply"
+        for draft in saved
+    )
+
+
 def test_reply_suggestions_are_generated_from_thread_context():
     response = client.post(
         "/api/leads/intake",

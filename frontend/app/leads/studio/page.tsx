@@ -47,7 +47,7 @@ function toDraftType(template?: string | null, subject?: string | null, metadata
   const metadataKind = String(metadata?.studio_draft_kind || '').toLowerCase();
   if (metadataKind === 'new_lead_intro') return 'new_lead_intro';
   if (metadataKind === 'right_to_represent') return 'right_to_represent';
-  if (metadataKind === 'reply' || metadataKind === 'simple_reply') return 'simple_reply';
+  if (metadataKind === 'simple_reply' || metadataKind === 'reply') return 'simple_reply';
   const normalizedTemplate = String(template || '').toLowerCase();
   const normalizedSubject = String(subject || '').toLowerCase();
   if (normalizedTemplate.includes('right') || normalizedSubject.includes('represent')) return 'right_to_represent';
@@ -193,7 +193,7 @@ export default function LeadStudioPage() {
     setWorking(true);
     try {
       const draft = await sendJson<GeneratedMessage>(`/leads/${selectedLead.id}/studio-drafts/generate`, {
-        draft_kind: draftType === 'simple_reply' ? 'reply' : draftType,
+        draft_kind: draftType,
         tone: toneNotes.toLowerCase().includes('luxury')
           ? 'luxury'
           : toneNotes.toLowerCase().includes('urgent')

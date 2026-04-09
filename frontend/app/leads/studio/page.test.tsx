@@ -1,0 +1,145 @@
+import '@testing-library/jest-dom';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+import LeadStudioPage from './page';
+
+const fetchJson = jest.fn();
+const sendJson = jest.fn();
+const push = jest.fn();
+const notifyError = jest.fn();
+const notifySuccess = jest.fn();
+const persistAssistantWorkflow = jest.fn();
+const consumeAssistantWorkflow = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push }),
+}));
+
+jest.mock('@/lib/api', () => ({
+  fetchJson: (...args: unknown[]) => fetchJson(...args),
+  sendJson: (...args: unknown[]) => sendJson(...args),
+}));
+
+jest.mock('@/lib/assistantWorkflow', () => ({
+  consumeAssistantWorkflow: () => consumeAssistantWorkflow(),
+  persistAssistantWorkflow: (...args: unknown[]) => persistAssistantWorkflow(...args),
+}));
+
+jest.mock('@/hooks/useToastStack', () => ({
+  useToastStack: () => ({
+    toasts: [],
+    dismissToast: jest.fn(),
+    notifyError,
+    notifySuccess,
+  }),
+}));
+
+jest.mock('@/components/ui/ToastStack', () => function ToastStack() {
+  return null;
+});
+
+const leadSummary = {
+  id: 1,
+  name: 'Rzwan Aziz',
+  phone: '510-410-7863',
+  email: 'rzwan@example.com',
+  budget: 1700000,
+  preferences: ['yard'],
+  stage: 'new',
+  heat_score: 'hot',
+  notes: 'Tall guy with big dog',
+  property_address: '123 Main St',
+  source: 'manual',
+  last_contacted_at: null,
+  next_follow_up_at: '2026-03-31T17:00:00Z',
+  next_best_action: 'Reply with tour options',
+  created_at: '2026-03-29T17:00:00Z',
+  latest_message_preview: 'Can we tour this weekend?',
+  unread_count: 1,
+  reply_needed: true,
+  ai_summary: 'Ready for fast follow-up.',
+  tags: ['Appointment ready', 'Hot'],
+  score_details: { value: 10 },
+} as any;
+
+const leadDetail = {
+  ...leadSummary,
+  latest_reply: null,
+  qualification_summary: {},
+  next_best_actions: [],
+  follow_up_sequence: {},
+  appointment_intent: {},
+  conversation_messages: [],
+  interactions: [],
+  crm_notes: [],
+  recommendations: [],
+  followup_drafts: [
+    {
+      id: 'draft-1',
+      type: 'email',
+      subject: 'Saved reply',
+      body: 'Saved body',
+      channel: 'email',
+      template: 'lead_studio_simple_reply',
+      status: 'draft',
+      metadata: { origin: 'lead_studio', studio_draft_kind: 'simple_reply' },
+    },
+  ],
+} as any;
+
+describe('LeadStudioPage', () => {
+  beforeEach(() => {
+    fetchJson.mockReset();
+    sendJson.mockReset();
+    push.mockReset();
+    notifyError.mockReset();
+    notifySuccess.mockReset();
+    persistAssistantWorkflow.mockReset();
+    consumeAssistantWorkflow.mockReset();
+
+    consumeAssistantWorkflow.mockReturnValue(null);
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/leads') return Promise.resolve([leadSummary]);
+      if (path === '/leads/1') return Promise.resolve(leadDetail);
+      return Promise.reject(new Error(`Unexpected fetch: ${path}`));
+    });
+    sendJson.mockImplementation((path: string) => {
+      if (path === '/leads/1/studio-drafts/generate') {
+        return Promise.resolve({
+          id: 'draft-2',
+          type: 'email',
+          subject: 'Generated reply',
+          body: 'Generated body',
+          channel: 'email',
+          template: 'lead_studio_simple_reply',
+          status: 'draft',
+          metadata: { origin: 'lead_studio', studio_draft_kind: 'simple_reply' },
+        });
+      }
+      return Promise.reject(new Error(`Unexpected send: ${path}`));
+    });
+  });
+
+  it('generates a canonical simple_reply draft from the studio', async () => {
+    const user = userEvent.setup();
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByRole('heading', { name: 'Drafting studio' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Simple reply' }));
+    await user.click(screen.getByRole('button', { name: 'Generate draft' }));
+
+    await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/1/studio-drafts/generate', expect.objectContaining({
+      draft_kind: 'simple_reply',
+    })));
+    expect(notifySuccess).toHaveBeenCalledWith('Draft generated and saved to follow-up drafts.');
+  });
+
+  it('loads saved studio draft history using metadata-aware kind detection', async () => {
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByText('Saved reply')).toBeInTheDocument();
+    expect(screen.getByText('Existing email history')).toBeInTheDocument();
+  });
+});

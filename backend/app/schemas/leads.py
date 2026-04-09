@@ -16,6 +16,7 @@ LeadInteractionChannel = Literal["email", "text", "call", "note"]
 LeadDraftChannel = Literal["email", "text"]
 LeadDraftTone = Literal["professional", "friendly", "urgent", "luxury"]
 LeadDraftKind = Literal["first_response", "follow_up", "nurture", "appointment_booking", "offer_support", "listing_intro", "open_house_invite", "check_in", "reactivation"]
+LeadStudioDraftKind = Literal["new_lead_intro", "right_to_represent", "simple_reply"]
 ReplySuggestionTone = Literal["professional", "friendly", "urgent", "luxury"]
 ReplySuggestionStrategy = Literal["auto", "qualify", "book_appointment", "finance", "re_engage", "follow_up"]
 
@@ -201,6 +202,13 @@ class LeadConversionDraftGenerateRequest(BaseModel):
     channel: LeadDraftChannel = "email"
     tone: LeadDraftTone = "professional"
     draft_kind: LeadDraftKind = "follow_up"
+
+
+class LeadStudioDraftGenerateRequest(BaseModel):
+    draft_kind: LeadStudioDraftKind = "new_lead_intro"
+    tone: LeadDraftTone = "professional"
+    goal: str | None = Field(default=None, max_length=240)
+    extra_instructions: str | None = Field(default=None, max_length=2000)
 
 
 class ReplySuggestionRequest(BaseModel):
