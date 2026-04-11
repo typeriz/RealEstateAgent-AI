@@ -8,6 +8,7 @@ const {
 const baseURL = resolveBaseUrl();
 const browserPath = resolveBrowserExecutablePath();
 const useLiveApp = process.env.PLAYWRIGHT_USE_LIVE_APP === '1';
+const reuseExistingServer = process.env.PLAYWRIGHT_REUSE_EXISTING_SERVER === '1';
 
 module.exports = defineConfig({
   testDir: './e2e',
@@ -45,7 +46,7 @@ module.exports = defineConfig({
           command: 'node ./scripts/playwright/serve-local.cjs',
           url: `${baseURL}/login`,
           cwd: __dirname,
-          reuseExistingServer: !process.env.CI,
+          reuseExistingServer,
           timeout: 120_000,
         },
       }),

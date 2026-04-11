@@ -41,6 +41,8 @@ export default function ListingDetail({
                 key={`${photo}-${index}`}
                 type="button"
                 className={index === photoIndex ? styles.photoThumbActive : styles.photoThumb}
+                aria-label={`View photo ${index + 1} of ${photos.length}`}
+                aria-pressed={index === photoIndex}
                 onClick={() => setPhotoIndex(index)}
               />
             ))}

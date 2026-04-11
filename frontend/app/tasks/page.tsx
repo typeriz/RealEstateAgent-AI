@@ -1,7 +1,7 @@
 ﻿'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { KeyboardEvent, useEffect, useMemo, useState } from 'react';
 
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
@@ -177,6 +177,13 @@ function formatDetailDueLabel(task: TaskItem) {
     hour: 'numeric',
     minute: '2-digit',
   });
+}
+
+function handleTaskRowKeyDown(event: KeyboardEvent<HTMLElement>, onOpen: () => void) {
+  if (event.currentTarget !== event.target) return;
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  event.preventDefault();
+  onOpen();
 }
 
 export default function TasksPage() {
@@ -598,7 +605,11 @@ export default function TasksPage() {
                     <article
                       key={task.id}
                       className={isSelected ? `${styles.taskRow} ${styles.taskRowActive}` : styles.taskRow}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Open details for ${task.title}`}
                       onClick={() => openTask(task.id)}
+                      onKeyDown={(event) => handleTaskRowKeyDown(event, () => openTask(task.id))}
                     >
                       <div className={styles.taskRowHeader}>
                         <label className={styles.checkboxRow} onClick={(event) => event.stopPropagation()}>

@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom';
 import { render, screen } from '@testing-library/react';
+import { axe } from 'jest-axe';
 import userEvent from '@testing-library/user-event';
 
 import SystemChrome from './SystemChrome';
@@ -77,6 +78,12 @@ jest.mock('@/hooks/useDailyBrief', () => ({
     prepareBulkActions: jest.fn(),
   }),
 }));
+
+const axeOptions = {
+  rules: {
+    region: { enabled: false },
+  },
+};
 
 describe('SystemChrome', () => {
   beforeEach(() => {
@@ -177,5 +184,11 @@ describe('SystemChrome', () => {
     expect(container.querySelector('img[src="/logo-mark-orange-amber.png"]')).not.toBeNull();
     expect(container.querySelector('.logoLockupSlate')).not.toBeNull();
     expect(container.querySelector('.pillSlate')).not.toBeNull();
+  });
+
+  it('has no obvious accessibility violations', async () => {
+    const { container } = render(<SystemChrome />);
+
+    expect(await axe(container, axeOptions)).toHaveNoViolations();
   });
 });

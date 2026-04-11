@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { dispatchAssistantWorkflow } from '@/lib/assistantWorkflow';
@@ -80,10 +80,19 @@ function launchItem(item: SystemRouteItem, router: ReturnType<typeof useRouter>)
 export default function CommandPalette({ open, onClose, routes, recent, pinned, quickActions }: Props) {
   const router = useRouter();
   const [query, setQuery] = useState('');
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    requestAnimationFrame(() => inputRef.current?.focus());
+    return () => previousFocus?.focus();
   }, [open]);
 
   useEffect(() => {
@@ -121,11 +130,17 @@ export default function CommandPalette({ open, onClose, routes, recent, pinned, 
 
   return (
     <div className={styles.backdrop} onClick={onClose}>
-      <section className={styles.panel} onClick={(event) => event.stopPropagation()}>
+      <section
+        className={styles.panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className={styles.header}>
           <div className={styles.headerText}>
             <div className={styles.kicker}>Command Palette</div>
-            <h2>Jump, create, and resume work</h2>
+            <h2 id={titleId}>Jump, create, and resume work</h2>
           </div>
           <button
             type="button"
@@ -138,7 +153,7 @@ export default function CommandPalette({ open, onClose, routes, recent, pinned, 
         </div>
 
         <input
-          autoFocus
+          ref={inputRef}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search routes, flows, pinned records, or recent actions"

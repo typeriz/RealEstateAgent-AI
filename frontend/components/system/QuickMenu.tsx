@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 
 import { dispatchAssistantWorkflow } from '@/lib/assistantWorkflow';
@@ -18,6 +18,8 @@ type Props = {
 
 export default function QuickMenu({ open, onClose, title, items }: Props) {
   const router = useRouter();
+  const panelRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (!open) return;
@@ -30,6 +32,13 @@ export default function QuickMenu({ open, onClose, title, items }: Props) {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    requestAnimationFrame(() => panelRef.current?.focus());
+    return () => previousFocus?.focus();
+  }, [open]);
 
   if (!open) return null;
 
@@ -74,11 +83,19 @@ export default function QuickMenu({ open, onClose, title, items }: Props) {
 
   return (
     <div className={styles.backdrop} onClick={onClose}>
-      <section className={styles.panel} onClick={(event) => event.stopPropagation()}>
+      <section
+        ref={panelRef}
+        className={styles.panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className={styles.header}>
           <div className={styles.headerText}>
             <div className={styles.kicker}>{title}</div>
-            <h2>Choose a destination</h2>
+            <h2 id={titleId}>Choose a destination</h2>
           </div>
           <button
             type="button"

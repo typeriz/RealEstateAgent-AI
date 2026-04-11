@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import styles from './CommandCenter.module.css';
 
@@ -13,7 +13,10 @@ type Props = {
 export default function CameraCaptureModal({ open, onClose, onCapture }: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cancelButtonRef = useRef<HTMLButtonElement | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const titleId = useId();
+  const descriptionId = useId();
 
   useEffect(() => {
     async function startCamera() {
@@ -40,6 +43,13 @@ export default function CameraCaptureModal({ open, onClose, onCapture }: Props) 
     };
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    requestAnimationFrame(() => cancelButtonRef.current?.focus());
+    return () => previousFocus?.focus();
+  }, [open]);
+
   if (!open) return null;
 
   function handleCapture() {
@@ -60,17 +70,24 @@ export default function CameraCaptureModal({ open, onClose, onCapture }: Props) 
 
   return (
     <div className={styles.cameraBackdrop} onClick={onClose}>
-      <section className={styles.cameraModal} onClick={(event) => event.stopPropagation()}>
+      <section
+        className={styles.cameraModal}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descriptionId}
+        onClick={(event) => event.stopPropagation()}
+      >
         <div>
           <div className={styles.eyebrow}>Camera Capture</div>
-          <h2 className={styles.threadTitle}>Add a listing photo, packet snapshot, or field note</h2>
-          <div className={styles.helperText}>The captured photo will be added to the composer like any other image attachment.</div>
+          <h2 id={titleId} className={styles.threadTitle}>Add a listing photo, packet snapshot, or field note</h2>
+          <div id={descriptionId} className={styles.helperText}>The captured photo will be added to the composer like any other image attachment.</div>
         </div>
         <div className={styles.cameraFrame}>
           {error ? <div className={styles.notice}>{error}</div> : <video ref={videoRef} autoPlay playsInline muted />}
         </div>
         <div className={styles.cameraActions}>
-          <button type="button" className={styles.secondaryButton} onClick={onClose}>Cancel</button>
+          <button ref={cancelButtonRef} type="button" className={styles.secondaryButton} onClick={onClose}>Cancel</button>
           <button type="button" className={styles.primaryButton} onClick={handleCapture} disabled={!!error}>Capture Photo</button>
         </div>
       </section>

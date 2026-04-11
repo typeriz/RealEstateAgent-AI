@@ -10,8 +10,8 @@
     "qa:doctor": "node ./scripts/playwright/doctor.cjs",
     "qa:serve": "node ./scripts/playwright/serve-local.cjs",
     "qa:smoke:live": "node ./scripts/playwright/run-live-smoke.cjs",
-    "qa:e2e": "npm run qa:doctor && playwright test --config=playwright.config.js",
-    "qa:e2e:headed": "npm run qa:doctor && playwright test --config=playwright.config.js --headed",
+    "qa:e2e": "node ./scripts/playwright/run-clean-e2e.cjs",
+    "qa:e2e:headed": "node ./scripts/playwright/run-clean-e2e.cjs --headed",
     "test": "jest --runInBand",
     "test:watch": "jest --watch"
   },
@@ -30,6 +30,7 @@
     "@types/react-dom": "^19.2.3",
     "identity-obj-proxy": "^3.0.0",
     "jest": "^30.3.0",
+    "jest-axe": "^10.0.0",
     "jest-environment-jsdom": "^30.3.0",
     "playwright": "^1.59.1",
     "ts-jest": "^29.4.6",

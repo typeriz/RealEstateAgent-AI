@@ -151,8 +151,9 @@ export default function NewListingPage() {
           
           <div className={styles.formGrid}>
             <div className={`${styles.inputGroup} ${styles.fullWidth}`}>
-              <label className={styles.label}>Address</label>
+              <label className={styles.label} htmlFor="listing-address">Address</label>
               <input 
+                id="listing-address"
                 className={styles.input} 
                 name="address" 
                 value={form.address} 
@@ -162,8 +163,9 @@ export default function NewListingPage() {
             </div>
             
             <div className={styles.inputGroup}>
-              <label className={styles.label}>City</label>
+              <label className={styles.label} htmlFor="listing-city">City</label>
               <input 
+                id="listing-city"
                 className={styles.input} 
                 name="city" 
                 value={form.city} 
@@ -172,8 +174,9 @@ export default function NewListingPage() {
             </div>
 
             <div className={styles.inputGroup}>
-              <label className={styles.label}>Neighborhood</label>
+              <label className={styles.label} htmlFor="listing-neighborhood">Neighborhood</label>
               <input 
+                id="listing-neighborhood"
                 className={styles.input} 
                 name="neighborhood" 
                 value={form.neighborhood} 
@@ -183,8 +186,9 @@ export default function NewListingPage() {
             </div>
 
             <div className={styles.inputGroup}>
-              <label className={styles.label}>List Price</label>
+              <label className={styles.label} htmlFor="listing-price">List Price</label>
               <input 
+                id="listing-price"
                 className={styles.input} 
                 name="price" 
                 type="number"
@@ -194,8 +198,9 @@ export default function NewListingPage() {
             </div>
 
             <div className={styles.inputGroup}>
-              <label className={styles.label}>Property Type</label>
+              <label className={styles.label} htmlFor="listing-property-type">Property Type</label>
               <select 
+                id="listing-property-type"
                 className={styles.select} 
                 name="property_type" 
                 value={form.property_type} 
@@ -210,8 +215,9 @@ export default function NewListingPage() {
             </div>
 
             <div className={styles.inputGroup}>
-              <label className={styles.label}>Verified Bedrooms</label>
+              <label className={styles.label} htmlFor="listing-bedrooms">Verified Bedrooms</label>
               <input 
+                id="listing-bedrooms"
                 className={styles.input} 
                 name="bedrooms" 
                 type="number"
@@ -222,8 +228,9 @@ export default function NewListingPage() {
             </div>
 
             <div className={styles.inputGroup}>
-              <label className={styles.label}>Verified Bathrooms</label>
+              <label className={styles.label} htmlFor="listing-bathrooms">Verified Bathrooms</label>
               <input 
+                id="listing-bathrooms"
                 className={styles.input} 
                 name="bathrooms" 
                 type="number"
@@ -235,8 +242,9 @@ export default function NewListingPage() {
             </div>
 
             <div className={styles.inputGroup}>
-              <label className={styles.label}>Square Feet</label>
+              <label className={styles.label} htmlFor="listing-square-feet">Square Feet</label>
               <input 
+                id="listing-square-feet"
                 className={styles.input} 
                 name="square_feet" 
                 type="number"
@@ -247,8 +255,9 @@ export default function NewListingPage() {
             </div>
 
             <div className={styles.inputGroup}>
-              <label className={styles.label}>HOA Information</label>
+              <label className={styles.label} htmlFor="listing-hoa-information">HOA Information</label>
               <input 
+                id="listing-hoa-information"
                 className={styles.input} 
                 name="hoa_information" 
                 value={form.hoa_information} 
@@ -257,8 +266,9 @@ export default function NewListingPage() {
             </div>
 
             <div className={`${styles.inputGroup} ${styles.fullWidth}`}>
-              <label className={styles.label}>Broker Notes & Staging Cues</label>
+              <label className={styles.label} htmlFor="listing-broker-notes">Broker Notes & Staging Cues</label>
               <textarea 
+                id="listing-broker-notes"
                 className={styles.textarea} 
                 name="broker_notes" 
                 value={form.broker_notes} 
@@ -268,23 +278,28 @@ export default function NewListingPage() {
             </div>
 
             <div className={`${styles.inputGroup} ${styles.fullWidth}`}>
-              <label className={styles.label}>Property Photos</label>
-              <div className={styles.fileZone} onClick={() => fileInputRef.current?.click()}>
-                <input 
-                  type="file" 
-                  multiple 
-                  accept="image/*" 
-                  className={styles.fileInput} 
-                  ref={fileInputRef}
-                  onChange={handleFileChange}
-                />
+              <label className={styles.label} htmlFor="property-photos-input">Property Photos</label>
+              <input 
+                id="property-photos-input"
+                type="file" 
+                multiple 
+                accept="image/*" 
+                className={styles.fileInput} 
+                ref={fileInputRef}
+                onChange={handleFileChange}
+              />
+              <button
+                type="button"
+                className={styles.fileZone}
+                onClick={() => fileInputRef.current?.click()}
+              >
                 <div className={styles.filePlaceholder}>
                   <svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
                   </svg>
                   <span>Click to upload property highlights</span>
                 </div>
-              </div>
+              </button>
               <div className={styles.fileChips}>
                 {files.map((file) => (
                   <span key={file.name} className={styles.chip}>{file.name}</span>

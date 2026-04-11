@@ -104,17 +104,24 @@
 }
 
 .fileZone {
+  width: 100%;
   border: 2px dashed var(--border-1);
   border-radius: 20px;
   padding: 32px;
   text-align: center;
   cursor: pointer;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  appearance: none;
   transition: background 0.2s, border-color 0.2s;
 }
 
-.fileZone:hover {
+.fileZone:hover,
+.fileZone:focus-visible {
   background: var(--surface-2);
   border-color: var(--accent-solid);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-solid) 12%, transparent);
 }
 
 .fileInput {

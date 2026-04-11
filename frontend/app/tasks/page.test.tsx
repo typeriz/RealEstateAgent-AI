@@ -1,5 +1,5 @@
-﻿import '@testing-library/jest-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import TasksPage from './page';
@@ -60,6 +60,14 @@ async function waitForTasksLoaded() {
   await waitFor(() => {
     expect(screen.queryByText('Loading tasks...')).not.toBeInTheDocument();
   });
+}
+
+async function renderTasksPage() {
+  await act(async () => {
+    render(<TasksPage />);
+    await Promise.resolve();
+  });
+  await waitForTasksLoaded();
 }
 
 describe('TasksPage', () => {
@@ -127,10 +135,9 @@ describe('TasksPage', () => {
   });
 
   it('renders the compact workspace header with Today as the default queue', async () => {
-    render(<TasksPage />);
+    await renderTasksPage();
 
-    expect(await screen.findByRole('heading', { name: 'Task queue' })).toBeInTheDocument();
-    await waitForTasksLoaded();
+    expect(screen.getByRole('heading', { name: 'Task queue' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /^Today$/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('0 selected')).not.toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Create Task' })).not.toBeInTheDocument();
@@ -141,9 +148,8 @@ describe('TasksPage', () => {
 
   it('filters the queue from the left rail', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    render(<TasksPage />);
+    await renderTasksPage();
 
-    await waitForTasksLoaded();
     await user.click(screen.getByRole('button', { name: /^Overdue$/ }));
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 2, name: 'Send overdue packet' })).toBeInTheDocument();
@@ -159,9 +165,8 @@ describe('TasksPage', () => {
 
   it('opens New Task on demand and shows batch actions only after selection', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    render(<TasksPage />);
+    await renderTasksPage();
 
-    await waitForTasksLoaded();
     expect(screen.queryByText('Batch Complete')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'New Task' }));
@@ -174,9 +179,8 @@ describe('TasksPage', () => {
 
   it('keeps more filters collapsed by default and applies secondary filters', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    render(<TasksPage />);
+    await renderTasksPage();
 
-    await waitForTasksLoaded();
     expect(screen.queryByLabelText('Entity')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'More Filters' }));
@@ -191,9 +195,8 @@ describe('TasksPage', () => {
 
   it('updates the detail panel when selecting a different task', async () => {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    render(<TasksPage />);
+    await renderTasksPage();
 
-    await waitForTasksLoaded();
     await user.click(screen.getByRole('button', { name: /^All$/ }));
     await user.click(screen.getByRole('heading', { level: 3, name: 'Coordinate photographer' }));
 
@@ -201,5 +204,18 @@ describe('TasksPage', () => {
       expect(screen.getByRole('heading', { level: 2, name: 'Coordinate photographer' })).toBeInTheDocument();
     });
   });
-});
 
+  it('opens task details from the row keyboard interaction', async () => {
+    const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
+    await renderTasksPage();
+
+    await user.click(screen.getByRole('button', { name: /^All$/ }));
+    const row = screen.getByRole('button', { name: 'Open details for Coordinate photographer' });
+    row.focus();
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { level: 2, name: 'Coordinate photographer' })).toBeInTheDocument();
+    });
+  });
+});
