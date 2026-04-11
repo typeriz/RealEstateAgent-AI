@@ -18,8 +18,8 @@
   border: 1px solid var(--border-1);
   border-radius: 28px;
   background: var(--surface-1);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   box-shadow: var(--shadow-card);
 }
 
@@ -40,21 +40,21 @@
   color: var(--accent-solid);
   text-transform: uppercase;
   letter-spacing: 0.16em;
-  font-size: 0.74rem;
+  font-size: 0.78rem;
 }
 
 .title {
   margin: 8px 0 0;
-  font-size: clamp(2rem, 4vw, 3rem);
-  line-height: 0.96;
-  letter-spacing: -0.06em;
+  font-size: clamp(2rem, 4vw, 2.7rem);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
 }
 
 .subtitle {
   margin: 12px 0 0;
   max-width: 720px;
   color: var(--text-2);
-  line-height: 1.55;
+  line-height: 1.62;
 }
 
 .toolbarActions {
@@ -84,11 +84,37 @@
   font: inherit;
   font-weight: 700;
   cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease;
+}
+
+.modeTab:hover,
+.secondaryLink:hover,
+.primaryButton:hover,
+.secondaryButton:hover,
+.textButton:hover,
+.inlineGhostButton:hover,
+.navButton:hover,
+.rowShell:hover {
+  transform: translateY(-1px);
+}
+
+.modeTab:focus-visible,
+.secondaryLink:focus-visible,
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible,
+.textButton:focus-visible,
+.inlineGhostButton:focus-visible,
+.navButton:focus-visible,
+.rowShell:focus-visible,
+.textInput:focus-visible,
+.studioTextarea:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-solid) 65%, white 10%);
+  outline-offset: 2px;
 }
 
 .modeTabActive {
-  border-color: color-mix(in srgb, var(--accent-solid) 28%, transparent);
-  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
+  border-color: color-mix(in srgb, white 10%, transparent);
+  background: color-mix(in srgb, white 6%, transparent);
   color: var(--text-1);
 }
 
@@ -108,8 +134,8 @@
 .summaryRow {
   display: grid;
   min-width: 0;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
 }
 
 .summaryCard {
@@ -138,15 +164,15 @@
 .operationsLayout {
   display: grid;
   min-width: 0;
-  grid-template-columns: 292px minmax(0, 1.4fr) minmax(320px, 0.92fr);
-  gap: 16px;
+  grid-template-columns: 256px minmax(0, 1.72fr) minmax(264px, 0.66fr);
+  gap: 14px;
   align-items: start;
 }
 
 .studioLayout {
   display: grid;
   min-width: 0;
-  grid-template-columns: 292px minmax(0, 1.12fr) minmax(340px, 0.98fr);
+  grid-template-columns: 280px minmax(0, 1.2fr) minmax(320px, 0.9fr);
   gap: 16px;
   align-items: start;
 }
@@ -166,8 +192,30 @@
   gap: 14px;
 }
 
+.utilityStack {
+  gap: 8px;
+}
+
+.utilityStack .surfaceCard {
+  padding: 14px;
+}
+
+.utilityStack .panelTitle {
+  font-size: 1rem;
+}
+
+.utilityStack .panelDescription,
+.utilityStack .rowMeta,
+.utilityStack .watchMeta {
+  font-size: 0.86rem;
+}
+
+.utilityStack .miniCard {
+  padding: 10px 12px;
+}
+
 .surfaceCard {
-  padding: 18px;
+  padding: 16px;
 }
 
 .panelHeaderCompact {
@@ -175,12 +223,19 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 14px;
-  margin-bottom: 14px;
+  margin-bottom: 16px;
+}
+
+.panelHeaderActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .panelTitle {
   margin: 6px 0 0;
-  font-size: 1.22rem;
+  font-size: 1.12rem;
   line-height: 1.05;
   letter-spacing: -0.04em;
 }
@@ -188,18 +243,18 @@
 .panelDescription {
   max-width: 220px;
   color: var(--text-2);
-  font-size: 0.9rem;
-  line-height: 1.45;
+  font-size: 0.92rem;
+  line-height: 1.55;
   text-align: right;
 }
 
 .navList {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .navButton {
-  padding: 14px;
+  padding: 12px;
   display: flex;
   justify-content: space-between;
   gap: 12px;
@@ -210,12 +265,13 @@
   color: var(--text-1);
   text-align: left;
   cursor: pointer;
+  min-width: 0;
 }
 
 .navButtonActive {
-  border-color: color-mix(in srgb, var(--accent-solid) 34%, transparent);
-  background: color-mix(in srgb, var(--accent-solid) 10%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-solid) 8%, transparent);
+  border-color: color-mix(in srgb, white 12%, transparent);
+  background: color-mix(in srgb, white 5%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, white 4%, transparent);
 }
 
 .navCopy {
@@ -231,7 +287,7 @@
 .navHint {
   color: var(--text-3);
   font-size: 0.84rem;
-  line-height: 1.35;
+  line-height: 1.42;
 }
 
 .navCount {
@@ -280,6 +336,7 @@
   color: var(--text-1);
   padding: 0 14px;
   font: inherit;
+  min-width: 0;
 }
 
 .studioTextarea {
@@ -290,6 +347,7 @@
 
 .primaryButton,
 .secondaryButton,
+.textButton,
 .inlineButton,
 .inlineGhostButton,
 .inlineLink,
@@ -314,13 +372,29 @@
 }
 
 .secondaryButton,
+.textButton,
 .inlineGhostButton,
 .inlineLink,
 .moreFiltersToggle,
-.filterButton {
+.filterButton,
+.inlineButton {
   border: 1px solid var(--border-1);
   background: var(--surface-2);
   color: var(--text-1);
+}
+
+.inlineButton {
+  border: 1px solid color-mix(in srgb, white 8%, transparent);
+  background: color-mix(in srgb, white 4%, transparent);
+}
+
+.textButton {
+  min-height: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent-solid);
+  justify-content: flex-start;
 }
 
 .inlineLink {
@@ -328,8 +402,8 @@
 }
 
 .filterActive {
-  border: 1px solid color-mix(in srgb, var(--accent-solid) 28%, transparent);
-  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
+  border: 1px solid color-mix(in srgb, white 10%, transparent);
+  background: color-mix(in srgb, white 6%, transparent);
   color: var(--text-1);
 }
 
@@ -372,7 +446,7 @@
 
 .queueList {
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 
 .queueRow,
@@ -385,12 +459,12 @@
 }
 
 .queueRow {
-  padding: 16px;
+  padding: 14px;
 }
 
 .queueRowActive {
-  border-color: color-mix(in srgb, var(--accent-solid) 34%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-solid) 8%, transparent);
+  border-color: color-mix(in srgb, white 12%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, white 4%, transparent);
 }
 
 .rowShell {
@@ -423,7 +497,7 @@
 
 .rowTitle {
   margin: 0;
-  font-size: 1.08rem;
+  font-size: 1.04rem;
   line-height: 1.2;
   letter-spacing: -0.02em;
 }
@@ -437,7 +511,7 @@
 
 .rowFacts {
   color: var(--text-1);
-  font-size: 0.94rem;
+  font-size: 0.9rem;
   font-weight: 700;
 }
 
@@ -450,11 +524,16 @@
   line-height: 1.55;
 }
 
+.watchMeta {
+  font-size: 0.86rem;
+}
+
 .rowPreview {
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: break-word;
 }
 
 .rowStatus {
@@ -465,13 +544,37 @@
 .rowActions,
 .detailActions,
 .miniCardActions {
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 .miniCard,
 .factCard,
 .copyBlock {
-  padding: 14px;
+  padding: 12px;
+}
+
+.supportSection {
+  display: grid;
+  gap: 12px;
+}
+
+.supportSectionHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: baseline;
+}
+
+.supportSectionTitle {
+  color: var(--text-1);
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.supportDivider {
+  height: 1px;
+  background: var(--border-1);
 }
 
 .detailFactGrid {
@@ -479,6 +582,33 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 14px;
+}
+
+.relationGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.relationCard {
+  padding: 12px 14px;
+  border-radius: 18px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+}
+
+.relationHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.relationPreview {
+  margin-top: 8px;
+  color: var(--text-2);
+  line-height: 1.45;
+  font-size: 0.88rem;
 }
 
 .factLabel {
@@ -497,7 +627,7 @@
 }
 
 .watchMeta {
-  margin-top: 8px;
+  margin-top: 6px;
   font-size: 0.82rem;
 }
 
@@ -607,11 +737,40 @@
 
 @media (max-width: 1400px) {
   .operationsLayout {
-    grid-template-columns: 272px minmax(0, 1fr) minmax(300px, 0.9fr);
+    grid-template-columns: 244px minmax(0, 1.18fr) minmax(252px, 0.74fr);
   }
 
   .studioLayout {
     grid-template-columns: 272px minmax(0, 1fr) minmax(300px, 0.95fr);
+  }
+}
+
+@media (max-width: 1280px) {
+  .topBar {
+    flex-direction: column;
+  }
+
+  .toolbarActions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .operationsLayout {
+    grid-template-columns: 244px minmax(0, 1fr);
+  }
+
+  .contextRail {
+    grid-column: 1 / -1;
+  }
+
+  .utilityStack {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .panelDescription {
+    text-align: left;
+    max-width: none;
   }
 }
 
@@ -623,22 +782,14 @@
   .historyControls,
   .moreFiltersGrid,
   .studioFields,
-  .detailFactGrid {
+  .detailFactGrid,
+  .relationGrid {
     grid-template-columns: 1fr;
   }
 
-  .topBar {
-    flex-direction: column;
-  }
-
-  .toolbarActions {
-    width: 100%;
-    justify-content: flex-start;
-  }
-
-  .panelDescription {
-    text-align: left;
-    max-width: none;
+  .utilityStack,
+  .savedViewComposer {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -654,5 +805,23 @@
 
   .modeTab {
     flex: 1;
+  }
+
+  .topBar,
+  .summaryCard,
+  .surfaceCard {
+    padding: 14px;
+  }
+
+  .panelHeaderCompact,
+  .panelHeaderActions,
+  .rowHeader,
+  .miniCardHeader,
+  .detailActions,
+  .rowActions,
+  .miniCardActions,
+  .supportSectionHeader {
+    flex-direction: column;
+    align-items: flex-start;
   }
 }

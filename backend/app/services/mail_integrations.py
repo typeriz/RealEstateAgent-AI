@@ -4,6 +4,7 @@ import base64
 from email.message import EmailMessage
 import hashlib
 import hmac
+import html
 import json
 import re
 from datetime import datetime, timedelta, timezone
@@ -225,6 +226,52 @@ def _decode_gmail_body_data(value: str | None) -> bytes:
         return b""
     padding = "=" * (-len(value) % 4)
     return base64.urlsafe_b64decode(f"{value}{padding}".encode("utf-8"))
+
+
+def _strip_html_to_text(value: str | None) -> str:
+    if not value:
+        return ""
+    text = html.unescape(value)
+    text = re.sub(r"(?is)<(script|style).*?>.*?</\1>", " ", text)
+    text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+    text = re.sub(r"(?i)</p\s*>", "\n\n", text)
+    text = re.sub(r"(?i)</div\s*>", "\n", text)
+    text = re.sub(r"(?s)<[^>]+>", " ", text)
+    text = re.sub(r"\r\n?", "\n", text)
+    text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"\n{3,}", "\n\n", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
+    return text.strip()
+
+
+def _extract_gmail_message_body(payload: dict[str, Any] | None) -> str:
+    if not payload:
+        return ""
+
+    plain_parts: list[str] = []
+    html_parts: list[str] = []
+
+    def _walk(part: dict[str, Any] | None) -> None:
+        if not part:
+            return
+        mime_type = str(part.get("mimeType") or "").lower()
+        body = part.get("body") or {}
+        data = body.get("data")
+        decoded = _decode_gmail_body_data(data).decode("utf-8", errors="ignore").strip() if data else ""
+        if decoded:
+            if mime_type == "text/plain":
+                plain_parts.append(decoded)
+            elif mime_type == "text/html":
+                html_parts.append(decoded)
+        for child in part.get("parts") or []:
+            _walk(child)
+
+    _walk(payload)
+    if plain_parts:
+        return "\n\n".join(part for part in plain_parts if part.strip()).strip()
+    if html_parts:
+        return _strip_html_to_text("\n\n".join(part for part in html_parts if part.strip()))
+    return ""
 
 
 def _mail_attachment_tags(
@@ -1017,6 +1064,7 @@ def fetch_messages(
             payload = detail.json()
             headers = {entry.get("name", "").lower(): entry.get("value", "") for entry in payload.get("payload", {}).get("headers", [])}
             snippet = payload.get("snippet", "")
+            body_text = _extract_gmail_message_body(payload.get("payload"))
             party_label = headers.get("to" if is_sent_folder else "from", "Unknown recipient" if is_sent_folder else "Unknown sender")
             attachments = _collect_gmail_attachments(
                 payload.get("payload"),
@@ -1033,6 +1081,7 @@ def fetch_messages(
                     "from": party_label,
                     "subject": headers.get("subject", "No subject"),
                     "preview": snippet,
+                    "body": body_text or snippet,
                     "received_at": headers.get("date"),
                     "web_link": f"https://mail.google.com/mail/u/0/#{'sent' if is_sent_folder else 'inbox'}/{payload.get('id')}",
                     "attachments": attachments,
@@ -1049,7 +1098,7 @@ def fetch_messages(
     params: dict[str, Any] = {
         "$top": limit,
         "$orderby": "sentDateTime DESC" if is_sent_folder else "receivedDateTime DESC",
-        "$select": "id,subject,sentDateTime,bodyPreview,webLink,toRecipients" if is_sent_folder else "id,subject,receivedDateTime,bodyPreview,webLink,from",
+        "$select": "id,subject,sentDateTime,bodyPreview,body,webLink,toRecipients" if is_sent_folder else "id,subject,receivedDateTime,bodyPreview,body,webLink,from",
     }
     headers: dict[str, str] | None = None
     if normalized_query:
@@ -1082,6 +1131,7 @@ def fetch_messages(
             ),
             "subject": message.get("subject") or "No subject",
             "preview": message.get("bodyPreview") or "",
+            "body": _strip_html_to_text(((message.get("body") or {}).get("content") or "")) or (message.get("bodyPreview") or ""),
             "received_at": message.get("sentDateTime") if is_sent_folder else message.get("receivedDateTime"),
             "web_link": message.get("webLink"),
             "attachments": _fetch_outlook_attachment_metadata(

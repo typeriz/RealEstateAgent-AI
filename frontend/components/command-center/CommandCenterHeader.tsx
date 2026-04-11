@@ -23,6 +23,7 @@ type Props = {
   session: AssistantSession | null;
   onNewChat: () => void;
   onOpenThreads: () => void;
+  onOpenBrief: () => void;
   onOpenSession: () => void;
   threadCount: number;
   activePinned: boolean;
@@ -35,7 +36,7 @@ export default function CommandCenterHeader({
   session,
   onNewChat,
   onOpenThreads,
-  onOpenSession,
+  onOpenBrief,
   threadCount,
   activePinned,
   onTogglePinCurrent,
@@ -58,11 +59,11 @@ export default function CommandCenterHeader({
         <button type="button" className={styles.secondaryButton} onClick={onOpenThreads}>
           Threads ({threadCount})
         </button>
-        <button type="button" className={styles.secondaryButton} onClick={onTogglePinCurrent}>
-          {activePinned ? 'Unpin Thread' : 'Pin Thread'}
+        <button type="button" className={styles.secondaryButton} onClick={onOpenBrief}>
+          Overview
         </button>
-        <button type="button" className={styles.secondaryButton} onClick={onOpenSession}>
-          Session
+        <button type="button" className={styles.secondaryButton} onClick={onTogglePinCurrent}>
+          {activePinned ? 'Pinned' : 'Pin'}
         </button>
         <button type="button" className={styles.primaryButton} onClick={onNewChat}>
           New Chat

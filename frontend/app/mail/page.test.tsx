@@ -535,6 +535,43 @@ describe('MailPage', () => {
     expect(screen.queryByText(/On Mon, Mar 30, 2026/i)).not.toBeInTheDocument();
   });
 
+  it('shows the full provider body in the selected reader when a body field is available', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
+          account_email: 'ziza.mailer@gmail.com',
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+    messagesResponse = {
+      account_email: 'ziza.mailer@gmail.com',
+      messages: [
+        {
+          id: 'msg-full-body',
+          from_: 'Unbreen Farooqui <unbreen@gmail.com>',
+          subject: 'Thanks for reaching out',
+          preview: 'Hi Unbreen Farooqui, Thanks for reaching out.',
+          body: 'Hi Unbreen Farooqui,\n\nThanks for reaching out. I wanted to introduce myself and make it easy to take the next step regarding the property. I can help you evaluate options, answer questions, and keep the process moving.\n\nBest,\nRiz',
+          received_at: '2026-04-11T07:51:00Z',
+        },
+      ],
+    };
+
+    render(<MailPage />);
+
+    expect((await screen.findAllByText('Thanks for reaching out')).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/I wanted to introduce myself and make it easy to take the next step regarding the property\./i)).toBeInTheDocument();
+    expect(screen.getByText(/I can help you evaluate options, answer questions, and keep the process moving\./i)).toBeInTheDocument();
+  });
+
   it('creates a draft if needed and uploads manual attachments from the composer', async () => {
     sendJson.mockImplementation(async () => {
       const draft = {

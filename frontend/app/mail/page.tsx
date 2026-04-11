@@ -38,6 +38,7 @@ type MailMessage = {
   senderEmail?: string | null;
   subject: string;
   preview: string;
+  body: string;
   receivedAt: string;
   receivedLabel: string;
   categories: MailMessageCategory[];
@@ -62,6 +63,7 @@ type ExternalMailMessage = {
   from_?: string | null;
   subject?: string | null;
   preview?: string | null;
+  body?: string | null;
   received_at?: string | null;
   web_link?: string | null;
   attachments?: MailAttachment[] | null;
@@ -375,6 +377,7 @@ function buildProviderMessage(
 ) {
   const sender = parseSender(message.from_ || fallbackParty);
   const cleanedPreview = stripQuotedReply(normalizeMailText(message.preview || 'No preview available.')) || 'No preview available.';
+  const cleanedBody = stripQuotedReply(normalizeMailText(message.body || message.preview || 'No preview available.')) || cleanedPreview;
   const receivedAt = message.received_at || new Date().toISOString();
 
   return {
@@ -384,6 +387,7 @@ function buildProviderMessage(
     senderEmail: sender.senderEmail,
     subject: normalizeMailText(message.subject || 'No subject'),
     preview: cleanedPreview,
+    body: cleanedBody,
     receivedAt,
     receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
     categories,
@@ -607,6 +611,7 @@ export default function MailPage() {
             senderEmail: null,
             subject: normalizeMailText(item.title),
             preview: stripQuotedReply(normalizeMailText(item.reason)),
+            body: stripQuotedReply(normalizeMailText(item.reason)),
             receivedAt,
             receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
             categories: ['priority'],
@@ -626,6 +631,7 @@ export default function MailPage() {
             senderEmail: null,
             subject: normalizeMailText(lead.next_best_action || `Follow up with ${lead.name}`),
             preview: stripQuotedReply(normalizeMailText(lead.property_address || lead.notes || 'Lead conversation ready for reply.')),
+            body: stripQuotedReply(normalizeMailText(lead.property_address || lead.notes || 'Lead conversation ready for reply.')),
             receivedAt,
             receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
             categories: ['followups'],
@@ -645,6 +651,7 @@ export default function MailPage() {
             senderEmail: null,
             subject: normalizeMailText(deal.next_action || 'Pipeline recovery required'),
             preview: stripQuotedReply(normalizeMailText(`${deal.confidence_label || 'Watch this deal closely'} | ${deal.days_in_stage} days in stage`)),
+            body: stripQuotedReply(normalizeMailText(`${deal.confidence_label || 'Watch this deal closely'} | ${deal.days_in_stage} days in stage`)),
             receivedAt,
             receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
             categories: ['priority'],
@@ -695,7 +702,7 @@ export default function MailPage() {
     [inboxMessages, savedDrafts, sentMessages],
   );
 
-  const draftQueuePreview = useMemo(() => savedDrafts.slice(0, 3), [savedDrafts]);
+  const draftQueuePreview = useMemo(() => savedDrafts.slice(0, 2), [savedDrafts]);
 
   useEffect(() => {
     if (resolvedActiveFolder === 'drafts') return;
@@ -937,9 +944,9 @@ export default function MailPage() {
       <section className={styles.hero}>
         <div>
           <div className={styles.eyebrow}>Mail</div>
-          <h1 className={styles.title}>Inbox-first communication control that still keeps Ziza close at hand.</h1>
+          <h1 className={styles.title}>Inbox-first communication that stays connected to the rest of the app.</h1>
           <p className={styles.subtitle}>
-            Keep live provider mail front and center, route follow-ups with the assistant when it helps, and move from inbox triage to draft-send workflow without losing your place.
+            Keep live inbox work visible, move from triage to draft-send without losing context, and use the assistant only where it actually helps.
           </p>
         </div>
         <div className={styles.statusStrip}>
@@ -1311,7 +1318,7 @@ export default function MailPage() {
                 </div>
                 <strong>{formatMailTimestamp(selected.receivedAt, 'full')}</strong>
               </div>
-              <p className={styles.readerCopy}>{selected.preview}</p>
+              <p className={styles.readerCopy}>{selected.body || selected.preview}</p>
               {selected.attachments.filter(shouldDisplayMessageAttachment).length ? (
                 <div className={styles.attachmentPanel}>
                   <div className={styles.composerLabel}>Message attachments</div>
@@ -1378,7 +1385,7 @@ export default function MailPage() {
                   onClick={() =>
                     openAssistantContext(
                       `Draft a professional reply to this email from ${selected.from}. Subject: ${selected.subject}. Keep it warm, concise, and real-estate professional.`,
-                      { route: '/mail', subject: selected.subject, from: selected.from, preview: selected.preview },
+                        { route: '/mail', subject: selected.subject, from: selected.from, preview: selected.preview, body: selected.body || selected.preview },
                     )
                   }
                 >
@@ -1390,7 +1397,7 @@ export default function MailPage() {
                   onClick={() =>
                     openAssistantContext(
                       `Create a follow-up reminder or calendar event for this email thread. Thread subject: ${selected.subject}. Sender: ${selected.from}.`,
-                      { route: '/calendar', subject: selected.subject, from: selected.from, preview: selected.preview },
+                        { route: '/calendar', subject: selected.subject, from: selected.from, preview: selected.preview, body: selected.body || selected.preview },
                     )
                   }
                 >

@@ -28,6 +28,11 @@ describe('LearningInsightsPanel', () => {
 
     expect(screen.getByText('Learning Insights')).toBeInTheDocument();
     expect(screen.getByText(/18 signals/i)).toBeInTheDocument();
+    expect(screen.queryByText('Highlights')).not.toBeInTheDocument();
+    expect(screen.queryByText('Message Patterns')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Details' }));
+
     expect(screen.getByText('Highlights')).toBeInTheDocument();
     expect(screen.getByText('Message Patterns')).toBeInTheDocument();
     expect(screen.getByText('Priority Patterns')).toBeInTheDocument();

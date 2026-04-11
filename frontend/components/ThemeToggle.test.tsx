@@ -96,4 +96,23 @@ describe('ThemeToggle', () => {
       expect(document.documentElement.dataset.theme).toBe('slate');
     });
   });
+
+  it('renders the compact dropdown and switches theme from the menu', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ThemeProvider>
+        <ThemeToggle compact />
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe('chrome');
+    });
+
+    await user.click(screen.getByRole('button', { name: /theme menu, current theme chrome/i }));
+    await user.click(screen.getByRole('menuitemradio', { name: /wine/i }));
+
+    expect(document.documentElement.dataset.theme).toBe('intero');
+  });
 });

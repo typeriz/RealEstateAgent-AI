@@ -12,7 +12,7 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-INTERACTIVE_OLLAMA_TIMEOUT_SECONDS = 20.0
+INTERACTIVE_OLLAMA_TIMEOUT_SECONDS = 8.0
 
 
 @dataclass

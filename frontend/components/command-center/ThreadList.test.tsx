@@ -76,6 +76,7 @@ describe('ThreadList', () => {
 
     await user.click(screen.getByRole('button', { name: /Thread options for Mortgage options for Willow Lane/i }));
 
+    expect(screen.getByText('Thread details')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pin' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Rename' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();

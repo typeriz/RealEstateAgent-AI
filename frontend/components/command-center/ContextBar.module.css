@@ -1,13 +1,12 @@
 .bar {
   display: flex;
-  gap: 12px;
-  padding: 12px 16px 6px;
+  gap: 8px;
+  padding: 0;
   background: transparent;
-  border-bottom: 1px solid var(--border-1);
   align-items: center;
   overflow-x: auto;
   scrollbar-width: none;
-  min-height: 42px;
+  min-height: 32px;
 }
 
 .bar::-webkit-scrollbar {
@@ -15,23 +14,23 @@
 }
 
 .label {
-  font-size: 0.75rem;
+  font-size: 0.68rem;
   font-weight: 700;
   color: var(--text-3);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-right: 4px;
+  letter-spacing: 0.12em;
+  margin-right: 2px;
 }
 
 .pill {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   background: color-mix(in srgb, var(--surface-2) 86%, transparent);
-  padding: 5px 10px;
+  padding: 4px 9px;
   border-radius: 999px;
   border: 1px solid var(--border-1);
-  font-size: 0.78rem;
+  font-size: 0.74rem;
   font-weight: 600;
   color: var(--text-1);
   white-space: nowrap;
@@ -50,15 +49,15 @@
 }
 
 .modeIcon {
-  width: 12px;
-  height: 12px;
+  width: 10px;
+  height: 10px;
   border-radius: 50%;
   background: var(--accent-info);
 }
 
 .statusIcon {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--accent-success);
   box-shadow: 0 0 8px var(--accent-success);

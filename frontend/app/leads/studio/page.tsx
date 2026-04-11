@@ -1,16 +1,20 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import { persistPendingAssistantContext } from '@/lib/assistantContext';
 import { consumeAssistantWorkflow, persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import type { GeneratedMessage, LeadDetail, LeadStudioMetricSummary, LeadStudioPresetSuggestion, LeadSummary } from '@/types/dashboard';
 
-import styles from '../../workspace/page.module.css';
+import baseStyles from '../../workspace/page.module.css';
+import studioStyles from './page.module.css';
+
+const styles = { ...baseStyles, ...studioStyles };
 
 const STUDIO_PREFS_KEY = 'lead-studio-preferences';
 
@@ -62,6 +66,19 @@ const studioModes: Array<{ value: StudioDraftType; label: string; hint: string }
     hint: 'A concise email response grounded in the latest conversation context.',
   },
 ];
+
+const sampleLeadPayload = {
+  name: 'Jordan Lee',
+  phone: '510-555-0199',
+  email: 'jordan.lee@example.com',
+  budget: 1450000,
+  preferences: '3 bed, home office, yard',
+  notes: 'Created from Lead Studio onboarding to explore presets and draft generation.',
+  source: 'manual',
+  message: 'Hi, I am relocating this summer and want to tour move-in ready homes in Fremont.',
+  lead_message: 'Hi, I am relocating this summer and want to tour move-in ready homes in Fremont.',
+  property_address: '',
+};
 
 function toDraftType(template?: string | null, subject?: string | null, metadata?: Record<string, unknown> | null): StudioDraftType {
   const metadataKind = String(metadata?.studio_draft_kind || '').toLowerCase();
@@ -179,6 +196,13 @@ function buildLeadSnapshot(lead: LeadSummary | LeadDetail | null) {
   ].join(' · ');
 }
 
+function buildStudioIntro(selectedLead: LeadDetail | null, selectedModeLabel: string) {
+  if (!selectedLead) {
+    return 'Choose a lead, then pick a preset or draft mode to generate an email without leaving the workspace.';
+  }
+  return `${selectedModeLabel} for ${selectedLead.name}. Start from a preset, refine the brief, then open the draft in Mail when it is ready.`;
+}
+
 export default function LeadStudioPage() {
   const router = useRouter();
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
@@ -202,8 +226,13 @@ export default function LeadStudioPage() {
   const [backendPresets, setBackendPresets] = useState<LeadStudioPresetSuggestion[]>([]);
   const [globalMetrics, setGlobalMetrics] = useState<LeadStudioMetricSummary[]>([]);
   const [leaderboardSort, setLeaderboardSort] = useState<LeaderboardSort>('sent_rate');
+  const [refreshingPresets, setRefreshingPresets] = useState(false);
+  const [creatingSampleLead, setCreatingSampleLead] = useState(false);
+  const didInitialLoadRef = useRef(false);
 
   useEffect(() => {
+    if (didInitialLoadRef.current) return;
+    didInitialLoadRef.current = true;
     async function load() {
       setLoading(true);
       try {
@@ -267,6 +296,7 @@ export default function LeadStudioPage() {
 
   useEffect(() => {
     if (!selectedLead) return;
+    if (activeDraftId) return;
     if (draftType === 'new_lead_intro') {
       setSubject(`Introduction for ${selectedLead.name}`);
       setBody(`Hi ${selectedLead.name},\n\nThanks for reaching out about ${selectedLead.property_address || 'your search'}. I wanted to introduce myself and help you take the next step.\n\nBest,\n${selectedLead.name ? 'Your agent' : ''}`.trim());
@@ -285,10 +315,11 @@ export default function LeadStudioPage() {
     setBody(`Hi ${selectedLead.name},\n\nThanks for the note. I wanted to follow up on ${selectedLead.property_address || 'your inquiry'} and keep things moving.\n\nBest,\nYour agent`);
     setTone(selectedLead.heat_score === 'hot' ? 'urgent' : 'friendly');
     setGoal('Answer the lead naturally and move the conversation forward.');
-  }, [draftType, selectedLeadId]);
+  }, [draftType, selectedLeadId, selectedLead, activeDraftId]);
 
   async function selectLead(leadId: number) {
     setSelectedLeadId(leadId);
+    setActiveDraftId(null);
     setLoadingLead(true);
     try {
       await refreshSelectedLead(leadId);
@@ -334,6 +365,8 @@ export default function LeadStudioPage() {
   }, [selectedLead]);
 
   const selectedMode = studioModes.find((item) => item.value === draftType) || studioModes[0];
+  const studioIntro = buildStudioIntro(selectedLead, selectedMode.label);
+  const visibleDraftHistory = draftHistory.slice(0, 3);
   const presetCards = useMemo(() => {
     if (backendPresets.length) {
       return backendPresets.map((preset) => ({
@@ -378,6 +411,7 @@ export default function LeadStudioPage() {
     if (mostUsed) lines.push(`Most used: ${formatPresetLabel(mostUsed.preset_id)}`);
     return Array.from(new Set(lines));
   }, [globalMetrics]);
+  const hasNoLeads = leads.length === 0;
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -395,6 +429,59 @@ export default function LeadStudioPage() {
     setSelectedLead(detail);
     setBackendPresets(Array.isArray(presets) ? presets : []);
     return detail;
+  }
+
+  async function createSampleLead() {
+    setCreatingSampleLead(true);
+    try {
+      const created = await sendJson<LeadDetail>('/leads/intake', {
+        source: 'manual',
+        sequence_template_id: null,
+        payload: sampleLeadPayload,
+      });
+      const [leadList, metrics] = await Promise.all([
+        fetchJson<LeadSummary[]>('/leads'),
+        fetchJson<LeadStudioMetricSummary[]>('/leads/analytics/studio-metrics').catch(() => []),
+      ]);
+      setLeads(leadList);
+      setGlobalMetrics(Array.isArray(metrics) ? metrics : []);
+      setPreferredQueue('all');
+      setSearch('');
+      setSelectedLeadId(created.id);
+      setActiveDraftId(null);
+      setLoadingLead(true);
+      const detail = await refreshSelectedLead(created.id);
+      const preset = inferPresetFromLead(detail);
+      setDraftType(preset.draftType);
+      setTone(preset.tone);
+      setGoal(preset.goal);
+      notifySuccess('Sample lead created and loaded into Lead Studio.');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to create a sample lead.');
+    } finally {
+      setCreatingSampleLead(false);
+      setLoadingLead(false);
+    }
+  }
+
+  function startCsvImportGuide() {
+    const prompt = 'Help me import a CSV of leads. Show the required columns, then walk me through the safest first import.';
+    persistPendingAssistantContext({ prompt, context: { route: '/leads/studio' } });
+    router.push('/command-center');
+  }
+
+  async function refreshPresetSuggestionsWithAi() {
+    if (!selectedLead) return;
+    setRefreshingPresets(true);
+    try {
+      const presets = await sendJson<LeadStudioPresetSuggestion[]>(`/leads/${selectedLead.id}/studio-presets/refresh`, {});
+      setBackendPresets(Array.isArray(presets) ? presets : []);
+      notifySuccess('Preset suggestions refreshed with AI.');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to refresh AI preset suggestions.');
+    } finally {
+      setRefreshingPresets(false);
+    }
   }
 
   async function logStudioEvent(event: {
@@ -523,10 +610,21 @@ export default function LeadStudioPage() {
             <span className={styles.eyebrow}>Lead communications</span>
             <h1 className={styles.title}>Drafting studio</h1>
             <p className={styles.subtitle}>
-              A dedicated email drafting surface for first-touch lead intros, right-to-represent outreach, and simple replies.
+              Build lead replies and first-touch emails in one focused drafting surface.
             </p>
           </div>
           <div className={styles.toolbarActions}>
+            <Link href="/leads" className={styles.secondaryLink}>Back to leads</Link>
+          </div>
+        </section>
+
+        <section className={styles.surfaceCard}>
+          <div className={styles.panelHeaderCompact}>
+            <div>
+              <span className={styles.panelEyebrow}>Draft flow</span>
+              <h2 className={styles.panelTitle}>Pick → Refine → Send</h2>
+              <p className={styles.panelDescription}>{studioIntro}</p>
+            </div>
             <div className={styles.modeTabs} role="tablist" aria-label="Lead communication draft types">
               {studioModes.map((mode) => (
                 <button
@@ -535,16 +633,60 @@ export default function LeadStudioPage() {
                   role="tab"
                   aria-selected={draftType === mode.value}
                   className={draftType === mode.value ? styles.modeTabActive : styles.modeTab}
-                  onClick={() => setDraftType(mode.value)}
+                  onClick={() => {
+                    setActiveDraftId(null);
+                    setDraftType(mode.value);
+                  }}
                 >
                   {mode.label}
                 </button>
               ))}
             </div>
-            <Link href="/leads" className={styles.secondaryLink}>Back to leads</Link>
           </div>
         </section>
 
+        {hasNoLeads ? (
+          <section className={styles.surfaceCard}>
+            <div className={styles.panelHeaderCompact}>
+              <div>
+                <span className={styles.panelEyebrow}>First Run</span>
+                <h2 className={styles.panelTitle}>Set up one lead before drafting</h2>
+                <p className={styles.subtitle} style={{ marginTop: 8 }}>
+                  Lead Studio needs one lead record to generate presets, use conversation context, and save draft history.
+                </p>
+              </div>
+            </div>
+            <div className={styles.previewStack}>
+              <div className={styles.copyBlock}>
+                <span>Primary path</span>
+                <p>Add the first live lead from the inbox, then come back here to generate the first intro or reply draft.</p>
+              </div>
+              <div className={styles.copyBlock}>
+                <span>Fast demo</span>
+                <p>Create a sample buyer lead and the studio will load presets, draft history, and editing tools automatically.</p>
+              </div>
+              <div className={styles.copyBlock}>
+                <span>Bulk setup</span>
+                <p>Open Command Center with an import prompt that explains the CSV columns and the safest first batch.</p>
+              </div>
+            </div>
+            <div className={styles.rowActions}>
+              <button type="button" className={styles.primaryButton} onClick={() => router.push('/leads')}>
+                Add First Lead
+              </button>
+              <button type="button" className={styles.secondaryButton} onClick={() => void createSampleLead()} disabled={creatingSampleLead}>
+                {creatingSampleLead ? 'Creating Sample Lead...' : 'Create Sample Lead'}
+              </button>
+            </div>
+            <p className={styles.summaryDetail} style={{ marginTop: 0 }}>
+              Need a batch import instead?{' '}
+              <button type="button" className={styles.textButton} onClick={startCsvImportGuide}>
+                Open Command Center for CSV guidance
+              </button>
+            </p>
+          </section>
+        ) : (
+          <>
         <div className={styles.summaryRow}>
           <section className={styles.summaryCard}>
             <span className={styles.summaryLabel}>Selected lead</span>
@@ -559,7 +701,7 @@ export default function LeadStudioPage() {
           <section className={styles.summaryCard}>
             <span className={styles.summaryLabel}>Available drafts</span>
             <strong className={styles.summaryValue}>{draftHistory.length}</strong>
-            <span className={styles.summaryDetail}>Existing email drafts already saved on this lead.</span>
+            <span className={styles.summaryDetail}>Recent email drafts you can reuse or reopen.</span>
           </section>
         </div>
 
@@ -571,15 +713,18 @@ export default function LeadStudioPage() {
                   <span className={styles.panelEyebrow}>Lead queue</span>
                   <h2 className={styles.panelTitle}>Choose a lead</h2>
                 </div>
+                <div className={styles.panelDescription}>{filteredLeads.length} visible</div>
               </div>
               <div className={styles.searchWrap}>
                 <label className={styles.searchLabel} htmlFor="lead-studio-search">Find lead</label>
                 <input
                   id="lead-studio-search"
+                  name="lead-studio-search"
+                  autoComplete="off"
                   className={styles.textInput}
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search by name, email, address"
+                  placeholder="Search by name, email, address…"
                 />
               </div>
               <div className={styles.modeTabs} role="tablist" aria-label="Lead studio queue presets">
@@ -620,7 +765,23 @@ export default function LeadStudioPage() {
                     </button>
                   </article>
                 ))}
-                {!filteredLeads.length ? <div className={styles.emptyState}>No leads match that search yet.</div> : null}
+                {!filteredLeads.length ? (
+                  <div className={styles.emptyState}>
+                    <div>No leads match the current queue or search.</div>
+                    <div className={styles.rowActions}>
+                      <button
+                        type="button"
+                        className={styles.inlineGhostButton}
+                        onClick={() => {
+                          setSearch('');
+                          setPreferredQueue('all');
+                        }}
+                      >
+                        Clear filters
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
               </div>
             </section>
           </aside>
@@ -632,17 +793,24 @@ export default function LeadStudioPage() {
                   <span className={styles.panelEyebrow}>Draft builder</span>
                   <h2 className={styles.panelTitle}>{selectedMode.label}</h2>
                 </div>
-                <div className={styles.panelDescription}>
-                  Email-only v1. Reuses the same mail handoff pattern already used across lead workflows.
-                </div>
+                <div className={styles.panelDescription}>Email-only v1 with the same Mail handoff already used across lead workflows.</div>
               </div>
 
-              <div className={styles.previewStack}>
+              <div className={styles.builderOverview}>
                 <div className={styles.copyBlock}>
                   <span>Preset cards</span>
-                  <p>Choose a visual starting point, then fine-tune tone, goal, and instructions.</p>
+                  <p>Start with a recommended pattern, then tune tone, goal, and final wording before opening Mail.</p>
                 </div>
-                <div className={styles.sideList}>
+                {selectedLead ? (
+                  <div className={styles.contextPills}>
+                    <span className={styles.contextPill}>{selectedLead.stage.replaceAll('_', ' ')}</span>
+                    <span className={styles.contextPill}>{selectedLead.heat_score}</span>
+                    <span className={styles.contextPill}>{selectedLead.reply_needed ? 'reply needed' : 'nurture'}</span>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className={styles.presetGrid}>
                   {presetCards.map((preset) => {
                     const active = draftType === preset.draftType && tone === preset.tone && goal === preset.goal;
                     return (
@@ -677,7 +845,6 @@ export default function LeadStudioPage() {
                       </button>
                     );
                   })}
-                </div>
               </div>
 
               {loadingLead ? <div className={styles.emptyState}>Loading lead context…</div> : null}
@@ -688,11 +855,11 @@ export default function LeadStudioPage() {
                   <div className={styles.studioFields}>
                     <div className={styles.searchWrap}>
                       <label className={styles.searchLabel} htmlFor="draft-subject">Subject</label>
-                      <input id="draft-subject" className={styles.textInput} value={subject} onChange={(event) => setSubject(event.target.value)} />
+                      <input id="draft-subject" name="draft-subject" autoComplete="off" className={styles.textInput} value={subject} onChange={(event) => setSubject(event.target.value)} />
                     </div>
                     <div className={styles.searchWrap}>
                       <label className={styles.searchLabel} htmlFor="draft-tone">Tone</label>
-                      <select id="draft-tone" className={styles.textInput} value={tone} onChange={(event) => setTone(event.target.value as StudioTone)}>
+                      <select id="draft-tone" name="draft-tone" className={styles.textInput} value={tone} onChange={(event) => setTone(event.target.value as StudioTone)}>
                         {toneOptions.map((option) => (
                           <option key={option.value} value={option.value}>{option.label}</option>
                         ))}
@@ -705,15 +872,19 @@ export default function LeadStudioPage() {
                   </div>
                   <div className={styles.searchWrap}>
                     <label className={styles.searchLabel} htmlFor="draft-goal">Draft goal</label>
-                    <input id="draft-goal" className={styles.textInput} value={goal} onChange={(event) => setGoal(event.target.value)} placeholder="What this draft should accomplish" />
+                    <input id="draft-goal" name="draft-goal" autoComplete="off" className={styles.textInput} value={goal} onChange={(event) => setGoal(event.target.value)} placeholder="What this draft should accomplish…" />
                   </div>
-+                  <div className={styles.searchWrap}>
-+                    <label className={styles.searchLabel} htmlFor="draft-instructions">Extra instructions</label>
-+                    <textarea id="draft-instructions" className={styles.studioTextarea} value={extraInstructions} onChange={(event) => setExtraInstructions(event.target.value)} />
-+                  </div>
+                  <div className={styles.searchWrap}>
+                    <label className={styles.searchLabel} htmlFor="draft-instructions">Extra instructions</label>
+                    <textarea id="draft-instructions" name="draft-instructions" className={styles.studioTextarea} value={extraInstructions} onChange={(event) => setExtraInstructions(event.target.value)} />
+                  </div>
                   <div className={styles.searchWrap}>
                     <label className={styles.searchLabel} htmlFor="draft-body">Body</label>
-                    <textarea id="draft-body" className={styles.studioTextarea} value={body} onChange={(event) => setBody(event.target.value)} />
+                    <textarea id="draft-body" name="draft-body" className={styles.studioTextarea} value={body} onChange={(event) => setBody(event.target.value)} />
+                  </div>
+                  <div className={styles.copyBlock}>
+                    <span>What happens next</span>
+                    <p>Generate a fresh draft, save revisions back to the lead, or jump straight into the mail composer when you are ready to send.</p>
                   </div>
                   <div className={styles.rowActions}>
                     <button type="button" className={styles.primaryButton} onClick={() => void generateDraft()} disabled={working || !selectedLead}>
@@ -743,57 +914,6 @@ export default function LeadStudioPage() {
           </main>
 
           <aside className={styles.studioPreviewRail}>
-            <section className={styles.surfaceCard}>
-              <div className={styles.panelHeaderCompact}>
-                <div>
-                  <span className={styles.panelEyebrow}>Preset leaderboard</span>
-                  <h2 className={styles.panelTitle}>Best-performing presets</h2>
-                  {leaderboardHighlights.length ? (
-                    <div className={styles.watchMeta}>{leaderboardHighlights.join(' · ')}</div>
-                  ) : null}
-                </div>
-                <div className={styles.searchWrap} style={{ minWidth: 160 }}>
-                  <label className={styles.searchLabel} htmlFor="leaderboard-sort">Sort by</label>
-                  <select id="leaderboard-sort" className={styles.textInput} value={leaderboardSort} onChange={(event) => setLeaderboardSort(event.target.value as LeaderboardSort)}>
-                    <option value="sent_rate">Sent rate</option>
-                    <option value="mail_open_rate">Mail-open rate</option>
-                    <option value="sent_count">Total sends</option>
-                  </select>
-                </div>
-              </div>
-              <div className={styles.sideList}>
-                {rankedGlobalMetrics.length ? rankedGlobalMetrics.slice(0, 3).map((metric, index) => (
-                  <article key={metric.preset_id} className={styles.miniCard}>
-                    <div className={styles.miniCardHeader}>
-                      <div>
-                        <div className={styles.studioHeadline}>#{index + 1} · {formatPresetLabel(metric.preset_id)}</div>
-                        <div className={styles.watchMeta}>{metric.lead_count} leads · {metric.selected_count} selections</div>
-                      </div>
-                      <span className={styles.historyKind}>{Math.round(metric.sent_rate * 100)}% sent</span>
-                    </div>
-                    <div className={styles.detailFactGrid}>
-                      <div className={styles.factCard}>
-                        <span className={styles.factLabel}>Mail open</span>
-                        <strong>{Math.round(metric.mail_open_rate * 100)}%</strong>
-                      </div>
-                      <div className={styles.factCard}>
-                        <span className={styles.factLabel}>Generated</span>
-                        <strong>{metric.generated_count}</strong>
-                      </div>
-                      <div className={styles.factCard}>
-                        <span className={styles.factLabel}>Edited</span>
-                        <strong>{metric.edited_saved_count}</strong>
-                      </div>
-                      <div className={styles.factCard}>
-                        <span className={styles.factLabel}>Sent</span>
-                        <strong>{metric.sent_count}</strong>
-                      </div>
-                    </div>
-                  </article>
-                )) : <div className={styles.emptyState}>No preset performance data yet.</div>}
-              </div>
-            </section>
-
             <section className={styles.surfaceCard}>
               <div className={styles.panelHeaderCompact}>
                 <div>
@@ -831,10 +951,11 @@ export default function LeadStudioPage() {
                   <span className={styles.panelEyebrow}>Saved drafts</span>
                   <h2 className={styles.panelTitle}>Existing email history</h2>
                 </div>
+                <div className={styles.panelDescription}>{draftHistory.length} saved</div>
               </div>
               <div className={styles.sideList}>
                 {draftHistory.length ? (
-                  draftHistory.map((draft) => (
+                  visibleDraftHistory.map((draft) => (
                     <article key={draft.id} className={styles.miniCard}>
                       <div className={styles.miniCardHeader}>
                         <div>
@@ -868,8 +989,66 @@ export default function LeadStudioPage() {
                 )}
               </div>
             </section>
+
+            <section className={styles.surfaceCard}>
+              <div className={styles.panelHeaderCompact}>
+                <div>
+                  <span className={styles.panelEyebrow}>Preset leaderboard</span>
+                  <h2 className={styles.panelTitle}>Best-performing presets</h2>
+                  {leaderboardHighlights.length ? (
+                    <div className={styles.watchMeta}>{leaderboardHighlights.join(' · ')}</div>
+                  ) : null}
+                </div>
+                <div className={styles.metricsControls}>
+                  <button type="button" className={styles.secondaryButton} onClick={() => void refreshPresetSuggestionsWithAi()} disabled={!selectedLead || refreshingPresets}>
+                    {refreshingPresets ? 'Refreshing AI…' : 'Refresh preset suggestions with AI'}
+                  </button>
+                  <div className={styles.searchWrap}>
+                    <label className={styles.searchLabel} htmlFor="leaderboard-sort">Sort by</label>
+                    <select id="leaderboard-sort" className={styles.textInput} value={leaderboardSort} onChange={(event) => setLeaderboardSort(event.target.value as LeaderboardSort)}>
+                      <option value="sent_rate">Sent rate</option>
+                      <option value="mail_open_rate">Mail-open rate</option>
+                      <option value="sent_count">Total sends</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+              <div className={styles.sideList}>
+                {rankedGlobalMetrics.length ? rankedGlobalMetrics.slice(0, 2).map((metric, index) => (
+                  <article key={metric.preset_id} className={styles.miniCard}>
+                    <div className={styles.miniCardHeader}>
+                      <div>
+                        <div className={styles.studioHeadline}>#{index + 1} · {formatPresetLabel(metric.preset_id)}</div>
+                        <div className={styles.watchMeta}>{metric.lead_count} leads · {metric.selected_count} selections</div>
+                      </div>
+                      <span className={styles.historyKind}>{Math.round(metric.sent_rate * 100)}% sent</span>
+                    </div>
+                    <div className={styles.detailFactGrid}>
+                      <div className={styles.factCard}>
+                        <span className={styles.factLabel}>Mail open</span>
+                        <strong>{Math.round(metric.mail_open_rate * 100)}%</strong>
+                      </div>
+                      <div className={styles.factCard}>
+                        <span className={styles.factLabel}>Generated</span>
+                        <strong>{metric.generated_count}</strong>
+                      </div>
+                      <div className={styles.factCard}>
+                        <span className={styles.factLabel}>Edited</span>
+                        <strong>{metric.edited_saved_count}</strong>
+                      </div>
+                      <div className={styles.factCard}>
+                        <span className={styles.factLabel}>Sent</span>
+                        <strong>{metric.sent_count}</strong>
+                      </div>
+                    </div>
+                  </article>
+                )) : <div className={styles.emptyState}>No preset performance data yet.</div>}
+              </div>
+            </section>
           </aside>
         </div>
+          </>
+        )}
       </div>
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
     </>

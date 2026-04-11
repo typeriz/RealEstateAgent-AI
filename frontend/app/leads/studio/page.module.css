@@ -1,0 +1,396 @@
+.page {
+  composes: page from "../../workspace/page.module.css";
+  gap: 18px;
+}
+
+.topBar {
+  composes: topBar from "../../workspace/page.module.css";
+  padding: 18px 20px;
+  align-items: start;
+}
+
+.titleBlock {
+  composes: titleBlock from "../../workspace/page.module.css";
+  gap: 6px;
+}
+
+.title {
+  composes: title from "../../workspace/page.module.css";
+  font-size: clamp(1.9rem, 3vw, 2.5rem);
+  line-height: 1;
+}
+
+.subtitle {
+  composes: subtitle from "../../workspace/page.module.css";
+  max-width: 760px;
+  line-height: 1.55;
+}
+
+.toolbarActions {
+  composes: toolbarActions from "../../workspace/page.module.css";
+  justify-content: flex-end;
+}
+
+.surfaceCard {
+  composes: surfaceCard from "../../workspace/page.module.css";
+  padding: 16px;
+  gap: 12px;
+}
+
+.panelHeaderCompact {
+  composes: panelHeaderCompact from "../../workspace/page.module.css";
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.panelEyebrow {
+  composes: panelEyebrow from "../../workspace/page.module.css";
+}
+
+.panelTitle {
+  composes: panelTitle from "../../workspace/page.module.css";
+  font-size: 1.06rem;
+}
+
+.panelDescription {
+  composes: panelDescription from "../../workspace/page.module.css";
+  max-width: 320px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  text-align: right;
+}
+
+.summaryRow {
+  composes: summaryRow from "../../workspace/page.module.css";
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.summaryCard {
+  composes: summaryCard from "../../workspace/page.module.css";
+  padding: 14px 16px;
+}
+
+.summaryLabel {
+  composes: summaryLabel from "../../workspace/page.module.css";
+}
+
+.summaryValue {
+  composes: summaryValue from "../../workspace/page.module.css";
+  font-size: 1.16rem;
+}
+
+.summaryDetail {
+  composes: summaryDetail from "../../workspace/page.module.css";
+  line-height: 1.45;
+}
+
+.studioLayout {
+  composes: studioLayout from "../../workspace/page.module.css";
+  grid-template-columns: 260px minmax(0, 1.55fr) 320px;
+  gap: 14px;
+  align-items: start;
+}
+
+.studioRail {
+  composes: studioRail from "../../workspace/page.module.css";
+  gap: 12px;
+}
+
+.studioMain {
+  composes: studioMain from "../../workspace/page.module.css";
+  gap: 12px;
+}
+
+.studioPreviewRail {
+  composes: studioPreviewRail from "../../workspace/page.module.css";
+  gap: 12px;
+}
+
+.builderOverview {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.contextPills {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.contextPill {
+  min-height: 28px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  padding: 0 10px;
+  color: var(--text-2);
+  font-size: 0.78rem;
+  text-transform: capitalize;
+}
+
+.copyBlock {
+  composes: copyBlock from "../../workspace/page.module.css";
+  padding: 12px 14px;
+}
+
+.previewStack {
+  composes: previewStack from "../../workspace/page.module.css";
+}
+
+.presetGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.navButton {
+  composes: navButton from "../../workspace/page.module.css";
+  min-height: 100%;
+  padding: 12px;
+}
+
+.navButtonActive {
+  composes: navButtonActive from "../../workspace/page.module.css";
+}
+
+.navCopy {
+  composes: navCopy from "../../workspace/page.module.css";
+  gap: 6px;
+}
+
+.navLabel {
+  composes: navLabel from "../../workspace/page.module.css";
+}
+
+.navHint {
+  composes: navHint from "../../workspace/page.module.css";
+  line-height: 1.38;
+}
+
+.navCount {
+  composes: navCount from "../../workspace/page.module.css";
+}
+
+.searchWrap {
+  composes: searchWrap from "../../workspace/page.module.css";
+}
+
+.searchLabel {
+  composes: searchLabel from "../../workspace/page.module.css";
+}
+
+.textInput {
+  composes: textInput from "../../workspace/page.module.css";
+}
+
+.studioTextarea {
+  composes: studioTextarea from "../../workspace/page.module.css";
+  min-height: 148px;
+}
+
+.studioFields {
+  composes: studioFields from "../../workspace/page.module.css";
+}
+
+.modeTabs {
+  composes: modeTabs from "../../workspace/page.module.css";
+  gap: 8px;
+}
+
+.modeTab {
+  composes: modeTab from "../../workspace/page.module.css";
+}
+
+.modeTabActive {
+  composes: modeTabActive from "../../workspace/page.module.css";
+}
+
+.queueList {
+  composes: queueList from "../../workspace/page.module.css";
+  gap: 8px;
+}
+
+.queueRow {
+  composes: queueRow from "../../workspace/page.module.css";
+  padding: 10px 12px;
+}
+
+.queueRowActive {
+  composes: queueRowActive from "../../workspace/page.module.css";
+}
+
+.rowShell {
+  composes: rowShell from "../../workspace/page.module.css";
+}
+
+.rowHeader {
+  composes: rowHeader from "../../workspace/page.module.css";
+}
+
+.rowTitleBlock {
+  composes: rowTitleBlock from "../../workspace/page.module.css";
+}
+
+.rowTitle {
+  composes: rowTitle from "../../workspace/page.module.css";
+  font-size: 0.98rem;
+}
+
+.rowMeta {
+  composes: rowMeta from "../../workspace/page.module.css";
+  font-size: 0.83rem;
+}
+
+.rowPreview {
+  composes: rowPreview from "../../workspace/page.module.css";
+  font-size: 0.88rem;
+  line-height: 1.38;
+}
+
+.rowStatus {
+  composes: rowStatus from "../../workspace/page.module.css";
+}
+
+.sideList {
+  composes: sideList from "../../workspace/page.module.css";
+  gap: 10px;
+}
+
+.miniCard {
+  composes: miniCard from "../../workspace/page.module.css";
+  padding: 12px 13px;
+}
+
+.miniCardHeader {
+  composes: miniCardHeader from "../../workspace/page.module.css";
+}
+
+.miniCardActions {
+  composes: miniCardActions from "../../workspace/page.module.css";
+}
+
+.detailFactGrid {
+  composes: detailFactGrid from "../../workspace/page.module.css";
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.factCard {
+  composes: factCard from "../../workspace/page.module.css";
+  padding: 10px 12px;
+}
+
+.factLabel {
+  composes: factLabel from "../../workspace/page.module.css";
+}
+
+.watchMeta {
+  composes: watchMeta from "../../workspace/page.module.css";
+  line-height: 1.4;
+}
+
+.historyKind {
+  composes: historyKind from "../../workspace/page.module.css";
+}
+
+.studioHeadline {
+  composes: studioHeadline from "../../workspace/page.module.css";
+}
+
+.formStack {
+  composes: formStack from "../../workspace/page.module.css";
+  gap: 12px;
+}
+
+.rowActions {
+  composes: rowActions from "../../workspace/page.module.css";
+  gap: 10px;
+}
+
+.primaryButton {
+  composes: primaryButton from "../../workspace/page.module.css";
+}
+
+.secondaryButton {
+  composes: secondaryButton from "../../workspace/page.module.css";
+}
+
+.secondaryLink {
+  composes: secondaryLink from "../../workspace/page.module.css";
+}
+
+.textButton {
+  composes: textButton from "../../workspace/page.module.css";
+}
+
+.inlineGhostButton {
+  composes: inlineGhostButton from "../../workspace/page.module.css";
+}
+
+.emptyState {
+  composes: emptyState from "../../workspace/page.module.css";
+  padding: 14px;
+}
+
+.state {
+  composes: state from "../../workspace/page.module.css";
+}
+
+.metricsControls {
+  display: flex;
+  gap: 10px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+@media (max-width: 1400px) {
+  .studioLayout {
+    grid-template-columns: 240px minmax(0, 1fr);
+  }
+
+  .studioPreviewRail {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 1100px) {
+  .summaryRow,
+  .studioLayout,
+  .presetGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .panelDescription {
+    text-align: left;
+    max-width: none;
+  }
+
+  .metricsControls,
+  .toolbarActions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 720px) {
+  .surfaceCard,
+  .topBar,
+  .summaryCard {
+    padding: 14px;
+  }
+
+  .panelHeaderCompact,
+  .rowActions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .detailFactGrid,
+  .studioFields {
+    grid-template-columns: 1fr;
+  }
+}

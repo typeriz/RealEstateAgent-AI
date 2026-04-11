@@ -1,5 +1,7 @@
 'use client';
 
+import { useState } from 'react';
+
 import type { AssistantLearningInsights } from '@/types/dashboard';
 
 import styles from './LearningInsightsPanel.module.css';
@@ -25,6 +27,8 @@ function Section({ title, items }: { title: string; items: string[] | undefined 
 }
 
 export default function LearningInsightsPanel({ insights, loading = false, onRefresh }: Props) {
+  const [showDetails, setShowDetails] = useState(false);
+
   if (loading && !insights) {
     return <div className={styles.card}>Loading learning insights...</div>;
   }
@@ -38,26 +42,47 @@ export default function LearningInsightsPanel({ insights, loading = false, onRef
     );
   }
 
+  const hasDetails = Boolean(
+    insights.highlights?.length ||
+      insights.message_insights?.length ||
+      insights.priority_insights?.length ||
+      insights.auto_mode_insights?.length,
+  );
+
   return (
     <div className={styles.card}>
       <div className={styles.header}>
         <div>
           <div className={styles.eyebrow}>Learning Insights</div>
           <div className={styles.summary}>{insights.summary}</div>
-          <div className={styles.meta}>
-            {insights.learning_enabled ? 'Learning on' : 'Learning off'} · {insights.sample_count} signals
-          </div>
+          <div className={styles.meta}>{insights.learning_enabled ? 'Learning on' : 'Learning off'} | {insights.sample_count} signals</div>
         </div>
-        {onRefresh ? (
-          <button type="button" className={styles.refreshButton} onClick={onRefresh}>
-            Refresh
-          </button>
-        ) : null}
+        <div className={styles.headerActions}>
+          {hasDetails ? (
+            <button
+              type="button"
+              className={styles.detailButton}
+              onClick={() => setShowDetails((current) => !current)}
+              aria-expanded={showDetails}
+            >
+              {showDetails ? 'Hide details' : 'Details'}
+            </button>
+          ) : null}
+          {onRefresh ? (
+            <button type="button" className={styles.refreshButton} onClick={onRefresh}>
+              Refresh
+            </button>
+          ) : null}
+        </div>
       </div>
-      <Section title="Highlights" items={insights.highlights} />
-      <Section title="Message Patterns" items={insights.message_insights} />
-      <Section title="Priority Patterns" items={insights.priority_insights} />
-      <Section title="Auto Mode" items={insights.auto_mode_insights} />
+      {showDetails ? (
+        <>
+          <Section title="Highlights" items={insights.highlights} />
+          <Section title="Message Patterns" items={insights.message_insights} />
+          <Section title="Priority Patterns" items={insights.priority_insights} />
+          <Section title="Auto Mode" items={insights.auto_mode_insights} />
+        </>
+      ) : null}
     </div>
   );
 }

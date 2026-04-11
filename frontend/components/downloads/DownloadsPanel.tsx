@@ -237,52 +237,59 @@ export default function DownloadsPanel({
       <div className={styles.column}>
         {selected ? (
           <>
-            <div className={styles.detailHeader}>
-              <div className={styles.eyebrow}>Managed Download</div>
-              <h2 className={styles.title}>{selected.filename}</h2>
-              <div className={styles.detailText}>
-                {selected.assistant_accessible ? 'Assistant-ready artifact that can be reused in chat and email workflows.' : 'Stored artifact.'}
+            <div className={styles.detailTop}>
+              <div className={styles.detailHeader}>
+                <div className={styles.eyebrow}>Managed Download</div>
+                <h2 className={styles.title}>{selected.filename}</h2>
+                <div className={styles.detailText}>
+                  {selected.assistant_accessible ? 'Assistant-ready artifact that can be reused in chat and email workflows.' : 'Stored artifact.'}
+                </div>
+              </div>
+
+              <div className={styles.visibilityRow}>
+                <span className={styles.badge}>{selected.assistant_accessible ? 'assistant ready' : 'stored only'}</span>
+                {selected.original_filename ? <span className={styles.metaPill}>Original: {selected.original_filename}</span> : null}
+                {selected.related_entity_type && selected.related_entity_id != null ? (
+                  <span className={styles.metaPill}>{selected.related_entity_type} #{selected.related_entity_id}</span>
+                ) : null}
+                {selected.tags?.length ? selected.tags.map((tag) => <span key={tag} className={styles.metaPill}>{tag}</span>) : null}
+              </div>
+
+              <div className={styles.detailFactsRow}>
+                <div className={styles.factPill}>
+                  <span>Type</span>
+                  <strong>{selected.category}</strong>
+                </div>
+                <div className={styles.factPill}>
+                  <span>Size</span>
+                  <strong>{formatFileSize(selected.file_size)}</strong>
+                </div>
+                <div className={styles.factPill}>
+                  <span>Created</span>
+                  <strong>{formatDate(selected.created_at)}</strong>
+                </div>
+                <div className={styles.factPill}>
+                  <span>Source</span>
+                  <strong>{selected.source_label.replace(/_/g, ' ')}</strong>
+                </div>
               </div>
             </div>
 
-            <div className={styles.visibilityRow}>
-              <span className={styles.badge}>{selected.assistant_accessible ? 'assistant ready' : 'stored only'}</span>
-              {selected.original_filename ? <span className={styles.metaPill}>Original: {selected.original_filename}</span> : null}
-              {selected.related_entity_type && selected.related_entity_id != null ? (
-                <span className={styles.metaPill}>{selected.related_entity_type} #{selected.related_entity_id}</span>
-              ) : null}
-              {selected.tags?.length ? selected.tags.map((tag) => <span key={tag} className={styles.metaPill}>{tag}</span>) : null}
-            </div>
+            <div className={styles.actionCluster}>
+              <div className={styles.actionPrimaryRow}>
+                <button type="button" className={styles.primaryButton} onClick={() => onPreview(selected)}>Preview</button>
+                <button type="button" className={styles.secondaryButton} onClick={() => onDownload(selected)}>Download</button>
+                <button type="button" className={styles.secondaryButton} onClick={() => onOpenExternal(selected)}>Open in New Tab</button>
+              </div>
 
-            <div className={styles.detailGrid}>
-              <div className={styles.stat}>
-                <span>Type</span>
-                <strong>{selected.category}</strong>
+              <div className={styles.actionSecondaryRow}>
+                <button type="button" className={styles.tertiaryButton} onClick={() => onAttach(selected)}>Attach to Email</button>
+                <button type="button" className={styles.tertiaryButton} onClick={() => onCopyLink(selected)}>Copy Link</button>
+                {relatedHref && onOpenRelated ? (
+                  <button type="button" className={styles.tertiaryButton} onClick={onOpenRelated}>Open Related</button>
+                ) : null}
+                <button type="button" className={styles.tertiaryDangerButton} onClick={() => onDelete(selected)}>Delete</button>
               </div>
-              <div className={styles.stat}>
-                <span>Size</span>
-                <strong>{formatFileSize(selected.file_size)}</strong>
-              </div>
-              <div className={styles.stat}>
-                <span>Created</span>
-                <strong>{formatDate(selected.created_at)}</strong>
-              </div>
-              <div className={styles.stat}>
-                <span>Source</span>
-                <strong>{selected.source_label.replace(/_/g, ' ')}</strong>
-              </div>
-            </div>
-
-            <div className={styles.actionRow}>
-              <button type="button" className={styles.primaryButton} onClick={() => onPreview(selected)}>Preview</button>
-              <button type="button" className={styles.secondaryButton} onClick={() => onOpenExternal(selected)}>Open in New Tab</button>
-              <button type="button" className={styles.secondaryButton} onClick={() => onDownload(selected)}>Download</button>
-              <button type="button" className={styles.secondaryButton} onClick={() => onAttach(selected)}>Attach to Email</button>
-              <button type="button" className={styles.secondaryButton} onClick={() => onCopyLink(selected)}>Copy Link</button>
-              {relatedHref && onOpenRelated ? (
-                <button type="button" className={styles.secondaryButton} onClick={onOpenRelated}>Open Related</button>
-              ) : null}
-              <button type="button" className={styles.dangerButton} onClick={() => onDelete(selected)}>Delete</button>
             </div>
 
             <div className={styles.previewCard}>

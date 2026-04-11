@@ -1,21 +1,5 @@
 .launcher {
-  position: fixed;
-  right: 24px;
-  bottom: 24px;
-  z-index: 30;
-  min-width: 132px;
-  padding: 12px 14px;
-  border-radius: 16px;
-  border: 1px solid var(--border-1);
-  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
-  box-shadow: var(--shadow-panel);
-  color: var(--text-1);
-  text-align: left;
-}
-
-.launcher:hover {
-  transform: translateY(-1px);
-  border-color: color-mix(in srgb, var(--accent-solid) 26%, var(--border-1));
+  display: none;
 }
 
 .launcherLabel {
@@ -32,7 +16,7 @@
 
 .panel {
   position: fixed;
-  top: 24px;
+  top: 120px;
   right: 24px;
   bottom: 88px;
   width: min(440px, calc(100vw - 40px));
@@ -507,8 +491,7 @@
   }
 
   .launcher {
-    right: 18px;
-    bottom: 18px;
+    display: none;
   }
 
   .header,

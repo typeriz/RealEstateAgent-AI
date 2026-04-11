@@ -18,9 +18,9 @@
 }
 
 .hero {
-  padding: 20px 22px;
+  padding: 18px 20px;
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .eyebrow,
@@ -29,32 +29,32 @@
   color: var(--accent-solid);
   text-transform: uppercase;
   letter-spacing: 0.12em;
-  font-size: 0.74rem;
+  font-size: 0.78rem;
 }
 
 .title {
   margin: 0;
-  font-size: clamp(2rem, 3.6vw, 3.3rem);
-  line-height: 0.98;
-  letter-spacing: -0.05em;
+  font-size: clamp(2rem, 3.6vw, 3rem);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
 }
 
 .subtitle {
   margin: 12px 0 0;
   max-width: 760px;
   color: var(--text-2);
-  line-height: 1.6;
+  line-height: 1.68;
 }
 
 .statusStrip {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 10px;
 }
 
 .statusCard {
-  padding: 14px 16px;
-  border-radius: 18px;
+  padding: 12px 14px;
+  border-radius: 16px;
   background: color-mix(in srgb, var(--accent-solid) 6%, var(--surface-2));
   border: 1px solid color-mix(in srgb, var(--accent-solid) 15%, var(--border-1));
 }
@@ -80,7 +80,7 @@
 .listEyebrow,
 .composerLabel,
 .scopeText {
-  font-size: 0.74rem;
+  font-size: 0.78rem;
 }
 
 .statusCard strong {
@@ -92,14 +92,14 @@
 .statusCard p {
   margin: 6px 0 0;
   color: var(--text-2);
-  line-height: 1.5;
+  line-height: 1.58;
 }
 
 .shell {
   display: grid;
   min-width: 0;
   align-items: start;
-  grid-template-columns: 228px minmax(420px, 1.18fr) minmax(380px, 0.98fr);
+  grid-template-columns: 198px minmax(340px, 0.94fr) minmax(460px, 1.08fr);
   gap: 16px;
 }
 
@@ -119,8 +119,20 @@
 }
 
 .sidebar .panel {
-  padding: 14px;
+  padding: 12px;
   border-radius: 24px;
+}
+
+.input:focus-visible,
+.textarea:focus-visible,
+.secondaryButton:focus-visible,
+.primaryButton:focus-visible,
+.utilityButton:focus-visible,
+.folderButton:focus-visible,
+.messageRow:focus-visible,
+.draftDeleteButton:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-solid) 68%, white 10%);
+  outline-offset: 2px;
 }
 
 .panelHeader,
@@ -129,7 +141,7 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .panelTitleGroup {
@@ -179,7 +191,7 @@
 .draftQueuePreview,
 .attachmentList {
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .folderButton,
@@ -199,8 +211,8 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 10px;
   align-items: center;
-  padding: 11px 12px;
-  border-radius: 18px;
+  padding: 9px 10px;
+  border-radius: 16px;
   text-align: left;
 }
 
@@ -241,8 +253,8 @@
 .providerStatusCard {
   display: grid;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 18px;
+  padding: 9px 10px;
+  border-radius: 16px;
 }
 
 .utilityRow,
@@ -316,8 +328,8 @@
 .draftQueueCard {
   display: grid;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: 18px;
+  padding: 9px 10px;
+  border-radius: 16px;
 }
 
 .utilityCardButton,
@@ -361,9 +373,9 @@
 
 .messageRow {
   display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  border-radius: 22px;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 18px;
   cursor: pointer;
 }
 
@@ -379,9 +391,9 @@
 }
 
 .messageSubject {
-  font-size: 0.95rem;
+  font-size: 0.97rem;
   font-weight: 700;
-  line-height: 1.38;
+  line-height: 1.34;
 }
 
 .messageMeta,
@@ -411,6 +423,7 @@
 
 .messagePreview {
   -webkit-line-clamp: 2;
+  overflow-wrap: break-word;
 }
 
 .readerBody {
@@ -422,12 +435,12 @@
 .readerMeta,
 .composer {
   border-radius: 22px;
-  padding: 14px 16px;
+  padding: 12px 14px;
 }
 
 .readerCopy {
   margin: 0;
-  font-size: 1rem;
+  font-size: 1.02rem;
   line-height: 1.72;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -479,8 +492,8 @@
 .attachmentPanel {
   display: grid;
   gap: 10px;
-  padding: 12px;
-  border-radius: 18px;
+  padding: 10px 12px;
+  border-radius: 16px;
   background: color-mix(in srgb, var(--accent-solid) 5%, var(--surface-2));
 }
 
@@ -489,8 +502,8 @@
   justify-content: space-between;
   gap: 12px;
   align-items: flex-start;
-  padding: 10px 12px;
-  border-radius: 16px;
+  padding: 9px 10px;
+  border-radius: 14px;
   border: 1px solid var(--border-1);
   background: var(--surface-1);
 }
@@ -542,7 +555,7 @@
 
 @media (max-width: 1280px) {
   .shell {
-    grid-template-columns: 220px minmax(340px, 1fr) minmax(360px, 1fr);
+    grid-template-columns: 188px minmax(320px, 0.92fr) minmax(360px, 1.08fr);
   }
 }
 

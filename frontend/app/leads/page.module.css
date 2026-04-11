@@ -7,6 +7,7 @@
 
 .workspaceBar,
 .newLeadPanel,
+.onboardingPanel,
 .surfaceCard,
 .utilityCard,
 .selectionBar {
@@ -19,6 +20,7 @@
 
 .workspaceBar,
 .newLeadPanel,
+.onboardingPanel,
 .surfaceCard,
 .utilityCard {
   display: grid;
@@ -27,7 +29,7 @@
 }
 
 .workspaceBar {
-  grid-template-columns: minmax(0, 1.1fr) minmax(320px, 0.9fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
   align-items: end;
   gap: 18px;
 }
@@ -54,9 +56,9 @@
 
 .workspaceTitle {
   margin: 0;
-  font-size: clamp(2rem, 3vw, 2.8rem);
-  line-height: 0.96;
-  letter-spacing: -0.05em;
+  font-size: clamp(2rem, 3vw, 2.6rem);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
 }
 
 .workspaceSubtitle,
@@ -99,6 +101,7 @@
 .headerButtons,
 .inlineRow,
 .rowActions,
+.helperRow,
 .filterRow,
 .leadChipRow,
 .modeTabs,
@@ -154,9 +157,32 @@
   gap: 12px;
 }
 
+.bulkLabel {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.helperRow {
+  align-items: baseline;
+}
+
+.onboardingGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
 .shell {
   display: grid;
-  grid-template-columns: minmax(260px, 0.78fr) minmax(0, 1.45fr) minmax(290px, 0.9fr);
+  grid-template-columns: minmax(250px, 0.72fr) minmax(0, 1.6fr) minmax(280px, 0.82fr);
   gap: 18px;
   align-items: start;
   min-width: 0;
@@ -167,6 +193,23 @@
   max-height: calc(100vh - 200px);
   overflow: auto;
   padding-right: 4px;
+}
+
+.searchField {
+  display: grid;
+  min-width: 0;
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .threadPanel {
@@ -215,6 +258,7 @@
 .textareaCompact,
 .buttonPrimary,
 .buttonSecondary,
+.textButton,
 .filter,
 .filterActive,
 .queueButton,
@@ -225,6 +269,27 @@
   min-height: 42px;
   border-radius: 16px;
   font: inherit;
+}
+
+.input:focus-visible,
+.select:focus-visible,
+.textarea:focus-visible,
+.textareaCompact:focus-visible,
+.buttonPrimary:focus-visible,
+.buttonSecondary:focus-visible,
+.textButton:focus-visible,
+.filter:focus-visible,
+.filterActive:focus-visible,
+.queueButton:focus-visible,
+.queueButtonActive:focus-visible,
+.modeTab:focus-visible,
+.modeTabActive:focus-visible,
+.directoryButton:focus-visible,
+.directoryButtonActive:focus-visible,
+.utilityToggle:focus-visible,
+.leadRow:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-solid) 68%, white 10%);
+  outline-offset: 2px;
 }
 
 .input,
@@ -253,6 +318,7 @@
 
 .buttonPrimary,
 .buttonSecondary,
+.textButton,
 .filter,
 .filterActive,
 .modeTab,
@@ -269,6 +335,15 @@
   border: none;
   color: #fff;
   background: var(--accent-gradient);
+}
+
+.textButton {
+  min-height: auto;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--accent-solid);
+  cursor: pointer;
 }
 
 .buttonSecondary,
@@ -382,6 +457,7 @@
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+  overflow-wrap: break-word;
 }
 
 .threadTitle {
@@ -396,6 +472,17 @@
 .inlineDisclosureBody {
   display: grid;
   gap: 12px;
+}
+
+.utilityDivider {
+  height: 1px;
+  background: var(--border-1);
+  opacity: 0.8;
+}
+
+.utilityStackCompact {
+  display: grid;
+  gap: 10px;
 }
 
 .focusTitle {
@@ -448,11 +535,16 @@
 
 .metricGrid {
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .metric {
   display: grid;
-  gap: 6px;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 68%, transparent);
 }
 
 .metric strong {
@@ -497,6 +589,30 @@
   border: 1px dashed var(--border-1);
 }
 
+.utilityCard .panelHeader strong {
+  font-size: 1rem;
+}
+
+.utilityItem,
+.inlineRecommendation,
+.draftCard {
+  gap: 10px;
+}
+
+.utilityItem p,
+.inlineRecommendation p,
+.draftBody {
+  line-height: 1.45;
+}
+
+.utilityRail .rowActions {
+  gap: 8px;
+}
+
+.utilityRail .rowActions > * {
+  flex: 0 0 auto;
+}
+
 @media (max-width: 1480px) {
   .shell {
     grid-template-columns: minmax(250px, 0.82fr) minmax(0, 1.25fr);
@@ -507,6 +623,47 @@
     max-height: none;
     overflow: visible;
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 1280px) {
+  .workspaceBar {
+    grid-template-columns: 1fr;
+  }
+
+  .workspaceActions {
+    grid-template-columns: 1fr;
+  }
+
+  .headerButtons {
+    width: 100%;
+  }
+
+  .shell {
+    grid-template-columns: 1fr;
+  }
+
+  .leadRail,
+  .utilityRail,
+  .leadList,
+  .messageThread {
+    max-height: none;
+    overflow: visible;
+    padding-right: 0;
+  }
+
+  .utilityRail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .selectionBar {
+    position: static;
+  }
+
+  .messageInbound,
+  .messageOutbound,
+  .messageInternal {
+    margin: 0;
   }
 }
 
@@ -522,10 +679,12 @@
   .messageThread {
     max-height: none;
     overflow: visible;
+    padding-right: 0;
   }
 
   .utilityRail,
   .metricGrid,
+  .onboardingGrid,
   .formGrid,
   .directoryGrid {
     grid-template-columns: 1fr;
@@ -539,11 +698,49 @@
 }
 
 @media (max-width: 680px) {
+  .workspaceBar,
+  .newLeadPanel,
+  .onboardingPanel,
+  .surfaceCard,
+  .utilityCard {
+    padding: 14px;
+  }
+
+  .workspaceStats,
+  .headerButtons,
+  .inlineRow,
+  .rowActions,
+  .helperRow,
+  .filterRow,
+  .leadChipRow,
+  .modeTabs,
+  .messageStatusRow,
+  .panelHeader,
+  .threadHeader,
+  .focusHeader,
+  .actionTop,
+  .leadRowTop,
+  .utilityToggle,
+  .threadHeaderActions,
+  .leadHeading,
+  .threadTitleRow,
+  .selectionBar {
+    align-items: flex-start;
+  }
+
+  .headerButtons > * {
+    flex: 1 1 160px;
+  }
+
   .directoryGrid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
   .threadTitle {
     font-size: 1.45rem;
+  }
+
+  .selectionBar {
+    flex-direction: column;
   }
 }

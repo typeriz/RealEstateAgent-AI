@@ -236,6 +236,48 @@ describe('AssistantShell', () => {
     expect(streamJsonEvents).toHaveBeenCalled();
   });
 
+  it('toggles the popup closed when the shell dispatches a toggle event twice', async () => {
+    render(<AssistantShell />);
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('assistant:set-context', {
+        detail: { toggle: true, prompt: 'What should I focus on next?' },
+      }));
+    });
+
+    const panel = document.querySelector('aside');
+    expect(panel?.className).toContain('panelOpen');
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('assistant:set-context', {
+        detail: { toggle: true, prompt: 'What should I focus on next?' },
+      }));
+    });
+
+    expect(panel?.className).not.toContain('panelOpen');
+  });
+
+  it('closes the popup when the shell dispatches an explicit close event', async () => {
+    render(<AssistantShell />);
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('assistant:set-open', {
+        detail: { open: true, prompt: 'What should I focus on next?' },
+      }));
+    });
+
+    const panel = document.querySelector('aside');
+    expect(panel?.className).toContain('panelOpen');
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('assistant:set-open', {
+        detail: { open: false },
+      }));
+    });
+
+    expect(panel?.className).not.toContain('panelOpen');
+  });
+
   it('renders live agent-run updates in the popup transcript', async () => {
     const user = userEvent.setup();
     const run = buildAgentRun();

@@ -151,9 +151,12 @@ export default function ThreadList({
   return (
     <aside className={`${styles.panel} ${styles.sidebar} ${open ? styles.sidebarOpen : ''}`}>
       <div className={styles.threadHeader}>
-        <div>
+        <div className={styles.threadHeaderIntro}>
           <div className={styles.threadPanelTitle}>Threads</div>
-          <div className={styles.threadHeaderMeta}>{sessions.length} conversations</div>
+          <div className={styles.threadHeaderMetaRow}>
+            <span className={styles.drawerStatPill}>{sessions.length} conversations</span>
+            <span className={styles.drawerStatPill}>{filteredSessions.length} visible</span>
+          </div>
         </div>
         <div className={styles.threadHeaderActions}>
           <button
@@ -168,7 +171,7 @@ export default function ThreadList({
             {selectionMode ? 'Done' : 'Select'}
           </button>
           <button type="button" className={styles.iconButton} onClick={onNewChat}>
-            New
+            New Chat
           </button>
           <button type="button" className={`${styles.iconButton} ${styles.mobileOnlyButton}`} onClick={onClose}>
             Close
@@ -183,6 +186,25 @@ export default function ThreadList({
           onChange={(event) => setQuery(event.target.value)}
           placeholder="Search threads"
         />
+        <div className={styles.threadSearchMeta}>
+          <span className={styles.threadHeaderMeta}>
+            {query || folder !== 'all'
+              ? `${filteredSessions.length} filtered from ${sessions.length}`
+              : `${filteredSessions.length} visible`}
+          </span>
+          {(query || folder !== 'all') ? (
+            <button
+              type="button"
+              className={styles.inlineButton}
+              onClick={() => {
+                setQuery('');
+                setFolder('all');
+              }}
+            >
+              Clear filters
+            </button>
+          ) : null}
+        </div>
         <div className={styles.threadFolderRow}>
           {FOLDERS.map((value) => (
             <button
@@ -226,7 +248,8 @@ export default function ThreadList({
             const active = activeSessionId === session.id;
             const label = threadLabels[session.id] || 'general';
             const summary = session.summary || session.route || 'Command Center conversation';
-            const showMeta = formatSessionMeta(session) !== 'Recent';
+            const sessionMeta = formatSessionMeta(session);
+            const showMeta = sessionMeta !== 'Recent';
 
             return (
               <div
@@ -260,14 +283,20 @@ export default function ThreadList({
                     <div className={styles.threadContent}>
                       <div className={styles.threadTitleRow}>
                         <span className={styles.threadTitle}>{session.title || 'Untitled chat'}</span>
-                        {showMeta ? <span className={styles.threadMeta}>{formatSessionMeta(session)}</span> : null}
                       </div>
                       <div className={styles.threadSummary}>{summary}</div>
-                      {pinnedIds.includes(session.id) ? (
-                        <div className={styles.threadBadgeRow}>
+                      <div className={styles.threadBadgeRow}>
+                        {active ? (
+                          <span className={styles.threadActiveBadge}>Active</span>
+                        ) : null}
+                        {pinnedIds.includes(session.id) ? (
                           <span className={styles.threadPinnedBadge}>Pinned</span>
-                        </div>
-                      ) : null}
+                        ) : null}
+                        {label !== 'general' ? (
+                          <span className={styles.threadLabelBadge}>{labelText(label)}</span>
+                        ) : null}
+                        {showMeta ? <span className={styles.threadMetaBadge}>{sessionMeta}</span> : null}
+                      </div>
                     </div>
                   </button>
 
@@ -316,7 +345,9 @@ export default function ThreadList({
                       </>
                     ) : (
                       <>
-                        <div className={styles.threadMenuMeta}>Updated {formatSessionMeta(session)}</div>
+                        <div className={styles.threadMenuMeta}>Thread details</div>
+                        <div className={styles.threadMenuSubmeta}>Updated {sessionMeta}</div>
+                        <div className={styles.threadMenuSectionLabel}>Type</div>
                         <div className={styles.threadMenuLabelRow}>
                           {labelOptions().map((value) => (
                             <button
@@ -345,7 +376,7 @@ export default function ThreadList({
                           </button>
                           <button
                             type="button"
-                            className={styles.threadActionDanger}
+                            className={`${styles.threadActionDanger} ${styles.threadActionFull}`}
                             onClick={async () => {
                               await onDelete(session.id);
                               setMenuOpenId(null);

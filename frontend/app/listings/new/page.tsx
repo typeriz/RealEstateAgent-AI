@@ -294,7 +294,7 @@ export default function NewListingPage() {
           </div>
 
           <div className={styles.actions}>
-            <Link href="/workspace" className={styles.secondaryButton}>Cancel</Link>
+            <Link href="/workspace" className={styles.secondaryButton}>Back to Workspace</Link>
             <button 
               className={styles.primaryButton} 
               onClick={handleGenerateDraft}

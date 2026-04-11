@@ -47,6 +47,17 @@ const emptyLeadForm = {
   lead_message: '',
 };
 
+const sampleLeadForm = {
+  name: 'Jordan Lee',
+  phone: '510-555-0199',
+  email: 'jordan.lee@example.com',
+  budget: '1450000',
+  preferences: '3 bed, home office, yard',
+  notes: 'Created from onboarding to explore the lead inbox and drafting flow.',
+  source: 'manual',
+  lead_message: 'Hi, I am relocating this summer and want to tour move-in ready homes in Fremont.',
+};
+
 export default function LeadsPage() {
   const router = useRouter();
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
@@ -260,33 +271,34 @@ export default function LeadsPage() {
     }
   }
 
-  async function createLead() {
-    if (!leadForm.name.trim()) {
+  async function createLead(nextLeadForm = leadForm, options?: { successMessage?: string }) {
+    if (!nextLeadForm.name.trim()) {
       notifyError('Lead name is required.');
       return;
     }
     setCreatingLead(true);
     try {
+      const source = nextLeadForm.source.trim() || intakeSources[0]?.id || 'manual';
       const created = await sendJson<LeadDetail>('/leads/intake', {
-        source: leadForm.source.trim() || 'manual',
+        source,
         sequence_template_id: selectedTemplateId || null,
         payload: {
-          name: leadForm.name.trim(),
-          phone: leadForm.phone.trim() || null,
-          email: leadForm.email.trim() || null,
-          budget: leadForm.budget ? Number(leadForm.budget) : null,
-          preferences: leadForm.preferences,
-          notes: leadForm.notes.trim() || null,
-          source: leadForm.source.trim() || 'manual',
-          message: leadForm.lead_message.trim() || `New inbound inquiry from ${leadForm.name.trim()}.`,
-          lead_message: leadForm.lead_message.trim() || `New inbound inquiry from ${leadForm.name.trim()}.`,
+          name: nextLeadForm.name.trim(),
+          phone: nextLeadForm.phone.trim() || null,
+          email: nextLeadForm.email.trim() || null,
+          budget: nextLeadForm.budget ? Number(nextLeadForm.budget) : null,
+          preferences: nextLeadForm.preferences,
+          notes: nextLeadForm.notes.trim() || null,
+          source,
+          message: nextLeadForm.lead_message.trim() || `New inbound inquiry from ${nextLeadForm.name.trim()}.`,
+          lead_message: nextLeadForm.lead_message.trim() || `New inbound inquiry from ${nextLeadForm.name.trim()}.`,
           property_address: '',
         },
       });
       setLeadForm(emptyLeadForm);
       setShowNewLeadForm(false);
       setQueueFilter('all');
-      notifySuccess(`Lead added: ${created.name}`);
+      notifySuccess(options?.successMessage || `Lead added: ${created.name}`);
       await loadLeads(created.id);
     } catch (error) {
       notifyError(error instanceof Error ? error.message : 'Unable to create lead.');
@@ -368,6 +380,22 @@ export default function LeadsPage() {
       preferred_queue: selected.reply_needed ? 'reply_needed' : selected.heat_score === 'hot' ? 'hot' : 'all',
     });
     router.push('/leads/studio');
+  }
+
+  function createSampleLead() {
+    void createLead(
+      {
+        ...sampleLeadForm,
+        source: intakeSources[0]?.id || sampleLeadForm.source,
+      },
+      { successMessage: 'Sample lead created. You can explore the inbox and draft flow now.' },
+    );
+  }
+
+  function startCsvImportGuide() {
+    const prompt = 'Help me import a CSV of leads. Show the required columns, then walk me through the safest first import.';
+    persistPendingAssistantContext({ prompt, context: { route: '/leads' } });
+    router.push('/command-center');
   }
 
   async function addConversationMessage() {
@@ -654,6 +682,7 @@ export default function LeadsPage() {
   const secondaryRecommendations = proactiveRecommendations.slice(1);
   const queueFilterLabel = queueItems.find((item) => item.id === queueFilter)?.label || 'All';
   const hasSecondaryFilters = filter !== 'all' || heatFilter !== 'all' || sortMode !== 'newest' || directoryLetter !== 'all';
+  const hasQueueFiltersApplied = queueFilter !== 'all' || hasSecondaryFilters || search.trim().length > 0;
   const secondaryFilterSummary = [
     filter !== 'all' ? `Stage: ${humanizeStage(filter)}` : null,
     heatFilter !== 'all' ? `Heat: ${capitalize(heatFilter)}` : null,
@@ -695,6 +724,7 @@ export default function LeadsPage() {
             ? 'Log Outbound Message'
             : 'Save CRM Note';
   const activeTemplateDraft = templateDrafts[selectedTemplateId] || sequenceTemplates.find((template) => template.id === selectedTemplateId) || null;
+  const hasNoLeads = leads.length === 0;
 
   return (
     <main className={styles.page}>
@@ -708,21 +738,23 @@ export default function LeadsPage() {
             <span className={styles.workspaceStat}>Reply needed: {stats.replyNeeded}</span>
             <span className={styles.workspaceStat}>Hot: {stats.hotLeads}</span>
             <span className={styles.workspaceStat}>Appointments ready: {stats.appointmentsReady}</span>
-            <button type="button" className={styles.workspaceStudioCta} onClick={openLeadStudio} disabled={!selected}>
-              Open Lead Studio
-            </button>
           </div>
         </div>
         <div className={styles.workspaceActions}>
-          <input
-            className={styles.input}
-            placeholder="Search name, source, property, notes, tags..."
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
+          <label className={styles.searchField}>
+            <span className={styles.visuallyHidden}>Search leads</span>
+            <input
+              className={styles.input}
+              name="lead-search"
+              autoComplete="off"
+              placeholder="Search name, source, property, notes, tags…"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
           <div className={styles.headerButtons}>
             <button type="button" className={styles.buttonPrimary} onClick={() => setShowNewLeadForm((current) => !current)}>
-              {showNewLeadForm ? 'Close New Lead' : 'New Lead'}
+              {showNewLeadForm ? 'Close New Lead' : hasNoLeads ? 'Add First Lead' : 'New Lead'}
             </button>
             <button type="button" className={styles.buttonSecondary} onClick={runAutomation} disabled={working}>
               {working ? 'Running Automation...' : 'Run Automation'}
@@ -762,7 +794,7 @@ export default function LeadsPage() {
           <textarea className={styles.textareaCompact} placeholder="Inbound message or inquiry" value={leadForm.lead_message} onChange={(event) => setLeadForm((current) => ({ ...current, lead_message: event.target.value }))} />
           <textarea className={styles.textareaCompact} placeholder="Notes" value={leadForm.notes} onChange={(event) => setLeadForm((current) => ({ ...current, notes: event.target.value }))} />
           <div className={styles.rowActions}>
-            <button type="button" className={styles.buttonPrimary} onClick={createLead} disabled={creatingLead}>
+            <button type="button" className={styles.buttonPrimary} onClick={() => void createLead()} disabled={creatingLead}>
               {creatingLead ? 'Saving Lead...' : 'Add Lead'}
             </button>
             <span className={styles.panelMeta}>The lead is added, queued, and can inherit the selected automation template.</span>
@@ -770,13 +802,58 @@ export default function LeadsPage() {
         </section>
       ) : null}
 
+      {hasNoLeads ? (
+        <section className={styles.onboardingPanel}>
+          <div className={styles.panelHeader}>
+            <div>
+              <div className={styles.sectionLabel}>First Run</div>
+              <strong>Set up the first lead so the inbox becomes useful</strong>
+            </div>
+            <span className={styles.panelMeta}>No leads yet</span>
+          </div>
+          <p className={styles.callout}>
+            Add one live inquiry, import a CSV through the assistant, or create a sample lead to learn the workflow before your first real handoff.
+          </p>
+          <div className={styles.onboardingGrid}>
+            <div className={styles.metric}>
+              <span>Primary path</span>
+              <strong>Add the first lead manually</strong>
+              <p className={styles.callout}>Capture one inquiry from email, text, or phone and the inbox, follow-up queue, and studio will activate immediately.</p>
+            </div>
+            <div className={styles.metric}>
+              <span>Fast demo</span>
+              <strong>Create a sample lead</strong>
+              <p className={styles.callout}>Load a realistic buyer lead so you can test reply drafts, next steps, and studio handoff without touching production data.</p>
+            </div>
+            <div className={styles.metric}>
+              <span>Bulk setup</span>
+              <strong>Prepare a CSV import</strong>
+              <p className={styles.callout}>Open Command Center with an import prompt that explains the required columns and walks through a safe first batch.</p>
+            </div>
+          </div>
+          <div className={styles.rowActions}>
+            <button type="button" className={styles.buttonPrimary} onClick={() => setShowNewLeadForm(true)}>
+              Add First Lead
+            </button>
+            <button type="button" className={styles.buttonSecondary} onClick={() => void createSampleLead()} disabled={creatingLead}>
+              {creatingLead ? 'Creating Sample Lead...' : 'Create Sample Lead'}
+            </button>
+          </div>
+          <div className={styles.helperRow}>
+            <span className={styles.panelMeta}>Need a batch import instead?</span>
+            <button type="button" className={styles.textButton} onClick={startCsvImportGuide}>
+              Open Command Center for CSV guidance
+            </button>
+          </div>
+        </section>
+      ) : (
       <section className={styles.shell}>
         <aside className={styles.leadRail}>
           <section className={styles.surfaceCard}>
             <div className={styles.panelHeader}>
               <div>
-                <div className={styles.sectionLabel}>Queues</div>
-                <strong>Lead inbox</strong>
+                <div className={styles.sectionLabel}>Step 1</div>
+                <strong>Choose a lead</strong>
               </div>
               <span className={styles.panelMeta}>{visible.length} visible</span>
             </div>
@@ -868,10 +945,15 @@ export default function LeadsPage() {
           <section className={styles.surfaceCard}>
             <div className={styles.panelHeader}>
               <div>
-                <div className={styles.sectionLabel}>Viewing</div>
+                <div className={styles.sectionLabel}>Queue</div>
                 <strong>{queueFilterLabel}</strong>
               </div>
-              <span className={styles.panelMeta}>{visible.length} leads</span>
+              <div className={styles.headerButtons}>
+                <span className={styles.panelMeta}>{visible.length} leads</span>
+                <button type="button" className={styles.buttonSecondary} onClick={openLeadStudio}>
+                  Open Lead Studio
+                </button>
+              </div>
             </div>
             <div className={styles.leadList}>
               {visible.length ? (
@@ -913,9 +995,27 @@ export default function LeadsPage() {
               ) : (
                 <div className={styles.emptyState}>
                   <div>{queueEmptyMessage}</div>
-                  <button type="button" className={styles.buttonSecondary} onClick={openLeadStudio} disabled={!selected}>
-                    Open Lead Studio
-                  </button>
+                  <div className={styles.rowActions}>
+                    {hasQueueFiltersApplied ? (
+                      <button
+                        type="button"
+                        className={styles.buttonSecondary}
+                        onClick={() => {
+                          setQueueFilter('all');
+                          setFilter('all');
+                          setHeatFilter('all');
+                          setSortMode('newest');
+                          setDirectoryLetter('all');
+                          setSearch('');
+                        }}
+                      >
+                        Clear Filters
+                      </button>
+                    ) : null}
+                    <button type="button" className={styles.buttonSecondary} onClick={openLeadStudio} disabled={!selected}>
+                      Open Lead Studio
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -1004,10 +1104,10 @@ export default function LeadsPage() {
               <section className={styles.surfaceCard}>
                 <div className={styles.panelHeader}>
                   <div>
-                    <div className={styles.sectionLabel}>Conversation</div>
-                    <strong>{selected.conversation_messages.length} updates in thread</strong>
+                    <div className={styles.sectionLabel}>Step 2</div>
+                    <strong>Work the thread</strong>
                   </div>
-                  <span className={styles.panelMeta}>Selected lead stays pinned while you work</span>
+                  <span className={styles.panelMeta}>{selected.conversation_messages.length} updates in thread</span>
                 </div>
                 <div className={styles.messageThread}>
                   {selected.conversation_messages.length ? (
@@ -1188,7 +1288,7 @@ export default function LeadsPage() {
                 <div className={styles.panelHeader}>
                   <div>
                     <div className={styles.sectionLabel}>Qualification</div>
-                    <strong>Qualification snapshot</strong>
+                    <strong>Lead summary</strong>
                   </div>
                   <span className={styles.panelMeta}>{selected.score_details.value}/12</span>
                 </div>
@@ -1222,18 +1322,37 @@ export default function LeadsPage() {
                   {selected.tags.slice(0, 6).map((tag) => <span key={tag} className={styles.tag}>{tag}</span>)}
                 </div>
                 {selected.appointment_intent.suggested_message ? <div className={styles.callout}>{selected.appointment_intent.suggested_message}</div> : null}
-              </section>
-
-              <section className={styles.utilityCard}>
+                <div className={styles.utilityDivider} />
                 <div className={styles.panelHeader}>
                   <div>
-                    <div className={styles.sectionLabel}>AI Recommendations</div>
+                    <div className={styles.sectionLabel}>Next move</div>
                     <strong>What to do next</strong>
                   </div>
                   <span className={styles.panelMeta}>{secondaryRecommendations.length + selected.next_best_actions.length} items</span>
                 </div>
-                <div className={styles.utilityStack}>
-                  {secondaryRecommendations.length ? secondaryRecommendations.map((recommendation) => (
+                <div className={styles.utilityStackCompact}>
+                  {topRecommendation ? (
+                    <article className={styles.inlineRecommendation}>
+                      <div className={styles.actionTop}>
+                        <strong>{topRecommendation.title}</strong>
+                        <ScoreBadge value={topRecommendation.priority} variant={topRecommendation.priority} />
+                      </div>
+                      <p>{topRecommendation.reason}</p>
+                      <div className={styles.rowActions}>
+                        {topRecommendation.action_path ? (
+                          <button type="button" className={styles.buttonPrimary} onClick={() => router.push(topRecommendation.action_path || '/leads')}>
+                            {topRecommendation.cta_label || 'Open'}
+                          </button>
+                        ) : null}
+                        {topRecommendation.suggested_prompt ? (
+                          <button type="button" className={styles.buttonSecondary} onClick={() => openLeadAssistant(selected, topRecommendation.suggested_prompt || undefined)}>
+                            Ask AI
+                          </button>
+                        ) : null}
+                      </div>
+                    </article>
+                  ) : null}
+                  {secondaryRecommendations.slice(0, 1).map((recommendation) => (
                     <article key={recommendation.id} className={styles.utilityItem}>
                       <div className={styles.actionTop}>
                         <strong>{recommendation.title}</strong>
@@ -1251,8 +1370,8 @@ export default function LeadsPage() {
                         </button>
                       </div>
                     </article>
-                  )) : null}
-                  {selected.next_best_actions.map((action) => (
+                  ))}
+                  {selected.next_best_actions.slice(0, 2).map((action) => (
                     <article key={`${action.kind}-${action.title}`} className={styles.utilityItem}>
                       <div className={styles.actionTop}>
                         <strong>{action.title}</strong>
@@ -1275,7 +1394,7 @@ export default function LeadsPage() {
                       </div>
                     </article>
                   ))}
-                  {!secondaryRecommendations.length && !selected.next_best_actions.length ? (
+                  {!topRecommendation && !secondaryRecommendations.length && !selected.next_best_actions.length ? (
                     <div className={styles.emptyState}>No additional AI recommendations are waiting on this lead right now.</div>
                   ) : null}
                 </div>
@@ -1284,8 +1403,8 @@ export default function LeadsPage() {
               <section className={styles.utilityCard}>
                 <div className={styles.panelHeader}>
                   <div>
-                    <div className={styles.sectionLabel}>Drafts / Automation</div>
-                    <strong>Execution controls</strong>
+                    <div className={styles.sectionLabel}>Execution</div>
+                    <strong>Drafts and automation</strong>
                   </div>
                   <span className={styles.panelMeta}>{reviewDrafts.length ? `${reviewDrafts.length} waiting review` : `${latestDrafts.length} recent drafts`}</span>
                 </div>
@@ -1435,6 +1554,7 @@ export default function LeadsPage() {
           )}
         </aside>
       </section>
+      )}
     </main>
   );
 }

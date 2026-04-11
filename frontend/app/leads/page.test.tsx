@@ -11,6 +11,7 @@ const notifyError = jest.fn();
 const notifySuccess = jest.fn();
 const push = jest.fn();
 const persistAssistantWorkflow = jest.fn();
+const persistPendingAssistantContext = jest.fn();
 
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push }),
@@ -25,6 +26,10 @@ jest.mock('@/lib/api', () => ({
 jest.mock('@/lib/assistantWorkflow', () => ({
   dispatchAssistantWorkflow: jest.fn(),
   persistAssistantWorkflow: (...args: unknown[]) => persistAssistantWorkflow(...args),
+}));
+
+jest.mock('@/lib/assistantContext', () => ({
+  persistPendingAssistantContext: (...args: unknown[]) => persistPendingAssistantContext(...args),
 }));
 
 jest.mock('@/hooks/useToastStack', () => ({
@@ -166,6 +171,7 @@ describe('LeadsPage', () => {
     notifySuccess.mockReset();
     push.mockReset();
     persistAssistantWorkflow.mockReset();
+    persistPendingAssistantContext.mockReset();
 
     fetchJson.mockImplementation((path: string) => {
       if (path === '/leads') {
@@ -248,6 +254,71 @@ describe('LeadsPage', () => {
     expect(screen.getAllByRole('button', { name: 'Open Lead Studio' }).length).toBeGreaterThan(0);
   });
 
+  it('shows first-run onboarding when no leads exist and can create a sample lead', async () => {
+    const user = userEvent.setup();
+    let leadsState: any[] = [];
+    const sampleLead = buildLeadSummary({
+      id: 101,
+      name: 'Jordan Lee',
+      email: 'jordan.lee@example.com',
+      phone: '510-555-0199',
+      latest_message_preview: 'I am relocating this summer and want to tour move-in ready homes in Fremont.',
+      reply_needed: false,
+      unread_count: 0,
+      tags: ['Sample'],
+    });
+
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/leads') {
+        return Promise.resolve(leadsState);
+      }
+      if (path === '/leads/101') {
+        return Promise.resolve(buildLeadDetail(sampleLead));
+      }
+      if (path.startsWith('/proactive/recommendations?surface=leads&entity_type=lead&entity_id=101')) {
+        return Promise.resolve([]);
+      }
+      if (path === '/leads/intake/sources') {
+        return Promise.resolve([{ id: 'manual', label: 'Manual entry', description: '' }]);
+      }
+      if (path === '/leads/sequence-templates') {
+        return Promise.resolve([
+          {
+            id: 'template-1',
+            name: 'Speed to lead',
+            description: 'Fast response cadence',
+            default_channel: 'email',
+            default_tone: 'professional',
+            pause_on_reply: true,
+            stages: [{ label: 'First response', delay_hours: 0 }],
+          },
+        ]);
+      }
+      if (path === '/integrations/sms') {
+        return Promise.resolve({ selected_provider: 'twilio' });
+      }
+      return Promise.reject(new Error(`Unexpected fetch: ${path}`));
+    });
+
+    sendJson.mockImplementation((path: string) => {
+      if (path === '/leads/intake') {
+        leadsState = [sampleLead];
+        return Promise.resolve(buildLeadDetail(sampleLead));
+      }
+      return Promise.reject(new Error(`Unexpected send: ${path}`));
+    });
+
+    render(<LeadsPage />);
+
+    expect(await screen.findByText('Set up the first lead so the inbox becomes useful')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create Sample Lead' }));
+
+    await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/intake', expect.objectContaining({
+      payload: expect.objectContaining({ name: 'Jordan Lee' }),
+    })));
+    expect(notifySuccess).toHaveBeenCalledWith('Sample lead created. You can explore the inbox and draft flow now.');
+  });
+
   it('filters the lead list from the queue rail', async () => {
     const user = userEvent.setup();
     render(<LeadsPage />);
@@ -267,7 +338,7 @@ describe('LeadsPage', () => {
     render(<LeadsPage />);
 
     expect(screen.queryByText('Create Follow-Up Tasks')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'New Lead' }));
+    await user.click(screen.getAllByRole('button', { name: /New Lead|Add First Lead/ })[0]);
     expect(await screen.findByText('Add a new inquiry without leaving the queue')).toBeInTheDocument();
 
     await user.click(screen.getByRole('checkbox', { name: 'Select Rzwan Aziz' }));

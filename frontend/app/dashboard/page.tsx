@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
 import ToastStack from '@/components/ui/ToastStack';
@@ -106,12 +107,24 @@ const queueDefinitions: Array<{ id: DashboardQueue; label: string; hint: string 
   { id: 'signals', label: 'Signals', hint: 'Notifications and MLS watch prompts.' },
 ];
 
+const sampleLeadPayload = {
+  name: 'Jordan Lee',
+  phone: '510-555-0199',
+  email: 'jordan.lee@example.com',
+  budget: 1450000,
+  preferences: ['3 bed', 'home office', 'yard'],
+  notes: 'Created from dashboard onboarding to explore the first-run workflow.',
+  lead_message: 'Hi, I am relocating this summer and want to tour move-in ready homes in Fremont.',
+};
+
 export default function DashboardPage() {
+  const router = useRouter();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [recommendationHistory, setRecommendationHistory] = useState<RecommendationHistoryItem[]>([]);
   const [taskDrafts, setTaskDrafts] = useState<Record<number, { due_date: string; priority: TaskItem['priority']; notes: string }>>({});
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [creatingSampleLead, setCreatingSampleLead] = useState(false);
   const [activeDashboardQueue, setActiveDashboardQueue] = useState<DashboardQueue>('priorities');
   const [selectedDashboardItem, setSelectedDashboardItem] = useState<string | null>(null);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
@@ -123,7 +136,7 @@ export default function DashboardPage() {
     ]).then(([dashboardStats, history]) => {
       setFatalError(null);
       setStats(dashboardStats);
-      setRecommendationHistory(history.slice(0, 4));
+      setRecommendationHistory(history.slice(0, 3));
       setTaskDrafts(
         Object.fromEntries(
           dashboardStats.due_today_tasks.map((task) => [
@@ -262,6 +275,39 @@ export default function DashboardPage() {
     }
   }, [activeItems, selectedDashboardItem]);
 
+  const hasNoDashboardData = Boolean(
+    stats
+    && stats.recommendations.length === 0
+    && stats.due_today_tasks.length === 0
+    && stats.hot_leads.length === 0
+    && stats.at_risk_deals.length === 0
+    && stats.featured_listings.length === 0
+    && stats.notifications.length === 0
+    && stats.mls_watch_summaries.length === 0
+    && recommendationHistory.length === 0
+    && stats.total_leads === 0
+    && stats.total_listings === 0
+    && stats.total_investments === 0
+  );
+
+  async function createSampleLead() {
+    setCreatingSampleLead(true);
+    try {
+      await sendJson('/leads/intake', {
+        source: 'manual',
+        sequence_template_id: null,
+        payload: sampleLeadPayload,
+      });
+      await loadDashboard();
+      notifySuccess('Sample lead created. Opening Leads so you can review the inbox.');
+      router.push('/leads');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to create a sample lead.');
+    } finally {
+      setCreatingSampleLead(false);
+    }
+  }
+
   async function updateRecommendationState(recommendation: Recommendation, status: 'done' | 'snoozed' | 'not_relevant') {
     setBusyId(recommendation.id);
     try {
@@ -373,14 +419,15 @@ export default function DashboardPage() {
     return <main className={styles.state}>Loading dashboard…</main>;
   }
 
+  const nextOpenTask = stats.due_today_tasks.find((task) => task.status !== 'completed');
   const summaryCards = [
     { label: 'Priorities', value: String(queueCounts.priorities), detail: 'Live recommendations' },
-    { label: 'Due today', value: String(queueCounts.due_today), detail: 'Tasks on today’s clock' },
-    { label: 'Hot leads', value: String(queueCounts.hot_leads), detail: 'Reply-ready conversations' },
-    { label: 'Pipeline', value: currency.format(stats.metrics.pipeline_value), detail: `${queueCounts.at_risk} deals at risk` },
+    { label: 'Due today', value: String(queueCounts.due_today), detail: nextOpenTask ? nextOpenTask.title : 'No due-today tasks' },
+    { label: 'Pipeline watch', value: currency.format(stats.metrics.pipeline_value), detail: `${queueCounts.at_risk} deals need recovery` },
   ];
 
   const activeQueue = queueDefinitions.find((queue) => queue.id === activeDashboardQueue) ?? queueDefinitions[0];
+  const visibleItems = activeItems.slice(0, 5);
 
   return (
     <main className={styles.page}>
@@ -390,7 +437,7 @@ export default function DashboardPage() {
         <div className={styles.titleBlock}>
           <div className={styles.eyebrow}>Dashboard</div>
           <h1 className={styles.title}>Daily triage</h1>
-          <p className={styles.subtitle}>Focus the day through one active queue instead of stacking every signal at once.</p>
+          <p className={styles.subtitle}>Work the day from one queue at a time. Clear the next move, then keep momentum.</p>
         </div>
         <div className={styles.contextLabel}>{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</div>
         <div className={styles.workspaceActions}>
@@ -400,6 +447,43 @@ export default function DashboardPage() {
         </div>
       </section>
 
+      {hasNoDashboardData ? (
+        <section className={styles.onboardingPanel}>
+          <div className={styles.panelHeaderCompact}>
+            <div>
+              <div className={styles.panelEyebrow}>First Run</div>
+              <h2 className={styles.panelTitle}>Set up one live workflow before triage starts</h2>
+              <p className={styles.panelDescription}>
+                Daily triage becomes useful after the first lead, task, or recommendation exists. Start with one lead and the queues will populate automatically.
+              </p>
+            </div>
+          </div>
+          <div className={styles.onboardingGrid}>
+            <article className={styles.onboardingCard}>
+              <span className={styles.summaryLabel}>Primary path</span>
+              <strong className={styles.onboardingTitle}>Add the first lead manually</strong>
+              <p className={styles.summaryDetail}>Create one real inquiry, then return here to work the queue, history, and next-step recommendations.</p>
+            </article>
+            <article className={styles.onboardingCard}>
+              <span className={styles.summaryLabel}>Fast demo</span>
+              <strong className={styles.onboardingTitle}>Load a realistic sample lead</strong>
+              <p className={styles.summaryDetail}>Use a safe demo lead to test reply drafting, follow-up tasks, and the lead inbox without touching production data.</p>
+            </article>
+            <article className={styles.onboardingCard}>
+              <span className={styles.summaryLabel}>Bulk setup</span>
+              <strong className={styles.onboardingTitle}>Import data after the first walkthrough</strong>
+              <p className={styles.summaryDetail}>Once the first workflow makes sense, bring in a CSV or open Command Center to guide a safer batch import.</p>
+            </article>
+          </div>
+          <div className={styles.detailActions}>
+            <Link href="/leads" className={styles.buttonPrimary}>Add First Lead</Link>
+            <button type="button" className={styles.buttonSecondary} onClick={() => void createSampleLead()} disabled={creatingSampleLead}>
+              {creatingSampleLead ? 'Creating Sample Lead...' : 'Create Sample Lead'}
+            </button>
+          </div>
+        </section>
+      ) : (
+        <>
       <section className={styles.summaryRow}>
         {summaryCards.map((card) => (
           <article key={card.label} className={styles.summaryCard}>
@@ -415,8 +499,8 @@ export default function DashboardPage() {
           <section className={styles.surfaceCard}>
             <div className={styles.panelHeaderCompact}>
               <div>
-                <div className={styles.panelEyebrow}>Queues</div>
-                <h2 className={styles.panelTitle}>Daily workflow</h2>
+                <div className={styles.panelEyebrow}>Queue</div>
+                <h2 className={styles.panelTitle}>Choose a queue</h2>
               </div>
             </div>
             <div className={styles.queueList}>
@@ -443,16 +527,19 @@ export default function DashboardPage() {
           <section className={styles.surfaceCard}>
             <div className={styles.panelHeaderCompact}>
               <div>
-                <div className={styles.panelEyebrow}>Active Queue</div>
+                <div className={styles.panelEyebrow}>Active queue</div>
                 <h2 className={styles.panelTitle}>{activeQueue.label}</h2>
                 <p className={styles.panelDescription}>{activeQueue.hint}</p>
               </div>
-              <span className={styles.panelCount}>{activeItems.length} items</span>
+              <div className={styles.panelMeta}>
+                <span className={styles.panelCount}>{activeItems.length} items</span>
+                {activeItems.length > visibleItems.length ? <span className={styles.queueMeta}>Showing first {visibleItems.length}</span> : null}
+              </div>
             </div>
 
             {activeItems.length ? (
               <div className={styles.queueList}>
-                {activeItems.map((item) => (
+                {visibleItems.map((item) => (
                   <button
                     key={item.key}
                     type="button"
@@ -479,7 +566,7 @@ export default function DashboardPage() {
         </section>
 
         <aside className={styles.detailRail}>
-          <section className={styles.surfaceCard}>
+          <section className={`${styles.surfaceCard} ${styles.detailCard}`}>
             {selectedItem ? renderDetailCard(selectedItem, {
               busyId,
               taskDrafts,
@@ -491,36 +578,44 @@ export default function DashboardPage() {
               refreshWatch,
             }) : (
               <div className={styles.emptyDetailState}>
-                <div className={styles.panelEyebrow}>Detail</div>
-                <h2 className={styles.panelTitle}>Select an item to review details</h2>
-                <p className={styles.panelDescription}>The right rail keeps the next action and item context stable while the queue remains the primary work surface.</p>
+                <div className={styles.panelEyebrow}>Context</div>
+                <h2 className={styles.panelTitle}>Select a queue item</h2>
+                <p className={styles.panelDescription}>Details stay here while the queue remains the primary work surface.</p>
               </div>
-            )}
-          </section>
-
-          <section className={styles.surfaceCard}>
-            <div className={styles.panelHeaderCompact}>
-              <div>
-                <div className={styles.panelEyebrow}>Resolved recently</div>
-                <h2 className={styles.panelTitle}>History</h2>
-              </div>
-              <span className={styles.panelCount}>{recommendationHistory.length}</span>
-            </div>
-            {recommendationHistory.length ? (
-              <div className={styles.historyList}>
-                {recommendationHistory.map((item) => (
-                  <article key={`${item.id}-${item.updated_at ?? item.acknowledged_at ?? 'na'}`} className={styles.historyRow}>
-                    <div className={styles.historyTitle}>{item.title || item.id}</div>
-                    <div className={styles.historyMeta}>{item.reason || 'No reason stored.'}</div>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className={styles.emptyState}>Resolved recommendations will appear here.</div>
             )}
           </section>
         </aside>
       </section>
+
+      <section className={styles.historySection}>
+        <section className={`${styles.surfaceCard} ${styles.recapCard}`}>
+          <div className={styles.historyBar}>
+            <div className={styles.historyIntro}>
+              <div className={styles.panelEyebrow}>Recap</div>
+              <h2 className={styles.panelTitle}>Recent completions</h2>
+              <p className={styles.panelDescription}>A light record of what closed. Open the assistant for a deeper review.</p>
+            </div>
+            <div className={styles.historyActions}>
+              <span className={styles.panelCount}>{recommendationHistory.length} items</span>
+              <Link href="/command-center" className={styles.buttonSecondary}>Open Assistant</Link>
+            </div>
+          </div>
+          {recommendationHistory.length ? (
+            <div className={styles.historyCompactList}>
+              {recommendationHistory.map((item) => (
+                <article key={`${item.id}-${item.updated_at ?? item.acknowledged_at ?? 'na'}`} className={styles.historyRow}>
+                  <div className={styles.historyTitle}>{item.title || item.id}</div>
+                  <div className={styles.historyMeta}>{item.reason || 'No reason stored.'}</div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <div className={styles.emptyState}>Resolved recommendations will appear here.</div>
+          )}
+        </section>
+      </section>
+        </>
+      )}
     </main>
   );
 }
@@ -544,17 +639,17 @@ function renderDetailCard(
       <>
         <div className={styles.panelHeaderCompact}>
           <div>
-            <div className={styles.panelEyebrow}>Priority</div>
+            <div className={styles.panelEyebrow}>Next step</div>
             <h2 className={styles.panelTitle}>{recommendation.title}</h2>
             <p className={styles.panelDescription}>{recommendation.reason}</p>
           </div>
         </div>
         <div className={styles.detailMetaStack}>
-          <div className={styles.metaLine}>Target: {recommendation.entity_label || humanizeRecommendationTarget(recommendation)}</div>
-          {recommendation.source_signals?.length ? <div className={styles.metaLine}>Signals: {recommendation.source_signals.slice(0, 3).join(' • ')}</div> : null}
+          <div className={styles.metaLine}>Focus: {recommendation.entity_label || humanizeRecommendationTarget(recommendation)}</div>
+          {recommendation.source_signals?.length ? <div className={styles.metaLine}>Why now: {recommendation.source_signals.slice(0, 3).join(' • ')}</div> : null}
         </div>
         <div className={styles.detailActions}>
-          {recommendation.action_path ? <Link href={recommendation.action_path} className={styles.buttonPrimary}>Open</Link> : null}
+          {recommendation.action_path ? <Link href={recommendation.action_path} className={styles.buttonPrimary}>Open record</Link> : null}
           <button type="button" className={styles.buttonSecondary} onClick={() => void actions.updateRecommendationState(recommendation, 'snoozed')} disabled={actions.busyId === recommendation.id}>Snooze</button>
           <button type="button" className={styles.buttonSecondary} onClick={() => void actions.updateRecommendationState(recommendation, 'not_relevant')} disabled={actions.busyId === recommendation.id}>Dismiss</button>
         </div>
@@ -573,7 +668,7 @@ function renderDetailCard(
       <>
         <div className={styles.panelHeaderCompact}>
           <div>
-            <div className={styles.panelEyebrow}>Due Today</div>
+            <div className={styles.panelEyebrow}>Task</div>
             <h2 className={styles.panelTitle}>{task.title}</h2>
             <p className={styles.panelDescription}>{buildTaskSupportLine(task)}</p>
           </div>
@@ -639,10 +734,10 @@ function renderDetailCard(
             />
           </div>
           <div className={styles.detailActions}>
-            <Link href={taskPath(task)} className={styles.buttonSecondary}>Open</Link>
-            <button type="button" className={styles.buttonPrimary} onClick={() => void actions.saveTask(task)} disabled={actions.busyId === `task-save-${task.id}`}>Save</button>
+            <Link href={taskPath(task)} className={styles.buttonSecondary}>Open record</Link>
+            <button type="button" className={styles.buttonPrimary} onClick={() => void actions.saveTask(task)} disabled={actions.busyId === `task-save-${task.id}`}>Save changes</button>
             {task.status !== 'completed' ? (
-              <button type="button" className={styles.buttonSecondary} onClick={() => void actions.completeTask(task.id)} disabled={actions.busyId === `task-${task.id}`}>Done</button>
+              <button type="button" className={styles.buttonSecondary} onClick={() => void actions.completeTask(task.id)} disabled={actions.busyId === `task-${task.id}`}>Mark done</button>
             ) : null}
           </div>
         </div>
@@ -656,7 +751,7 @@ function renderDetailCard(
       <>
         <div className={styles.panelHeaderCompact}>
           <div>
-            <div className={styles.panelEyebrow}>Hot Lead</div>
+            <div className={styles.panelEyebrow}>Lead</div>
             <h2 className={styles.panelTitle}>{lead.name}</h2>
             <p className={styles.panelDescription}>{lead.next_best_action || lead.ai_summary || 'No next action logged yet.'}</p>
           </div>
@@ -667,7 +762,7 @@ function renderDetailCard(
           <div className={styles.metaLine}>Source: {lead.source}</div>
         </div>
         <div className={styles.detailActions}>
-          <Link href={`/leads/${lead.id}`} className={styles.buttonPrimary}>Open Lead</Link>
+          <Link href={`/leads/${lead.id}`} className={styles.buttonPrimary}>Open inbox</Link>
         </div>
       </>
     );
@@ -679,18 +774,18 @@ function renderDetailCard(
       <>
         <div className={styles.panelHeaderCompact}>
           <div>
-            <div className={styles.panelEyebrow}>At-Risk Deal</div>
+            <div className={styles.panelEyebrow}>Recovery</div>
             <h2 className={styles.panelTitle}>{deal.client_name || deal.title}</h2>
             <p className={styles.panelDescription}>{deal.next_action || 'No next action logged yet.'}</p>
           </div>
         </div>
         <div className={styles.detailMetaStack}>
-          <div className={styles.metaLine}>Value: {currency.format(deal.deal_value)}</div>
+          <div className={styles.metaLine}>Deal value: {currency.format(deal.deal_value)}</div>
           <div className={styles.metaLine}>Stage: {sentenceCase(deal.stage)}</div>
         </div>
         <div className={styles.detailActions}>
-          <Link href={dealPath(deal)} className={styles.buttonPrimary}>Open</Link>
-          <button type="button" className={styles.buttonSecondary} onClick={() => void actions.createRecoveryTaskForDeal(deal)} disabled={actions.busyId === `deal-${deal.id}`}>Create Recovery Task</button>
+          <Link href={dealPath(deal)} className={styles.buttonSecondary}>Open deal</Link>
+          <button type="button" className={styles.buttonPrimary} onClick={() => void actions.createRecoveryTaskForDeal(deal)} disabled={actions.busyId === `deal-${deal.id}`}>Create Recovery Task</button>
         </div>
       </>
     );
@@ -713,7 +808,7 @@ function renderDetailCard(
           <div className={styles.metaLine}>Status: {sentenceCase(listing.status)}</div>
         </div>
         <div className={styles.detailActions}>
-          <Link href={`/listings/${listing.id}`} className={styles.buttonPrimary}>Open Listing</Link>
+          <Link href={`/listings/${listing.id}`} className={styles.buttonPrimary}>Open listing</Link>
         </div>
       </>
     );
@@ -735,7 +830,7 @@ function renderDetailCard(
           <div className={styles.metaLine}>Created: {formatShortDateTime(notification.created_at)}</div>
         </div>
         <div className={styles.detailActions}>
-          {notification.action_path ? <Link href={notification.action_path} className={styles.buttonPrimary}>Open</Link> : null}
+        {notification.action_path ? <Link href={notification.action_path} className={styles.buttonPrimary}>Open record</Link> : null}
         </div>
       </>
     );
@@ -746,7 +841,7 @@ function renderDetailCard(
     <>
       <div className={styles.panelHeaderCompact}>
         <div>
-          <div className={styles.panelEyebrow}>Watch Signal</div>
+          <div className={styles.panelEyebrow}>Watch</div>
           <h2 className={styles.panelTitle}>{watch.name}</h2>
           <p className={styles.panelDescription}>{watch.result_count} listings • {watch.high_fit_count} high-fit matches</p>
         </div>
@@ -756,7 +851,7 @@ function renderDetailCard(
         <div className={styles.metaLine}>Status: {watch.watch_status ?? 'inactive'}</div>
       </div>
       <div className={styles.detailActions}>
-        <Link href="/mls" className={styles.buttonPrimary}>Open</Link>
+        <Link href="/mls" className={styles.buttonPrimary}>Open MLS</Link>
         <button type="button" className={styles.buttonSecondary} onClick={() => void actions.refreshWatch(watch.id)} disabled={actions.busyId === `watch-${watch.id}`}>Refresh</button>
       </div>
     </>

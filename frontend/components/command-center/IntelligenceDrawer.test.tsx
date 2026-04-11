@@ -73,7 +73,7 @@ describe('IntelligenceDrawer', () => {
     );
 
     expect(screen.getByText(/nothing is updated or sent until you confirm it there/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Review 2 items' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Queue 2 urgent' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Review task update' })).toBeInTheDocument();
     expect(screen.getByText(/next click adds a task update to 2026-03-30t10:00:00z to chat for review/i)).toBeInTheDocument();
   });
@@ -93,9 +93,9 @@ describe('IntelligenceDrawer', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review 2 items' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Queue 2 urgent' }));
 
-    expect(screen.getByText('Review queued actions')).toBeInTheDocument();
+    expect(screen.getByText('Queue urgent actions')).toBeInTheDocument();
     expect(prepareBulkActions).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Add to Chat' }));

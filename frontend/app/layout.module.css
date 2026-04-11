@@ -1,9 +1,10 @@
 .body {
   --nav-left: 28px;
-  --nav-width: 88px;
-  --nav-gap: 20px;
+  --nav-width: 184px;
+  --nav-gap: 18px;
   --frame-padding: 28px;
-  --chrome-height: 96px;
+  --chrome-height: 82px;
+  --frame-bottom-padding: var(--frame-padding);
   min-height: 100vh;
   overflow-x: hidden;
   background:
@@ -20,6 +21,7 @@
   padding: var(--frame-padding);
   padding-top: calc(var(--frame-padding) + var(--chrome-height));
   padding-left: calc(var(--nav-left) + var(--nav-width) + var(--nav-gap));
+  padding-bottom: var(--frame-bottom-padding);
 }
 
 .frame > * {
@@ -27,14 +29,29 @@
   width: 100%;
 }
 
+@media (max-width: 1280px) {
+  .body {
+    --nav-width: 96px;
+  }
+}
+
 @media (max-width: 900px) {
   .body {
     --frame-padding: 18px;
-    --chrome-height: 146px;
+    --chrome-height: 96px;
+    --frame-bottom-padding: calc(var(--frame-padding) + 94px);
   }
 
   .frame {
     padding-left: var(--frame-padding);
     padding-top: calc(var(--frame-padding) + var(--chrome-height));
+  }
+}
+
+@media (max-width: 640px) {
+  .body {
+    --frame-padding: 16px;
+    --chrome-height: 0px;
+    --frame-bottom-padding: calc(var(--frame-padding) + 86px);
   }
 }

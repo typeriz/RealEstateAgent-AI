@@ -14,12 +14,14 @@
 
 .workspaceBar,
 .summaryCard,
-.surfaceCard {
+.surfaceCard,
+.onboardingPanel,
+.onboardingCard {
   border: 1px solid var(--border-1);
   border-radius: 28px;
   background: var(--surface-1);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   box-shadow: var(--shadow-card);
 }
 
@@ -33,7 +35,7 @@
 
 .titleBlock {
   display: grid;
-  gap: 4px;
+  gap: 6px;
 }
 
 .eyebrow,
@@ -43,7 +45,7 @@
   color: var(--accent-solid);
   text-transform: uppercase;
   letter-spacing: 0.14em;
-  font-size: 0.72rem;
+  font-size: 0.74rem;
 }
 
 .title,
@@ -54,8 +56,8 @@
 }
 
 .title {
-  font-size: clamp(1.7rem, 3vw, 2.5rem);
-  letter-spacing: -0.05em;
+  font-size: clamp(1.7rem, 3vw, 2.35rem);
+  letter-spacing: -0.04em;
 }
 
 .subtitle,
@@ -79,7 +81,7 @@
 .queuePreview,
 .emptyState {
   margin: 0;
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .contextLabel {
@@ -136,8 +138,31 @@
 
 .summaryRow {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.onboardingPanel {
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+}
+
+.onboardingGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
+}
+
+.onboardingCard {
+  display: grid;
+  gap: 8px;
+  padding: 16px 18px;
+}
+
+.onboardingTitle {
+  font-size: 1.08rem;
+  line-height: 1.15;
 }
 
 .summaryCard {
@@ -153,9 +178,35 @@
 
 .workspaceLayout {
   display: grid;
-  grid-template-columns: minmax(220px, 0.7fr) minmax(0, 1.35fr) minmax(320px, 0.95fr);
-  gap: 14px;
+  grid-template-columns: minmax(190px, 0.48fr) minmax(0, 2.08fr) minmax(220px, 0.56fr);
+  gap: 12px;
   align-items: start;
+}
+
+.historySection {
+  display: grid;
+}
+
+.historyBar,
+.historyActions {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.historyBar {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.historyIntro {
+  display: grid;
+  gap: 6px;
+}
+
+.historyActions {
+  align-items: center;
+  justify-content: flex-end;
 }
 
 .navigationRail,
@@ -163,13 +214,13 @@
 .detailRail {
   min-width: 0;
   display: grid;
-  gap: 14px;
+  gap: 12px;
   align-content: start;
 }
 
 .navigationRail,
 .detailRail {
-  max-height: min(76vh, 920px);
+  max-height: min(72vh, 860px);
   overflow: auto;
   padding-right: 2px;
 }
@@ -177,7 +228,32 @@
 .surfaceCard {
   display: grid;
   gap: 14px;
-  padding: 18px;
+  padding: 16px;
+}
+
+.detailCard,
+.recapCard {
+  padding: 14px;
+  gap: 12px;
+}
+
+.detailCard .panelTitle,
+.recapCard .panelTitle {
+  font-size: 0.98rem;
+}
+
+.detailCard .panelDescription,
+.recapCard .panelDescription {
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.detailCard .detailActions {
+  gap: 8px;
+}
+
+.detailCard .emptyDetailState {
+  gap: 8px;
 }
 
 .panelHeaderCompact {
@@ -186,7 +262,13 @@
 }
 
 .panelTitle {
-  font-size: 1.08rem;
+  font-size: 1.02rem;
+}
+
+.panelMeta {
+  display: grid;
+  gap: 4px;
+  justify-items: end;
 }
 
 .queueList,
@@ -194,7 +276,7 @@
 .detailMetaStack,
 .formStack {
   display: grid;
-  gap: 10px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -206,14 +288,14 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 10px 12px;
   text-align: left;
   align-items: center;
 }
 
 .queueButtonActive {
-  border-color: color-mix(in srgb, var(--accent-solid) 36%, transparent);
-  background: color-mix(in srgb, var(--accent-solid) 12%, transparent);
+  border-color: color-mix(in srgb, white 10%, transparent);
+  background: color-mix(in srgb, white 6%, transparent);
 }
 
 .queueButtonCopy {
@@ -226,30 +308,30 @@
 }
 
 .queueHint {
-  font-size: 0.76rem;
+  font-size: 0.82rem;
 }
 
 .queueCount,
 .panelCount {
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   font-weight: 700;
 }
 
 .queueRow {
   display: grid;
   width: 100%;
-  gap: 8px;
+  gap: 5px;
   border-radius: 20px;
   border: 1px solid rgba(255, 255, 255, 0.06);
   background: var(--surface-2);
-  padding: 16px;
+  padding: 12px;
   cursor: pointer;
   text-align: left;
 }
 
 .queueRowActive {
-  border-color: color-mix(in srgb, var(--accent-solid) 28%, transparent);
-  background: color-mix(in srgb, var(--accent-solid) 8%, transparent);
+  border-color: color-mix(in srgb, white 12%, transparent);
+  background: color-mix(in srgb, white 5%, transparent);
 }
 
 .queueRow:focus-visible,
@@ -284,16 +366,16 @@
 }
 
 .queueTitle {
-  font-size: 1rem;
+  font-size: 1.02rem;
 }
 
 .queueMeta {
-  font-size: 0.82rem;
+  font-size: 0.86rem;
   white-space: nowrap;
 }
 
 .queueSupporting {
-  font-size: 0.84rem;
+  font-size: 0.86rem;
 }
 
 .queuePreview {
@@ -301,6 +383,18 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   overflow: hidden;
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.historyList,
+.historyCompactList {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.historyCompactList {
+  display: grid;
+  gap: 0 12px;
 }
 
 .chip {
@@ -320,8 +414,8 @@
 
 .historyRow {
   display: grid;
-  gap: 4px;
-  padding: 12px 0;
+  gap: 2px;
+  padding: 10px 0;
   border-top: 1px solid var(--border-1);
 }
 
@@ -331,11 +425,26 @@
 }
 
 .historyTitle {
+  font-size: 0.92rem;
   font-weight: 700;
 }
 
+.recapCard .panelCount {
+  font-size: 0.82rem;
+}
+
 .metaLine {
+  font-size: 0.88rem;
+  color: var(--text-2);
   line-height: 1.45;
+}
+
+.detailMetaStack {
+  gap: 4px;
+}
+
+.detailActions {
+  align-items: center;
 }
 
 .fieldGroup {
@@ -366,14 +475,33 @@
 
 .emptyDetailState {
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 
 @media (max-width: 1280px) {
-  .workspaceLayout {
-    grid-template-columns: minmax(220px, 0.75fr) minmax(0, 1fr);
+  .workspaceBar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
   }
 
+  .contextLabel {
+    justify-self: start;
+  }
+
+  .workspaceActions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .summaryRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .workspaceLayout {
+    grid-template-columns: minmax(208px, 0.62fr) minmax(0, 1fr);
+  }
+
+  .navigationRail,
   .detailRail {
     grid-column: 1 / -1;
     max-height: none;
@@ -387,7 +515,10 @@
   }
 
   .summaryRow,
-  .workspaceLayout {
+  .onboardingGrid,
+  .workspaceLayout,
+  .historyList,
+  .historyCompactList {
     grid-template-columns: 1fr;
   }
 
@@ -396,21 +527,35 @@
     max-height: none;
     overflow: visible;
   }
+
+  .historyBar,
+  .historyActions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
 }
 
 @media (max-width: 640px) {
   .surfaceCard,
   .workspaceBar,
   .summaryCard {
-    padding: 16px;
+    padding: 14px;
   }
 
   .panelHeaderCompact,
   .workspaceActions,
   .queueRowHeader,
   .queueHeadline,
-  .detailActions {
+  .detailActions,
+  .historyBar,
+  .historyActions {
     flex-direction: column;
     align-items: flex-start;
+  }
+
+  .queueRow,
+  .historyRow,
+  .onboardingCard {
+    padding: 10px 12px;
   }
 }

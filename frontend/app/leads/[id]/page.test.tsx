@@ -148,7 +148,7 @@ describe('LeadDetailPage workspace', () => {
     expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Deal' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText('Lead Context')).toBeInTheDocument();
+    expect(screen.getByText('At a glance')).toBeInTheDocument();
     expect(screen.getByText('Where the deal stands')).toBeInTheDocument();
     expect(screen.getByText('Timeline Buyer is currently in Offer.')).toBeInTheDocument();
     expect(screen.queryByText('Speed Layer')).not.toBeInTheDocument();

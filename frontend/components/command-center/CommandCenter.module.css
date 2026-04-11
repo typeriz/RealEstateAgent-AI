@@ -288,14 +288,17 @@
 }
 
 .emptyShell {
-  padding: 20px 20px 4px;
+  padding: 18px;
   display: grid;
-  gap: 14px;
+  gap: 12px;
+  border: 1px solid var(--border-1);
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--surface-2) 72%, transparent);
 }
 
 .emptyBody {
   line-height: 1.55;
-  max-width: 720px;
+  max-width: 680px;
 }
 
 .promptGrid {
@@ -1825,20 +1828,24 @@
 }
 
 .emptyShell {
-  padding: 20px;
+  padding: 16px 18px;
   display: grid;
-  gap: 16px;
+  gap: 12px;
 }
 
 .emptyIntro {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
 .emptyHeading {
   margin: 0;
-  font-size: clamp(1.4rem, 2vw, 2rem);
+  font-size: clamp(1.22rem, 1.7vw, 1.7rem);
   letter-spacing: -0.04em;
+}
+
+.emptyBody {
+  max-width: 620px;
 }
 
 .emptyPrompts {
@@ -1856,6 +1863,53 @@
   border: 1px solid var(--border-1);
   background: var(--surface-2);
   color: var(--text-1);
+}
+
+.emptyHelperCard {
+  display: grid;
+  gap: 6px;
+  padding: 14px 16px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 18%, var(--border-1));
+  background: color-mix(in srgb, var(--surface-1) 84%, transparent);
+}
+
+.emptyHelperInline {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  color: var(--text-2);
+  font-size: 0.88rem;
+  line-height: 1.45;
+}
+
+.emptyHelperInline strong {
+  color: var(--text-1);
+  font-size: 0.84rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.emptyActionRowCompact {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.emptyHelperCard strong {
+  font-size: 0.88rem;
+}
+
+.emptyHelperCard span {
+  color: var(--text-2);
+  line-height: 1.5;
+}
+
+.emptyActionRow {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .compactInputShell {
@@ -2102,29 +2156,29 @@
 }
 
 .header.commandHeader {
-  position: sticky;
-  top: 12px;
-  z-index: 20;
-  padding: 16px 18px;
+  position: static;
+  top: auto;
+  z-index: auto;
+  padding: 14px 16px;
   align-items: center;
 }
 
 .commandHeaderMain {
   min-width: 0;
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 
 .commandHeaderEyebrow {
   color: var(--accent-solid);
   text-transform: uppercase;
   letter-spacing: 0.16em;
-  font-size: 0.72rem;
+  font-size: 0.68rem;
 }
 
 .commandHeaderTitle {
   min-width: 0;
-  font-size: clamp(1.2rem, 2vw, 1.7rem);
+  font-size: clamp(1rem, 1.55vw, 1.4rem);
   font-weight: 800;
   letter-spacing: -0.03em;
   white-space: nowrap;
@@ -2135,28 +2189,36 @@
 .commandHeaderMetaRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
 }
 
 .commandHeaderMetaPill {
-  min-height: 30px;
+  min-height: 26px;
   display: inline-flex;
   align-items: center;
-  padding: 0 10px;
+  padding: 0 9px;
   border-radius: 999px;
   border: 1px solid var(--border-1);
   background: color-mix(in srgb, var(--surface-2) 82%, transparent);
   color: var(--text-2);
-  font-size: 0.76rem;
+  font-size: 0.72rem;
 }
 
 .commandHeaderActions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
   justify-content: flex-end;
+}
+
+.commandHeaderActions .secondaryButton,
+.commandHeaderActions .primaryButton {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 0.8rem;
 }
 
 .shell {
@@ -2681,9 +2743,9 @@
 }
 
 .statusBadge {
-  min-height: 30px;
-  padding: 0 10px;
-  font-size: 0.76rem;
+  min-height: 26px;
+  padding: 0 9px;
+  font-size: 0.72rem;
 }
 
 @media (max-width: 1320px) {
@@ -2751,5 +2813,579 @@
 
   .mobileOnlyButton {
     display: inline-flex;
+  }
+}
+
+.drawerBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 31;
+  border: none;
+  background: rgba(3, 6, 12, 0.48);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.chatContainer {
+  min-height: 0;
+}
+
+.chatPanel {
+  grid-template-rows: auto auto auto auto;
+  min-height: 0;
+  height: auto;
+  overflow: visible;
+}
+
+.chatSurfaceHeader {
+  display: grid;
+  gap: 8px;
+  padding: 12px 16px 10px;
+  border-bottom: 1px solid var(--border-1);
+}
+
+.chatToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.chatToolbar .secondaryButton,
+.chatToolbar .inlineButton {
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 12px;
+  font-size: 0.78rem;
+}
+
+.transcriptPanel {
+  min-height: 0;
+  order: 2;
+  display: block;
+  overflow: visible;
+}
+
+.messageScroller {
+  padding: 14px 16px 6px;
+  min-height: 0;
+  overflow: visible;
+  max-height: none;
+}
+
+.promptShelf {
+  order: 3;
+  gap: 10px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 46%, transparent);
+}
+
+.promptShelfTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.promptShelfHint {
+  margin-top: 3px;
+  color: var(--text-2);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.composerDock {
+  order: 4;
+  padding: 10px 16px 16px;
+  border-top: 1px solid var(--border-1);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-1) 40%, transparent), color-mix(in srgb, var(--surface-1) 92%, transparent) 42%);
+}
+
+.composerShell {
+  position: static;
+  top: auto;
+  overflow: visible;
+}
+
+.sidebar {
+  display: none;
+}
+
+.sidebarOpen {
+  display: grid;
+  position: fixed;
+  top: 124px;
+  left: 24px;
+  bottom: 24px;
+  z-index: 32;
+  width: min(360px, calc(100vw - 48px));
+  max-width: calc(100vw - 48px);
+  min-height: 0;
+  height: auto;
+}
+
+.contextDrawerOpen {
+  position: fixed;
+  top: 124px;
+  right: 24px;
+  bottom: 24px;
+  z-index: 32;
+  width: min(420px, calc(100vw - 48px));
+  max-width: calc(100vw - 48px);
+  min-height: 0;
+  height: auto;
+  grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+@media (max-width: 900px) {
+  .chatContainer,
+  .chatPanel {
+    min-height: 0;
+  }
+
+  .sidebarOpen,
+  .contextDrawerOpen {
+    top: 108px;
+    left: 18px;
+    right: 18px;
+    bottom: 18px;
+    width: auto;
+    max-width: none;
+  }
+
+  .contextDrawerOpen {
+    left: 18px;
+  }
+}
+
+@media (max-width: 760px) {
+  .chatContainer,
+  .chatPanel {
+    min-height: 0;
+  }
+
+  .chatSurfaceHeader {
+    padding: 12px 14px 10px;
+  }
+
+  .chatToolbar,
+  .promptShelfTop {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .emptyShell {
+    padding: 16px;
+  }
+
+  .messageScroller {
+    padding: 12px 14px 6px;
+  }
+
+  .promptShelf,
+  .composerDock {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .sidebarOpen,
+  .contextDrawerOpen {
+    top: 84px;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+}
+
+/* Let Command Center use normal page scroll instead of nested viewport-locked panels. */
+.chatContainer,
+.chatPanel,
+.sidebar,
+.contextRail {
+  min-height: 0;
+  height: auto;
+}
+
+.chatPanel,
+.sidebar,
+.contextRail,
+.transcriptPanel {
+  overflow: visible;
+}
+
+.messageScroller,
+.threadList,
+.contextRailBody {
+  overflow: visible;
+  max-height: none;
+}
+
+.messageScroller {
+  display: flex;
+  flex-direction: column;
+}
+
+.messageScrollerInner {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 14px;
+}
+
+.threadHeaderIntro {
+  display: grid;
+  gap: 6px;
+}
+
+.threadHeaderMetaRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.drawerStatPill {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 80%, transparent);
+  color: var(--text-2);
+  font-size: 0.72rem;
+}
+
+.threadSearchMeta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+
+.threadList {
+  gap: 10px;
+}
+
+.threadButton {
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+}
+
+.threadSummary {
+  -webkit-line-clamp: 2;
+}
+
+.threadBadgeRow {
+  gap: 6px;
+  min-height: 22px;
+}
+
+.contextRailHeader {
+  gap: 10px;
+}
+
+.contextRailHeaderTop {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.drawerSummaryRow {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.drawerSummaryCard {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  min-width: 0;
+}
+
+.drawerSummaryLabel {
+  color: var(--text-3);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.drawerSummaryValue {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.84rem;
+}
+
+.contextTabRow {
+  gap: 6px;
+}
+
+.contextTab {
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 0.78rem;
+}
+
+.settingsStackCompact {
+  display: grid;
+  gap: 12px;
+}
+
+.settingsInfoGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.settingsInfoCard {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  min-width: 0;
+}
+
+.settingsInfoCard span {
+  color: var(--text-3);
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.settingsInfoCard strong {
+  min-width: 0;
+  font-size: 0.84rem;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settingsToggleCard {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+}
+
+.settingsHelperText {
+  color: var(--text-3);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.settingsActionRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.settingsActionRow .secondaryButton,
+.settingsActionRow .primaryButton {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 0.8rem;
+}
+
+.settingsActionRow .primaryButton:disabled,
+.settingsActionRow .secondaryButton:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.threadHeaderActions .iconButton {
+  min-height: 34px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 0.8rem;
+}
+
+.threadSearchMeta {
+  font-size: 0.76rem;
+}
+
+.threadFolderRow {
+  grid-template-columns: repeat(auto-fit, minmax(118px, 1fr));
+}
+
+.threadFolderChip {
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 12px;
+  font-size: 0.78rem;
+}
+
+.threadFolderCount {
+  min-width: 22px;
+  min-height: 22px;
+  font-size: 0.68rem;
+}
+
+.bulkBar {
+  padding: 8px 10px;
+  border-radius: 14px;
+}
+
+.bulkLabel {
+  font-size: 0.76rem;
+}
+
+.threadList {
+  gap: 8px;
+}
+
+.threadButton {
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: 14px;
+}
+
+.threadTitleRow {
+  min-height: 0;
+}
+
+.threadTitle {
+  font-size: 0.88rem;
+}
+
+.threadSummary {
+  -webkit-line-clamp: 1;
+  font-size: 0.76rem;
+}
+
+.threadBadgeRow {
+  gap: 4px;
+  min-height: 20px;
+}
+
+.threadPinnedBadge,
+.threadLabelBadge,
+.threadActiveBadge,
+.threadMetaBadge {
+  min-height: 20px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  color: var(--text-2);
+  font-size: 0.66rem;
+}
+
+.threadActiveBadge {
+  color: var(--accent-solid);
+  border-color: color-mix(in srgb, var(--accent-solid) 22%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-1));
+}
+
+.threadMetaBadge {
+  color: var(--text-3);
+}
+
+.threadUtilityButton {
+  min-width: 28px;
+  height: 28px;
+}
+
+.threadMenuBubble {
+  width: min(224px, calc(100vw - 64px));
+  padding: 10px;
+  border-radius: 16px;
+  gap: 8px;
+}
+
+.threadMenuMeta {
+  color: var(--text-1);
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.threadMenuSubmeta {
+  color: var(--text-3);
+  font-size: 0.7rem;
+}
+
+.threadMenuSectionLabel {
+  color: var(--text-3);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+.threadMenuActions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.threadActionFull {
+  grid-column: 1 / -1;
+}
+
+.leadChipRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.leadInlineChip {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-2) 82%, transparent);
+  color: var(--text-2);
+  font-size: 0.72rem;
+}
+
+.contextLeadSummary {
+  color: var(--text-2);
+  font-size: 0.82rem;
+  line-height: 1.45;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--accent-solid) 5%, var(--surface-2));
+  border-left: 3px solid var(--accent-solid);
+}
+
+@media (max-width: 760px) {
+  .threadSearchMeta,
+  .contextRailHeaderTop {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .drawerSummaryRow {
+    grid-template-columns: 1fr;
+  }
+
+  .settingsInfoGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .settingsActionRow {
+    flex-direction: column;
   }
 }

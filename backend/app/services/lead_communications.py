@@ -177,8 +177,15 @@ def generate_lead_studio_draft(
 
 
 def suggest_lead_studio_presets(*, lead: Lead) -> list[LeadStudioPresetSuggestionResponse]:
+    return _heuristic_studio_presets(lead)
+
+
+def refresh_lead_studio_presets_with_ai(*, lead: Lead) -> list[LeadStudioPresetSuggestionResponse]:
     suggestions = _heuristic_studio_presets(lead)
-    ai_overlay = _ai_studio_preset_overlay(lead=lead, fallback=suggestions)
+    try:
+        ai_overlay = _ai_studio_preset_overlay(lead=lead, fallback=suggestions)
+    except Exception:
+        ai_overlay = None
     if ai_overlay:
         merged: list[LeadStudioPresetSuggestionResponse] = []
         overlay_by_id = {item.id: item for item in ai_overlay}

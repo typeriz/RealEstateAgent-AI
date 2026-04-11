@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import WorkspacePage from './page';
@@ -9,8 +9,10 @@ const sendJson = jest.fn();
 const updateJson = jest.fn();
 const notifyError = jest.fn();
 const notifySuccess = jest.fn();
-const consumeAssistantWorkflow = jest.fn();
-const push = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push: jest.fn() }),
+}));
 
 jest.mock('@/lib/api', () => ({
   fetchJson: (...args: unknown[]) => fetchJson(...args),
@@ -19,7 +21,11 @@ jest.mock('@/lib/api', () => ({
 }));
 
 jest.mock('@/lib/assistantWorkflow', () => ({
-  consumeAssistantWorkflow: () => consumeAssistantWorkflow(),
+  consumeAssistantWorkflow: jest.fn(() => null),
+}));
+
+jest.mock('@/lib/assistantPageContext', () => ({
+  registerAssistantPageContext: jest.fn(),
 }));
 
 jest.mock('@/hooks/useToastStack', () => ({
@@ -35,199 +41,121 @@ jest.mock('@/components/ui/ToastStack', () => function ToastStack() {
   return null;
 });
 
-jest.mock('@/components/ui/GeneratedMessageCard', () => function GeneratedMessageCard({ message }: any) {
-  return <div>{message.subject ?? message.id}</div>;
-});
-
-jest.mock('@/components/ui/RecommendationCard', () => function RecommendationCard({ recommendation }: any) {
-  return <div>{recommendation.title}</div>;
-});
-
-jest.mock('@/components/ui/ScoreBadge', () => function ScoreBadge({ value }: any) {
-  return <span>{String(value)}</span>;
-});
-
-jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push }),
-}));
-
-function buildListing(overrides: Record<string, unknown> = {}) {
+function buildListingDetail(overrides: Record<string, unknown> = {}) {
   return {
     id: 1,
-    image: '/listing.jpg',
-    price: 1250000,
     address: '123 Ocean View Ave',
+    city: 'Los Angeles',
+    neighborhood: 'Pacific Palisades',
+    price: 1250000,
+    status: 'active',
+    property_type: 'single_family',
+    hoa_information: 'No HOA',
     beds: 4,
     baths: 3,
     sqft: 2450,
-    status: 'available',
-    city: 'Los Angeles',
-    neighborhood: 'Westchester',
-    views: 112,
-    leads: 5,
-    revenue: 0,
-    description: 'Bright updated home with outdoor entertaining space.',
-    property_type: 'Single-family home',
-    tags: ['view'],
-    insights: [],
-    ...overrides,
-  } as any;
-}
-
-function buildListingDetail(overrides: Record<string, unknown> = {}) {
-  return {
-    ...buildListing(),
-    notes: 'Seller prefers weekday showings.',
-    lot_size_sqft: 5800,
-    features: ['Open floor plan'],
-    upgrades: ['Kitchen renovation'],
-    neighborhood_highlights: ['Near retail'],
-    hoa_information: 'No HOA',
-    tone: 'modern',
-    mls_description: 'MLS copy',
-    social_version: 'Social copy',
-    luxury_version: 'Luxury copy',
-    gallery_images: ['/gallery-1.jpg'],
+    image_urls: [],
     generated_assets: [],
     ...overrides,
   } as any;
 }
 
-describe('WorkspacePage', () => {
-  const listings = [
-    buildListing(),
-    buildListing({ id: 2, address: '55 Sunset Ridge', city: 'Beverly Hills', neighborhood: 'Trousdale', price: 3100000, status: 'pending' }),
-  ];
-  const leads = [
-    {
-      id: 9,
-      name: 'Amber Farooqui',
-      property_address: '123 Ocean View Ave',
-      source: 'Website',
-      heat_score: 'hot',
-      next_best_action: 'Schedule showing follow-up',
-      ai_summary: 'Buyer is asking about timing.',
-    },
-  ];
-  const history = [
-    {
-      kind: 'listing',
-      created_at: '2026-03-31T16:00:00.000Z',
-      input: { address: '123 Ocean View Ave', neighborhood: 'Westchester', property_type: 'Single-family home' },
-      output: { summary: 'Generated listing copy' },
-    },
-  ];
-  const opportunities = [
-    {
-      id: 'opp-1',
-      listing_id: 1,
-      type: 'price-drop',
-      title: 'Price drop follow-up',
-      summary: 'Reach recent buyers after the listing price changed.',
-      severity: 'opportunity',
-      priority: 'high',
-      cta_label: 'Open',
-    },
-  ];
-  const notifications = [
-    {
-      id: 'note-1',
-      type: 'system',
-      title: 'New buyer interest',
-      message: 'A matched buyer opened the listing three times this morning.',
-      priority: 'medium',
-      created_at: '2026-03-31T16:30:00.000Z',
-      read: false,
-      action_path: '/leads/9',
-    },
-  ];
-  const stats = {
-    metrics: { active_listings: 2, new_leads: 3, pending_deals: 1, pipeline_value: 4200000, tasks_due_today: 1 },
-    featured_listings: [],
-    recent_leads: [],
-    hot_leads: leads,
-    due_today_tasks: [
-      {
-        id: 31,
-        title: 'Confirm showing window',
-        due_date: '2026-03-31T18:00:00.000Z',
-        priority: 'high',
-        status: 'open',
-        review_state: 'new',
-        recurring_rule: 'none',
-        related_entity_type: 'lead',
-        related_entity_id: 9,
-        notes: 'Offer 2pm or 4pm.',
-        created_at: '2026-03-31T09:00:00.000Z',
-      },
-    ],
-    pipeline_items: [],
-    at_risk_deals: [
-      {
-        id: 71,
-        title: 'Ocean View escrow',
-        stage: 'pending',
-        deal_value: 1250000,
-        confidence_label: 'watch',
-        at_risk: true,
-        client_name: 'Amber Farooqui',
-        next_action: 'Call lender for update.',
-        days_in_stage: 6,
-        stage_updated_at: '2026-03-29T09:00:00.000Z',
-        created_at: '2026-03-01T09:00:00.000Z',
-      },
-    ],
-    recent_activity: [],
-    recommendations: [
-      {
-        id: 'rec-1',
-        title: 'Refresh hero copy',
-        reason: 'Traffic is up but inquiry conversion is flat.',
-        priority: 'medium',
-        related_entity_type: 'property',
-        related_entity_id: 1,
-        entity_label: '123 Ocean View Ave',
-        cta_label: 'Open',
-        action_path: '/listings/1',
-      },
-    ],
-    notifications,
-    mls_watch_summaries: [
-      {
-        id: 'watch-1',
-        name: 'Westside buyers',
-        route: '/mls',
-        watch_status: 'active',
-        cache_status: 'fresh',
-        result_count: 12,
-        high_fit_count: 3,
-        top_matches: [],
-        filters: {},
-      },
-    ],
-    mls_buyer_matches: [],
-    total_listings: 2,
-    total_leads: 1,
-    total_investments: 0,
-    active_listings: 2,
-    pending_listings: 0,
-    sold_listings: 0,
-    total_views: 112,
-    estimated_revenue: 0,
-    recent_entries: history,
-    activity_by_day: [],
-    investment_summary: {},
-  } as any;
+const listings = [
+  {
+    id: 1,
+    address: '123 Ocean View Ave',
+    city: 'Los Angeles',
+    neighborhood: 'Pacific Palisades',
+    price: 1250000,
+    status: 'active',
+    property_type: 'single_family',
+    beds: 4,
+    baths: 3,
+    sqft: 2450,
+    image_url: null,
+    created_at: '2026-04-01T10:00:00Z',
+  },
+] as any;
 
+const leads = [
+  {
+    id: 1,
+    name: 'Rzwan Aziz',
+    stage: 'active',
+    heat_score: 'hot',
+    reply_needed: true,
+    next_best_action: 'Call today',
+    property_address: '123 Ocean View Ave',
+    latest_message_preview: 'Any updates?',
+    ai_summary: 'High intent buyer',
+    email: 'riz@northstarrealty.ai',
+    phone: '555-111-2222',
+    source: 'Referral',
+    created_at: '2026-04-01T10:00:00Z',
+  },
+] as any;
+
+const history = [
+  {
+    kind: 'listing',
+    created_at: '2026-04-01T10:00:00Z',
+    input: { address: '123 Ocean View Ave' },
+    output: { headline: 'Ocean View stunner' },
+  },
+] as any;
+
+const opportunities = [
+  {
+    id: 'opp-1',
+    listing_id: 1,
+    title: 'Price drop follow-up',
+    summary: 'Reach out to matched buyers.',
+    description: 'Follow up on a fresh opportunity.',
+    priority: 'high',
+  },
+] as any;
+
+const notifications = [
+  {
+    id: 'notif-1',
+    title: 'New lead reply',
+    message: 'Rzwan replied to your last note.',
+    created_at: '2026-04-01T11:00:00Z',
+    type: 'lead',
+    priority: 'high',
+  },
+] as any;
+
+const stats = {
+  active_listings: 1,
+  hot_leads_count: 1,
+  deals_at_risk_count: 1,
+  recommendations: [],
+  due_today_tasks: [],
+  hot_leads: leads,
+  at_risk_deals: [
+    {
+      id: 1,
+      title: '123 Ocean View Ave escrow',
+      client_name: 'Rzwan Aziz',
+      stage: 'offer',
+      deal_value: 1250000,
+      at_risk: true,
+      next_action: 'Reconfirm lender timeline',
+    },
+  ],
+  featured_listings: listings,
+  notifications,
+  mls_watch_summaries: [],
+} as any;
+
+describe('WorkspacePage', () => {
   beforeEach(() => {
     fetchJson.mockReset();
     sendJson.mockReset();
     updateJson.mockReset();
     notifyError.mockReset();
     notifySuccess.mockReset();
-    consumeAssistantWorkflow.mockReset();
-    push.mockReset();
-    consumeAssistantWorkflow.mockReturnValue(null);
 
     fetchJson.mockImplementation((path: string) => {
       if (path === '/listings') return Promise.resolve(listings);
@@ -243,14 +171,14 @@ describe('WorkspacePage', () => {
     });
   });
 
-  it('defaults to Operations with Inventory active', async () => {
+  it('defaults to the operations workspace with Inventory active', async () => {
     render(<WorkspacePage />);
 
-    expect(await screen.findByRole('heading', { name: 'Hybrid operations desk' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Operations' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(await screen.findByRole('heading', { name: 'Operations desk' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Choose a queue' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Inventory/i })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByText('123 Ocean View Ave').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Build listing copy without leaving the workspace')).not.toBeInTheDocument();
+    expect(screen.getByText('Studio runs separately')).toBeInTheDocument();
   });
 
   it('launches the assistant with a structured workspace page snapshot', async () => {
@@ -260,7 +188,7 @@ describe('WorkspacePage', () => {
 
     render(<WorkspacePage />);
 
-    await screen.findByRole('heading', { name: 'Hybrid operations desk' });
+    await screen.findByRole('heading', { name: 'Operations desk' });
     const askAssistant = await screen.findByRole('button', { name: 'Ask Assistant' });
     await user.click(askAssistant);
 
@@ -273,16 +201,14 @@ describe('WorkspacePage', () => {
     window.removeEventListener('assistant:set-context', handler as EventListener);
   });
 
-  it('switches into Studio mode and hides operations queue content', async () => {
-    const user = userEvent.setup();
+  it('surfaces a dedicated studio landing link from workspace operations', async () => {
     render(<WorkspacePage />);
 
-    await screen.findByRole('heading', { name: 'Hybrid operations desk' });
-    await user.click(screen.getByRole('button', { name: 'Studio' }));
+    await screen.findByRole('heading', { name: 'Operations desk' });
 
-    expect(screen.getByRole('button', { name: 'Studio' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText('Build listing copy without leaving the workspace')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Inventory' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Studio' })).toHaveAttribute('href', '/workspace/studio');
+    expect(screen.getByRole('link', { name: 'Open Studio' })).toHaveAttribute('href', '/workspace/studio');
+    expect(screen.getByText('Studio runs separately')).toBeInTheDocument();
   });
 
   it('switches queue views from the left rail', async () => {
@@ -292,9 +218,8 @@ describe('WorkspacePage', () => {
     await screen.findByRole('heading', { name: 'Search live stock' });
     await user.click(screen.getByRole('button', { name: /Opportunities/i }));
 
-    expect(screen.getByRole('button', { name: /Opportunities/i })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getAllByText('Price drop follow-up').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Search live stock')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Opportunities/i })).toHaveAttribute('aria-pressed', 'true');
+    expect((await screen.findAllByText('Price drop follow-up')).length).toBeGreaterThan(0);
   });
 
   it('keeps inventory More Filters collapsed by default and expands them on demand', async () => {
@@ -325,9 +250,9 @@ describe('WorkspacePage', () => {
 
     render(<WorkspacePage />);
 
-    expect(await screen.findByRole('heading', { name: 'Hybrid operations desk' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Operations desk' })).toBeInTheDocument();
     expect(screen.getAllByText('123 Ocean View Ave').length).toBeGreaterThan(0);
-    expect(screen.getByText('0')).toBeInTheDocument();
+    expect(await screen.findByText('No recommendations are tied to this listing right now.')).toBeInTheDocument();
     expect(notifyError).not.toHaveBeenCalledWith('Timed out loading opportunities');
   });
 });

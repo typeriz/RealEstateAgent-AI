@@ -1,4 +1,4 @@
-import type { RefObject } from 'react';
+import type { ReactNode, RefObject } from 'react';
 import type { AgentDecisionType, AssistantActionCard, AssistantTranscriptMessage } from '@/types/dashboard';
 
 import ChatMessage from './ChatMessage';
@@ -8,7 +8,7 @@ import styles from './CommandCenter.module.css';
 type Props = {
   messages: AssistantTranscriptMessage[];
   messagesRef: RefObject<HTMLDivElement | null>;
-  onPromptSelect: (prompt: string) => void;
+  emptyState?: ReactNode;
   onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void;
   onUpdateAction?: (action: AssistantActionCard, updates: Record<string, unknown>) => Promise<void> | void;
   onCancelAction?: (action: AssistantActionCard) => Promise<void> | void;
@@ -16,18 +16,18 @@ type Props = {
   onAttachmentPrompt?: (prompt: string) => void;
 };
 
-export default function ChatMessageList({ messages, messagesRef, onPromptSelect, onConfirmAction, onUpdateAction, onCancelAction, onRunDecision, onAttachmentPrompt }: Props) {
-  const orderedMessages = messages.length ? [...messages].reverse() : messages;
-
+export default function ChatMessageList({ messages, messagesRef, emptyState, onConfirmAction, onUpdateAction, onCancelAction, onRunDecision, onAttachmentPrompt }: Props) {
   return (
     <div className={styles.messageScroller} ref={messagesRef}>
-      {orderedMessages.length ? orderedMessages.map((message) => (
-        <ChatMessage key={message.id} message={message} onConfirmAction={onConfirmAction} onUpdateAction={onUpdateAction} onCancelAction={onCancelAction} onRunDecision={onRunDecision} onAttachmentPrompt={onAttachmentPrompt} />
-      )) : (
-        <div className={styles.emptyState}>
-          <EmptyStatePrompts onSelect={onPromptSelect} />
-        </div>
-      )}
+      <div className={styles.messageScrollerInner}>
+        {messages.length ? messages.map((message) => (
+          <ChatMessage key={message.id} message={message} onConfirmAction={onConfirmAction} onUpdateAction={onUpdateAction} onCancelAction={onCancelAction} onRunDecision={onRunDecision} onAttachmentPrompt={onAttachmentPrompt} />
+        )) : (
+          <div className={styles.emptyState}>
+            {emptyState || <EmptyStatePrompts />}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

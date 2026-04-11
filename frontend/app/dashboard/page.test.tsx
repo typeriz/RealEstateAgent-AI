@@ -9,6 +9,11 @@ const sendJson = jest.fn();
 const updateJson = jest.fn();
 const notifyError = jest.fn();
 const notifySuccess = jest.fn();
+const push = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push }),
+}));
 
 jest.mock('@/lib/api', () => ({
   fetchJson: (...args: unknown[]) => fetchJson(...args),
@@ -196,6 +201,7 @@ describe('DashboardPage', () => {
     updateJson.mockReset();
     notifyError.mockReset();
     notifySuccess.mockReset();
+    push.mockReset();
 
     fetchJson.mockImplementation((path: string) => {
       if (path === '/dashboard/stats') return Promise.resolve(stats);
@@ -208,7 +214,7 @@ describe('DashboardPage', () => {
     render(<DashboardPage />);
 
     expect(await screen.findByRole('heading', { name: 'Daily triage' })).toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Priorities' })).toHaveAttribute('aria-pressed', 'true'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /Priorities/i })).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.queryByText('Start with what needs action now.')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Call the lender before noon' })).toBeInTheDocument();
     expect(screen.queryByDisplayValue('Offer 2pm or 4pm.')).not.toBeInTheDocument();
@@ -219,13 +225,13 @@ describe('DashboardPage', () => {
     render(<DashboardPage />);
 
     await screen.findByRole('heading', { name: 'Daily triage' });
-    await user.click(screen.getByRole('button', { name: 'Due Today' }));
+    await user.click(screen.getByRole('button', { name: /Due Today/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 3, name: 'Confirm showing window' })).toBeInTheDocument();
     });
     expect(screen.getByDisplayValue('Offer 2pm or 4pm.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
   });
 
   it('switches to Hot Leads and updates the detail panel', async () => {
@@ -233,12 +239,12 @@ describe('DashboardPage', () => {
     render(<DashboardPage />);
 
     await screen.findByRole('heading', { name: 'Daily triage' });
-    await user.click(screen.getByRole('button', { name: 'Hot Leads' }));
+    await user.click(screen.getByRole('button', { name: /Hot Leads/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 3, name: 'Amber Farooqui' })).toBeInTheDocument();
     });
-    expect(screen.getByRole('link', { name: 'Open Lead' })).toHaveAttribute('href', '/leads/9');
+    expect(screen.getByRole('link', { name: 'Open inbox' })).toHaveAttribute('href', '/leads/9');
   });
 
   it('combines notifications and watch prompts in the Signals queue', async () => {
@@ -246,12 +252,53 @@ describe('DashboardPage', () => {
     render(<DashboardPage />);
 
     await screen.findByRole('heading', { name: 'Daily triage' });
-    await user.click(screen.getByRole('button', { name: 'Signals' }));
+    await user.click(screen.getByRole('button', { name: /Signals/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { level: 3, name: 'New buyer interest' })).toBeInTheDocument();
     });
     expect(screen.getByRole('heading', { level: 3, name: 'Westside buyers' })).toBeInTheDocument();
     expect(screen.getByText('Follow up on seller docs')).toBeInTheDocument();
+  });
+
+  it('shows a first-run setup flow when no dashboard data exists and can create a sample lead', async () => {
+    const user = userEvent.setup();
+
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/dashboard/stats') {
+        return Promise.resolve({
+          ...stats,
+          metrics: {
+            ...stats.metrics,
+            pipeline_value: 0,
+          },
+          featured_listings: [],
+          hot_leads: [],
+          due_today_tasks: [],
+          at_risk_deals: [],
+          recommendations: [],
+          notifications: [],
+          mls_watch_summaries: [],
+          total_listings: 0,
+          total_leads: 0,
+          total_investments: 0,
+        });
+      }
+      if (path === '/recommendations/history') return Promise.resolve([]);
+      return Promise.reject(new Error(`Unexpected fetch: ${path}`));
+    });
+
+    sendJson.mockResolvedValue({ id: 101 });
+
+    render(<DashboardPage />);
+
+    expect(await screen.findByRole('heading', { name: 'Set up one live workflow before triage starts' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create Sample Lead' }));
+
+    await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/intake', expect.objectContaining({
+      payload: expect.objectContaining({ name: 'Jordan Lee' }),
+    })));
+    expect(notifySuccess).toHaveBeenCalledWith('Sample lead created. Opening Leads so you can review the inbox.');
+    expect(push).toHaveBeenCalledWith('/leads');
   });
 });

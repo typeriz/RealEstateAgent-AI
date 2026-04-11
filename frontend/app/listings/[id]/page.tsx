@@ -169,10 +169,10 @@ export default function ListingDetailPage() {
 
   function startWorkspaceStudio() {
     if (!listing) return;
-    recordRecentAction({ label: 'Send to Zillow Creator', description: listing.address, route: '/workspace', meta: 'Workspace' }, 'action');
+    recordRecentAction({ label: 'Send to Zillow Creator', description: listing.address, route: '/workspace/studio', meta: 'Studio' }, 'action');
     persistAssistantWorkflow(workspaceStudioWorkflowFromListing(listing));
     openAssistant(`Open the Zillow Creator for ${listing.address} and review the draft.`);
-    router.push('/workspace');
+    router.push('/workspace/studio');
   }
 
   function startProposal() {

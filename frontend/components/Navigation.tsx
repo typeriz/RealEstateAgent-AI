@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import styles from './Navigation.module.css';
@@ -24,13 +25,58 @@ const navItems = [
   { href: '/mls', label: 'MLS', description: 'External inventory', icon: <path d="M4.5 18V8l7.5-3 7.5 3v10M8 12h8M8 16h4M10 8.5h4" /> },
 ];
 
+const mobilePrimaryHrefs = ['/command-center', '/dashboard', '/workspace', '/leads', '/tasks'];
+
+function isActivePath(currentPath: string, href: string) {
+  return currentPath === href || (href !== '/' && currentPath.startsWith(href));
+}
+
 export default function Navigation() {
   const pathname = usePathname();
   const visibleNavItems = navItems.filter((item) => item.href !== '/team'); // Simplification for now, or just keep as is
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const shellRef = useRef<HTMLElement | null>(null);
+
+  const mobilePrimaryItems = useMemo(
+    () => visibleNavItems.filter((item) => mobilePrimaryHrefs.includes(item.href)),
+    [visibleNavItems],
+  );
+  const overflowItems = useMemo(
+    () => visibleNavItems.filter((item) => !mobilePrimaryHrefs.includes(item.href)),
+    [visibleNavItems],
+  );
+  const activeOverflowItem = overflowItems.find((item) => isActivePath(pathname, item.href));
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+
+    function handlePointerDown(event: MouseEvent) {
+      if (!shellRef.current?.contains(event.target as Node)) {
+        setMobileMenuOpen(false);
+      }
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMobileMenuOpen(false);
+      }
+    }
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [mobileMenuOpen]);
 
 
   return (
-    <aside className={styles.shell}>
+    <aside ref={shellRef} className={styles.shell}>
       <div className={styles.rail}>
 
         {visibleNavItems.map((item) => (
@@ -44,6 +90,7 @@ export default function Navigation() {
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 {item.icon}
               </svg>
+              <span className={styles.buttonLabel}>{item.label}</span>
             </Link>
             <div className={styles.flyout} aria-hidden="true">
               <div className={styles.flyoutTitle}>{item.label}</div>
@@ -53,6 +100,71 @@ export default function Navigation() {
         ))}
 
       </div>
+
+      <div className={styles.mobileRail} role="navigation" aria-label="Primary navigation">
+        {mobilePrimaryItems.map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            aria-label={item.label}
+            title={item.label}
+            className={`${styles.mobileButton} ${isActivePath(pathname, item.href) ? styles.mobileButtonActive : ''}`}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              {item.icon}
+            </svg>
+          </Link>
+        ))}
+
+        <button
+          type="button"
+          aria-label="Open more navigation"
+          aria-expanded={mobileMenuOpen}
+          className={`${styles.mobileButton} ${mobileMenuOpen || activeOverflowItem ? styles.mobileButtonActive : ''}`}
+          onClick={() => setMobileMenuOpen((current) => !current)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M5 12h.01M12 12h.01M19 12h.01" />
+          </svg>
+        </button>
+      </div>
+
+      {mobileMenuOpen ? (
+        <div className={styles.mobileMenu}>
+          <div className={styles.mobileMenuHeader}>
+            <div>
+              <div className={styles.mobileMenuEyebrow}>More</div>
+              <div className={styles.mobileMenuTitle}>All destinations</div>
+            </div>
+            <button
+              type="button"
+              className={styles.mobileMenuClose}
+              aria-label="Close more navigation"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              Close
+            </button>
+          </div>
+
+          <div className={styles.mobileMenuGrid}>
+            {overflowItems.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className={`${styles.mobileMenuItem} ${isActivePath(pathname, item.href) ? styles.mobileMenuItemActive : ''}`}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  {item.icon}
+                </svg>
+                <span>
+                  <strong>{item.label}</strong>
+                  <small>{item.description}</small>
+                </span>
+              </Link>
+            ))}
+          </div>
+        </div>
+      ) : null}
     </aside>
   );
 }

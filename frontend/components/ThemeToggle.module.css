@@ -1,25 +1,124 @@
+.compactWrap {
+  position: relative;
+  min-width: 0;
+  z-index: 1;
+}
+
+.compactButton {
+  min-height: 38px;
+  min-width: 126px;
+  max-width: 100%;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid var(--nav-border);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--surface-1) 56%, transparent), color-mix(in srgb, var(--surface-2) 38%, transparent)),
+    color-mix(in srgb, var(--nav-button-bg) 42%, transparent);
+  color: var(--nav-text-strong);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+  box-shadow: var(--shadow-card);
+  white-space: nowrap;
+}
+
+.compactMeta {
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-3);
+}
+
+.compactValue {
+  font-size: 0.84rem;
+  font-weight: 700;
+  min-width: 0;
+}
+
+.compactChevron {
+  color: var(--text-3);
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.compactChevronIcon {
+  width: 12px;
+  height: 12px;
+}
+
+.compactMenu {
+  position: fixed;
+  min-width: 200px;
+  padding: 8px;
+  border-radius: 16px;
+  border: 1px solid var(--nav-border);
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--surface-1) 90%, transparent), color-mix(in srgb, var(--surface-2) 82%, transparent)),
+    var(--surface-1);
+  box-shadow: var(--shadow-panel);
+  display: grid;
+  gap: 6px;
+  z-index: 200;
+}
+
+.compactMenuItem {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--nav-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-start;
+}
+
+.compactMenuItem:hover,
+.compactMenuItem:focus-visible {
+  border-color: var(--nav-button-hover-border);
+  background: var(--nav-button-hover-bg);
+  color: var(--nav-text-strong);
+}
+
+.compactMenuItemActive {
+  border-color: var(--nav-button-active-border);
+  background: var(--nav-button-active-bg);
+  color: var(--nav-text-strong);
+}
+
 .toggle {
-  width: auto;
-  min-height: 52px;
-  padding: 6px 4px;
-  border-radius: 18px;
+  width: min(100%, 360px);
+  min-height: 40px;
+  padding: 4px;
+  border-radius: 14px;
   border: 1px solid var(--nav-border);
   background:
     linear-gradient(135deg, color-mix(in srgb, var(--surface-1) 52%, transparent), color-mix(in srgb, var(--surface-2) 34%, transparent)),
     color-mix(in srgb, var(--nav-button-bg) 42%, transparent);
-  backdrop-filter: blur(14px) saturate(118%);
-  -webkit-backdrop-filter: blur(14px) saturate(118%);
+  backdrop-filter: blur(12px) saturate(112%);
+  -webkit-backdrop-filter: blur(12px) saturate(112%);
   color: var(--nav-text);
   display: flex;
   align-items: center;
   gap: 6px;
   box-shadow: var(--shadow-card);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.toggle::-webkit-scrollbar {
+  display: none;
 }
 
 .modeButton {
-  min-height: 38px;
-  min-width: 74px;
-  padding: 0 12px;
+  min-height: 30px;
+  min-width: 54px;
+  padding: 0 8px;
+  flex: 0 0 auto;
   border-radius: 12px;
   border: 1px solid transparent;
   background: transparent;
@@ -35,19 +134,24 @@
 .modeButton:first-child {
   border-top-left-radius: 999px;
   border-bottom-left-radius: 999px;
-  padding-left: 16px;
+  padding-left: 12px;
 }
 
 .modeButton:last-child {
   border-top-right-radius: 999px;
   border-bottom-right-radius: 999px;
-  padding-right: 16px;
+  padding-right: 12px;
 }
 
 .modeButton:hover {
   background: var(--nav-button-hover-bg);
   border-color: var(--nav-button-hover-border);
   color: var(--nav-text-strong);
+}
+
+.modeButton:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-solid) 68%, white 10%);
+  outline-offset: 2px;
 }
 
 .modeButtonActive {
@@ -247,6 +351,17 @@
   color: rgba(239, 239, 239, 0.70);
 }
 
+@media (max-width: 640px) {
+  .compactButton {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .compactMenu {
+    min-width: min(240px, calc(100vw - 40px));
+  }
+}
+
 [data-theme='slate'] .modeButton:hover {
   color: #efefef;
   border-color: rgba(255, 80, 1, 0.22);
@@ -305,9 +420,9 @@
 }
 
 .modeLabel {
-  font-size: 0.72rem;
+  font-size: 0.66rem;
   font-weight: 800;
-  letter-spacing: 0.1em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
   user-select: none;
 }

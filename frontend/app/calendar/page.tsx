@@ -577,6 +577,9 @@ export default function CalendarPage() {
           <div className={styles.eyebrow}>Calendar</div>
           <h1 className={styles.title}>Calendar workspace</h1>
           <p className={styles.subtitle}>Keep live events, tasks, and follow-ups in one schedule view without losing the month map.</p>
+          <div className={styles.summaryFootnote}>
+            One schedule surface for provider events, task deadlines, and lead follow-ups.
+          </div>
         </div>
         <div className={styles.summaryCards}>
           <div className={styles.summaryCard}>
@@ -666,9 +669,14 @@ export default function CalendarPage() {
         <article className={styles.calendarPanel}>
           <div className={styles.panelHeader}>
             <div className={styles.panelTitleGroup}>
-              <h2>{monthLabel}</h2>
+              <div className={styles.monthHeaderRow}>
+                <h2>{monthLabel}</h2>
+                <div className={styles.monthMetaRow}>
+                  <span className={styles.monthBadge}>{activeTimeWindow === 'month' ? 'Month focus' : formatWindowLabel(activeTimeWindow)}</span>
+                  {connectedProvider ? <span className={styles.monthBadge}>{connectedProvider} connected</span> : null}
+                </div>
+              </div>
               <span>Month map for the active schedule filters.</span>
-              {externalCalendar?.account_email ? <span>Connected: {externalCalendar.account_email}</span> : null}
             </div>
             <div className={styles.navRow}>
               <button type="button" className={styles.ghostButton} onClick={() => shiftMonth(-1)}>Prev</button>
@@ -755,6 +763,7 @@ export default function CalendarPage() {
                 <span>{selectedDate ? 'Focused day agenda' : `Showing ${sourceSummaryLabel(activeSourceFilter)}`}</span>
               </div>
               <div className={styles.headerActions}>
+                <span className={styles.agendaCountBadge}>{agendaEvents.length} visible</span>
                 {selectedDate ? (
                   <button type="button" className={styles.ghostButton} onClick={() => setSelectedDate(null)}>
                     Clear day focus

@@ -585,7 +585,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
       <header className={styles.workspaceHeader}>
         <div className={styles.headerMain}>
-          <div className={styles.eyebrow}>Lead workspace</div>
+          <div className={styles.eyebrow}>Lead record</div>
           <h1 className={styles.headerTitle}>{lead.name}</h1>
           <div className={styles.headerMetaRow}>
             <span className={styles.headerMetaPill}>{formatStageLabel(lead.stage)}</span>
@@ -594,10 +594,9 @@ export default function LeadDetailPage({ params }: { params: Params }) {
               <ScoreBadge value={lead.heat_score} variant={lead.heat_score} />
             </span>
             <span className={styles.headerMetaPill}>{lead.source || 'Unknown source'}</span>
-            <span className={styles.headerMetaPill}>{lead.property_address || 'No property linked'}</span>
           </div>
           <p className={styles.headerSubtitle}>
-            {lead.next_best_action || 'Review the latest lead context and choose the next touchpoint.'}
+            {lead.next_best_action || 'Review the latest lead context, confirm the next move, and work one task at a time.'}
           </p>
         </div>
         <div className={styles.headerControls}>
@@ -647,7 +646,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
         <aside className={styles.leftRail}>
           <section className={styles.sidePanel}>
             <div className={styles.sectionHeader}>
-              <h2>Lead Context</h2>
+              <h2>At a glance</h2>
               <span>{pipelineItems.length > 0 ? `${pipelineItems.length} active` : 'Lead only'}</span>
             </div>
             <div className={styles.snapshotGrid}>
@@ -672,7 +671,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
 
           <section className={styles.sidePanel}>
             <div className={styles.sectionHeader}>
-              <h2>Contact</h2>
+              <h2>Details</h2>
               <span>Editable CRM</span>
             </div>
             <div className={styles.cardList}>
@@ -717,7 +716,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
 
           <section className={styles.sidePanel}>
             <div className={styles.sectionHeader}>
-              <h2>Qualification Snapshot</h2>
+              <h2>Qualification</h2>
               <span>{lead.source || 'Unknown source'}</span>
             </div>
             <div className={styles.cardList}>

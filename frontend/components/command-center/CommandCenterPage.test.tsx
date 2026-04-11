@@ -1,8 +1,14 @@
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import CommandCenterPage from './CommandCenterPage';
 import { useCommandCenter } from '@/hooks/useCommandCenter';
+
+const push = jest.fn();
+
+jest.mock('next/navigation', () => ({
+  useRouter: () => ({ push }),
+}));
 
 jest.mock('@/hooks/useCommandCenter', () => ({
   useCommandCenter: jest.fn(),
@@ -28,8 +34,9 @@ jest.mock('./ChatMessageList', () => ({ messages }: { messages: unknown[] }) => 
 jest.mock('./ChatComposer', () => () => <div data-testid="composer">composer</div>);
 jest.mock('./ContextBar', () => ({ pills }: { pills: unknown[] }) => <div data-testid="context-bar">{pills.length}</div>);
 jest.mock('./IntelligenceDrawer', () => () => <div data-testid="brief-panel">brief</div>);
-jest.mock('./CommandCenterHeader', () => ({ onOpenSession }: { onOpenSession: () => void }) => (
+jest.mock('./CommandCenterHeader', () => ({ onOpenSession, onOpenBrief }: { onOpenSession: () => void; onOpenBrief: () => void }) => (
   <div data-testid="command-header">
+    <button type="button" onClick={onOpenBrief}>Open Brief</button>
     <button type="button" onClick={onOpenSession}>Open Session</button>
   </div>
 ));
@@ -161,6 +168,7 @@ describe('CommandCenterPage', () => {
   beforeEach(() => {
     fetchJson.mockReset();
     sendJson.mockReset();
+    push.mockReset();
     fetchJson.mockImplementation((path: string) => {
       if (path === '/assistant/learning/insights') {
         return Promise.resolve({
@@ -195,39 +203,42 @@ describe('CommandCenterPage', () => {
     mockedUseCommandCenter.mockReturnValue(buildCommandCenterValue());
   });
 
-  it('defaults to Brief and renders the conversation flow with composer before transcript', () => {
+  it('keeps the transcript visually primary and opens context on demand', async () => {
     render(<CommandCenterPage />);
+    await waitFor(() => expect(fetchJson).toHaveBeenCalledWith('/assistant/learning/insights'));
 
-    expect(screen.getByRole('button', { name: 'Brief' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByTestId('brief-panel')).toBeInTheDocument();
-
-    const contextBar = screen.getByTestId('context-bar');
     const messageList = screen.getByTestId('message-list');
     const composer = screen.getByTestId('composer');
 
-    expect(contextBar.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(composer.compareDocumentPosition(messageList) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(messageList.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId('brief-panel')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Brief' }));
+    expect(screen.getByRole('button', { name: 'Overview' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('brief-panel')).toBeInTheDocument();
   });
 
-  it('switches to Lead and Session tabs and saves session preferences from the right rail', () => {
+  it('switches to Lead and Session tabs and saves session preferences from the context drawer', async () => {
     render(<CommandCenterPage />);
+    await waitFor(() => expect(fetchJson).toHaveBeenCalledWith('/assistant/learning/insights'));
 
+    fireEvent.click(screen.getByRole('button', { name: 'Open Brief' }));
     fireEvent.click(screen.getByRole('button', { name: 'Lead' }));
-    expect(screen.getByText('Amber Farooqui')).toBeInTheDocument();
+    expect(screen.getAllByText('Amber Farooqui').length).toBeGreaterThan(0);
     expect(screen.getByText('Send pricing recap')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
     expect(screen.getByLabelText('Learning loop enabled')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Reset Learning' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reset learning' })).toBeInTheDocument();
     fireEvent.change(screen.getByDisplayValue('Ziza'), { target: { value: 'Intero Agent' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
 
     expect(savePreferences).toHaveBeenCalledWith(
       expect.objectContaining({ assistant_name: 'Intero Agent' }),
     );
   });
 
-  it('shows a retryable recommendation rail error in the brief tab', () => {
+  it('shows a retryable recommendation rail error in the brief tab', async () => {
     const refreshProactiveRecommendations = jest.fn().mockResolvedValue(undefined);
     mockedUseCommandCenter.mockReturnValue({
       ...buildCommandCenterValue(),
@@ -236,11 +247,13 @@ describe('CommandCenterPage', () => {
     } as ReturnType<typeof useCommandCenter>);
 
     render(<CommandCenterPage />);
+    await waitFor(() => expect(fetchJson).toHaveBeenCalledWith('/assistant/learning/insights'));
 
-    expect(screen.getByText('Recommendation rail needs attention')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Brief' }));
+    expect(screen.getByText('Recommendations need attention')).toBeInTheDocument();
     expect(screen.getByText('Recommendation service timed out')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Retry recommendations' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(refreshProactiveRecommendations).toHaveBeenCalled();
   });
 });

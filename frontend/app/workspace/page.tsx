@@ -5,7 +5,6 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
 import GeneratedMessageCard from '@/components/ui/GeneratedMessageCard';
-import RecommendationCard from '@/components/ui/RecommendationCard';
 import ScoreBadge from '@/components/ui/ScoreBadge';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
@@ -39,7 +38,6 @@ const currency = new Intl.NumberFormat('en-US', {
 
 type FilterKey = 'all' | ListingStatus;
 type HistoryFilterKey = 'all' | 'listing' | 'lead' | 'investment';
-type WorkspaceMode = 'operations' | 'studio';
 type OperationsQueue = 'inventory' | 'opportunities' | 'notifications' | 'task_radar' | 'at_risk' | 'history';
 
 type HistoryViewItem = {
@@ -85,7 +83,6 @@ async function fileToPayload(file: File): Promise<ListingStudioImagePayload> {
 
 export default function WorkspacePage() {
   const router = useRouter();
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceMode>('operations');
   const [activeWorkspaceQueue, setActiveWorkspaceQueue] = useState<OperationsQueue>('inventory');
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [listings, setListings] = useState<ListingCard[]>([]);
@@ -142,7 +139,6 @@ export default function WorkspacePage() {
       return;
     }
 
-    setWorkspaceMode('studio');
     if (workflow.listing_id) {
       setAssistantListingId(workflow.listing_id);
     }
@@ -355,11 +351,11 @@ export default function WorkspacePage() {
 
   const listingRelatedLeads = useMemo(() => {
     if (!selectedListingDetail) {
-      return stats?.hot_leads.slice(0, 4) ?? leads.slice(0, 4);
+      return stats?.hot_leads.slice(0, 1) ?? leads.slice(0, 1);
     }
     const addressNeedle = selectedListingDetail.address.trim().toLowerCase();
     const related = leads.filter((lead) => (lead.property_address ?? '').trim().toLowerCase().includes(addressNeedle));
-    return related.length ? related.slice(0, 4) : (stats?.hot_leads.slice(0, 4) ?? leads.slice(0, 4));
+    return related.length ? related.slice(0, 1) : (stats?.hot_leads.slice(0, 1) ?? leads.slice(0, 1));
   }, [leads, selectedListingDetail, stats]);
 
   const listingRecommendations = useMemo(() => {
@@ -367,7 +363,7 @@ export default function WorkspacePage() {
       return [];
     }
     if (!selectedListingDetail) {
-      return stats.recommendations.slice(0, 3);
+      return stats.recommendations.slice(0, 1);
     }
     const related = stats.recommendations.filter((recommendation) => {
       const relatedId = recommendation.related_entity_id != null ? String(recommendation.related_entity_id) : null;
@@ -376,17 +372,17 @@ export default function WorkspacePage() {
       const matchesLabel = recommendation.entity_label?.toLowerCase().includes(selectedListingDetail.address.toLowerCase()) ?? false;
       return matchesEntityId || matchesLabel || matchesEntityType;
     });
-    return (related.length ? related : stats.recommendations).slice(0, 3);
+    return (related.length ? related : stats.recommendations).slice(0, 1);
   }, [selectedListingDetail, stats]);
 
   const nextTask = stats?.due_today_tasks.find((task) => task.status !== 'completed') ?? null;
   const summary = stats
     ? [
-        { label: 'Connected', value: stats.mls_watch_summaries.length ? 'MLS live' : 'No watch', detail: stats.mls_watch_summaries.length ? `${stats.mls_watch_summaries.length} saved watch${stats.mls_watch_summaries.length === 1 ? '' : 'es'}` : 'Save a search to activate watchboard' },
         { label: 'Inventory', value: `${filteredListings.length}`, detail: `${stats.active_listings} active listings` },
         { label: 'Next up', value: nextTask ? formatDueLabel(nextTask.due_date) : 'Clear', detail: nextTask ? nextTask.title : 'No due-today tasks' },
       ]
     : [];
+  const hasInventoryFilters = Boolean(search.trim() || cityFilter.trim() || minBeds || minBaths || minPrice || filter !== 'all');
 
   const assistantPageContext = useMemo<AssistantPageContext>(() => {
     const selectedEntity = selectedListingDetail
@@ -440,7 +436,7 @@ export default function WorkspacePage() {
         id: 'recommendations',
         title: 'AI recommendations',
         summary: `${listingRecommendations.length} recommendation${listingRecommendations.length === 1 ? '' : 's'} shown.`,
-        items: listingRecommendations.slice(0, 3).map((item) => `${item.title}: ${item.reason}`),
+        items: listingRecommendations.slice(0, 1).map((item) => `${item.title}: ${item.reason}`),
       },
     ];
 
@@ -796,8 +792,7 @@ export default function WorkspacePage() {
   }
 
   function openStudioForListing(listingId: number) {
-    setAssistantListingId(listingId);
-    setWorkspaceMode('studio');
+    router.push(`/workspace/studio?listing=${listingId}`);
   }
 
   function renderInventoryQueue() {
@@ -900,7 +895,39 @@ export default function WorkspacePage() {
                 );
               })
             ) : (
-              <div className={styles.emptyState}>No inventory matches the current filters.</div>
+              <div className={styles.emptyState}>
+                <div>
+                  {listings.length
+                    ? 'No inventory matches the current filters.'
+                    : 'No inventory is loaded yet. Open the studio or save an MLS watch to populate this queue.'}
+                </div>
+                <div className={styles.rowActions}>
+                  {listings.length && hasInventoryFilters ? (
+                    <button
+                      type="button"
+                      className={styles.inlineGhostButton}
+                      onClick={() => {
+                        setSearch('');
+                        setCityFilter('');
+                        setMinBeds('');
+                        setMinBaths('');
+                        setMinPrice('');
+                        setFilter('all');
+                      }}
+                    >
+                      Clear filters
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className={styles.inlineGhostButton}
+                      onClick={() => router.push('/workspace/studio')}
+                    >
+                      Open studio
+                    </button>
+                  )}
+                </div>
+              </div>
             )}
           </div>
         </section>
@@ -1111,7 +1138,6 @@ export default function WorkspacePage() {
   function renderOperationsDetail() {
     if (activeWorkspaceQueue === 'inventory') {
       return (
-        <>
           <section className={styles.surfaceCard}>
             <div className={styles.panelHeaderCompact}>
               <div>
@@ -1123,10 +1149,18 @@ export default function WorkspacePage() {
             {selectedListingDetail ? (
               <>
                 <div className={styles.detailFactGrid}>
-                  <div className={styles.factCard}><span className={styles.factLabel}>Location</span><strong>{selectedListingDetail.city}</strong></div>
-                  <div className={styles.factCard}><span className={styles.factLabel}>Type</span><strong>{selectedListingDetail.property_type}</strong></div>
-                  <div className={styles.factCard}><span className={styles.factLabel}>Facts</span><strong>{selectedListingDetail.beds} bd · {selectedListingDetail.baths} ba</strong></div>
-                  <div className={styles.factCard}><span className={styles.factLabel}>Traffic</span><strong>{selectedListingDetail.views} views</strong></div>
+                  <div className={styles.factCard}>
+                    <span className={styles.factLabel}>Location</span>
+                    <strong>{selectedListingDetail.city}</strong>
+                    <div className={styles.watchMeta}>{selectedListingDetail.neighborhood}</div>
+                  </div>
+                  <div className={styles.factCard}>
+                    <span className={styles.factLabel}>Specs</span>
+                    <strong>{selectedListingDetail.property_type}</strong>
+                    <div className={styles.watchMeta}>
+                      {selectedListingDetail.beds} bd · {selectedListingDetail.baths} ba · {selectedListingDetail.views} views
+                    </div>
+                  </div>
                 </div>
                 <p className={styles.detailBody}>{selectedListingDetail.description || 'No listing summary saved yet.'}</p>
                 <div className={styles.detailActions}>
@@ -1134,57 +1168,82 @@ export default function WorkspacePage() {
                   <button type="button" className={styles.inlineButton} onClick={preloadSelectedListing}>Open Studio</button>
                   <button type="button" className={styles.inlineGhostButton} onClick={() => launchAssistant('Review this listing and suggest the next best action.')}>Ask Assistant</button>
                 </div>
-              </>
+                <div className={styles.sideList}>
+                {listingRelatedLeads.length ? listingRelatedLeads.map((lead) => (
+                  <article key={lead.id} className={styles.miniCard}>
+                    <div className={styles.miniCardHeader}>
+                      <div className={styles.rowTitleBlock}>
+                        <div className={styles.supportSectionTitle}>Related lead</div>
+                        <div className={styles.rowTitle}>{lead.name}</div>
+                      </div>
+                      <ScoreBadge value={lead.heat_score} variant={lead.heat_score} />
+                    </div>
+                    <div className={styles.rowMeta}>{lead.property_address || lead.source}</div>
+                    <div className={styles.rowPreview}>{lead.next_best_action || lead.ai_summary || 'No next action saved yet.'}</div>
+                  </article>
+                )) : (
+                  <div className={styles.emptyState}>No contacts are tied to this listing yet.</div>
+                )}
+              </div>
+              <div className={styles.supportSection}>
+                <div className={styles.panelHeaderCompact}>
+                  <div>
+                    <div className={styles.panelEyebrow}>AI recommendation</div>
+                    <h2 className={styles.panelTitle}>Next move</h2>
+                  </div>
+                  <div className={styles.panelDescription}>{listingRecommendations.length ? '1 suggestion' : 'Clear'}</div>
+                </div>
+                <div className={styles.sideList}>
+                  {listingRecommendations.length ? listingRecommendations.map((recommendation) => (
+                    <article key={recommendation.id} className={styles.miniCard}>
+                      <div className={styles.miniCardHeader}>
+                        <div className={styles.rowTitleBlock}>
+                          <div className={styles.supportSectionTitle}>AI recommendation</div>
+                          <div className={styles.rowTitle}>{recommendation.title}</div>
+                        </div>
+                        <ScoreBadge value={recommendation.priority} variant={recommendation.priority} />
+                      </div>
+                      <div className={styles.rowPreview}>{recommendation.reason}</div>
+                      <div className={styles.rowMeta}>{recommendation.entity_label || recommendation.related_entity_type || 'general'}</div>
+                      <div className={styles.miniCardActions}>
+                        {recommendation.action_path ? (
+                          <Link href={recommendation.action_path} className={styles.inlineLink}>
+                            {recommendation.cta_label ?? 'Open'}
+                          </Link>
+                        ) : (
+                          <button
+                            type="button"
+                            className={styles.inlineLink}
+                            onClick={() => launchAssistant(recommendation.title)}
+                            disabled={recommendationBusyId === recommendation.id}
+                          >
+                            {recommendation.cta_label ?? 'Open'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={styles.inlineGhostButton}
+                          onClick={() => updateRecommendationState(recommendation, 'snoozed')}
+                          disabled={recommendationBusyId === recommendation.id}
+                        >
+                          Snooze
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.inlineButton}
+                          onClick={() => updateRecommendationState(recommendation, 'done')}
+                          disabled={recommendationBusyId === recommendation.id}
+                        >
+                          Done
+                        </button>
+                      </div>
+                    </article>
+                  )) : <div className={styles.emptyState}>No recommendations are tied to this listing right now.</div>}
+                </div>
+              </div>
+            </>
             ) : <div className={styles.emptyState}>Pick a listing from the queue to see context and next actions.</div>}
           </section>
-
-          <section className={styles.surfaceCard}>
-            <div className={styles.panelHeaderCompact}>
-              <div>
-                <div className={styles.panelEyebrow}>Lead visibility</div>
-                <h2 className={styles.panelTitle}>Related contacts</h2>
-              </div>
-              <div className={styles.panelDescription}>{listingRelatedLeads.length} in view</div>
-            </div>
-            <div className={styles.sideList}>
-              {listingRelatedLeads.map((lead) => (
-                <article key={lead.id} className={styles.miniCard}>
-                  <div className={styles.miniCardHeader}>
-                    <div className={styles.rowTitle}>{lead.name}</div>
-                    <ScoreBadge value={lead.heat_score} variant={lead.heat_score} />
-                  </div>
-                  <div className={styles.rowMeta}>{lead.property_address || lead.source}</div>
-                  <div className={styles.rowPreview}>{lead.next_best_action || lead.ai_summary || 'No next action saved yet.'}</div>
-                </article>
-              ))}
-            </div>
-          </section>
-
-          <section className={styles.surfaceCard}>
-            <div className={styles.panelHeaderCompact}>
-              <div>
-                <div className={styles.panelEyebrow}>AI recommendations</div>
-                <h2 className={styles.panelTitle}>Suggested next steps</h2>
-              </div>
-              <div className={styles.panelDescription}>{listingRecommendations.length} shown</div>
-            </div>
-            <div className={styles.sideList}>
-              {listingRecommendations.length ? listingRecommendations.map((recommendation) => (
-                <RecommendationCard
-                  key={recommendation.id}
-                  recommendation={recommendation}
-                  actionLabel={recommendation.cta_label ?? 'Open'}
-                  actionHref={recommendation.action_path ?? undefined}
-                  secondaryActionLabel="Snooze"
-                  onSecondaryAction={() => updateRecommendationState(recommendation, 'snoozed')}
-                  tertiaryActionLabel="Done"
-                  onTertiaryAction={() => updateRecommendationState(recommendation, 'done')}
-                  disabled={recommendationBusyId === recommendation.id}
-                />
-              )) : <div className={styles.emptyState}>No recommendations are tied to this listing right now.</div>}
-            </div>
-          </section>
-        </>
       );
     }
 
@@ -1196,7 +1255,9 @@ export default function WorkspacePage() {
               <div className={styles.panelEyebrow}>Opportunity detail</div>
               <h2 className={styles.panelTitle}>{selectedOpportunity?.title || 'Select an opportunity'}</h2>
             </div>
-            <div className={styles.panelDescription}>{selectedOpportunity ? sentenceCase(selectedOpportunity.severity) : 'No selection'}</div>
+            <div className={styles.panelDescription}>
+              {selectedOpportunity ? sentenceCase(selectedOpportunity.severity || selectedOpportunity.priority || 'No severity') : 'No selection'}
+            </div>
           </div>
           {selectedOpportunity ? (
             <>
@@ -1451,14 +1512,11 @@ export default function WorkspacePage() {
       <section className={styles.topBar}>
         <div className={styles.titleBlock}>
           <div className={styles.eyebrow}>Workspace</div>
-          <h1 className={styles.title}>Hybrid operations desk</h1>
-          <p className={styles.subtitle}>Work inventory, signals, and studio production without carrying the whole dashboard at once.</p>
+          <h1 className={styles.title}>Operations desk</h1>
+          <p className={styles.subtitle}>Work inventory, signals, and recovery tasks here. Open Studio only when you need to produce listing assets.</p>
         </div>
         <div className={styles.toolbarActions}>
-          <div className={styles.modeTabs}>
-            <button type="button" className={`${styles.modeTab} ${workspaceMode === 'operations' ? styles.modeTabActive : ''}`} aria-pressed={workspaceMode === 'operations'} onClick={() => setWorkspaceMode('operations')}>Operations</button>
-            <button type="button" className={`${styles.modeTab} ${workspaceMode === 'studio' ? styles.modeTabActive : ''}`} aria-pressed={workspaceMode === 'studio'} onClick={() => setWorkspaceMode('studio')}>Studio</button>
-          </div>
+          <Link href="/workspace/studio" className={styles.secondaryLink}>Open Studio</Link>
           <Link href="/dashboard" className={styles.secondaryLink}>Open Dashboard</Link>
         </div>
       </section>
@@ -1473,67 +1531,83 @@ export default function WorkspacePage() {
         ))}
       </section>
 
-      {workspaceMode === 'operations' ? (
-        <section className={styles.operationsLayout}>
-          <aside className={styles.navRail}>
+      <section className={styles.operationsLayout}>
+        <aside className={styles.navRail}>
+          <section className={styles.surfaceCard}>
+            <div className={styles.panelHeaderCompact}>
+              <div>
+                <div className={styles.panelEyebrow}>Queue</div>
+                <h2 className={styles.panelTitle}>Choose a queue</h2>
+              </div>
+            </div>
+            <div className={styles.navList}>
+              {operationsQueues.map((queue) => (
+                <button key={queue.id} type="button" className={`${styles.navButton} ${activeWorkspaceQueue === queue.id ? styles.navButtonActive : ''}`} aria-pressed={activeWorkspaceQueue === queue.id} onClick={() => setActiveWorkspaceQueue(queue.id)}>
+                  <div className={styles.navCopy}>
+                    <span className={styles.navLabel}>{queue.label}</span>
+                    <span className={styles.navHint}>{queue.hint}</span>
+                  </div>
+                  <span className={styles.navCount}>{queueCounts[queue.id]}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <div className={styles.utilityStack}>
             <section className={styles.surfaceCard}>
               <div className={styles.panelHeaderCompact}>
                 <div>
-                  <div className={styles.panelEyebrow}>Operations</div>
-                  <h2 className={styles.panelTitle}>Queue navigation</h2>
+                  <div className={styles.panelEyebrow}>Support</div>
+                  <h2 className={styles.panelTitle}>Views and tools</h2>
+                  <p className={styles.panelDescription}>Keep only the most useful shortcuts here. Everything else should stay in the main queue lanes.</p>
+                </div>
+                <div className={styles.panelHeaderActions}>
+                  <Link href="/workspace/studio" className={styles.inlineLink}>Studio</Link>
+                  <Link href="/mls" className={styles.inlineLink}>MLS</Link>
                 </div>
               </div>
-              <div className={styles.navList}>
-                {operationsQueues.map((queue) => (
-                  <button key={queue.id} type="button" className={`${styles.navButton} ${activeWorkspaceQueue === queue.id ? styles.navButtonActive : ''}`} aria-pressed={activeWorkspaceQueue === queue.id} onClick={() => setActiveWorkspaceQueue(queue.id)}>
-                    <div className={styles.navCopy}>
-                      <span className={styles.navLabel}>{queue.label}</span>
-                      <span className={styles.navHint}>{queue.hint}</span>
-                    </div>
-                    <span className={styles.navCount}>{queueCounts[queue.id]}</span>
-                  </button>
-                ))}
-              </div>
-            </section>
 
-            <div className={styles.utilityStack}>
-              <section className={styles.surfaceCard}>
-                <div className={styles.panelHeaderCompact}>
-                  <div>
-                    <div className={styles.panelEyebrow}>Saved Views</div>
-                    <h2 className={styles.panelTitle}>Reusable inventory lenses</h2>
-                  </div>
+              <div className={styles.supportSection}>
+                <div className={styles.supportSectionHeader}>
+                  <div className={styles.supportSectionTitle}>Saved views</div>
+                  <span className={styles.rowMeta}>{savedViews.length} saved</span>
                 </div>
                 <div className={styles.savedViewComposer}>
                   <input className={styles.textInput} value={savedViewName} onChange={(event) => setSavedViewName(event.target.value)} placeholder="Luxury westside" />
-                  <button type="button" className={styles.primaryButton} onClick={saveCurrentView}>Save View</button>
+                  <button type="button" className={styles.secondaryButton} onClick={saveCurrentView}>Save View</button>
                 </div>
                 <div className={styles.sideList}>
-                  {savedViews.length ? savedViews.slice(0, 4).map((view) => (
+                  {savedViews.length ? savedViews.slice(0, 2).map((view) => (
                     <article key={view.id} className={styles.miniCard}>
                       <div className={styles.miniCardHeader}>
                         <div className={styles.rowTitle}>{view.name}</div>
                         <div className={styles.rowMeta}>{formatShortDateTime(view.created_at)}</div>
                       </div>
                       <div className={styles.miniCardActions}>
-                        <button type="button" className={styles.inlineButton} onClick={() => applySavedView(view)}>Apply</button>
+                        <button type="button" className={styles.inlineGhostButton} onClick={() => applySavedView(view)}>Apply</button>
                         <button type="button" className={styles.inlineGhostButton} onClick={() => deleteSavedView(view.id)}>Delete</button>
                       </div>
                     </article>
                   )) : <div className={styles.emptyState}>Saved inventory views will appear here.</div>}
                 </div>
-              </section>
+              </div>
 
-              <section className={styles.surfaceCard}>
-                <div className={styles.panelHeaderCompact}>
-                  <div>
-                    <div className={styles.panelEyebrow}>Watchboard</div>
-                    <h2 className={styles.panelTitle}>MLS utilities</h2>
-                  </div>
-                  <Link href="/mls" className={styles.inlineLink}>Open MLS</Link>
+              <div className={styles.supportDivider} />
+
+              <div className={styles.supportSection}>
+                <div className={styles.supportSectionHeader}>
+                  <div className={styles.supportSectionTitle}>Quick tools</div>
+                  <span className={styles.rowMeta}>Secondary</span>
                 </div>
-                <div className={styles.sideList}>
-                  {dashboard.mls_watch_summaries.length ? dashboard.mls_watch_summaries.slice(0, 3).map((watch) => (
+                <article className={styles.miniCard}>
+                  <div className={styles.miniCardHeader}>
+                    <div className={styles.rowTitle}>Studio runs separately</div>
+                    <div className={styles.rowMeta}>Focused workflow</div>
+                  </div>
+                  <div className={styles.watchMeta}>Use the dedicated listing lab for uploads, AI draft generation, and final copy review.</div>
+                </article>
+                {dashboard.mls_watch_summaries.length ? (
+                  dashboard.mls_watch_summaries.slice(0, 1).map((watch) => (
                     <article key={watch.id} className={styles.miniCard}>
                       <div className={styles.miniCardHeader}>
                         <div className={styles.rowTitle}>{watch.name}</div>
@@ -1541,20 +1615,20 @@ export default function WorkspacePage() {
                       </div>
                       <div className={styles.watchMeta}>Cache {watch.cache_status ?? 'empty'} · {watch.high_fit_count} high-fit matches</div>
                       <div className={styles.miniCardActions}>
-                        <button type="button" className={styles.inlineButton} onClick={() => refreshWatch(watch.id)} disabled={watchBusyId === watch.id}>Refresh</button>
+                        <button type="button" className={styles.inlineGhostButton} onClick={() => refreshWatch(watch.id)} disabled={watchBusyId === watch.id}>Refresh</button>
                         <button type="button" className={styles.inlineGhostButton} onClick={() => updateWatchStatus(watch.id, watch.watch_status === 'paused' ? 'active' : 'paused')} disabled={watchBusyId === watch.id}>{watch.watch_status === 'paused' ? 'Resume' : 'Pause'}</button>
                       </div>
                     </article>
-                  )) : <div className={styles.emptyState}>Save MLS searches to activate watchboard.</div>}
-                </div>
-              </section>
-            </div>
-          </aside>
+                  ))
+                ) : <div className={styles.emptyState}>Save MLS searches to activate watchboard.</div>}
+              </div>
+            </section>
+          </div>
+        </aside>
 
-          <div className={styles.centerColumn}>{renderOperationsCenter()}</div>
-          <aside className={styles.contextRail}>{renderOperationsDetail()}</aside>
-        </section>
-      ) : renderStudioLayout()}
+        <div className={styles.centerColumn}>{renderOperationsCenter()}</div>
+        <aside className={styles.contextRail}>{renderOperationsDetail()}</aside>
+      </section>
     </main>
   );
 }

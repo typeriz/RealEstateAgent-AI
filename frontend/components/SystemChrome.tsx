@@ -104,16 +104,27 @@ function statusSignalState(
   return 'green' as const;
 }
 
-export default function SystemChrome() {
+function compactStatusLabel(label: string, liveSignal: 'green' | 'yellow' | 'red') {
+  if (/checking live status/i.test(label)) return 'Checking status';
+  if (/status unavailable/i.test(label)) return 'Status unavailable';
+  if (liveSignal === 'red') return 'Needs attention';
+  if (liveSignal === 'yellow') return 'Watch list';
+  return 'All clear';
+}
+
+export default function SystemChrome({ inline = false }: { inline?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
   const { theme } = useThemeMode();
   const closeLockRef = useRef(0);
+  const statusPanelRef = useRef<HTMLDivElement | null>(null);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [now, setNow] = useState<Date | null>(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [recentMenuOpen, setRecentMenuOpen] = useState(false);
   const [pinnedMenuOpen, setPinnedMenuOpen] = useState(false);
+  const [statusExpanded, setStatusExpanded] = useState(false);
   const [recentActions, setRecentActions] = useState<SystemRouteItem[]>([]);
   const [pinnedRecords, setPinnedRecords] = useState<SystemRouteItem[]>([]);
   const [currentRoute, setCurrentRoute] = useState<SystemRouteItem | null>(null);
@@ -128,6 +139,16 @@ export default function SystemChrome() {
   useEffect(() => {
     setRecentActions(loadRecentActions());
     setPinnedRecords(loadPinnedRecords());
+  }, []);
+
+  useEffect(() => {
+    function handleAssistantState(event: Event) {
+      const detail = (event as CustomEvent<{ open?: boolean }>).detail;
+      setAssistantOpen(Boolean(detail?.open));
+    }
+
+    window.addEventListener('assistant:open-state', handleAssistantState as EventListener);
+    return () => window.removeEventListener('assistant:open-state', handleAssistantState as EventListener);
   }, []);
 
   useEffect(() => {
@@ -279,6 +300,37 @@ export default function SystemChrome() {
     }
     return { label: 'Open tasks', route: '/tasks', tone: 'neutral' as const };
   }, [brief, briefError, briefLoading, primaryPriority]);
+  const statusSummary = useMemo(
+    () => compactStatusLabel(primaryStatus.label, liveSignal),
+    [liveSignal, primaryStatus.label],
+  );
+
+  useEffect(() => {
+    setStatusExpanded(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!statusExpanded) return;
+
+    function handlePointerDown(event: MouseEvent) {
+      if (!statusPanelRef.current?.contains(event.target as Node)) {
+        setStatusExpanded(false);
+      }
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setStatusExpanded(false);
+      }
+    }
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [statusExpanded]);
 
   function openStatusRoute(route: string, label: string, meta: string) {
     recordRecentAction({ label, description: meta, route, meta: 'Status' }, 'action');
@@ -341,9 +393,18 @@ export default function SystemChrome() {
   }
 
   function openAssistant() {
-    recordRecentAction({ label: 'Assistant', description: 'Open the assistant shell', route: 'action://assistant', meta: 'Copilot' }, 'action');
+    recordRecentAction({
+      label: assistantOpen ? 'Assistant closed' : 'Assistant',
+      description: assistantOpen ? 'Close the assistant shell' : 'Open the assistant shell',
+      route: 'action://assistant',
+      meta: 'Copilot',
+    }, 'action');
     setRecentActions(loadRecentActions());
-    window.dispatchEvent(new CustomEvent('assistant:set-context', { detail: { open: true, prompt: 'What should I focus on next?' } }));
+    window.dispatchEvent(new CustomEvent('assistant:set-open', {
+      detail: assistantOpen
+        ? { open: false }
+        : { open: true, prompt: 'What should I focus on next?' },
+    }));
   }
 
   function openCreateMenu() {
@@ -428,10 +489,10 @@ export default function SystemChrome() {
 
 
   return (
-    <div className={styles.chrome}>
+    <div className={`${styles.chrome} ${inline ? styles.chromeInline : ''}`}>
       <button
         type="button"
-        className={`${styles.pill} ${pillThemeClass} ${styles.logoButton}`}
+        className={`${styles.pill} ${pillThemeClass} ${styles.logoButton} ${styles.brandButton}`}
         onClick={openCommandCenterHome}
         aria-label="Open Command Center"
         title="Open Command Center"
@@ -445,57 +506,110 @@ export default function SystemChrome() {
         </span>
       </button>
 
-      {primaryStatus ? (
-        <div className={styles.statusBar}>
-          <button
-            type="button"
-            className={`${styles.statusPrimary} ${styles[`statusTone_${primaryStatus.tone}`] ?? ''}`}
-            onClick={() => openStatusRoute(primaryStatus.route, primaryStatus.label, 'Open primary live status')}
-            title={primaryStatus.label}
-          >
-            <span className={styles.statusPrimaryMeta}>
-              <span className={styles.statusPrimaryLabel}>Live Status</span>
-              <span className={styles.statusSignal} aria-label={`Live status ${liveSignal}`}>
-                <span className={`${styles.statusLight} ${liveSignal === 'green' ? styles.statusLightActive : ''} ${styles.statusLightGreen}`} />
-                <span className={`${styles.statusLight} ${liveSignal === 'yellow' ? styles.statusLightActive : ''} ${styles.statusLightYellow}`} />
-                <span className={`${styles.statusLight} ${liveSignal === 'red' ? styles.statusLightActive : ''} ${styles.statusLightRed}`} />
-              </span>
+      <div ref={statusPanelRef} className={styles.statusDock}>
+        <button
+          type="button"
+          className={`${styles.statusSummary} ${styles[`statusTone_${primaryStatus.tone}`] ?? ''}`}
+          aria-expanded={statusExpanded}
+          aria-label={`Live status ${liveSignal}`}
+          onClick={() => setStatusExpanded((current) => !current)}
+          title={primaryStatus.label}
+        >
+          <span className={styles.statusSummaryMeta}>
+            <span className={styles.statusSignal} aria-hidden="true">
+              <span className={`${styles.statusLight} ${liveSignal === 'green' ? styles.statusLightActive : ''} ${styles.statusLightGreen}`} />
+              <span className={`${styles.statusLight} ${liveSignal === 'yellow' ? styles.statusLightActive : ''} ${styles.statusLightYellow}`} />
+              <span className={`${styles.statusLight} ${liveSignal === 'red' ? styles.statusLightActive : ''} ${styles.statusLightRed}`} />
             </span>
-            <strong>{primaryStatus.label}</strong>
-          </button>
-          <div className={styles.statusMetrics}>
-            <button
-              type="button"
-              className={`${styles.statusMetric} ${styles.statusMicButton}`}
-              onClick={openCommandCenterMic}
-              aria-label="Open Command Center voice input"
-              title="Open Command Center voice input"
-            >
-              <svg className={styles.statusMicIcon} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M18 11a6 6 0 0 1-12 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M12 17v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                <path d="M9 21h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-            {metricItems.length > 0 ? metricItems.map((item) => (
+            <span className={styles.statusPrimaryLabel}>Live status</span>
+          </span>
+          <strong>{statusSummary}</strong>
+        </button>
+
+        {statusExpanded ? (
+          <div className={styles.statusPanel}>
+            <div className={styles.statusPanelHeader}>
+              <div>
+                <div className={styles.label}>Live status</div>
+                <div className={styles.statusPanelTitle}>{primaryStatus.label}</div>
+              </div>
               <button
-                key={item.id}
                 type="button"
-                className={`${styles.statusMetric} ${styles[`statusTone_${item.tone}`] ?? ''}`}
-                onClick={() => openStatusRoute(item.route, item.label, 'Open related live alert')}
+                className={styles.statusPanelClose}
+                aria-label="Close live status details"
+                onClick={() => setStatusExpanded(false)}
               >
-                {item.label}
+                Close
               </button>
-            )) : null}
+            </div>
+
+            <div className={styles.statusPanelActions}>
+              <button
+                type="button"
+                className={`${styles.statusMetric} ${styles.statusPanelAction} ${styles[`statusTone_${primaryStatus.tone}`] ?? ''}`}
+                onClick={() => {
+                  setStatusExpanded(false);
+                  openStatusRoute(primaryStatus.route, primaryStatus.label, 'Open primary live status');
+                }}
+              >
+                Open status
+              </button>
+              <button
+                type="button"
+                className={`${styles.statusMetric} ${styles.statusMicButton}`}
+                onClick={() => {
+                  setStatusExpanded(false);
+                  openCommandCenterMic();
+                }}
+                aria-label="Open Command Center voice input"
+                title="Open Command Center voice input"
+              >
+                <svg className={styles.statusMicIcon} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M18 11a6 6 0 0 1-12 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M12 17v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d="M9 21h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>Voice</span>
+              </button>
+            </div>
+
+            {metricItems.length > 0 ? (
+              <div className={styles.statusMetricList}>
+                {metricItems.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`${styles.statusMetric} ${styles.statusPanelMetric} ${styles[`statusTone_${item.tone}`] ?? ''}`}
+                    onClick={() => {
+                      setStatusExpanded(false);
+                      openStatusRoute(item.route, item.label, 'Open related live alert');
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className={styles.subtle}>No urgent watch items right now.</div>
+            )}
           </div>
-        </div>
-      ) : (
-        <div className={styles.chromeSpacer} />
-      )}
+        ) : null}
+      </div>
 
       <div className={styles.clockControls}>
-        <ThemeToggle />
+        <button
+          type="button"
+          className={styles.assistantButton}
+          onClick={openAssistant}
+          aria-label={assistantOpen ? 'Close assistant' : 'Open assistant'}
+          aria-pressed={assistantOpen}
+        >
+          Ask Ziza
+        </button>
+        <div className={styles.themeCompact}>
+          <ThemeToggle compact />
+        </div>
         <UserProfile />
         <div className={styles.clock}>
           <div className={styles.time}>{parts?.time || '--:--'}</div>

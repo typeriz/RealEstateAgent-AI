@@ -294,25 +294,81 @@ export default function AssistantShell() {
   }, [messages, open, activeTab]);
 
   useEffect(() => {
-    function onContextEvent(event: Event) {
-      const customEvent = event as CustomEvent<{
-        open?: boolean;
-        prompt?: string;
-        context?: AssistantContext;
-      }>;
-      if (customEvent.detail?.open) {
-        setOpen(true);
-        setActiveTab('chat');
+    window.dispatchEvent(new CustomEvent('assistant:open-state', { detail: { open } }));
+  }, [open]);
+
+  useEffect(() => {
+    function applyShellState(detail?: {
+      open?: boolean;
+      toggle?: boolean;
+      prompt?: string;
+      context?: AssistantContext;
+    }) {
+      if (detail?.toggle) {
+        setOpen((current) => {
+          const next = !current;
+          if (next) {
+            setActiveTab('chat');
+            if (detail.prompt) {
+              setInput(detail.prompt);
+            }
+            if (detail.context) {
+              setContextOverride(detail.context);
+            }
+          }
+          return next;
+        });
+        return;
       }
-      if (customEvent.detail?.prompt) {
-        setInput(customEvent.detail.prompt);
+
+      if (typeof detail?.open === 'boolean') {
+        setOpen(detail.open);
+        if (detail.open) {
+          setActiveTab('chat');
+          if (detail.prompt) {
+            setInput(detail.prompt);
+          }
+          if (detail.context) {
+            setContextOverride(detail.context);
+          }
+        }
+        return;
       }
-      if (customEvent.detail?.context) {
-        setContextOverride(customEvent.detail.context);
+
+      if (detail?.prompt) {
+        setInput(detail.prompt);
+      }
+      if (detail?.context) {
+        setContextOverride(detail.context);
       }
     }
+
+    function onContextEvent(event: Event) {
+      const detail = (event as CustomEvent<{
+        open?: boolean;
+        toggle?: boolean;
+        prompt?: string;
+        context?: AssistantContext;
+      }>).detail;
+      applyShellState(detail);
+    }
+
+    function onOpenStateEvent(event: Event) {
+      const detail = (event as CustomEvent<{
+        open?: boolean;
+        toggle?: boolean;
+        prompt?: string;
+        context?: AssistantContext;
+      }>).detail;
+      applyShellState(detail);
+    }
+
     window.addEventListener('assistant:set-context', onContextEvent as EventListener);
-    return () => window.removeEventListener('assistant:set-context', onContextEvent as EventListener);
+    window.addEventListener('assistant:set-open', onOpenStateEvent as EventListener);
+    return () => {
+      window.removeEventListener('assistant:set-context', onContextEvent as EventListener);
+      window.removeEventListener('assistant:set-open', onOpenStateEvent as EventListener);
+    };
   }, []);
 
   useEffect(() => {

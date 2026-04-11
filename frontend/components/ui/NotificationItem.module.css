@@ -2,7 +2,7 @@
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 0;
+  padding: 10px 0;
   border-top: 1px solid var(--border-1);
 }
 
@@ -52,9 +52,9 @@
   min-height: 32px;
   padding: 0 10px;
   border-radius: 12px;
-  border: none;
-  background: var(--accent-gradient);
-  color: #fff;
+  border: 1px solid var(--border-soft);
+  background: var(--surface-2);
+  color: var(--text-1);
   font-weight: 700;
   cursor: pointer;
   font-size: 0.82rem;
@@ -65,7 +65,7 @@
   padding: 0 10px;
   border-radius: 12px;
   border: 1px solid var(--border-soft);
-  background: var(--surface-2);
+  background: transparent;
   color: var(--text-2);
   font-weight: 700;
   cursor: pointer;

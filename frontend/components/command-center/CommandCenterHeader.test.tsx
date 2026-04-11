@@ -8,8 +8,8 @@ jest.mock('./AssistantStatusBadge', () => () => <div>Status badge</div>);
 describe('CommandCenterHeader', () => {
   it('renders the active thread title and exposes compact workspace actions', () => {
     const onOpenThreads = jest.fn();
+    const onOpenBrief = jest.fn();
     const onTogglePinCurrent = jest.fn();
-    const onOpenSession = jest.fn();
     const onNewChat = jest.fn();
 
     render(
@@ -37,7 +37,8 @@ describe('CommandCenterHeader', () => {
         }}
         onNewChat={onNewChat}
         onOpenThreads={onOpenThreads}
-        onOpenSession={onOpenSession}
+        onOpenBrief={onOpenBrief}
+        onOpenSession={jest.fn()}
         threadCount={4}
         activePinned={false}
         onTogglePinCurrent={onTogglePinCurrent}
@@ -46,18 +47,18 @@ describe('CommandCenterHeader', () => {
 
     expect(screen.getByText('Client follow-up draft')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Threads (4)' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Pin Thread' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Session' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Overview' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pin' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New Chat' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Threads (4)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Pin Thread' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Session' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pin' }));
     fireEvent.click(screen.getByRole('button', { name: 'New Chat' }));
 
     expect(onOpenThreads).toHaveBeenCalled();
+    expect(onOpenBrief).toHaveBeenCalled();
     expect(onTogglePinCurrent).toHaveBeenCalled();
-    expect(onOpenSession).toHaveBeenCalled();
     expect(onNewChat).toHaveBeenCalled();
   });
 
@@ -79,6 +80,7 @@ describe('CommandCenterHeader', () => {
         }}
         onNewChat={jest.fn()}
         onOpenThreads={jest.fn()}
+        onOpenBrief={jest.fn()}
         onOpenSession={jest.fn()}
         threadCount={1}
         activePinned={false}

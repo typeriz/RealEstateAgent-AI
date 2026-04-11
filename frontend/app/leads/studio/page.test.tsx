@@ -12,6 +12,7 @@ const notifyError = jest.fn();
 const notifySuccess = jest.fn();
 const persistAssistantWorkflow = jest.fn();
 const consumeAssistantWorkflow = jest.fn();
+const persistPendingAssistantContext = jest.fn();
 const preferredQueueWorkflow = { type: 'lead.message', preferred_queue: 'reply_needed', channel: 'email' };
 
 jest.mock('next/navigation', () => ({
@@ -27,6 +28,10 @@ jest.mock('@/lib/api', () => ({
 jest.mock('@/lib/assistantWorkflow', () => ({
   consumeAssistantWorkflow: () => consumeAssistantWorkflow(),
   persistAssistantWorkflow: (...args: unknown[]) => persistAssistantWorkflow(...args),
+}));
+
+jest.mock('@/lib/assistantContext', () => ({
+  persistPendingAssistantContext: (...args: unknown[]) => persistPendingAssistantContext(...args),
 }));
 
 jest.mock('@/hooks/useToastStack', () => ({
@@ -101,6 +106,7 @@ describe('LeadStudioPage', () => {
     notifyError.mockReset();
     notifySuccess.mockReset();
     persistAssistantWorkflow.mockReset();
+    persistPendingAssistantContext.mockReset();
     consumeAssistantWorkflow.mockReset();
 
     consumeAssistantWorkflow.mockReturnValue(null);
@@ -115,12 +121,12 @@ describe('LeadStudioPage', () => {
             tone: 'urgent',
             goal: 'Answer the lead naturally and move the conversation forward.',
             label: 'Fast reply',
-            description: 'AI suggests a quick response is best.',
+            description: 'Quick response draft for Rzwan Aziz with momentum built in.',
             badge: 'Recommended',
             preview_subject: 'Reply to Rzwan Aziz',
             preview_body: 'Hi Rzwan Aziz, I wanted to reply quickly and keep the next step moving.',
-            reason: 'The lead is hot and reply-needed.',
-            ai_informed: true,
+            reason: 'Lead activity suggests a timely response is the clearest next move.',
+            ai_informed: false,
           },
         ]);
       }
@@ -167,11 +173,58 @@ describe('LeadStudioPage', () => {
           metadata: { origin: 'lead_studio', studio_draft_kind: 'simple_reply' },
         });
       }
+      if (path === '/leads/1/studio-presets/refresh') {
+        return Promise.resolve([
+          {
+            id: 'fast-reply',
+            draft_kind: 'simple_reply',
+            tone: 'urgent',
+            goal: 'Answer the lead naturally and move the conversation forward.',
+            label: 'Fast reply',
+            description: 'AI refreshed this suggestion.',
+            badge: 'Recommended',
+            preview_subject: 'Reply to Rzwan Aziz',
+            preview_body: 'Hi Rzwan Aziz, here is a sharper AI-refreshed preset.',
+            reason: 'AI thinks quick response remains best.',
+            ai_informed: true,
+          },
+        ]);
+      }
       if (path === '/leads/1/studio-events') {
         return Promise.resolve({ status: 'ok' });
       }
       return Promise.reject(new Error(`Unexpected send: ${path}`));
     });
+  });
+
+  it('shows a setup flow when no leads exist and can create a sample lead', async () => {
+    const user = userEvent.setup();
+    let leadsState: any[] = [];
+
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/leads') return Promise.resolve(leadsState);
+      if (path === '/leads/1') return Promise.resolve(leadDetail);
+      if (path === '/leads/1/studio-presets') return Promise.resolve([]);
+      if (path === '/leads/analytics/studio-metrics') return Promise.resolve([]);
+      return Promise.reject(new Error(`Unexpected fetch: ${path}`));
+    });
+    sendJson.mockImplementation((path: string) => {
+      if (path === '/leads/intake') {
+        leadsState = [leadSummary];
+        return Promise.resolve(leadDetail);
+      }
+      return Promise.reject(new Error(`Unexpected send: ${path}`));
+    });
+
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByText('Set up one lead before drafting')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Create Sample Lead' }));
+
+    await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/intake', expect.objectContaining({
+      payload: expect.objectContaining({ name: 'Jordan Lee' }),
+    })));
+    expect(notifySuccess).toHaveBeenCalledWith('Sample lead created and loaded into Lead Studio.');
   });
 
   it('generates a canonical simple_reply draft from the studio', async () => {
@@ -241,12 +294,23 @@ describe('LeadStudioPage', () => {
     expect(await screen.findByRole('tab', { name: 'Reply needed' })).toHaveAttribute('aria-selected', 'true');
   });
 
-  it('renders backend-generated preset suggestions when available', async () => {
+  it('renders heuristic preset suggestions on page load without needing AI refresh', async () => {
     render(<LeadStudioPage />);
 
-    expect(await screen.findByText('AI suggests a quick response is best.')).toBeInTheDocument();
-    expect(screen.getByText('AI-informed')).toBeInTheDocument();
-    expect(screen.getByText('The lead is hot and reply-needed.')).toBeInTheDocument();
+    expect(await screen.findByText('Quick response draft for Rzwan Aziz with momentum built in.')).toBeInTheDocument();
+    expect(screen.queryByText('AI-informed')).not.toBeInTheDocument();
+    expect(screen.getByText('Lead activity suggests a timely response is the clearest next move.')).toBeInTheDocument();
+  });
+
+  it('refreshes preset suggestions with AI only when explicitly requested', async () => {
+    const user = userEvent.setup();
+    render(<LeadStudioPage />);
+
+    expect(await screen.findByRole('button', { name: 'Refresh preset suggestions with AI' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Refresh preset suggestions with AI' }));
+
+    await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/1/studio-presets/refresh', {}));
+    expect(notifySuccess).toHaveBeenCalledWith('Preset suggestions refreshed with AI.');
   });
 
   it('shows a small global leaderboard for best-performing presets', async () => {
@@ -319,7 +383,7 @@ describe('LeadStudioPage', () => {
     const user = userEvent.setup();
     render(<LeadStudioPage />);
 
-    expect(await screen.findByText('AI suggests a quick response is best.')).toBeInTheDocument();
+    expect(await screen.findByText('Quick response draft for Rzwan Aziz with momentum built in.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Fast reply/i }));
 
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/1/studio-events', expect.objectContaining({

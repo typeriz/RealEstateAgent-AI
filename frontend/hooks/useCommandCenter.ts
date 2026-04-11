@@ -73,7 +73,7 @@ export function useCommandCenter() {
   const syncSourceRef = useRef(`command-center-${Math.random().toString(36).slice(2)}`);
   function scrollTranscriptToLatest() {
     if (messagesRef.current) {
-      messagesRef.current.scrollTop = 0;
+      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
     }
   }
   const promptTemplates = useMemo(() => [

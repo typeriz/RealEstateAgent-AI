@@ -1,5 +1,6 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
@@ -12,6 +13,7 @@ import ChatComposer from './ChatComposer';
 import ChatMessageList from './ChatMessageList';
 import CommandCenterHeader from './CommandCenterHeader';
 import ContextBar from './ContextBar';
+import EmptyStatePrompts from './EmptyStatePrompts';
 import IntelligenceDrawer from './IntelligenceDrawer';
 import styles from './CommandCenter.module.css';
 import ThreadList from './ThreadList';
@@ -37,10 +39,13 @@ function formatBudget(value?: number | null) {
 }
 
 export default function CommandCenterPage() {
+  const router = useRouter();
   const [threadsOpen, setThreadsOpen] = useState(false);
+  const [contextDrawerOpen, setContextDrawerOpen] = useState(false);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [threadLabels, setThreadLabels] = useState<Record<string, 'general' | 'client' | 'listing' | 'transaction'>>({});
   const [activeContextTab, setActiveContextTab] = useState<CommandCenterContextTab>('brief');
+  const [starterTrayOpen, setStarterTrayOpen] = useState(true);
   const [sessionDraft, setSessionDraft] = useState<AssistantPreferencePayload | null>(null);
   const [learningInsights, setLearningInsights] = useState<AssistantLearningInsights | null>(null);
   const [learningLoading, setLearningLoading] = useState(false);
@@ -90,6 +95,16 @@ export default function CommandCenterPage() {
   }, [preferences]);
 
   useEffect(() => {
+    setStarterTrayOpen(messages.length === 0);
+  }, [session?.id]);
+
+  useEffect(() => {
+    if (messages.length > 0) {
+      setStarterTrayOpen(false);
+    }
+  }, [messages.length]);
+
+  useEffect(() => {
     void refreshLearningInsights();
   }, []);
 
@@ -111,6 +126,11 @@ export default function CommandCenterPage() {
   function toggleCurrentPin() {
     if (!session?.id) return;
     setPinnedIds(togglePinnedThread(session.id));
+  }
+
+  function openContextTab(tab: CommandCenterContextTab) {
+    setActiveContextTab(tab);
+    setContextDrawerOpen(true);
   }
 
   async function updateRecommendationState(recommendation: Recommendation, status: 'done' | 'snoozed' | 'not_relevant') {
@@ -141,6 +161,35 @@ export default function CommandCenterPage() {
     { id: 'mode', label: 'Mode', value: 'Command Console', type: 'mode' as const, active: true },
     { id: 'ollama', label: 'AI Status', value: `Local Ready (${providerStatus?.selected_model || 'Ollama'})`, type: 'status' as const, active: true },
   ];
+  const contextSummaryCards = [
+    { label: 'Thread', value: session?.title || 'Untitled chat' },
+    { label: 'Mode', value: formatModeLabel(preferences?.assistant_auto_mode) },
+    ...(leadMemory ? [{ label: 'Lead', value: leadMemory.name }] : []),
+  ];
+  const availableContextTabs: CommandCenterContextTab[] = leadMemory ? ['brief', 'lead', 'session'] : ['brief', 'session'];
+  const sessionDraftChanged = Boolean(sessionDraft && preferences && JSON.stringify(sessionDraft) !== JSON.stringify(preferences));
+  const activeModel = (sessionDraft?.preferred_model ?? providerStatus?.selected_model) || OLLAMA_DEFAULT_MODEL;
+  const emptyState = sessions.length === 0 ? (
+    <EmptyStatePrompts
+      eyebrow="First Message"
+      title="Start with one lead or load a starter."
+      body="Add one lead to unlock context, or drop a direct request into the composer and keep moving."
+      helperTitle="Recommended setup"
+      helperBody="Use the composer for a direct request, or open Starters only when you want a guided first draft."
+      actions={[
+        {
+          label: 'Load starter',
+          variant: 'primary',
+          onClick: () => setComposerValue(promptTemplates[0]?.prompt || 'Draft a buyer follow-up email'),
+        },
+        {
+          label: 'Add first lead',
+          variant: 'secondary',
+          onClick: () => router.push('/leads'),
+        },
+      ]}
+    />
+  ) : undefined;
 
   return (
     <main className={styles.page}>
@@ -150,53 +199,111 @@ export default function CommandCenterPage() {
         session={session}
         onNewChat={startNewChat}
         onOpenThreads={() => setThreadsOpen(true)}
-        onOpenSession={() => setActiveContextTab('session')}
+        onOpenBrief={() => openContextTab('brief')}
+        onOpenSession={() => openContextTab('session')}
         threadCount={sessions.length}
         activePinned={session ? pinnedIds.includes(session.id) : false}
         onTogglePinCurrent={toggleCurrentPin}
       />
 
-      <section className={styles.shell}>
-        <ThreadList
-          open={threadsOpen}
-          sessions={sessions}
-          pinnedIds={pinnedIds}
-          threadLabels={threadLabels}
-          onLabelsChange={setThreadLabels}
-          onTogglePinned={(sessionId) => setPinnedIds(togglePinnedThread(sessionId))}
-          activeSessionId={session?.id}
-          onOpen={async (sessionId) => {
-            await openSession(sessionId);
-            setThreadsOpen(false);
-          }}
-          onNewChat={async () => {
-            await startNewChat();
-            setThreadsOpen(false);
-          }}
-          onRename={renameSession}
-          onDelete={removeSession}
-          onClose={() => setThreadsOpen(false)}
-        />
+      {threadsOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close thread drawer"
+            className={styles.drawerBackdrop}
+            onClick={() => setThreadsOpen(false)}
+          />
+          <ThreadList
+            open={threadsOpen}
+            sessions={sessions}
+            pinnedIds={pinnedIds}
+            threadLabels={threadLabels}
+            onLabelsChange={setThreadLabels}
+            onTogglePinned={(sessionId) => setPinnedIds(togglePinnedThread(sessionId))}
+            activeSessionId={session?.id}
+            onOpen={async (sessionId) => {
+              await openSession(sessionId);
+              setThreadsOpen(false);
+            }}
+            onNewChat={async () => {
+              await startNewChat();
+              setThreadsOpen(false);
+            }}
+            onRename={renameSession}
+            onDelete={removeSession}
+            onClose={() => setThreadsOpen(false)}
+          />
+        </>
+      ) : null}
 
+      <section className={styles.shell}>
         <div className={styles.chatContainer}>
           <section className={`${styles.panel} ${styles.chatPanel}`}>
-            <ContextBar pills={contextPills} />
-
-            <div className={styles.promptShelf}>
-              <div className={styles.promptShelfLabel}>Quick prompts</div>
-              <div className={styles.templateRow}>
-                {promptTemplates.map((template) => (
-                  <button
-                    key={template.id}
-                    type="button"
-                    className={styles.templateChip}
-                    onClick={() => setComposerValue(template.prompt)}
-                  >
-                    {template.label}
-                  </button>
-                ))}
-              </div>
+            <div className={styles.chatSurfaceHeader}>
+              <ContextBar
+                pills={contextPills}
+                onPillClick={(pillId) => {
+                  if (pillId === 'lead' && leadMemory) {
+                    openContextTab('lead');
+                    return;
+                  }
+                  openContextTab('brief');
+                }}
+              />
+            <div className={styles.chatToolbar}>
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                onClick={() => setStarterTrayOpen((current) => !current)}
+              >
+                  {starterTrayOpen ? 'Hide Starters' : 'Starters'}
+              </button>
             </div>
+          </div>
+
+            <div className={styles.transcriptPanel}>
+              <ChatMessageList
+                messages={messages}
+                messagesRef={messagesRef}
+                emptyState={emptyState}
+                onConfirmAction={confirmAction}
+                onUpdateAction={updateAction}
+                onCancelAction={cancelAction}
+                onRunDecision={decideAgentRun}
+                onAttachmentPrompt={runAttachmentAction}
+              />
+            </div>
+
+            {starterTrayOpen ? (
+              <div className={styles.promptShelf}>
+                <div className={styles.promptShelfTop}>
+                  <div>
+                    <div className={styles.promptShelfLabel}>Starters</div>
+                    <div className={styles.promptShelfHint}>Use one when you want a guided first move, otherwise type straight into the composer.</div>
+                  </div>
+                  <button
+                    type="button"
+                    className={styles.inlineButton}
+                    onClick={() => setStarterTrayOpen(false)}
+                  >
+                    Collapse
+                  </button>
+                </div>
+                <div className={styles.templateRow}>
+                  {promptTemplates.map((template) => (
+                    <button
+                      key={template.id}
+                      type="button"
+                      className={styles.templateChip}
+                      onClick={() => setComposerValue(template.prompt)}
+                    >
+                      {template.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : null}
 
             <div className={styles.composerDock}>
               <ChatComposer
@@ -213,248 +320,303 @@ export default function CommandCenterPage() {
                 onApplyTemplate={setComposerValue}
               />
             </div>
-
-            <div className={styles.transcriptPanel}>
-              <ChatMessageList
-                messages={messages}
-                messagesRef={messagesRef}
-                onPromptSelect={setComposerValue}
-                onConfirmAction={confirmAction}
-                onUpdateAction={updateAction}
-                onCancelAction={cancelAction}
-                onRunDecision={decideAgentRun}
-                onAttachmentPrompt={runAttachmentAction}
-              />
-            </div>
           </section>
         </div>
+      </section>
 
-        <aside className={`${styles.panel} ${styles.contextRail}`}>
-          <div className={styles.contextRailHeader}>
-            <div className={styles.threadPanelTitle}>Workspace Context</div>
-            <div className={styles.contextRailMeta}>{session?.title || 'No thread selected'}</div>
-          </div>
-
-          <div className={styles.contextTabRow}>
-            {(['brief', 'lead', 'session'] as CommandCenterContextTab[]).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                aria-pressed={activeContextTab === tab}
-                className={`${styles.contextTab} ${activeContextTab === tab ? styles.contextTabActive : ''}`}
-                onClick={() => setActiveContextTab(tab)}
-              >
-                {tab === 'brief' ? 'Brief' : tab === 'lead' ? 'Lead' : 'Session'}
-              </button>
-            ))}
-          </div>
-
-          <div className={styles.contextRailBody}>
-            {activeContextTab === 'brief' ? (
-              <>
-                {(proactiveRecommendationsError || recommendationActionError) ? (
-                  <div className={styles.errorBanner} role="status">
-                    <strong>Recommendation rail needs attention</strong>
-                    <div>{recommendationActionError || proactiveRecommendationsError}</div>
-                    <button
-                      type="button"
-                      className={styles.inlineButton}
-                      onClick={() => {
-                        setRecommendationActionError(null);
-                        void refreshProactiveRecommendations(leadMemory ? 'lead' : undefined, leadMemory?.id);
-                      }}
-                    >
-                      Retry recommendations
-                    </button>
-                  </div>
-                ) : null}
-                <IntelligenceDrawer
-                  sessionId={session?.id}
-                  lead={null}
-                  recommendations={proactiveRecommendations}
-                  learningInsights={learningInsights}
-                  learningLoading={learningLoading}
-                  onRefreshLearning={() => {
-                    void refreshLearningInsights();
-                  }}
-                  onApplyPrompt={setComposerValue}
-                  onUpdateRecommendation={(recommendation, status) => {
-                    void updateRecommendationState(recommendation, status);
-                  }}
-                  onActionPrepared={(message) => pushMessage(message)}
-                  onBulkActionsPrepared={(nextMessages) => pushMessages(nextMessages)}
-                />
-              </>
-            ) : null}
-
-            {activeContextTab === 'lead' ? (
-              leadMemory ? (
-                <div className={styles.contextStack}>
-                  <section className={styles.contextMemoryCard}>
-                    <div className={styles.contextMemoryHeader}>
-                      <strong>{leadMemory.name}</strong>
-                      <span>{leadMemory.stage.replace(/_/g, ' ')}</span>
-                    </div>
-                    <div className={styles.contextMemoryGrid}>
-                      <span>Heat</span>
-                      <strong>{leadMemory.heat_score}</strong>
-                      <span>Budget</span>
-                      <strong>{formatBudget(leadMemory.budget ?? leadMemory.qualification_summary.budget)}</strong>
-                      <span>Timeline</span>
-                      <strong>{leadMemory.qualification_summary.timeline || 'Unknown'}</strong>
-                      <span>Financing</span>
-                      <strong>{leadMemory.qualification_summary.financing_status || 'Unknown'}</strong>
-                    </div>
-                    <div className={styles.contextMemorySummary}>
-                      {leadMemory.ai_summary || leadMemory.next_best_action || 'No active lead summary yet.'}
-                    </div>
-                  </section>
-
-                  <section className={styles.contextMemoryCard}>
-                    <div className={styles.contextMemoryHeader}>
-                      <strong>Contact</strong>
-                      <span>{leadMemory.source}</span>
-                    </div>
-                    <div className={styles.contextMemoryGrid}>
-                      <span>Email</span>
-                      <strong>{leadMemory.email || 'Not captured'}</strong>
-                      <span>Phone</span>
-                      <strong>{leadMemory.phone || 'Not captured'}</strong>
-                      <span>Next step</span>
-                      <strong>{leadMemory.next_best_action || 'Review latest thread'}</strong>
-                      <span>Follow-up</span>
-                      <strong>{leadMemory.next_follow_up_at ? formatSessionTimestamp(leadMemory.next_follow_up_at) : 'Not scheduled'}</strong>
-                    </div>
-                  </section>
+      {contextDrawerOpen ? (
+        <>
+          <button
+            type="button"
+            aria-label="Close workspace context"
+            className={styles.drawerBackdrop}
+            onClick={() => setContextDrawerOpen(false)}
+          />
+          <aside className={`${styles.panel} ${styles.contextRail} ${styles.contextDrawerOpen}`} role="dialog" aria-label="Workspace context">
+            <div className={styles.contextRailHeader}>
+              <div className={styles.contextRailHeaderTop}>
+                <div>
+                  <div className={styles.threadPanelTitle}>Context</div>
+                  <div className={styles.contextRailMeta}>{session?.title || 'No thread selected'}</div>
                 </div>
-              ) : (
-                <div className={styles.contextEmptyState}>
-                  Open a lead-linked thread to surface qualification context and next-step guidance here.
-                </div>
-              )
-            ) : null}
-
-            {activeContextTab === 'session' ? (
-              <div className={styles.contextStack}>
-                <section className={styles.sidebarCard}>
-                  <div className={styles.sidebarHeader}>
-                    <div>
-                      <div className={styles.threadPanelTitle}>Session Controls</div>
-                      <div className={styles.contextRailMeta}>Keep provider and mode controls out of the chat flow.</div>
-                    </div>
+                <button
+                  type="button"
+                  className={styles.secondaryButton}
+                  onClick={() => setContextDrawerOpen(false)}
+                >
+                  Close
+                </button>
+              </div>
+              <div className={styles.drawerSummaryRow}>
+                {contextSummaryCards.map((item) => (
+                  <div key={item.label} className={styles.drawerSummaryCard}>
+                    <span className={styles.drawerSummaryLabel}>{item.label}</span>
+                    <strong className={styles.drawerSummaryValue}>{item.value}</strong>
                   </div>
+                ))}
+              </div>
+            </div>
 
-                  {sessionDraft ? (
-                    <div className={styles.settingsTray}>
-                      <label className={styles.settingsField}>
-                        <span>Name</span>
-                        <input
-                          value={sessionDraft.assistant_name}
-                          onChange={(event) =>
-                            setSessionDraft((current) => (current ? { ...current, assistant_name: event.target.value } : current))
-                          }
-                        />
-                      </label>
-                      <label className={styles.settingsField}>
-                        <span>Provider</span>
-                        <select
-                          value="ollama"
-                          onChange={() =>
-                            setSessionDraft((current) =>
-                              current ? { ...current, preferred_provider: 'ollama', preferred_model: current.preferred_model || OLLAMA_DEFAULT_MODEL } : current,
-                            )
-                          }
-                        >
-                          <option value="ollama">Ollama</option>
-                        </select>
-                      </label>
-                      <label className={styles.settingsField}>
-                        <span>Model</span>
-                        <select
-                          value={(sessionDraft.preferred_model ?? providerStatus?.selected_model) || OLLAMA_DEFAULT_MODEL}
-                          onChange={(event) =>
-                            setSessionDraft((current) => (current ? { ...current, preferred_model: event.target.value } : current))
-                          }
-                        >
-                          <option value={OLLAMA_DEFAULT_MODEL}>gemma4:e4b (Default)</option>
-                        </select>
-                      </label>
-                      <label className={styles.settingsField}>
-                        <span>Automation</span>
-                        <select
-                          value={sessionDraft.assistant_auto_mode}
-                          onChange={(event) =>
-                            setSessionDraft((current) =>
-                              current
-                                ? { ...current, assistant_auto_mode: event.target.value as AssistantPreferencePayload['assistant_auto_mode'] }
-                                : current,
-                            )
-                          }
-                        >
-                          <option value="manual">Manual Mode</option>
-                          <option value="assist">Assist Mode</option>
-                          <option value="auto">Auto Mode</option>
-                        </select>
-                      </label>
-                      <label className={styles.toggleRow}>
-                        <input
-                          type="checkbox"
-                          checked={sessionDraft.learning_enabled}
-                          onChange={(event) =>
-                            setSessionDraft((current) =>
-                              current ? { ...current, learning_enabled: event.target.checked } : current,
-                            )
-                          }
-                        />
-                        <span>Learning loop enabled</span>
-                      </label>
+            <div className={styles.contextTabRow}>
+              {availableContextTabs.map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  aria-pressed={activeContextTab === tab}
+                  className={`${styles.contextTab} ${activeContextTab === tab ? styles.contextTabActive : ''}`}
+                  onClick={() => setActiveContextTab(tab)}
+                >
+                  {tab === 'brief' ? 'Overview' : tab === 'lead' ? 'Lead' : 'Settings'}
+                </button>
+              ))}
+            </div>
+
+            <div className={styles.contextRailBody}>
+              {activeContextTab === 'brief' ? (
+                <>
+                  {(proactiveRecommendationsError || recommendationActionError) ? (
+                    <div className={styles.errorBanner} role="status">
+                      <strong>Recommendations need attention</strong>
+                      <div>{recommendationActionError || proactiveRecommendationsError}</div>
                       <button
                         type="button"
-                        className={styles.secondaryButton}
+                        className={styles.inlineButton}
                         onClick={() => {
-                          void resetLearning();
+                          setRecommendationActionError(null);
+                          void refreshProactiveRecommendations(leadMemory ? 'lead' : undefined, leadMemory?.id);
                         }}
                       >
-                        Reset Learning
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.primaryButton}
-                        onClick={() => {
-                          if (!sessionDraft) return;
-                          void savePreferences(sessionDraft).then(() => refreshLearningInsights());
-                        }}
-                      >
-                        Save
+                        Retry
                       </button>
                     </div>
                   ) : null}
-                </section>
+                  <IntelligenceDrawer
+                    sessionId={session?.id}
+                    lead={null}
+                    recommendations={proactiveRecommendations}
+                    learningInsights={learningInsights}
+                    learningLoading={learningLoading}
+                    onRefreshLearning={() => {
+                      void refreshLearningInsights();
+                    }}
+                    onApplyPrompt={setComposerValue}
+                    onUpdateRecommendation={(recommendation, status) => {
+                      void updateRecommendationState(recommendation, status);
+                    }}
+                    onActionPrepared={(message) => pushMessage(message)}
+                    onBulkActionsPrepared={(nextMessages) => pushMessages(nextMessages)}
+                  />
+                </>
+              ) : null}
 
-                <section className={styles.sidebarCard}>
-                  <div className={styles.sidebarHeader}>
-                    <div>
-                      <div className={styles.threadPanelTitle}>Session Snapshot</div>
-                      <div className={styles.contextRailMeta}>Current thread, activity, and local context.</div>
+              {activeContextTab === 'lead' ? (
+                leadMemory ? (
+                  <div className={styles.contextStack}>
+                    <section className={styles.sidebarCard}>
+                      <div className={styles.sidebarHeader}>
+                        <div>
+                          <div className={styles.threadPanelTitle}>{leadMemory.name}</div>
+                          <div className={styles.contextRailMeta}>Lead snapshot</div>
+                        </div>
+                      </div>
+                      <div className={styles.leadChipRow}>
+                        <span className={styles.leadInlineChip}>{leadMemory.stage.replace(/_/g, ' ')}</span>
+                        <span className={styles.leadInlineChip}>Heat {leadMemory.heat_score}</span>
+                        <span className={styles.leadInlineChip}>{leadMemory.source}</span>
+                      </div>
+                      <div className={styles.settingsInfoGrid}>
+                        <div className={styles.settingsInfoCard}>
+                          <span>Budget</span>
+                          <strong>{formatBudget(leadMemory.budget ?? leadMemory.qualification_summary.budget)}</strong>
+                        </div>
+                        <div className={styles.settingsInfoCard}>
+                          <span>Timeline</span>
+                          <strong>{leadMemory.qualification_summary.timeline || 'Unknown'}</strong>
+                        </div>
+                        <div className={styles.settingsInfoCard}>
+                          <span>Financing</span>
+                          <strong>{leadMemory.qualification_summary.financing_status || 'Unknown'}</strong>
+                        </div>
+                        <div className={styles.settingsInfoCard}>
+                          <span>Next step</span>
+                          <strong>{leadMemory.next_best_action || 'Review latest thread'}</strong>
+                        </div>
+                      </div>
+                      <div className={styles.contextLeadSummary}>
+                        {leadMemory.ai_summary || leadMemory.next_best_action || 'No active lead summary yet.'}
+                      </div>
+                    </section>
+
+                    <section className={styles.sidebarCard}>
+                      <div className={styles.sidebarHeader}>
+                        <div>
+                          <div className={styles.threadPanelTitle}>Contact and cadence</div>
+                          <div className={styles.contextRailMeta}>Reachability and follow-up state.</div>
+                        </div>
+                      </div>
+                      <div className={styles.settingsInfoGrid}>
+                        <div className={styles.settingsInfoCard}>
+                          <span>Email</span>
+                          <strong>{leadMemory.email || 'Not captured'}</strong>
+                        </div>
+                        <div className={styles.settingsInfoCard}>
+                          <span>Phone</span>
+                          <strong>{leadMemory.phone || 'Not captured'}</strong>
+                        </div>
+                        <div className={styles.settingsInfoCard}>
+                          <span>Follow-up</span>
+                          <strong>{leadMemory.next_follow_up_at ? formatSessionTimestamp(leadMemory.next_follow_up_at) : 'Not scheduled'}</strong>
+                        </div>
+                        <div className={styles.settingsInfoCard}>
+                          <span>Source</span>
+                          <strong>{leadMemory.source}</strong>
+                        </div>
+                      </div>
+                    </section>
+                  </div>
+                ) : (
+                  <div className={styles.contextEmptyState}>
+                    Open a lead-linked thread to surface qualification context and next-step guidance here.
+                  </div>
+                )
+              ) : null}
+
+              {activeContextTab === 'session' ? (
+                <div className={styles.contextStack}>
+                  <section className={styles.sidebarCard}>
+                    <div className={styles.sidebarHeader}>
+                      <div>
+                        <div className={styles.threadPanelTitle}>Assistant Settings</div>
+                        <div className={styles.contextRailMeta}>Keep the helper tuned without adding noise to the chat lane.</div>
+                      </div>
                     </div>
-                  </div>
 
-                  <div className={styles.contextMemoryGrid}>
-                    <span>Thread</span>
-                    <strong>{session?.title || 'Untitled chat'}</strong>
-                    <span>Last activity</span>
-                    <strong>{formatSessionTimestamp(session?.updated_at || session?.created_at)}</strong>
-                    <span>Mode</span>
-                    <strong>{formatModeLabel(preferences?.assistant_auto_mode)}</strong>
-                    <span>Attachments</span>
-                    <strong>{attachments.length}</strong>
-                  </div>
-                </section>
-              </div>
-            ) : null}
-          </div>
-        </aside>
-      </section>
+                    {sessionDraft ? (
+                      <div className={styles.settingsStackCompact}>
+                        <label className={styles.settingsField}>
+                          <span>Assistant name</span>
+                          <input
+                            value={sessionDraft.assistant_name}
+                            onChange={(event) =>
+                              setSessionDraft((current) => (current ? { ...current, assistant_name: event.target.value } : current))
+                            }
+                          />
+                        </label>
+
+                        <div className={styles.settingsInfoGrid}>
+                          <div className={styles.settingsInfoCard}>
+                            <span>Provider</span>
+                            <strong>Ollama</strong>
+                          </div>
+                          <div className={styles.settingsInfoCard}>
+                            <span>Model</span>
+                            <strong>{activeModel}</strong>
+                          </div>
+                        </div>
+
+                        <label className={styles.settingsField}>
+                          <span>Automation mode</span>
+                          <select
+                            value={sessionDraft.assistant_auto_mode}
+                            onChange={(event) =>
+                              setSessionDraft((current) =>
+                                current
+                                  ? { ...current, assistant_auto_mode: event.target.value as AssistantPreferencePayload['assistant_auto_mode'] }
+                                  : current,
+                              )
+                            }
+                          >
+                            <option value="manual">Manual Mode</option>
+                            <option value="assist">Assist Mode</option>
+                            <option value="auto">Auto Mode</option>
+                          </select>
+                        </label>
+
+                        <div className={styles.settingsToggleCard}>
+                          <label className={styles.toggleRow}>
+                            <input
+                              type="checkbox"
+                              checked={sessionDraft.learning_enabled}
+                              onChange={(event) =>
+                                setSessionDraft((current) =>
+                                  current ? { ...current, learning_enabled: event.target.checked } : current,
+                                )
+                              }
+                            />
+                            <span>Learning loop enabled</span>
+                          </label>
+                          <div className={styles.settingsHelperText}>
+                            Keep outcome-based tuning on for better timing and message ranking.
+                          </div>
+                        </div>
+
+                        <div className={styles.settingsActionRow}>
+                          <button
+                            type="button"
+                            className={styles.secondaryButton}
+                            onClick={() => setSessionDraft(preferences)}
+                            disabled={!sessionDraftChanged}
+                          >
+                            Reset draft
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.secondaryButton}
+                            onClick={() => {
+                              void resetLearning();
+                            }}
+                          >
+                            Reset learning
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.primaryButton}
+                            disabled={!sessionDraftChanged}
+                            onClick={() => {
+                              if (!sessionDraft) return;
+                              void savePreferences(sessionDraft).then(() => refreshLearningInsights());
+                            }}
+                          >
+                            Save settings
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </section>
+
+                  <section className={styles.sidebarCard}>
+                    <div className={styles.sidebarHeader}>
+                      <div>
+                        <div className={styles.threadPanelTitle}>Session snapshot</div>
+                        <div className={styles.contextRailMeta}>The active thread and local working state.</div>
+                      </div>
+                    </div>
+
+                    <div className={styles.settingsInfoGrid}>
+                      <div className={styles.settingsInfoCard}>
+                        <span>Thread</span>
+                        <strong>{session?.title || 'Untitled chat'}</strong>
+                      </div>
+                      <div className={styles.settingsInfoCard}>
+                        <span>Last activity</span>
+                        <strong>{formatSessionTimestamp(session?.updated_at || session?.created_at)}</strong>
+                      </div>
+                      <div className={styles.settingsInfoCard}>
+                        <span>Mode</span>
+                        <strong>{formatModeLabel(preferences?.assistant_auto_mode)}</strong>
+                      </div>
+                      <div className={styles.settingsInfoCard}>
+                        <span>Attachments</span>
+                        <strong>{attachments.length}</strong>
+                      </div>
+                    </div>
+                  </section>
+                </div>
+              ) : null}
+            </div>
+          </aside>
+        </>
+      ) : null}
     </main>
   );
 }

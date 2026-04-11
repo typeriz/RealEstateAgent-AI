@@ -89,10 +89,11 @@ describe('SystemChrome', () => {
     const user = userEvent.setup();
     render(<SystemChrome />);
 
-    expect(screen.getByText('3 tasks overdue')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /open command center voice input/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/live status red/i)).toBeInTheDocument();
 
+    await user.click(screen.getByRole('button', { name: /live status red/i }));
+
+    expect(screen.getByText('3 tasks overdue')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /open command center voice input/i }));
 
     expect(push).toHaveBeenCalledWith('/command-center');
@@ -104,7 +105,7 @@ describe('SystemChrome', () => {
 
     render(<SystemChrome />);
 
-    expect(screen.getByText('3 tasks overdue')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /live status red/i }));
 
     await user.click(screen.getByRole('button', { name: /1 hot leads/i }));
 

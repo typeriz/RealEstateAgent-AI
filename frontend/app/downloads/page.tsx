@@ -393,12 +393,17 @@ export default function DownloadsPage() {
       <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
       <section className={styles.hero}>
-        <div>
+        <div className={styles.heroCopy}>
           <div className={styles.eyebrow}>Downloads</div>
-          <h1 className={styles.title}>A managed shelf for everything the app generates.</h1>
+          <h1 className={styles.title}>A managed shelf for files the app generates.</h1>
           <p className={styles.subtitle}>
-            Spreadsheets, PDFs, exports, and workflow artifacts land here as first-class assets you can open, reuse, and hand back to the assistant without hunting through raw storage.
+            Reusable files, previews, and attachments stay together here so you can open, review, and hand items back to the assistant without digging through raw storage.
           </p>
+          <div className={styles.heroMeta}>
+            <span className={styles.heroChip}>{items.length} visible</span>
+            <span className={styles.heroChip}>{assistantReadyCount} assistant-ready</span>
+            <span className={styles.heroChip}>{category === 'all' ? 'All categories' : category}</span>
+          </div>
         </div>
         <div className={styles.heroActions}>
           <button type="button" className={styles.primaryButton} onClick={() => openAssistantContext('What files did I generate today?', { route: '/downloads' })}>
@@ -414,17 +419,17 @@ export default function DownloadsPage() {
         <article className={styles.summaryCard}>
           <span>Visible files</span>
           <strong>{items.length}</strong>
-          <p>Managed artifacts matching your current filters.</p>
+          <p>Files matching the current shelf filters.</p>
         </article>
         <article className={styles.summaryCard}>
           <span>Selected type</span>
           <strong>{category === 'all' ? 'All categories' : category}</strong>
-          <p>Keep the shelf focused without falling back to a raw file manager.</p>
+          <p>Keep the shelf focused without reading the whole queue.</p>
         </article>
         <article className={styles.summaryCard}>
           <span>Assistant-ready artifacts</span>
           <strong>{assistantReadyCount}</strong>
-          <p>Files the assistant can reference directly for review, follow-up, and email attachment reuse.</p>
+          <p>Files the assistant can reuse directly in review, follow-up, or email handoff.</p>
         </article>
       </section>
 
