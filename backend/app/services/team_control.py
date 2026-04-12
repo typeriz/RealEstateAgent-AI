@@ -60,11 +60,8 @@ def ensure_team_control_seed(db: Session) -> Team:
         db.commit()
 
     agents = list_team_agents(db, team.id)
-    for lead in db.query(Lead).all():
+    for lead in db.query(Lead).filter(Lead.team_id == team.id).all():
         changed = False
-        if lead.team_id is None:
-            lead.team_id = team.id
-            changed = True
         if lead.assigned_agent_id is None and agents:
             agent = agents[(lead.id - 1) % len(agents)]
             lead.assigned_agent_id = agent.id
@@ -335,6 +332,8 @@ def serialize_agent(db: Session, team_id: int, agent: AgentUser, leads: list[Lea
 
 
 def build_team_control_center(db: Session, current_user: AuthenticatedUser) -> dict[str, object]:
+    if current_user.role not in {"broker", "admin", "team_lead"}:
+        raise PermissionError("Insufficient permissions")
     team = get_team(db, current_user.team_id)
     leads = db.query(Lead).filter(Lead.team_id == team.id).order_by(Lead.created_at.desc()).all()
     agents = list_team_agents(db, team.id)

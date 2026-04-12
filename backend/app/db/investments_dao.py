@@ -2,24 +2,61 @@ from sqlalchemy.orm import Session
 from app.models.investment import Investment
 
 
-def get_investment_by_id(db: Session, investment_id: int) -> Investment | None:
-    return db.query(Investment).filter(Investment.id == investment_id).first()
+def get_investment_by_id(
+    db: Session,
+    investment_id: int,
+    *,
+    team_id: int,
+    owner_user_id: int,
+) -> Investment | None:
+    return (
+        db.query(Investment)
+        .filter(
+            Investment.id == investment_id,
+            Investment.team_id == team_id,
+            Investment.owner_user_id == owner_user_id,
+        )
+        .first()
+    )
 
 
-def get_all_investments(db: Session) -> list[Investment]:
-    return db.query(Investment).order_by(Investment.created_at.desc()).all()
+def get_all_investments(db: Session, *, team_id: int, owner_user_id: int) -> list[Investment]:
+    return (
+        db.query(Investment)
+        .filter(Investment.team_id == team_id, Investment.owner_user_id == owner_user_id)
+        .order_by(Investment.created_at.desc())
+        .all()
+    )
 
 
-def create_investment(db: Session, investment_data: dict) -> Investment:
-    investment = Investment(**investment_data)
+def create_investment(
+    db: Session,
+    investment_data: dict,
+    *,
+    team_id: int,
+    owner_user_id: int,
+) -> Investment:
+    investment = Investment(**investment_data, team_id=team_id, owner_user_id=owner_user_id)
     db.add(investment)
     db.commit()
     db.refresh(investment)
     return investment
 
 
-def update_investment(db: Session, investment_id: int, update_data: dict) -> Investment | None:
-    investment = get_investment_by_id(db, investment_id)
+def update_investment(
+    db: Session,
+    investment_id: int,
+    update_data: dict,
+    *,
+    team_id: int,
+    owner_user_id: int,
+) -> Investment | None:
+    investment = get_investment_by_id(
+        db,
+        investment_id,
+        team_id=team_id,
+        owner_user_id=owner_user_id,
+    )
     if investment is None:
         return None
 
@@ -44,8 +81,19 @@ def update_investment(db: Session, investment_id: int, update_data: dict) -> Inv
     return investment
 
 
-def delete_investment(db: Session, investment_id: int) -> bool:
-    investment = get_investment_by_id(db, investment_id)
+def delete_investment(
+    db: Session,
+    investment_id: int,
+    *,
+    team_id: int,
+    owner_user_id: int,
+) -> bool:
+    investment = get_investment_by_id(
+        db,
+        investment_id,
+        team_id=team_id,
+        owner_user_id=owner_user_id,
+    )
     if investment is None:
         return False
 
