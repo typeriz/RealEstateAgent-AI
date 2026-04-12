@@ -101,7 +101,7 @@ describe('SystemChrome', () => {
     await user.click(screen.getByRole('button', { name: /live status red/i }));
 
     expect(screen.getByText('3 tasks overdue')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /open command center voice input/i }));
+    await user.click(screen.getByRole('button', { name: /open assistant voice input/i }));
 
     expect(push).toHaveBeenCalledWith('/command-center');
   });
@@ -125,7 +125,7 @@ describe('SystemChrome', () => {
 
     render(<SystemChrome />);
 
-    await user.click(screen.getByRole('button', { name: /^open command center$/i }));
+    await user.click(screen.getAllByRole('button', { name: /^open assistant$/i })[0]);
 
     expect(push).toHaveBeenCalledWith('/command-center');
   });

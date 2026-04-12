@@ -1147,7 +1147,7 @@ export interface TeamControlCenter {
   team_trends: TeamTrendPoint[];
 }
 
-export type BillingPlanType = 'free' | 'pro' | 'power_agent' | 'team_broker';
+export type BillingPlanType = 'agent' | 'free' | 'pro' | 'power_agent' | 'team_broker';
 
 export interface BillingPlan {
   plan_type: BillingPlanType;

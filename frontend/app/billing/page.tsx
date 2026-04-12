@@ -40,6 +40,8 @@ export default function BillingPage() {
       price_label: '$99/month',
       seat_price_label: null,
       current: current?.label?.toLowerCase() === 'agent' || current?.plan_type === 'agent',
+      team_plan: false,
+      limits: current?.limits || {},
       highlighted: true,
       features: [
         'Lead inbox',

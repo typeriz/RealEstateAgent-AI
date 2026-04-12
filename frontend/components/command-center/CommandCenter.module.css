@@ -2835,10 +2835,10 @@
 }
 
 .chatPanel {
-  grid-template-rows: auto auto auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
   min-height: 0;
-  height: auto;
-  overflow: visible;
+  height: min(78vh, calc(100vh - 220px));
+  overflow: hidden;
 }
 
 .chatSurfaceHeader {
@@ -2866,15 +2866,18 @@
 .transcriptPanel {
   min-height: 0;
   order: 2;
-  display: block;
-  overflow: visible;
+  display: grid;
+  overflow: hidden;
 }
 
 .messageScroller {
   padding: 14px 16px 6px;
   min-height: 0;
-  overflow: visible;
-  max-height: none;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  max-height: 100%;
 }
 
 .promptShelf {
