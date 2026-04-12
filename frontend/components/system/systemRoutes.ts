@@ -1,4 +1,5 @@
 import type { AssistantWorkflow } from '@/lib/assistantWorkflow';
+import { isAgentMode } from '@/lib/productMode';
 
 export type SystemRouteItem = {
   label: string;
@@ -11,7 +12,7 @@ export type SystemRouteItem = {
   assistantPrompt?: string;
 };
 
-export const systemRoutes: SystemRouteItem[] = [
+const baseSystemRoutes: SystemRouteItem[] = [
   { label: 'Assistant', description: 'AI help for leads, mail, and workflow', route: '/command-center', shortcut: 'H' },
   { label: 'Workspace', description: 'Listing workspace', route: '/workspace', shortcut: 'W' },
   { label: 'Today', description: 'Daily priorities and queue', route: '/dashboard', shortcut: 'D' },
@@ -26,6 +27,10 @@ export const systemRoutes: SystemRouteItem[] = [
   { label: 'Notifications', description: 'Recommendations and alerts', route: '/notifications' },
   { label: 'Automation', description: 'Automation rules and logs', route: '/automation' },
 ];
+
+export const systemRoutes: SystemRouteItem[] = isAgentMode()
+  ? baseSystemRoutes.filter((item) => item.route !== '/automation')
+  : baseSystemRoutes;
 
 export const createRouteItems: SystemRouteItem[] = [
   { label: 'New Task', description: 'Create a task from anywhere in the app', route: '/tasks', shortcut: 'T', meta: 'Quick flow', workflow: { type: 'task.create' } },

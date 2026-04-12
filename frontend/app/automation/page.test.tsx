@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 
 import AutomationPage from './page';
 
+let mockAgentMode = false;
 const fetchJson = jest.fn();
 const sendJson = jest.fn();
 const updateJson = jest.fn();
@@ -29,8 +30,13 @@ jest.mock('@/components/ui/ToastStack', () => function ToastStack() {
   return null;
 });
 
+jest.mock('@/lib/productMode', () => ({
+  isAgentMode: () => mockAgentMode,
+}));
+
 describe('AutomationPage', () => {
   beforeEach(() => {
+    mockAgentMode = false;
     fetchJson.mockReset();
     sendJson.mockReset();
     updateJson.mockReset();
@@ -154,5 +160,16 @@ describe('AutomationPage', () => {
         provider: undefined,
       });
     });
+  });
+
+  it('renders an agent-mode placeholder instead of bootstrapping broker automation APIs', () => {
+    mockAgentMode = true;
+
+    render(<AutomationPage />);
+
+    expect(screen.getByText('Automation controls are on the way')).toBeInTheDocument();
+    expect(screen.getByText(/Right now the product is focused on agent mode/i)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Go to Today' })).toHaveAttribute('href', '/dashboard');
+    expect(fetchJson).not.toHaveBeenCalled();
   });
 });

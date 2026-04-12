@@ -27,6 +27,7 @@ const navItems = [
 ];
 
 const mobilePrimaryHrefs = ['/command-center', '/dashboard', '/workspace', '/leads', '/tasks'];
+const agentHiddenHrefs = new Set(['/automation', '/team']);
 
 function isActivePath(currentPath: string, href: string) {
   return currentPath === href || (href !== '/' && currentPath.startsWith(href));
@@ -34,7 +35,7 @@ function isActivePath(currentPath: string, href: string) {
 
 export default function Navigation() {
   const pathname = usePathname();
-  const visibleNavItems = isAgentMode() ? navItems.filter((item) => item.href !== '/team') : navItems;
+  const visibleNavItems = isAgentMode() ? navItems.filter((item) => !agentHiddenHrefs.has(item.href)) : navItems;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const shellRef = useRef<HTMLElement | null>(null);
 

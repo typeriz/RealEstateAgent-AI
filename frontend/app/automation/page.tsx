@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import { isAgentMode } from '@/lib/productMode';
 import type { AutomationAnalytics, AutomationEvent, AutomationMode, AutomationPreferences, AutomationProviderSetupStatus, AutomationReviewQueueItem, AutomationWorkerStatus, LeadAutomationPerformance, LeadSequenceTemplate } from '@/types/dashboard';
 
 import styles from './page.module.css';
@@ -24,6 +25,7 @@ type LeadAutomationControlDraft = {
 };
 
 export default function AutomationPage() {
+  const agentMode = isAgentMode();
   const [preferences, setPreferences] = useState<AutomationPreferences | null>(null);
   const [analytics, setAnalytics] = useState<AutomationAnalytics | null>(null);
   const [events, setEvents] = useState<AutomationEvent[]>([]);
@@ -71,10 +73,12 @@ export default function AutomationPage() {
   }
 
   useEffect(() => {
+    if (agentMode) return;
+
     loadAutomation()
       .catch((error: Error) => notifyError(error.message))
       .finally(() => setLoading(false));
-  }, []);
+  }, [agentMode]);
 
   async function savePreferences() {
     if (!preferences) return;
@@ -190,6 +194,40 @@ export default function AutomationPage() {
     }
     await navigator.clipboard.writeText(value);
     notifySuccess(`${label} copied.`);
+  }
+
+  if (agentMode) {
+    return (
+      <main style={{ padding: '40px 32px', display: 'grid', gap: 20 }}>
+        <div style={{ display: 'grid', gap: 10, maxWidth: 720 }}>
+          <div style={{ fontSize: 12, textTransform: 'uppercase', letterSpacing: '0.12em', opacity: 0.7 }}>
+            Coming soon
+          </div>
+          <h1 style={{ margin: 0, fontSize: 'clamp(2rem, 4vw, 3rem)', lineHeight: 1.02, letterSpacing: '-0.04em' }}>
+            Automation controls are on the way
+          </h1>
+          <p style={{ margin: 0, fontSize: '1rem', lineHeight: 1.6, opacity: 0.84 }}>
+            Right now the product is focused on agent mode: leads, inbox, drafting, tasks, and daily workflow.
+            Shared automation governance, review queues, sequence management, and runtime controls will come back with broker mode.
+          </p>
+        </div>
+
+        <section style={{ display: 'grid', gap: 12, maxWidth: 760, padding: 20, borderRadius: 24, border: '1px solid var(--border-1)', background: 'var(--surface-1)' }}>
+          <h2 style={{ margin: 0, fontSize: '1.1rem' }}>What stays available in agent mode</h2>
+          <ul style={{ margin: 0, paddingLeft: 20, lineHeight: 1.7, opacity: 0.9 }}>
+            <li>Lead follow-up and drafting</li>
+            <li>Inbox triage and task execution</li>
+            <li>Daily priorities and pipeline work</li>
+            <li>Personal workspace and deal support</li>
+          </ul>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+            <Link href="/dashboard">Go to Today</Link>
+            <Link href="/leads">Open Leads</Link>
+            <Link href="/tasks">Open Tasks</Link>
+          </div>
+        </section>
+      </main>
+    );
   }
 
   if (loading || !preferences || !analytics || !workerStatus || !providerStatus) {
