@@ -555,7 +555,7 @@ def test_assistant_provider_status_normalizes_legacy_provider_to_ollama():
     assert update_response.status_code == 200
     updated = update_response.json()
     assert updated["preferred_provider"] == "ollama"
-    assert updated["preferred_model"] == "gemma4:e4b"
+    assert updated["preferred_model"] == "gemma4-26b-unsloth:latest"
 
     status_response = client.get("/api/assistant/providers/status")
     assert status_response.status_code == 200
@@ -563,13 +563,39 @@ def test_assistant_provider_status_normalizes_legacy_provider_to_ollama():
     provider_ids = {item["id"] for item in status_payload["providers"]}
     assert "legacy-remote" not in provider_ids
     assert status_payload["selected_provider"] == "ollama"
-    assert status_payload["selected_model"] == "gemma4:e4b"
+    assert status_payload["selected_model"] == "gemma4-26b-unsloth:latest"
+
+
+def test_assistant_provider_status_retires_gemma4_e4b():
+    update_response = client.put(
+        "/api/assistant/preferences",
+        json={
+            "preferred_provider": "ollama",
+            "preferred_model": "gemma4:e4b",
+            "assistant_name": "Harbor",
+            "tone_style": "Concise and executive",
+            "confirm_high_risk_actions": True,
+        },
+    )
+    assert update_response.status_code == 200
+    updated = update_response.json()
+    assert updated["preferred_provider"] == "ollama"
+    assert updated["preferred_model"] == "gemma4-26b-unsloth:latest"
+
+    status_response = client.get("/api/assistant/providers/status")
+    assert status_response.status_code == 200
+    status_payload = status_response.json()
+    assert status_payload["selected_model"] == "gemma4-26b-unsloth:latest"
+    assert any(
+        item["id"] == "ollama" and item["model"] == "gemma4-26b-unsloth:latest"
+        for item in status_payload["providers"]
+    )
 
 
 def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
     async def fake_stream_json_response(*, provider: str, model: str, system_prompt: str, user_prompt: str):
         assert provider == "ollama"
-        assert model == "gemma4:e4b"
+        assert model == "gemma4-26b-unsloth:latest"
         yield '{"reply":"Hello '
         yield 'from local AI","suggested_prompts":["Next"],"actions":[]}'
 

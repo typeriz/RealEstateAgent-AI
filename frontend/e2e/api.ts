@@ -102,7 +102,7 @@ function buildAuthenticatedHandlers(user: SmokeAuthUser): Record<string, ApiHand
     'GET /assistant/providers/status': () =>
       json({
         selected_provider: 'ollama',
-        selected_model: 'gemma4:e4b',
+        selected_model: 'gemma4-26b-unsloth:latest',
         fallback_provider: 'ollama',
         providers: [
           {
@@ -111,7 +111,7 @@ function buildAuthenticatedHandlers(user: SmokeAuthUser): Record<string, ApiHand
             configured: true,
             healthy: true,
             selected: true,
-            model: 'gemma4:e4b',
+            model: 'gemma4-26b-unsloth:latest',
             capabilities: {
               supports_streaming: true,
               supports_json_mode: true,
@@ -123,7 +123,7 @@ function buildAuthenticatedHandlers(user: SmokeAuthUser): Record<string, ApiHand
     'GET /assistant/preferences': () =>
       json({
         preferred_provider: 'ollama',
-        preferred_model: 'gemma4:e4b',
+        preferred_model: 'gemma4-26b-unsloth:latest',
         assistant_name: 'Ziza',
         tone_style: 'warm',
         confirm_high_risk_actions: true,

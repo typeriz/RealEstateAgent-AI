@@ -70,7 +70,7 @@ function buildCommandCenterValue(): ReturnType<typeof useCommandCenter> {
     messages: [{ id: 'assistant-1' } as any],
     providerStatus: {
       selected_provider: 'ollama',
-      selected_model: 'gemma4:e4b',
+      selected_model: 'gemma4-26b-unsloth:latest',
       fallback_provider: 'ollama',
       providers: [
         {
@@ -79,7 +79,7 @@ function buildCommandCenterValue(): ReturnType<typeof useCommandCenter> {
           configured: true,
           healthy: true,
           selected: true,
-          model: 'gemma4:e4b',
+          model: 'gemma4-26b-unsloth:latest',
           capabilities: {
             supports_streaming: true,
             supports_json_mode: true,
@@ -90,7 +90,7 @@ function buildCommandCenterValue(): ReturnType<typeof useCommandCenter> {
     },
     preferences: {
       preferred_provider: 'ollama',
-      preferred_model: 'gemma4:e4b',
+      preferred_model: 'gemma4-26b-unsloth:latest',
       assistant_name: 'Ziza',
       tone_style: 'warm',
       confirm_high_risk_actions: true,

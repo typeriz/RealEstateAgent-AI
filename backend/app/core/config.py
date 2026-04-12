@@ -50,12 +50,12 @@ class Settings(BaseSettings):
     llm_provider: str = "ollama"
     
     # Model Concept: Default (Light) vs Heavy
-    llm_default_model: str = "gemma4:e4b"
-    llm_heavy_model: str = "gemma4:e4b"
+    llm_default_model: str = "gemma4-26b-unsloth:latest"
+    llm_heavy_model: str = "gemma4-26b-unsloth:latest"
     
     # Active Models
-    llm_model: str = "gemma4:e4b"
-    assistant_model: str | None = "gemma4:e4b"
+    llm_model: str = "gemma4-26b-unsloth:latest"
+    assistant_model: str | None = "gemma4-26b-unsloth:latest"
     
     openai_api_key: str | None = None
     openai_model: str | None = None
@@ -63,7 +63,7 @@ class Settings(BaseSettings):
     moonshot_model: str = "kimi-k2-0711-preview"
     moonshot_base_url: str = "https://api.moonshot.ai/v1"
     ollama_base_url: str = "http://172.19.208.1:11434"
-    ollama_model: str = "gemma4:e4b"
+    ollama_model: str = "gemma4-26b-unsloth:latest"
     ollama_timeout_seconds: int = 120
     assistant_request_timeout_seconds: int = 120
     assistant_default_name: str = "Ziza"

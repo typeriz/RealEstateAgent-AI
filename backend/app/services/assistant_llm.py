@@ -12,9 +12,6 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-INTERACTIVE_OLLAMA_TIMEOUT_SECONDS = 8.0
-
-
 @dataclass
 class ProviderCapabilities:
     supports_streaming: bool
@@ -91,7 +88,7 @@ async def stream_json_response(*, provider: str, model: str, system_prompt: str,
 
 
 def _ollama_request_timeout() -> httpx.Timeout:
-    total = max(5.0, min(float(settings.ollama_timeout_seconds), INTERACTIVE_OLLAMA_TIMEOUT_SECONDS))
+    total = max(5.0, float(settings.ollama_timeout_seconds))
     return httpx.Timeout(total, connect=5.0, read=total, write=10.0, pool=5.0)
 
 

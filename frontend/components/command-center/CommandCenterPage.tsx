@@ -20,7 +20,7 @@ import ThreadList from './ThreadList';
 
 type CommandCenterContextTab = 'brief' | 'lead' | 'session';
 
-const OLLAMA_DEFAULT_MODEL = 'gemma4:e4b';
+const OLLAMA_DEFAULT_MODEL = 'gemma4-26b-unsloth:latest';
 
 function formatModeLabel(mode?: string | null) {
   if (mode === 'manual') return 'Manual Mode';
