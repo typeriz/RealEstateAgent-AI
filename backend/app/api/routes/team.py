@@ -49,9 +49,12 @@ router = APIRouter(prefix="/team", tags=["team"])
 
 
 @router.get("/control-center", response_model=TeamControlCenterResponse)
-def get_team_control_center(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+def get_team_control_center(db: Session = Depends(get_db), current_user=Depends(require_roles("broker", "team_lead"))):
     require_billing_feature(db, current_user, "team_control")
-    return TeamControlCenterResponse(**build_team_control_center(db, current_user))
+    try:
+        return TeamControlCenterResponse(**build_team_control_center(db, current_user))
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
 
 
 @router.get("/agents", response_model=list[AgentUserResponse])

@@ -40,10 +40,13 @@ def _register_broker(prefix: str) -> dict:
 def test_login_me_logout_revokes_session():
     login = _login("riz@northstarrealty.ai", "Password123!")
     token = login["access_token"]
+    assert login["user"]["role"] == "admin"
 
     me_response = client.get("/api/auth/me", headers=_auth_headers(token))
     assert me_response.status_code == 200
     assert me_response.json()["user"]["email"] == "riz@northstarrealty.ai"
+    assert me_response.json()["user"]["role"] == "admin"
+    assert me_response.json()["user"] == login["user"]
 
     logout_response = client.post("/api/auth/logout", headers=_auth_headers(token))
     assert logout_response.status_code == 200
@@ -85,6 +88,12 @@ def test_broker_invite_accept_flow_joins_same_team():
 def test_agent_cannot_access_broker_policy_route():
     agent = _login("marcus@northstarrealty.ai", "Password123!")
     response = client.get("/api/team/policy", headers=_auth_headers(agent["access_token"]))
+    assert response.status_code == 403
+
+
+def test_agent_cannot_access_team_control_center():
+    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    response = client.get("/api/team/control-center", headers=_auth_headers(agent["access_token"]))
     assert response.status_code == 403
 
 

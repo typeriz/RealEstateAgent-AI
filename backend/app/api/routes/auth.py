@@ -15,6 +15,7 @@ from app.core.auth import (
     require_current_user,
     require_roles,
     revoke_token,
+    serialize_authenticated_user,
     serialize_user,
     verify_password,
 )
@@ -80,7 +81,7 @@ def register(request: UserCreate, db: Session = Depends(get_db)):
 
 @router.get("/me", response_model=AuthSessionResponse)
 def me(current_user=Depends(require_current_user)):
-    return AuthSessionResponse(authenticated=True, user=current_user.__dict__)
+    return AuthSessionResponse(authenticated=True, user=serialize_authenticated_user(current_user))
 
 
 @router.post("/logout")

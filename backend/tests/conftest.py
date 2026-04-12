@@ -110,6 +110,7 @@ if USE_POSTGRES_TEST_DB:
     _prepare_postgres_test_db()
 
 import app.main as app_main
+from app.middleware.security import rate_limits
 
 
 def _bootstrap_test_app_state() -> None:
@@ -137,3 +138,10 @@ def isolated_test_environment():
     _teardown_postgres_test_db()
     if TEST_DOWNLOADS_DIR.exists():
         shutil.rmtree(TEST_DOWNLOADS_DIR, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits():
+    rate_limits.clear()
+    yield
+    rate_limits.clear()

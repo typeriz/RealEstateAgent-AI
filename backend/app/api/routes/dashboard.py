@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_current_user
 from app.core.database import get_db
 from app.db.notification_state import get_notification_state
 from app.db.history import get_recent_history
@@ -212,10 +213,18 @@ def get_dashboard_recommendations(db: Session = Depends(get_db)):
 
 
 @router.get("/stats", response_model=DashboardStats)
-def get_dashboard_stats(db: Session = Depends(get_db)) -> DashboardStats:
+def get_dashboard_stats(db: Session = Depends(get_db), current_user=Depends(require_current_user)) -> DashboardStats:
     listings = db.query(Listing).order_by(Listing.created_at.desc()).all()
     leads = db.query(Lead).order_by(Lead.created_at.desc()).all()
-    investments = db.query(Investment).order_by(Investment.created_at.desc()).all()
+    investments = (
+        db.query(Investment)
+        .filter(
+            Investment.team_id == current_user.team_id,
+            Investment.owner_user_id == current_user.id,
+        )
+        .order_by(Investment.created_at.desc())
+        .all()
+    )
     tasks = db.query(Task).order_by(Task.due_date.asc()).all()
     ensure_lead_sla_tasks(db=db, leads=leads, tasks=tasks)
     tasks = db.query(Task).order_by(Task.due_date.asc()).all()

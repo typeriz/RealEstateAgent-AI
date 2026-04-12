@@ -69,6 +69,30 @@ def test_free_broker_cannot_open_team_control_or_automation():
     assert billing_response.json()["subscription"]["plan_type"] == PLAN_FREE
 
 
+def test_team_lead_can_open_team_control():
+    broker = _login("riz@northstarrealty.ai", "Password123!")
+    invite_response = client.post(
+        "/api/auth/invites",
+        headers=_auth_headers(broker["access_token"]),
+        json={"email": f"lead.{uuid4().hex[:8]}@example.com", "role": "team_lead"},
+    )
+    assert invite_response.status_code == 200
+    invite_token = invite_response.json()["invite_url"].rsplit("/", 1)[-1]
+
+    accept_response = client.post(
+        f"/api/auth/invites/{invite_token}/accept",
+        json={
+            "full_name": "Tina Team Lead",
+            "username": f"team_lead_{uuid4().hex[:6]}",
+            "password": "Password123!",
+        },
+    )
+    assert accept_response.status_code == 200
+
+    response = client.get("/api/team/control-center", headers=_auth_headers(accept_response.json()["access_token"]))
+    assert response.status_code == 200
+
+
 def test_free_team_ai_limit_is_enforced():
     broker = _register_broker("ai_limit")
     team_id = broker["user"]["team_id"]

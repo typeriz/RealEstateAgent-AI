@@ -35,6 +35,10 @@ class AuthenticatedUser:
     is_active: bool
 
 
+def serialize_public_role(role: str) -> str:
+    return "admin" if role == "broker" else role
+
+
 def _b64encode(value: bytes) -> str:
     return base64.urlsafe_b64encode(value).decode("utf-8")
 
@@ -126,7 +130,20 @@ def serialize_user(db: Session, user: User) -> dict[str, Any]:
         "email": user.email,
         "team_id": user.team_id,
         "team_name": get_team_name(db, user.team_id),
-        "role": "admin" if user.role == "broker" else user.role,
+        "role": serialize_public_role(user.role),
+        "is_active": bool(user.is_active),
+    }
+
+
+def serialize_authenticated_user(user: AuthenticatedUser) -> dict[str, Any]:
+    return {
+        "id": user.id,
+        "username": user.username,
+        "full_name": user.full_name,
+        "email": user.email,
+        "team_id": user.team_id,
+        "team_name": user.team_name,
+        "role": serialize_public_role(user.role),
         "is_active": bool(user.is_active),
     }
 

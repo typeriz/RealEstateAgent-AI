@@ -231,6 +231,11 @@ def seed_core_data(db: Session) -> None:
 
 
 def seed_demo_data(db: Session) -> None:
+    seed_core_data(db)
+    broker = db.query(User).filter(User.role == "broker").order_by(User.id.asc()).first()
+    team_id = broker.team_id if broker is not None else None
+    owner_user_id = broker.id if broker is not None else None
+
     if db.query(Listing).count() == 0:
         db.add_all(Listing(**listing) for listing in LISTING_SEED)
 
@@ -247,7 +252,14 @@ def seed_demo_data(db: Session) -> None:
         db.add_all(PipelineItem(**item) for item in PIPELINE_SEED)
 
     if db.query(Investment).count() == 0:
-        db.add_all(Investment(**investment) for investment in INVESTMENT_SEED)
+        db.add_all(
+            Investment(
+                **investment,
+                team_id=team_id,
+                owner_user_id=owner_user_id,
+            )
+            for investment in INVESTMENT_SEED
+        )
 
     db.commit()
 
@@ -260,4 +272,3 @@ def seed_demo_data(db: Session) -> None:
         if lead.preferences is None:
             lead.preferences = ""
     db.commit()
-    seed_core_data(db)

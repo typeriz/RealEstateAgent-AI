@@ -52,7 +52,7 @@ def test_update_investment_field_validation():
     with patch('app.db.investments_dao.get_investment_by_id', return_value=mock_investment):
         # Test with safe fields - should work
         safe_data = {"property_price": 500000, "rent_estimate": 3000}
-        result = update_investment(mock_db, 1, safe_data)
+        result = update_investment(mock_db, 1, safe_data, team_id=1, owner_user_id=7)
 
         # Should not raise any exception and should be able to process the update
         assert result is not None

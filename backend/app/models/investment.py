@@ -7,6 +7,8 @@ class Investment(Base):
     __tablename__ = "investments"
 
     id = Column(Integer, primary_key=True, index=True)
+    team_id = Column(Integer, nullable=True, index=True)
+    owner_user_id = Column(Integer, nullable=True, index=True)
 
     # Property details (flattened from InvestmentAnalysisRequest)
     property_price = Column(Integer, nullable=False)
