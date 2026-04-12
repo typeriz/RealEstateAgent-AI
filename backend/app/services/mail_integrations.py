@@ -683,6 +683,24 @@ def _mail_greeting_name(party_label: str | None) -> str:
     return "there"
 
 
+def _strip_verbatim_instruction_from_reply(body: str | None, instruction: str | None) -> str:
+    cleaned_body = (body or "").strip()
+    normalized_instruction = (instruction or "").strip()
+    if not cleaned_body or not normalized_instruction:
+        return cleaned_body
+
+    escaped_instruction = re.escape(normalized_instruction)
+    cleaned_body = re.sub(rf"(?im)^[ \t>*-]*{escaped_instruction}[ \t]*\n?", "", cleaned_body)
+    cleaned_body = re.sub(
+        rf"(?i)([.!?])\s*{escaped_instruction}(?=(?:\s*\n\s*\n(?:best|regards|thanks|sincerely|warmly|cheers|kind regards)\b)|\s*$)",
+        r"\1",
+        cleaned_body,
+    )
+    cleaned_body = re.sub(r"[ \t]+\n", "\n", cleaned_body)
+    cleaned_body = re.sub(r"\n{3,}", "\n\n", cleaned_body)
+    return cleaned_body.strip()
+
+
 def _build_fallback_mail_reply(
     *,
     current_message: dict[str, Any],
@@ -692,15 +710,14 @@ def _build_fallback_mail_reply(
     greeting_name = _mail_greeting_name(current_message.get("from"))
     property_address = str(app_context.get("property_address") or "").strip()
     property_clause = f" about {property_address}" if property_address else ""
-    instruction_clause = f" {instruction.strip()}" if (instruction or "").strip() else ""
     body = (
         f"Hi {greeting_name},\n\n"
-        f"Thanks for your email{property_clause}. I can help with that and keep the next step moving.{instruction_clause}\n\n"
+        f"Thanks for your email{property_clause}. I can help with that and keep the next step moving.\n\n"
         "Best,\nRiz"
     )
     return {
         "subject": _normalize_reply_subject(current_message.get("subject")),
-        "body": body.strip(),
+        "body": _strip_verbatim_instruction_from_reply(body, instruction),
     }
 
 
@@ -759,13 +776,14 @@ def generate_mail_reply_draft(
         "You write natural email replies for a real estate operator. "
         "Return JSON only in the shape {\"subject\":\"...\",\"body\":\"...\"}. "
         "Rules: keep the reply professional, warm, and concise; use plain text only; do not invent facts; "
-        "respect the thread context first, then any supplied CRM context; keep the subject as a reply subject."
+        "respect the thread context first, then any supplied CRM context; keep the subject as a reply subject; "
+        "if a refinement instruction is provided, apply it silently and never quote, repeat, or mention that instruction text in the email."
     )
     user_prompt = (
         f"Current message: {current_message}\n"
         f"Thread summary: {thread_summary}\n"
         f"Existing draft body: {(existing_draft_body or '').strip()}\n"
-        f"Instruction: {(instruction or '').strip()}\n"
+        f"Refinement instruction (apply silently and never quote verbatim in the email): {(instruction or '').strip()}\n"
         f"App context: {app_context_summary or 'None'}\n"
         "Write the best direct reply for the operator to review and send."
     )
@@ -788,7 +806,7 @@ def generate_mail_reply_draft(
             continue
         parsed = parse_json_payload(llm_result.content)
         subject = str((parsed or {}).get("subject") or "").strip()
-        body = str((parsed or {}).get("body") or "").strip()
+        body = _strip_verbatim_instruction_from_reply((parsed or {}).get("body"), instruction)
         if subject and body:
             return {
                 "subject": _normalize_reply_subject(subject),

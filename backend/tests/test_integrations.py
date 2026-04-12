@@ -503,6 +503,162 @@ def test_generate_mail_reply_draft_falls_back_to_current_message_when_thread_loo
     assert payload["subject"] == "Re: Need docs"
     assert payload["context_scope"] == ["current_message"]
     assert payload["fallback_used"] is True
+    assert "Ask one clarifying question" not in payload["body"]
+
+
+def test_generate_mail_reply_draft_strips_verbatim_instruction_from_model_output(monkeypatch):
+    connection = SimpleNamespace(provider="gmail", account_email="agent@example.com", team_id=12)
+
+    def _fake_provider_request(db, active_connection, *, method, url, action, params=None, **kwargs):
+        if url.endswith("/users/me/messages/msg-3"):
+            return SimpleNamespace(
+                json=lambda: {
+                    "id": "msg-3",
+                    "threadId": "thread-3",
+                    "payload": {
+                        "headers": [
+                            {"name": "From", "value": "Jamie Buyer <jamie@example.com>"},
+                            {"name": "Subject", "value": "Command center test"},
+                            {"name": "Date", "value": "Tue, 31 Mar 2026 10:15:00 -0700"},
+                        ],
+                        "parts": [
+                            {
+                                "mimeType": "text/plain",
+                                "body": {"data": "VGVzdGluZyByZXBseSB0b25lLg=="},
+                            }
+                        ],
+                    },
+                    "snippet": "Testing reply tone.",
+                }
+            )
+        if url.endswith("/users/me/threads/thread-3"):
+            return SimpleNamespace(
+                json=lambda: {
+                    "messages": [
+                        {
+                            "id": "older-3",
+                            "threadId": "thread-3",
+                            "payload": {
+                                "headers": [
+                                    {"name": "From", "value": "Agent <agent@example.com>"},
+                                    {"name": "Subject", "value": "Command center test"},
+                                    {"name": "Date", "value": "Mon, 30 Mar 2026 09:15:00 -0700"},
+                                ],
+                                "parts": [
+                                    {
+                                        "mimeType": "text/plain",
+                                        "body": {"data": "SGkgSmFtaWUsIGNoZWNraW5nIGluLg=="},
+                                    }
+                                ],
+                            },
+                            "snippet": "Hi Jamie, checking in.",
+                        },
+                        {
+                            "id": "msg-3",
+                            "threadId": "thread-3",
+                            "payload": {
+                                "headers": [
+                                    {"name": "From", "value": "Jamie Buyer <jamie@example.com>"},
+                                    {"name": "Subject", "value": "Command center test"},
+                                    {"name": "Date", "value": "Tue, 31 Mar 2026 10:15:00 -0700"},
+                                ],
+                                "parts": [
+                                    {
+                                        "mimeType": "text/plain",
+                                        "body": {"data": "VGVzdGluZyByZXBseSB0b25lLg=="},
+                                    }
+                                ],
+                            },
+                            "snippet": "Testing reply tone.",
+                        },
+                    ]
+                }
+            )
+        raise AssertionError(f"Unexpected provider request: {url}")
+
+    monkeypatch.setattr(mail_integrations, "get_active_connection", lambda db, provider=None, user_id=None: connection)
+    monkeypatch.setattr(mail_integrations, "_provider_request", _fake_provider_request)
+    monkeypatch.setattr(
+        mail_integrations,
+        "generate_json_response",
+        lambda **kwargs: SimpleNamespace(
+            content='{"subject":"Re: Command center test","body":"Hi Jamie,\\n\\nThanks for your email. I can help with that and keep the next step moving. Make it warmer\\n\\nBest,\\nRiz"}'
+        ),
+    )
+    monkeypatch.setattr(mail_integrations, "configured_provider_name", lambda: "ollama")
+    monkeypatch.setattr(mail_integrations, "fallback_provider_name", lambda: "fallback")
+    monkeypatch.setattr(mail_integrations, "provider_is_configured", lambda provider: provider == "ollama")
+    monkeypatch.setattr(mail_integrations, "model_for_provider", lambda provider: "test-model")
+
+    with SessionLocal() as db:
+        payload = mail_integrations.generate_mail_reply_draft(
+            db,
+            message_id="msg-3",
+            thread_id="thread-3",
+            instruction="Make it warmer",
+            existing_draft_body="Hi Jamie,\n\nThanks for your email. I can help with that and keep the next step moving.\n\nBest,\nRiz",
+            include_app_context=False,
+            user_id=77,
+            team_id=12,
+        )
+
+    assert payload["subject"] == "Re: Command center test"
+    assert payload["context_scope"] == ["email_thread"]
+    assert payload["fallback_used"] is False
+    assert "Make it warmer" not in payload["body"]
+    assert "Thanks for your email. I can help with that and keep the next step moving." in payload["body"]
+
+
+def test_generate_mail_reply_draft_fallback_does_not_echo_instruction(monkeypatch):
+    connection = SimpleNamespace(provider="gmail", account_email="agent@example.com", team_id=12)
+
+    def _fake_provider_request(db, active_connection, *, method, url, action, params=None, **kwargs):
+        if url.endswith("/users/me/messages/msg-4"):
+            return SimpleNamespace(
+                json=lambda: {
+                    "id": "msg-4",
+                    "threadId": "thread-4",
+                    "payload": {
+                        "headers": [
+                            {"name": "From", "value": "Jamie Buyer <jamie@example.com>"},
+                            {"name": "Subject", "value": "Need docs"},
+                            {"name": "Date", "value": "Tue, 31 Mar 2026 10:15:00 -0700"},
+                        ],
+                        "parts": [
+                            {
+                                "mimeType": "text/plain",
+                                "body": {"data": "UGxlYXNlIHNlbmQgdGhlIGRvY3Mu"},
+                            }
+                        ],
+                    },
+                    "snippet": "Please send the docs.",
+                }
+            )
+        if url.endswith("/users/me/threads/thread-4"):
+            raise HTTPException(status_code=502, detail="thread lookup failed")
+        raise AssertionError(f"Unexpected provider request: {url}")
+
+    monkeypatch.setattr(mail_integrations, "get_active_connection", lambda db, provider=None, user_id=None: connection)
+    monkeypatch.setattr(mail_integrations, "_provider_request", _fake_provider_request)
+    monkeypatch.setattr(mail_integrations, "configured_provider_name", lambda: "ollama")
+    monkeypatch.setattr(mail_integrations, "fallback_provider_name", lambda: "fallback")
+    monkeypatch.setattr(mail_integrations, "provider_is_configured", lambda provider: False)
+
+    with SessionLocal() as db:
+        payload = mail_integrations.generate_mail_reply_draft(
+            db,
+            message_id="msg-4",
+            thread_id=None,
+            instruction="Make it warmer",
+            existing_draft_body="Hi Jamie,\n\nPlease see attached.\n\nBest,\nRiz",
+            include_app_context=False,
+            user_id=77,
+            team_id=12,
+        )
+
+    assert payload["fallback_used"] is True
+    assert payload["context_scope"] == ["current_message"]
+    assert "Make it warmer" not in payload["body"]
 
 
 def test_fetch_messages_reads_gmail_sent_folder(monkeypatch):

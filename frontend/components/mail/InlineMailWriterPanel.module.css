@@ -1,0 +1,249 @@
+.panel {
+  position: relative;
+  display: grid;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 24px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 22%, var(--border-1));
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent-solid) 12%, transparent), color-mix(in srgb, var(--surface-2) 92%, transparent)),
+    var(--surface-1);
+  box-shadow: var(--shadow-card);
+  animation: panelEnter 220ms ease;
+}
+
+.panel::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: radial-gradient(circle at top right, color-mix(in srgb, var(--accent-solid) 12%, transparent), transparent 42%);
+  opacity: 0.9;
+}
+
+.header,
+.contextRow,
+.promptRow,
+.quickActions,
+.suggestionHeader,
+.suggestionActions {
+  position: relative;
+  z-index: 1;
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.headerCopy {
+  display: grid;
+  gap: 6px;
+}
+
+.eyebrow,
+.sectionLabel {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.68rem;
+}
+
+.title {
+  margin: 0;
+  font-size: 1.14rem;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--text-1);
+}
+
+.description,
+.suggestionInstruction,
+.suggestionBody {
+  color: var(--text-2);
+  line-height: 1.58;
+}
+
+.description {
+  margin: 0;
+}
+
+.statusBadge,
+.contextChip,
+.reviewPill,
+.quickAction,
+.secondaryAction,
+.primaryAction,
+.submitButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font: inherit;
+}
+
+.statusBadge {
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 18%, var(--border-1));
+  background: color-mix(in srgb, var(--surface-1) 84%, transparent);
+  color: var(--text-1);
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.statusBadgeBusy {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-solid) 14%, transparent);
+}
+
+.contextRow,
+.quickActions,
+.suggestionActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.contextChip,
+.reviewPill {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 18%, var(--border-1));
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  color: var(--text-1);
+  font-size: 0.74rem;
+}
+
+.error {
+  position: relative;
+  z-index: 1;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, #ff6b57 34%, var(--border-1));
+  background: color-mix(in srgb, #ff6b57 10%, var(--surface-1));
+  color: color-mix(in srgb, #ff9b8d 80%, var(--text-1));
+  padding: 10px 12px;
+  line-height: 1.5;
+}
+
+.refineSurface,
+.suggestionCard {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 16%, var(--border-1));
+  background: color-mix(in srgb, var(--surface-1) 86%, transparent);
+}
+
+.promptRow {
+  display: flex;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.promptInput {
+  flex: 1 1 260px;
+  min-height: 44px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border-1);
+  background: var(--field-bg, var(--surface-1));
+  color: var(--text-1);
+}
+
+.promptInput:focus-visible,
+.submitButton:focus-visible,
+.quickAction:focus-visible,
+.primaryAction:focus-visible,
+.secondaryAction:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-solid) 72%, white 10%);
+  outline-offset: 2px;
+}
+
+.submitButton,
+.primaryAction {
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  color: #fff;
+  font-weight: 700;
+  background: var(--accent-gradient);
+  box-shadow: 0 14px 30px color-mix(in srgb, var(--accent-solid) 18%, transparent);
+}
+
+.submitButton:disabled,
+.quickAction:disabled {
+  cursor: not-allowed;
+  opacity: 0.64;
+}
+
+.quickAction,
+.secondaryAction {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  color: var(--text-1);
+  font-weight: 700;
+}
+
+.suggestionHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.suggestionInstruction {
+  font-size: 0.84rem;
+}
+
+.suggestionBody {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@keyframes panelEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 760px) {
+  .panel,
+  .refineSurface,
+  .suggestionCard {
+    padding: 14px;
+  }
+
+  .header,
+  .promptRow,
+  .suggestionHeader {
+    grid-template-columns: 1fr;
+    flex-direction: column;
+  }
+
+  .submitButton,
+  .primaryAction,
+  .secondaryAction {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel {
+    animation: none;
+  }
+}

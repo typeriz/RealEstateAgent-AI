@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
+import InlineMailWriterPanel from '@/components/mail/InlineMailWriterPanel';
+import MailReplyActionCard from '@/components/mail/MailReplyActionCard';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
@@ -146,6 +148,14 @@ const EMPTY_COMPOSER = {
   body: '',
   tone: 'professional and warm',
 };
+
+const INLINE_WRITER_QUICK_ACTIONS = [
+  { label: 'Regenerate', instruction: 'Regenerate the reply' },
+  { label: 'Shorter', instruction: 'Make it shorter' },
+  { label: 'Warmer', instruction: 'Make it warmer' },
+  { label: 'More direct', instruction: 'Make it more direct' },
+  { label: 'Ask for timeline', instruction: 'Ask for a clear timeline in the reply' },
+] as const;
 
 const PRIORITY_KEYWORDS = [
   'urgent',
@@ -472,7 +482,7 @@ export default function MailPage() {
   const [inlineWriterBusy, setInlineWriterBusy] = useState(false);
   const [inlineWriterError, setInlineWriterError] = useState<string | null>(null);
   const [inlineWriterMessageId, setInlineWriterMessageId] = useState<string | null>(null);
-  const [inlineWriterThreadId, setInlineWriterThreadId] = useState<string | null>(null);
+  const [inlineWriterResult, setInlineWriterResult] = useState<MailReplyDraftResponse | null>(null);
   const [inlineWriterSuggestion, setInlineWriterSuggestion] = useState<InlineWriterSuggestion | null>(null);
   const [inlineWriterLastAppliedBody, setInlineWriterLastAppliedBody] = useState('');
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
@@ -485,7 +495,7 @@ export default function MailPage() {
     setInlineWriterBusy(false);
     setInlineWriterError(null);
     setInlineWriterMessageId(null);
-    setInlineWriterThreadId(null);
+    setInlineWriterResult(null);
     setInlineWriterSuggestion(null);
     setInlineWriterLastAppliedBody('');
   }
@@ -500,6 +510,7 @@ export default function MailPage() {
     setComposer(() => ({
       ...nextComposer,
     }));
+    setInlineWriterResult(reply);
     setInlineWriterLastAppliedBody(reply.body);
     setInlineWriterSuggestion(null);
     setInlineWriterError(null);
@@ -623,6 +634,7 @@ export default function MailPage() {
         existing_draft_body: existingDraftBody,
         include_app_context: true,
       });
+      setInlineWriterResult(reply);
       const hasManualEdits = Boolean(composerRef.current.body.trim()) && composerRef.current.body !== inlineWriterLastAppliedBody;
       if (hasManualEdits) {
         setInlineWriterSuggestion({ ...reply, instruction });
@@ -645,11 +657,10 @@ export default function MailPage() {
     setComposerOpen(true);
     setShowRecipientValidation(false);
     setComposer(baseComposer);
+    setInlineWriterMessageId(message.id);
     if (isSentView) {
       return;
     }
-    setInlineWriterMessageId(message.id);
-    setInlineWriterThreadId(message.thread_id || null);
     void requestInlineWriterDraft(message, '');
   }
 
@@ -1328,60 +1339,24 @@ export default function MailPage() {
                   placeholder="Subject"
                 />
                 {inlineWriterAvailable && selected ? (
-                  <div className={styles.inlineWriterPanel}>
-                    <div className={styles.inlineWriterHeader}>
-                      <div className={styles.composerLabel}>Inline mail writer</div>
-                      {inlineWriterBusy ? <span className={styles.inlineWriterStatus}>Writing draft...</span> : null}
-                    </div>
-                    <div className={styles.inlineWriterControls}>
-                      <input
-                        className={styles.input}
-                        value={inlineWriterPrompt}
-                        onChange={(event) => setInlineWriterPrompt(event.target.value)}
-                        placeholder="Ask AI to refine this reply..."
-                      />
-                      <button
-                        type="button"
-                        className={styles.secondaryButton}
-                        onClick={() => void requestInlineWriterDraft(selected, inlineWriterPrompt.trim())}
-                        disabled={inlineWriterBusy || !inlineWriterPrompt.trim()}
-                      >
-                        Rewrite Draft
-                      </button>
-                    </div>
-                    <div className={styles.inlineWriterActions}>
-                      <button type="button" className={styles.secondaryButton} onClick={() => void requestInlineWriterDraft(selected, 'Regenerate the reply')} disabled={inlineWriterBusy}>
-                        Regenerate
-                      </button>
-                      <button type="button" className={styles.secondaryButton} onClick={() => void requestInlineWriterDraft(selected, 'Make it shorter')} disabled={inlineWriterBusy}>
-                        Shorter
-                      </button>
-                      <button type="button" className={styles.secondaryButton} onClick={() => void requestInlineWriterDraft(selected, 'Make it warmer')} disabled={inlineWriterBusy}>
-                        Warmer
-                      </button>
-                      <button type="button" className={styles.secondaryButton} onClick={() => void requestInlineWriterDraft(selected, 'Make it more direct')} disabled={inlineWriterBusy}>
-                        More Direct
-                      </button>
-                    </div>
-                    {inlineWriterError ? <div className={styles.fieldError}>{inlineWriterError}</div> : null}
-                    {inlineWriterSuggestion ? (
-                      <div className={styles.inlineWriterSuggestion}>
-                        <div className={styles.inlineWriterHeader}>
-                          <div className={styles.composerLabel}>AI revision ready</div>
-                          <span className={styles.inlineWriterStatus}>{inlineWriterSuggestion.instruction || 'Generated from this thread'}</span>
-                        </div>
-                        <div className={styles.inlineWriterPreview}>{inlineWriterSuggestion.body}</div>
-                        <div className={styles.actions}>
-                          <button type="button" className={styles.primaryButton} onClick={() => applyInlineWriterDraft(inlineWriterSuggestion)}>
-                            Replace Draft
-                          </button>
-                          <button type="button" className={styles.secondaryButton} onClick={() => setInlineWriterSuggestion(null)}>
-                            Keep Current Draft
-                          </button>
-                        </div>
-                      </div>
-                    ) : null}
-                  </div>
+                  <InlineMailWriterPanel
+                    busy={inlineWriterBusy}
+                    error={inlineWriterError}
+                    latestReply={inlineWriterResult}
+                    prompt={inlineWriterPrompt}
+                    promptDisabled={inlineWriterBusy || !inlineWriterPrompt.trim()}
+                    quickActions={INLINE_WRITER_QUICK_ACTIONS.map((action) => ({ ...action }))}
+                    suggestion={inlineWriterSuggestion}
+                    onApplySuggestion={() => {
+                      if (inlineWriterSuggestion) {
+                        applyInlineWriterDraft(inlineWriterSuggestion);
+                      }
+                    }}
+                    onDismissSuggestion={() => setInlineWriterSuggestion(null)}
+                    onPromptChange={setInlineWriterPrompt}
+                    onQuickAction={(instruction) => void requestInlineWriterDraft(selected, instruction)}
+                    onSubmitPrompt={() => void requestInlineWriterDraft(selected, inlineWriterPrompt.trim())}
+                  />
                 ) : null}
                 <textarea
                   className={styles.textarea}
@@ -1522,44 +1497,17 @@ export default function MailPage() {
                   </div>
                 </div>
               ) : null}
-              <div className={styles.actions}>
-                <button
-                  type="button"
-                  className={styles.primaryButton}
-                  onClick={() => startInlineReplyComposer(selected, resolvedActiveFolder === 'sent')}
-                >
-                  {resolvedActiveFolder === 'sent' ? 'Draft Follow-up' : 'Draft Reply'}
-                </button>
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  onClick={() =>
-                    openAssistantContext(
-                      `Draft a professional reply to this email from ${selected.from}. Subject: ${selected.subject}. Keep it warm, concise, and real-estate professional.`,
-                        { route: '/mail', subject: selected.subject, from: selected.from, preview: selected.preview, body: selected.body || selected.preview },
-                    )
-                  }
-                >
-                  Ask Assistant to Draft
-                </button>
-                <button
-                  type="button"
-                  className={styles.secondaryButton}
-                  onClick={() =>
-                    openAssistantContext(
-                      `Create a follow-up reminder or calendar event for this email thread. Thread subject: ${selected.subject}. Sender: ${selected.from}.`,
-                        { route: '/calendar', subject: selected.subject, from: selected.from, preview: selected.preview, body: selected.body || selected.preview },
-                    )
-                  }
-                >
-                  Schedule Follow-up
-                </button>
-                {selected.webLink ? (
-                  <a href={selected.webLink} target="_blank" rel="noreferrer" className={styles.secondaryButton}>
-                    Open in provider
-                  </a>
-                ) : null}
-              </div>
+              <MailReplyActionCard
+                isSentView={resolvedActiveFolder === 'sent'}
+                onDraftReply={() => startInlineReplyComposer(selected, resolvedActiveFolder === 'sent')}
+                onScheduleFollowUp={() =>
+                  openAssistantContext(
+                    `Create a follow-up reminder or calendar event for this email thread. Thread subject: ${selected.subject}. Sender: ${selected.from}.`,
+                    { route: '/calendar', subject: selected.subject, from: selected.from, preview: selected.preview, body: selected.body || selected.preview },
+                  )
+                }
+                webLink={selected.webLink}
+              />
             </div>
           ) : (
             <div className={styles.empty}>{resolvedActiveFolder === 'drafts' ? 'Choose a draft from the center list or start a new compose.' : 'Select a thread to read it here.'}</div>

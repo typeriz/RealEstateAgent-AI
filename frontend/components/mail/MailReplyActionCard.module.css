@@ -1,0 +1,135 @@
+.card {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px;
+  border-radius: 24px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 24%, var(--border-1));
+  background:
+    linear-gradient(135deg, color-mix(in srgb, var(--accent-solid) 11%, transparent), color-mix(in srgb, var(--surface-2) 92%, transparent)),
+    var(--surface-1);
+  box-shadow: var(--shadow-card);
+}
+
+.header {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.eyebrow {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.68rem;
+}
+
+.title {
+  margin: 6px 0 0;
+  font-size: 1.12rem;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--text-1);
+}
+
+.description,
+.primaryHint {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.58;
+}
+
+.description {
+  margin-top: 8px;
+}
+
+.primaryHint {
+  max-width: 360px;
+  font-size: 0.84rem;
+}
+
+.chips,
+.primaryRow,
+.secondaryRow {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 18%, var(--border-1));
+  background: color-mix(in srgb, var(--surface-1) 88%, transparent);
+  color: var(--text-1);
+  font-size: 0.74rem;
+}
+
+.primaryButton,
+.secondaryButton {
+  min-height: 40px;
+  border-radius: 14px;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  transition:
+    transform 160ms ease,
+    border-color 160ms ease,
+    background 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.primaryButton {
+  border: none;
+  padding: 0 16px;
+  color: #fff;
+  background: var(--accent-gradient);
+  box-shadow: 0 16px 32px color-mix(in srgb, var(--accent-solid) 20%, transparent);
+}
+
+.secondaryButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 14px;
+  border: 1px solid var(--border-1);
+  background: color-mix(in srgb, var(--surface-1) 82%, transparent);
+  color: var(--text-2);
+}
+
+.primaryButton:hover,
+.secondaryButton:hover {
+  transform: translateY(-1px);
+}
+
+.primaryButton:focus-visible,
+.secondaryButton:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent-solid) 72%, white 10%);
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .card {
+    padding: 14px;
+  }
+
+  .primaryRow {
+    align-items: stretch;
+  }
+
+  .primaryButton,
+  .secondaryButton {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primaryButton,
+  .secondaryButton {
+    transition: none;
+  }
+}

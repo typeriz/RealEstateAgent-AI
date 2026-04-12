@@ -567,7 +567,7 @@ describe('MailPage', () => {
 
     render(<MailPage />);
 
-    expect((await screen.findAllByText('Thanks for reaching out')).length).toBeGreaterThanOrEqual(2);
+    expect(await screen.findByRole('heading', { name: 'Thanks for reaching out' })).toBeInTheDocument();
     expect(screen.getByText(/I wanted to introduce myself and make it easy to take the next step regarding the property\./i)).toBeInTheDocument();
     expect(screen.getByText(/I can help you evaluate options, answer questions, and keep the process moving\./i)).toBeInTheDocument();
   });
@@ -675,7 +675,11 @@ describe('MailPage', () => {
     );
     expect(await screen.findByDisplayValue('Re: Need docs')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Write the email body...')).toHaveValue('Hi Jamie,\n\nI can send those over today.\n\nBest,\nRiz');
-    expect(screen.getByPlaceholderText('Ask AI to refine this reply...')).toBeInTheDocument();
+    expect(await screen.findByText('Reply draft ready')).toBeInTheDocument();
+    expect(screen.getByText('Thread context')).toBeInTheDocument();
+    expect(screen.getByText('Lead context')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Tell AI how to refine this draft...')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Apply refinement' })).toBeInTheDocument();
   });
 
   it('keeps manual draft edits intact and offers a replace action for AI rewrites', async () => {
@@ -730,8 +734,8 @@ describe('MailPage', () => {
     await waitFor(() => expect(bodyField).toHaveValue('Hi Jamie,\n\nI can send those over today.\n\nBest,\nRiz'));
     await user.clear(bodyField);
     await user.type(bodyField, 'Manual edit that should stay.');
-    await user.type(screen.getByPlaceholderText('Ask AI to refine this reply...'), 'Make it shorter');
-    await user.click(screen.getByRole('button', { name: 'Rewrite Draft' }));
+    await user.type(screen.getByPlaceholderText('Tell AI how to refine this draft...'), 'Make it shorter');
+    await user.click(screen.getByRole('button', { name: 'Apply refinement' }));
 
     await waitFor(() =>
       expect(sendJson).toHaveBeenLastCalledWith('/integrations/mail/messages/msg-rewrite-ai/reply-draft', {
@@ -742,14 +746,62 @@ describe('MailPage', () => {
       }),
     );
     expect(screen.getByPlaceholderText('Write the email body...')).toHaveValue('Manual edit that should stay.');
-    expect(await screen.findByText('AI revision ready')).toBeInTheDocument();
+    expect(await screen.findByText('Suggested revision')).toBeInTheDocument();
+    expect(screen.getByText('Your current draft stays in place until you apply this version.')).toBeInTheDocument();
     expect(screen.getByText((content, node) => {
       return node?.textContent === 'Hi Jamie,\n\nI can send those over this afternoon.\n\nBest,\nRiz';
     })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Replace Draft' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Replace with AI revision' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Keep my draft' })).toBeInTheDocument();
   });
 
-  it('still routes the secondary draft action through assistant context', async () => {
+  it('surfaces fallback messaging when the AI draft is generated from the current message only', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
+          account_email: 'ziza.mailer@gmail.com',
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+    messagesResponse = {
+      account_email: 'ziza.mailer@gmail.com',
+      messages: [
+        {
+          id: 'msg-fallback-ai',
+          thread_id: 'thread-fallback-ai',
+          from_: 'Jamie Buyer <jamie@example.com>',
+          subject: 'Need docs',
+          preview: 'Can you send the documents today?',
+          body: 'Hi Riz,\n\nCan you send the documents today?\n\nThanks,\nJamie',
+          received_at: '2026-04-11T07:51:00Z',
+        },
+      ],
+    };
+    sendJson.mockResolvedValueOnce({
+      subject: 'Re: Need docs',
+      body: 'Hi Jamie,\n\nI can send those over shortly.\n\nBest,\nRiz',
+      context_scope: ['current_message'],
+      fallback_used: true,
+    });
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Draft Reply' }));
+
+    expect(await screen.findByText('Generated from this message only')).toBeInTheDocument();
+    expect(screen.getByText('Message only')).toBeInTheDocument();
+  });
+
+  it('keeps AI drafting inline and removes the separate assistant draft action', async () => {
     integrationsResponse = {
       providers: [
         {
@@ -780,17 +832,12 @@ describe('MailPage', () => {
       ],
     };
 
-    const events: Array<{ detail?: { prompt?: string } }> = [];
-    const handler = (event: Event) => events.push(event as CustomEvent<{ prompt?: string }>);
-    window.addEventListener('assistant:set-context', handler as EventListener);
-
-    const user = userEvent.setup();
     render(<MailPage />);
 
-    await user.click(await screen.findByRole('button', { name: 'Ask Assistant to Draft' }));
-
-    expect(events).toHaveLength(1);
-    expect(events[0].detail?.prompt).toContain('Draft a professional reply to this email');
-    window.removeEventListener('assistant:set-context', handler as EventListener);
+    expect(await screen.findByText('Reply with AI')).toBeInTheDocument();
+    expect(screen.getByText('Thread-aware')).toBeInTheDocument();
+    expect(screen.getByText('App context when available')).toBeInTheDocument();
+    expect(screen.getByText('Never auto-sends')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Ask Assistant to Draft' })).not.toBeInTheDocument();
   });
 });
