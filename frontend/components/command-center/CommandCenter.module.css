@@ -2832,12 +2832,14 @@
 
 .chatContainer {
   min-height: 0;
+  height: min(78vh, calc(100vh - 220px));
 }
 
 .chatPanel {
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  display: flex;
+  flex-direction: column;
   min-height: 0;
-  height: min(78vh, calc(100vh - 220px));
+  height: 100%;
   overflow: hidden;
 }
 
@@ -2864,20 +2866,46 @@
 }
 
 .transcriptPanel {
+  flex: 1 1 auto;
   min-height: 0;
   order: 2;
-  display: grid;
+  display: flex;
   overflow: hidden;
 }
 
 .messageScroller {
+  flex: 1 1 auto;
   padding: 14px 16px 6px;
   min-height: 0;
-  height: 100%;
+  min-width: 0;
+  max-height: 100%;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior: contain;
-  max-height: 100%;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--accent-solid) 42%, var(--border-1)) transparent;
+}
+
+.messageScroller::-webkit-scrollbar {
+  width: 10px;
+}
+
+.messageScroller::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.messageScroller::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-solid) 30%, var(--border-1));
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.messageScroller:focus-visible {
+  outline: 1px solid color-mix(in srgb, var(--accent-solid) 48%, transparent);
+  outline-offset: -1px;
 }
 
 .promptShelf {
@@ -2971,6 +2999,7 @@
   .chatContainer,
   .chatPanel {
     min-height: 0;
+    height: auto;
   }
 
   .chatSurfaceHeader {
@@ -3004,41 +3033,23 @@
     right: 12px;
     bottom: 12px;
   }
-}
 
-/* Let Command Center use normal page scroll instead of nested viewport-locked panels. */
-.chatContainer,
-.chatPanel,
-.sidebar,
-.contextRail {
-  min-height: 0;
-  height: auto;
-}
+  .chatPanel,
+  .transcriptPanel {
+    overflow: visible;
+  }
 
-.chatPanel,
-.sidebar,
-.contextRail,
-.transcriptPanel {
-  overflow: visible;
-}
-
-.messageScroller,
-.threadList,
-.contextRailBody {
-  overflow: visible;
-  max-height: none;
-}
-
-.messageScroller {
-  display: flex;
-  flex-direction: column;
+  .messageScroller {
+    overflow: visible;
+    max-height: none;
+  }
 }
 
 .messageScrollerInner {
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  justify-content: flex-start;
   gap: 14px;
 }
 

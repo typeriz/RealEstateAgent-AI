@@ -18,7 +18,15 @@ type Props = {
 
 export default function ChatMessageList({ messages, messagesRef, emptyState, onConfirmAction, onUpdateAction, onCancelAction, onRunDecision, onAttachmentPrompt }: Props) {
   return (
-    <div className={styles.messageScroller} ref={messagesRef}>
+    <div
+      className={styles.messageScroller}
+      ref={messagesRef}
+      role="log"
+      tabIndex={0}
+      aria-label="Conversation transcript"
+      aria-live="polite"
+      aria-relevant="additions text"
+    >
       <div className={styles.messageScrollerInner}>
         {messages.length ? messages.map((message) => (
           <ChatMessage key={message.id} message={message} onConfirmAction={onConfirmAction} onUpdateAction={onUpdateAction} onCancelAction={onCancelAction} onRunDecision={onRunDecision} onAttachmentPrompt={onAttachmentPrompt} />

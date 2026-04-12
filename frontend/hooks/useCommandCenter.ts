@@ -34,6 +34,14 @@ import type {
 } from '@/types/dashboard';
 
 const STORAGE_KEY = 'assistant-session-id';
+const TRANSCRIPT_SCROLL_THRESHOLD = 48;
+
+export function isTranscriptNearBottom(element: Pick<HTMLDivElement, 'scrollHeight' | 'clientHeight' | 'scrollTop'> | null) {
+  if (!element) {
+    return true;
+  }
+  return element.scrollHeight - element.clientHeight - element.scrollTop <= TRANSCRIPT_SCROLL_THRESHOLD;
+}
 
 function buildCommandCenterContext(baseContext?: AssistantContext | null): AssistantContext {
   if (baseContext?.route && baseContext.route !== '/command-center') {
@@ -71,10 +79,24 @@ export function useCommandCenter() {
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const sendInFlightRef = useRef(false);
   const syncSourceRef = useRef(`command-center-${Math.random().toString(36).slice(2)}`);
-  function scrollTranscriptToLatest() {
-    if (messagesRef.current) {
-      messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+  const shouldStickTranscriptToBottomRef = useRef(true);
+  const transcriptSettledRef = useRef(false);
+
+  function resetTranscriptScrollTracking() {
+    shouldStickTranscriptToBottomRef.current = true;
+    transcriptSettledRef.current = false;
+  }
+
+  function scrollTranscriptToLatest(force = false) {
+    if (!messagesRef.current) {
+      return;
     }
+    if (!force && !shouldStickTranscriptToBottomRef.current) {
+      return;
+    }
+    messagesRef.current.scrollTop = messagesRef.current.scrollHeight;
+    shouldStickTranscriptToBottomRef.current = true;
+    transcriptSettledRef.current = true;
   }
   const promptTemplates = useMemo(() => [
     {
@@ -139,9 +161,12 @@ export function useCommandCenter() {
     }));
   }
 
-  async function loadSession(sessionId?: string) {
+  async function loadSession(sessionId?: string, options?: { resetScroll?: boolean }) {
     const existingId = sessionId || (typeof window !== 'undefined' ? window.localStorage.getItem(STORAGE_KEY) : null);
     if (!existingId) return null;
+    if (options?.resetScroll) {
+      resetTranscriptScrollTracking();
+    }
     const existing = await fetchJson<AssistantSession>(`/assistant/sessions/${existingId}`);
     setSession(existing);
     setMessages(mergeTranscriptMessages([], existing.messages));
@@ -173,6 +198,7 @@ export function useCommandCenter() {
     if (typeof window !== 'undefined') {
       window.localStorage.setItem(STORAGE_KEY, created.id);
     }
+    resetTranscriptScrollTracking();
     setSession(created);
     setMessages(created.messages);
     return created;
@@ -195,7 +221,7 @@ export function useCommandCenter() {
             ? `Lead ${pending.context.entity_id}`
             : pending.context.page_context?.page_title || 'New command center conversation',
         )
-        : await loadSession();
+        : await loadSession(undefined, { resetScroll: true });
       if (pending?.prompt) {
         setComposerValue(pending.prompt);
       }
@@ -228,8 +254,23 @@ export function useCommandCenter() {
   }, []);
 
   useEffect(() => {
-    scrollTranscriptToLatest();
+    scrollTranscriptToLatest(!transcriptSettledRef.current);
   }, [messages]);
+
+  useEffect(() => {
+    const transcript = messagesRef.current;
+    if (!transcript) {
+      return undefined;
+    }
+
+    const handleTranscriptScroll = () => {
+      shouldStickTranscriptToBottomRef.current = isTranscriptNearBottom(transcript);
+    };
+
+    handleTranscriptScroll();
+    transcript.addEventListener('scroll', handleTranscriptScroll, { passive: true });
+    return () => transcript.removeEventListener('scroll', handleTranscriptScroll);
+  }, [session?.id]);
 
   useEffect(() => {
     function onExternalContext(event: Event) {
@@ -314,7 +355,7 @@ export function useCommandCenter() {
   async function openSession(sessionId: string) {
     setError(null);
     clearDraftComposerState();
-    const loaded = await loadSession(sessionId);
+    const loaded = await loadSession(sessionId, { resetScroll: true });
     if (loaded && typeof window !== 'undefined') {
       window.localStorage.setItem(STORAGE_KEY, loaded.id);
     }

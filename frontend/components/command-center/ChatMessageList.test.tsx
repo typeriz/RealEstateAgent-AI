@@ -10,6 +10,21 @@ jest.mock('./ChatMessage', () => ({ message }: { message: { content: string } })
 jest.mock('./EmptyStatePrompts', () => () => <div>Empty state</div>);
 
 describe('ChatMessageList', () => {
+  it('renders a dedicated transcript scroll region', () => {
+    render(
+      <ChatMessageList
+        messages={[{ id: '1', content: 'Transcript message' } as any]}
+        messagesRef={{ current: null }}
+      />,
+    );
+
+    const transcript = screen.getByRole('log', { name: 'Conversation transcript' });
+
+    expect(transcript).toHaveClass('messageScroller');
+    expect(transcript).toHaveAttribute('tabindex', '0');
+    expect(transcript.firstElementChild).toHaveClass('messageScrollerInner');
+  });
+
   it('renders transcript messages in chronological order', () => {
     render(
       <ChatMessageList

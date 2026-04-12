@@ -1,5 +1,6 @@
 import '@testing-library/jest-dom';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { useEffect } from 'react';
 
 import { useCommandCenter } from './useCommandCenter';
 import { createDraftAttachment } from '@/lib/commandCenter';
@@ -100,6 +101,58 @@ function buildRun(): AgentRun {
     created_at: '2026-04-03T10:00:00.000Z',
     updated_at: '2026-04-03T10:00:00.000Z',
     completed_at: null,
+  };
+}
+
+function CommandCenterHarness({ onValue }: { onValue: (value: ReturnType<typeof useCommandCenter>) => void }) {
+  const value = useCommandCenter();
+
+  useEffect(() => {
+    onValue(value);
+  }, [onValue, value]);
+
+  return <div data-testid="transcript-scroller" ref={value.messagesRef} />;
+}
+
+function attachScrollMetrics(
+  element: HTMLDivElement,
+  options?: {
+    scrollTop?: number;
+    scrollHeight?: number;
+    clientHeight?: number;
+  },
+) {
+  let currentScrollTop = options?.scrollTop ?? 0;
+  let currentScrollHeight = options?.scrollHeight ?? 1200;
+  let currentClientHeight = options?.clientHeight ?? 320;
+
+  Object.defineProperty(element, 'scrollTop', {
+    configurable: true,
+    get: () => currentScrollTop,
+    set: (value: number) => {
+      currentScrollTop = value;
+    },
+  });
+  Object.defineProperty(element, 'scrollHeight', {
+    configurable: true,
+    get: () => currentScrollHeight,
+  });
+  Object.defineProperty(element, 'clientHeight', {
+    configurable: true,
+    get: () => currentClientHeight,
+  });
+
+  return {
+    readScrollTop: () => currentScrollTop,
+    setScrollTop: (value: number) => {
+      currentScrollTop = value;
+    },
+    setScrollHeight: (value: number) => {
+      currentScrollHeight = value;
+    },
+    setClientHeight: (value: number) => {
+      currentClientHeight = value;
+    },
   };
 }
 
@@ -735,5 +788,107 @@ describe('useCommandCenter failure visibility', () => {
 
     expect(result.current.messages.filter((message) => message.agent_run?.id === 'run-1')).toHaveLength(1);
     expect(result.current.messages.filter((message) => message.role === 'assistant')).toHaveLength(1);
+  });
+
+  it('keeps the transcript pinned to the latest message when the reader is already at the bottom', async () => {
+    let currentValue: ReturnType<typeof useCommandCenter> | null = null;
+    const requestAnimationFrameSpy = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+
+    render(<CommandCenterHarness onValue={(value) => {
+      currentValue = value;
+    }}
+    />);
+
+    await waitFor(() => expect(currentValue?.session?.id).toBe('session-1'));
+
+    const transcript = screen.getByTestId('transcript-scroller') as HTMLDivElement;
+    const scrollMetrics = attachScrollMetrics(transcript, {
+      scrollTop: 860,
+      scrollHeight: 1200,
+      clientHeight: 320,
+    });
+
+    act(() => {
+      fireEvent.scroll(transcript);
+      scrollMetrics.setScrollHeight(1480);
+      currentValue?.pushMessage({
+        id: 'assistant-scroll-bottom',
+        role: 'assistant',
+        content: 'Latest message',
+        suggested_prompts: [],
+        actions: [],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    await waitFor(() => expect(currentValue?.messages.some((message) => message.id === 'assistant-scroll-bottom')).toBe(true));
+    expect(scrollMetrics.readScrollTop()).toBe(1480);
+
+    requestAnimationFrameSpy.mockRestore();
+  });
+
+  it('does not snap the transcript to the latest message after the reader scrolls up', async () => {
+    let currentValue: ReturnType<typeof useCommandCenter> | null = null;
+    const requestAnimationFrameSpy = jest.spyOn(window, 'requestAnimationFrame').mockImplementation((callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+
+    render(<CommandCenterHarness onValue={(value) => {
+      currentValue = value;
+    }}
+    />);
+
+    await waitFor(() => expect(currentValue?.session?.id).toBe('session-1'));
+
+    const transcript = screen.getByTestId('transcript-scroller') as HTMLDivElement;
+    const scrollMetrics = attachScrollMetrics(transcript, {
+      scrollTop: 860,
+      scrollHeight: 1200,
+      clientHeight: 320,
+    });
+
+    act(() => {
+      fireEvent.scroll(transcript);
+      currentValue?.pushMessage({
+        id: 'assistant-initial',
+        role: 'assistant',
+        content: 'Initial message',
+        suggested_prompts: [],
+        actions: [],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    await waitFor(() => expect(currentValue?.messages.some((message) => message.id === 'assistant-initial')).toBe(true));
+    expect(scrollMetrics.readScrollTop()).toBe(1200);
+
+    act(() => {
+      scrollMetrics.setScrollTop(240);
+      fireEvent.scroll(transcript);
+    });
+
+    act(() => {
+      scrollMetrics.setScrollHeight(1760);
+      currentValue?.pushMessage({
+        id: 'assistant-follow-up',
+        role: 'assistant',
+        content: 'Follow-up while reading older context',
+        suggested_prompts: [],
+        actions: [],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    await waitFor(() => expect(currentValue?.messages.some((message) => message.id === 'assistant-follow-up')).toBe(true));
+    expect(scrollMetrics.readScrollTop()).toBe(240);
+
+    requestAnimationFrameSpy.mockRestore();
   });
 });
