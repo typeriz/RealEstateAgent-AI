@@ -247,7 +247,7 @@ export default function ThreadList({
           filteredSessions.map((session) => {
             const active = activeSessionId === session.id;
             const label = threadLabels[session.id] || 'general';
-            const summary = session.summary || session.route || 'Command Center conversation';
+            const summary = session.summary || session.route || 'Assistant conversation';
             const sessionMeta = formatSessionMeta(session);
             const showMeta = sessionMeta !== 'Recent';
 

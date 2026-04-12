@@ -31,6 +31,27 @@ export default function BillingPage() {
       .map(([key]) => key.replace(/_/g, ' '));
   }, [billing]);
 
+  const agentPlan = useMemo(() => {
+    const current = billing?.plans.find((plan) => plan.current);
+    return {
+      plan_type: current?.plan_type || 'agent',
+      label: 'Agent',
+      description: 'A focused solo-agent plan for leads, inbox, follow-up, and AI drafting.',
+      price_label: '$99/month',
+      seat_price_label: null,
+      current: current?.label?.toLowerCase() === 'agent' || current?.plan_type === 'agent',
+      highlighted: true,
+      features: [
+        'Lead inbox',
+        'Lead workspace',
+        'Lead Studio',
+        'Mail workflow',
+        'Tasks and follow-up',
+        'AI drafting and suggestions',
+      ],
+    } satisfies BillingPlan;
+  }, [billing]);
+
   async function startCheckout(plan: BillingPlan) {
     setWorkingPlan(plan.plan_type);
     try {
@@ -81,7 +102,7 @@ export default function BillingPage() {
         <div>
           <div className={styles.eyebrow}>Billing + Subscription</div>
           <h1 className={styles.title}>{billing.team_name}</h1>
-          <p className={styles.subtitle}>Manage plan access, usage limits, invoices, and Stripe billing from one tenant-scoped workspace.</p>
+          <p className={styles.subtitle}>Manage your solo-agent plan, usage limits, invoices, and Stripe billing from one place.</p>
         </div>
         <div className={styles.heroCard}>
           <span className={styles.planPill}>{billing.subscription.plan_label}</span>
@@ -119,34 +140,32 @@ export default function BillingPage() {
           <div className={styles.panelHeader}>
             <div>
               <div className={styles.sectionLabel}>Plans</div>
-              <strong>Upgrade or change plan</strong>
+              <strong>Agent plan</strong>
             </div>
           </div>
           <div className={styles.planGrid}>
-            {billing.plans.map((plan) => (
-              <article key={plan.plan_type} className={`${styles.planCard} ${plan.current ? styles.planCurrent : ''} ${plan.highlighted ? styles.planHighlight : ''}`}>
-                <div className={styles.planTop}>
-                  <div>
-                    <strong>{plan.label}</strong>
-                    <div className={styles.meta}>{plan.description}</div>
-                  </div>
-                  {plan.current ? <span className={styles.currentBadge}>Current</span> : null}
+            <article className={`${styles.planCard} ${agentPlan.current ? styles.planCurrent : ''} ${styles.planHighlight}`}>
+              <div className={styles.planTop}>
+                <div>
+                  <strong>{agentPlan.label}</strong>
+                  <div className={styles.meta}>{agentPlan.description}</div>
                 </div>
-                <div className={styles.planPrice}>{plan.price_label}</div>
-                {plan.seat_price_label ? <div className={styles.meta}>{plan.seat_price_label}</div> : null}
-                <div className={styles.featureList}>
-                  {plan.features.map((feature) => <span key={feature} className={styles.featurePill}>{feature}</span>)}
-                </div>
-                <button
-                  type="button"
-                  className={plan.current ? styles.secondaryButton : styles.primaryButton}
-                  disabled={plan.current || !billing.subscription.checkout_enabled || workingPlan === plan.plan_type}
-                  onClick={() => startCheckout(plan)}
-                >
-                  {plan.current ? 'Current plan' : workingPlan === plan.plan_type ? 'Redirecting...' : 'Choose plan'}
-                </button>
-              </article>
-            ))}
+                {agentPlan.current ? <span className={styles.currentBadge}>Current</span> : null}
+              </div>
+              <div className={styles.planPrice}>{agentPlan.price_label}</div>
+              <div className={styles.meta}>Broker and team plans are coming later. Right now the product is focused on the solo agent workflow.</div>
+              <div className={styles.featureList}>
+                {agentPlan.features.map((feature) => <span key={feature} className={styles.featurePill}>{feature}</span>)}
+              </div>
+              <button
+                type="button"
+                className={agentPlan.current ? styles.secondaryButton : styles.primaryButton}
+                disabled={agentPlan.current || !billing.subscription.checkout_enabled || workingPlan === agentPlan.plan_type}
+                onClick={() => startCheckout(agentPlan)}
+              >
+                {agentPlan.current ? 'Current plan' : workingPlan === agentPlan.plan_type ? 'Redirecting...' : 'Start Agent plan'}
+              </button>
+            </article>
           </div>
         </section>
 

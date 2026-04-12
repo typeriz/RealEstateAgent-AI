@@ -12,9 +12,9 @@ export type SystemRouteItem = {
 };
 
 export const systemRoutes: SystemRouteItem[] = [
-  { label: 'Command Center', description: 'Assistant home and operational hub', route: '/command-center', shortcut: 'H' },
+  { label: 'Assistant', description: 'AI help for leads, mail, and workflow', route: '/command-center', shortcut: 'H' },
   { label: 'Workspace', description: 'Listing workspace', route: '/workspace', shortcut: 'W' },
-  { label: 'Dashboard', description: 'Daily overview and metrics', route: '/dashboard', shortcut: 'D' },
+  { label: 'Today', description: 'Daily priorities and queue', route: '/dashboard', shortcut: 'D' },
   { label: 'Finance', description: 'Mortgage tools and proposal sheets', route: '/finance', shortcut: 'F' },
   { label: 'Calendar', description: 'Schedule, events, and follow-ups', route: '/calendar', shortcut: 'C' },
   { label: 'Mail', description: 'Inbox, drafts, and send flow', route: '/mail', shortcut: 'M' },

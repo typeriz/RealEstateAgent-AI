@@ -437,7 +437,7 @@ export default function DashboardPage() {
         <div className={styles.titleBlock}>
           <div className={styles.eyebrow}>Dashboard</div>
           <h1 className={styles.title}>Daily triage</h1>
-          <p className={styles.subtitle}>Work the day from one queue at a time. Clear the next move, then keep momentum.</p>
+          <p className={styles.subtitle}>Work your day from one queue at a time. Clear the next move, then keep momentum.</p>
         </div>
         <div className={styles.contextLabel}>{new Date().toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })}</div>
         <div className={styles.workspaceActions}>
@@ -472,7 +472,7 @@ export default function DashboardPage() {
             <article className={styles.onboardingCard}>
               <span className={styles.summaryLabel}>Bulk setup</span>
               <strong className={styles.onboardingTitle}>Import data after the first walkthrough</strong>
-              <p className={styles.summaryDetail}>Once the first workflow makes sense, bring in a CSV or open Command Center to guide a safer batch import.</p>
+              <p className={styles.summaryDetail}>Once the first workflow makes sense, bring in a CSV or open Assistant to guide a safer batch import.</p>
             </article>
           </div>
           <div className={styles.detailActions}>

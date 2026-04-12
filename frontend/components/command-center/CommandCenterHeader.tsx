@@ -47,7 +47,7 @@ export default function CommandCenterHeader({
   return (
     <header className={`${styles.header} ${styles.commandHeader}`}>
       <div className={styles.commandHeaderMain}>
-        <div className={styles.commandHeaderEyebrow}>Command Center</div>
+        <div className={styles.commandHeaderEyebrow}>Assistant</div>
         <div className={styles.commandHeaderTitle}>{sessionTitle}</div>
         <div className={styles.commandHeaderMetaRow}>
           <AssistantStatusBadge status={status} />

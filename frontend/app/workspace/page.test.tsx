@@ -174,7 +174,7 @@ describe('WorkspacePage', () => {
   it('defaults to the operations workspace with Inventory active', async () => {
     render(<WorkspacePage />);
 
-    expect(await screen.findByRole('heading', { name: 'Operations desk' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Workspace' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Choose a queue' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Inventory/i })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByText('123 Ocean View Ave').length).toBeGreaterThan(0);
@@ -188,7 +188,7 @@ describe('WorkspacePage', () => {
 
     render(<WorkspacePage />);
 
-    await screen.findByRole('heading', { name: 'Operations desk' });
+    await screen.findByRole('heading', { name: 'Workspace' });
     const askAssistant = await screen.findByRole('button', { name: 'Ask Assistant' });
     await user.click(askAssistant);
 
@@ -204,7 +204,7 @@ describe('WorkspacePage', () => {
   it('surfaces a dedicated studio landing link from workspace operations', async () => {
     render(<WorkspacePage />);
 
-    await screen.findByRole('heading', { name: 'Operations desk' });
+    await screen.findByRole('heading', { name: 'Workspace' });
 
     expect(screen.getByRole('link', { name: 'Open Studio' })).toHaveAttribute('href', '/workspace/studio');
     expect(screen.getByRole('link', { name: 'Open Studio' })).toHaveAttribute('href', '/workspace/studio');
@@ -250,7 +250,7 @@ describe('WorkspacePage', () => {
 
     render(<WorkspacePage />);
 
-    expect(await screen.findByRole('heading', { name: 'Operations desk' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Workspace' })).toBeInTheDocument();
     expect(screen.getAllByText('123 Ocean View Ave').length).toBeGreaterThan(0);
     expect(await screen.findByText('No recommendations are tied to this listing right now.')).toBeInTheDocument();
     expect(notifyError).not.toHaveBeenCalledWith('Timed out loading opportunities');

@@ -828,7 +828,7 @@ export default function LeadsPage() {
             <div className={styles.metric}>
               <span>Bulk setup</span>
               <strong>Prepare a CSV import</strong>
-              <p className={styles.callout}>Open Command Center with an import prompt that explains the required columns and walks through a safe first batch.</p>
+              <p className={styles.callout}>Open Assistant with an import prompt that explains the required columns and walks through a safe first batch.</p>
             </div>
           </div>
           <div className={styles.rowActions}>
@@ -842,7 +842,7 @@ export default function LeadsPage() {
           <div className={styles.helperRow}>
             <span className={styles.panelMeta}>Need a batch import instead?</span>
             <button type="button" className={styles.textButton} onClick={startCsvImportGuide}>
-              Open Command Center for CSV guidance
+              Open Assistant for CSV guidance
             </button>
           </div>
         </section>

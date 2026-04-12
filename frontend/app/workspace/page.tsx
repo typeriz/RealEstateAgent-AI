@@ -1512,7 +1512,7 @@ export default function WorkspacePage() {
       <section className={styles.topBar}>
         <div className={styles.titleBlock}>
           <div className={styles.eyebrow}>Workspace</div>
-          <h1 className={styles.title}>Operations desk</h1>
+          <h1 className={styles.title}>Workspace</h1>
           <p className={styles.subtitle}>Work inventory, signals, and recovery tasks here. Open Studio only when you need to produce listing assets.</p>
         </div>
         <div className={styles.toolbarActions}>

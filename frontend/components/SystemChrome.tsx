@@ -340,7 +340,7 @@ export default function SystemChrome({ inline = false }: { inline?: boolean }) {
 
   function openCommandCenterHome() {
     recordRecentAction(
-      { label: 'Command Center', description: 'Return to the Ziza command center', route: '/command-center', meta: 'Home' },
+      { label: 'Assistant', description: 'Return to your agent assistant', route: '/command-center', meta: 'Home' },
       'route',
     );
     setRecentActions(loadRecentActions());
@@ -349,7 +349,7 @@ export default function SystemChrome({ inline = false }: { inline?: boolean }) {
 
   function openCommandCenterMic() {
     recordRecentAction(
-      { label: 'Command Center Mic', description: 'Open the Command Center voice input', route: 'action://command-center-mic', meta: 'Voice' },
+      { label: 'Assistant Mic', description: 'Open the Assistant voice input', route: 'action://command-center-mic', meta: 'Voice' },
       'action',
     );
     setRecentActions(loadRecentActions());
@@ -494,8 +494,8 @@ export default function SystemChrome({ inline = false }: { inline?: boolean }) {
         type="button"
         className={`${styles.pill} ${pillThemeClass} ${styles.logoButton} ${styles.brandButton}`}
         onClick={openCommandCenterHome}
-        aria-label="Open Command Center"
-        title="Open Command Center"
+        aria-label="Open Assistant"
+        title="Open Assistant"
       >
         <span className={`${styles.logoLockup} ${logoThemeClass}`}>
           <img src={themeLogoSrc} alt="" aria-hidden="true" className={`${styles.logoMark} ${styles.logoMarkTheme}`} />
@@ -561,8 +561,8 @@ export default function SystemChrome({ inline = false }: { inline?: boolean }) {
                   setStatusExpanded(false);
                   openCommandCenterMic();
                 }}
-                aria-label="Open Command Center voice input"
-                title="Open Command Center voice input"
+                aria-label="Open Assistant voice input"
+                title="Open Assistant voice input"
               >
                 <svg className={styles.statusMicIcon} viewBox="0 0 24 24" fill="none" aria-hidden="true">
                   <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />

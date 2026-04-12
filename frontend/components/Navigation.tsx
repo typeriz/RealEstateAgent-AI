@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { isAgentMode } from '@/lib/productMode';
 import styles from './Navigation.module.css';
 
 const navItems = [
-  { href: '/command-center', label: 'Command Center', description: 'Assistant home', icon: <path d="M4.5 10.5 12 4l7.5 6.5V19H14v-5H10v5H4.5z" /> },
-  { href: '/dashboard', label: 'Dashboard', description: 'Daily priorities', icon: <path d="M5 5h5v6H5zm9 0h5v10h-5zM5 15h5v4H5zm9-2h5v6h-5z" /> },
-  { href: '/workspace', label: 'Listings', description: 'Inventory workspace', icon: <path d="M6 5.5h12v13H6zM9 9h6M9 12.5h6M9 16h4" /> },
+  { href: '/command-center', label: 'Assistant', description: 'Agent copilot', icon: <path d="M4.5 10.5 12 4l7.5 6.5V19H14v-5H10v5H4.5z" /> },
+  { href: '/dashboard', label: 'Today', description: 'Daily priorities', icon: <path d="M5 5h5v6H5zm9 0h5v10h-5zM5 15h5v4H5zm9-2h5v6h-5z" /> },
+  { href: '/workspace', label: 'Workspace', description: 'Personal workbench', icon: <path d="M6 5.5h12v13H6zM9 9h6M9 12.5h6M9 16h4" /> },
   { href: '/calendar', label: 'Calendar', description: 'System schedule', icon: <path d="M7 4.5v3M17 4.5v3M5.5 8h13M6 6.5h12a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 18 19.5H6A1.5 1.5 0 0 1 4.5 18V8A1.5 1.5 0 0 1 6 6.5Zm2.5 4h3v3h-3z" /> },
   { href: '/mail', label: 'Mail', description: 'Inbox console', icon: <path d="M4.5 7.5h15v9h-15zM5.5 8.5 12 13l6.5-4.5" /> },
   { href: '/downloads', label: 'Downloads', description: 'Managed file shelf', icon: <path d="M6 18.5h12M12 4.5v9m0 0 3.5-3.5M12 13.5 8.5 10M5.5 18.5v-2.25A1.75 1.75 0 0 1 7.25 14.5h9.5a1.75 1.75 0 0 1 1.75 1.75v2.25" /> },
@@ -33,7 +34,7 @@ function isActivePath(currentPath: string, href: string) {
 
 export default function Navigation() {
   const pathname = usePathname();
-  const visibleNavItems = navItems.filter((item) => item.href !== '/team'); // Simplification for now, or just keep as is
+  const visibleNavItems = isAgentMode() ? navItems.filter((item) => item.href !== '/team') : navItems;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const shellRef = useRef<HTMLElement | null>(null);
 

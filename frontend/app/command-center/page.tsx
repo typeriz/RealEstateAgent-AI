@@ -1,6 +1,6 @@
 import CommandCenterPage from '@/components/command-center/CommandCenterPage';
 
 export default function Page() {
-  // Command Center is the app's assistant home.
+  // Assistant is the agent's workflow help surface.
   return <CommandCenterPage />;
 }

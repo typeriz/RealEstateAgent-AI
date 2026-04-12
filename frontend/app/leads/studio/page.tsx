@@ -667,7 +667,7 @@ export default function LeadStudioPage() {
               </div>
               <div className={styles.copyBlock}>
                 <span>Bulk setup</span>
-                <p>Open Command Center with an import prompt that explains the CSV columns and the safest first batch.</p>
+                <p>Open Assistant with an import prompt that explains the CSV columns and the safest first batch.</p>
               </div>
             </div>
             <div className={styles.rowActions}>
@@ -681,7 +681,7 @@ export default function LeadStudioPage() {
             <p className={styles.summaryDetail} style={{ marginTop: 0 }}>
               Need a batch import instead?{' '}
               <button type="button" className={styles.textButton} onClick={startCsvImportGuide}>
-                Open Command Center for CSV guidance
+                Open Assistant for CSV guidance
               </button>
             </p>
           </section>
