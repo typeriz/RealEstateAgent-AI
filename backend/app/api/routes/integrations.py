@@ -19,6 +19,8 @@ from app.schemas.integrations import (
     MailAuthorizeResponse,
     MailDraftDeleteResponse,
     MailDraftListResponse,
+    MailReplyDraftRequest,
+    MailReplyDraftResponse,
     MailDraftRequest,
     MailDraftResponse,
     MailIntegrationSummaryResponse,
@@ -44,6 +46,7 @@ from app.services.mail_integrations import (
     exchange_code_for_token,
     fetch_calendar_events,
     fetch_messages,
+    generate_mail_reply_draft,
     get_email_draft,
     get_proposal_sheet,
     list_provider_statuses,
@@ -56,6 +59,7 @@ from app.services.mail_integrations import (
     verify_state,
 )
 from app.services.finance_workspace import _proposal_pdf_bytes, _proposal_payload_from_html
+from app.services.billing import require_billing_feature
 from app.services.sms_integrations import send_sms_message, sms_provider_status, sync_sms_status, sync_sms_timeline
 from app.services.webhook_security import validate_shared_webhook_secret, validate_twilio_signature
 
@@ -133,6 +137,7 @@ def get_mail_messages(
             "from_": item.get("from"),
             "subject": item.get("subject"),
             "preview": item.get("preview"),
+            "body": item.get("body"),
             "received_at": item.get("received_at"),
             "web_link": item.get("web_link"),
             "attachments": item.get("attachments", []),
@@ -159,6 +164,29 @@ def save_mail_message_attachment(
         team_id=current_user.team_id,
     )
     return MailAttachmentSaveResponse(**payload)
+
+
+@router.post("/mail/messages/{message_id}/reply-draft", response_model=MailReplyDraftResponse)
+def create_mail_reply_draft(
+    message_id: str,
+    request: MailReplyDraftRequest,
+    provider: ProviderName | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "smart_drafts")
+    payload = generate_mail_reply_draft(
+        db,
+        message_id=message_id,
+        thread_id=request.thread_id,
+        instruction=request.instruction,
+        existing_draft_body=request.existing_draft_body,
+        include_app_context=request.include_app_context,
+        provider=provider,
+        user_id=current_user.id,
+        team_id=current_user.team_id,
+    )
+    return MailReplyDraftResponse(**payload)
 
 
 @router.get("/mail/drafts", response_model=MailDraftListResponse)

@@ -31,6 +31,7 @@ class ExternalMailMessageResponse(BaseModel):
     from_: str | None = None
     subject: str | None = None
     preview: str | None = None
+    body: str | None = None
     received_at: str | None = None
     web_link: str | None = None
     attachments: list[dict[str, object]] = Field(default_factory=list)
@@ -49,6 +50,20 @@ class MailAttachmentSaveResponse(BaseModel):
     attachment_id: str
     already_saved: bool = False
     download: dict[str, object]
+
+
+class MailReplyDraftRequest(BaseModel):
+    thread_id: str | None = None
+    instruction: str | None = Field(default=None, max_length=1000)
+    existing_draft_body: str | None = Field(default=None, max_length=20000)
+    include_app_context: bool = True
+
+
+class MailReplyDraftResponse(BaseModel):
+    subject: str
+    body: str
+    context_scope: list[str] = Field(default_factory=list)
+    fallback_used: bool = False
 
 
 class MailDraftRequest(BaseModel):

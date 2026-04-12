@@ -622,4 +622,175 @@ describe('MailPage', () => {
     expect(await screen.findByText('Attached files')).toBeInTheDocument();
     expect(screen.getByText('contract.pdf')).toBeInTheDocument();
   });
+
+  it('drafts an inline AI reply directly into the composer from the selected thread', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
+          account_email: 'ziza.mailer@gmail.com',
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+    messagesResponse = {
+      account_email: 'ziza.mailer@gmail.com',
+      messages: [
+        {
+          id: 'msg-inline-ai',
+          thread_id: 'thread-inline-ai',
+          from_: 'Jamie Buyer <jamie@example.com>',
+          subject: 'Need docs',
+          preview: 'Can you send the documents today?',
+          body: 'Hi Riz,\n\nCan you send the documents today?\n\nThanks,\nJamie',
+          received_at: '2026-04-11T07:51:00Z',
+        },
+      ],
+    };
+    sendJson.mockResolvedValueOnce({
+      subject: 'Re: Need docs',
+      body: 'Hi Jamie,\n\nI can send those over today.\n\nBest,\nRiz',
+      context_scope: ['email_thread', 'app_context'],
+      fallback_used: false,
+    });
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Draft Reply' }));
+
+    await waitFor(() =>
+      expect(sendJson).toHaveBeenCalledWith('/integrations/mail/messages/msg-inline-ai/reply-draft', {
+        thread_id: 'thread-inline-ai',
+        instruction: '',
+        existing_draft_body: '',
+        include_app_context: true,
+      }),
+    );
+    expect(await screen.findByDisplayValue('Re: Need docs')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('Write the email body...')).toHaveValue('Hi Jamie,\n\nI can send those over today.\n\nBest,\nRiz');
+    expect(screen.getByPlaceholderText('Ask AI to refine this reply...')).toBeInTheDocument();
+  });
+
+  it('keeps manual draft edits intact and offers a replace action for AI rewrites', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
+          account_email: 'ziza.mailer@gmail.com',
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+    messagesResponse = {
+      account_email: 'ziza.mailer@gmail.com',
+      messages: [
+        {
+          id: 'msg-rewrite-ai',
+          thread_id: 'thread-rewrite-ai',
+          from_: 'Jamie Buyer <jamie@example.com>',
+          subject: 'Need docs',
+          preview: 'Can you send the documents today?',
+          body: 'Hi Riz,\n\nCan you send the documents today?\n\nThanks,\nJamie',
+          received_at: '2026-04-11T07:51:00Z',
+        },
+      ],
+    };
+    sendJson
+      .mockResolvedValueOnce({
+        subject: 'Re: Need docs',
+        body: 'Hi Jamie,\n\nI can send those over today.\n\nBest,\nRiz',
+        context_scope: ['email_thread', 'app_context'],
+        fallback_used: false,
+      })
+      .mockResolvedValueOnce({
+        subject: 'Re: Need docs',
+        body: 'Hi Jamie,\n\nI can send those over this afternoon.\n\nBest,\nRiz',
+        context_scope: ['email_thread', 'app_context'],
+        fallback_used: false,
+      });
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Draft Reply' }));
+    const bodyField = await screen.findByPlaceholderText('Write the email body...');
+    await waitFor(() => expect(bodyField).toHaveValue('Hi Jamie,\n\nI can send those over today.\n\nBest,\nRiz'));
+    await user.clear(bodyField);
+    await user.type(bodyField, 'Manual edit that should stay.');
+    await user.type(screen.getByPlaceholderText('Ask AI to refine this reply...'), 'Make it shorter');
+    await user.click(screen.getByRole('button', { name: 'Rewrite Draft' }));
+
+    await waitFor(() =>
+      expect(sendJson).toHaveBeenLastCalledWith('/integrations/mail/messages/msg-rewrite-ai/reply-draft', {
+        thread_id: 'thread-rewrite-ai',
+        instruction: 'Make it shorter',
+        existing_draft_body: 'Manual edit that should stay.',
+        include_app_context: true,
+      }),
+    );
+    expect(screen.getByPlaceholderText('Write the email body...')).toHaveValue('Manual edit that should stay.');
+    expect(await screen.findByText('AI revision ready')).toBeInTheDocument();
+    expect(screen.getByText((content, node) => {
+      return node?.textContent === 'Hi Jamie,\n\nI can send those over this afternoon.\n\nBest,\nRiz';
+    })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Replace Draft' })).toBeInTheDocument();
+  });
+
+  it('still routes the secondary draft action through assistant context', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
+          account_email: 'ziza.mailer@gmail.com',
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+    messagesResponse = {
+      account_email: 'ziza.mailer@gmail.com',
+      messages: [
+        {
+          id: 'msg-assistant-ai',
+          thread_id: 'thread-assistant-ai',
+          from_: 'Jamie Buyer <jamie@example.com>',
+          subject: 'Need docs',
+          preview: 'Can you send the documents today?',
+          body: 'Hi Riz,\n\nCan you send the documents today?\n\nThanks,\nJamie',
+          received_at: '2026-04-11T07:51:00Z',
+        },
+      ],
+    };
+
+    const events: Array<{ detail?: { prompt?: string } }> = [];
+    const handler = (event: Event) => events.push(event as CustomEvent<{ prompt?: string }>);
+    window.addEventListener('assistant:set-context', handler as EventListener);
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Ask Assistant to Draft' }));
+
+    expect(events).toHaveLength(1);
+    expect(events[0].detail?.prompt).toContain('Draft a professional reply to this email');
+    window.removeEventListener('assistant:set-context', handler as EventListener);
+  });
 });

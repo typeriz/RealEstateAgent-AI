@@ -33,6 +33,7 @@ type MailIntegrationSummary = {
 
 type MailMessage = {
   id: string;
+  thread_id?: string | null;
   from: string;
   senderName: string;
   senderEmail?: string | null;
@@ -125,6 +126,17 @@ type MailAttachmentSaveResponse = {
     filename: string;
     app_url: string;
   };
+};
+
+type MailReplyDraftResponse = {
+  subject: string;
+  body: string;
+  context_scope: string[];
+  fallback_used: boolean;
+};
+
+type InlineWriterSuggestion = MailReplyDraftResponse & {
+  instruction: string;
 };
 
 const EMPTY_COMPOSER = {
@@ -382,6 +394,7 @@ function buildProviderMessage(
 
   return {
     id: message.id || `${prefix}-${index}`,
+    thread_id: message.thread_id || null,
     from: sender.from,
     senderName: sender.senderName,
     senderEmail: sender.senderEmail,
@@ -410,6 +423,16 @@ function formatAttachmentSize(value: number | null | undefined): string {
   if (value < 1024) return `${value} B`;
   if (value < 1024 * 1024) return `${Math.round(value / 102.4) / 10} KB`;
   return `${Math.round(value / (1024 * 102.4)) / 10} MB`;
+}
+
+function buildReplyComposer(selected: MailMessage, isSentView: boolean) {
+  return {
+    draft_id: '',
+    to_email: normalizeEmailAddress(selected.senderEmail),
+    subject: selected.subject.toLowerCase().startsWith('re:') ? selected.subject : `Re: ${selected.subject}`,
+    body: isSentView ? `Hi${selected.senderName ? ` ${selected.senderName}` : ''},\n\n` : '',
+    tone: 'professional and warm',
+  };
 }
 
 function shouldDisplayMessageAttachment(attachment: MailAttachment): boolean {
@@ -445,9 +468,42 @@ export default function MailPage() {
   const [error, setError] = useState<string | null>(null);
   const [activeFolder, setActiveFolder] = useState<MailFolder | null>(null);
   const [showRecipientValidation, setShowRecipientValidation] = useState(false);
+  const [inlineWriterPrompt, setInlineWriterPrompt] = useState('');
+  const [inlineWriterBusy, setInlineWriterBusy] = useState(false);
+  const [inlineWriterError, setInlineWriterError] = useState<string | null>(null);
+  const [inlineWriterMessageId, setInlineWriterMessageId] = useState<string | null>(null);
+  const [inlineWriterThreadId, setInlineWriterThreadId] = useState<string | null>(null);
+  const [inlineWriterSuggestion, setInlineWriterSuggestion] = useState<InlineWriterSuggestion | null>(null);
+  const [inlineWriterLastAppliedBody, setInlineWriterLastAppliedBody] = useState('');
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
   const recipientInputRef = useRef<HTMLInputElement | null>(null);
+  const composerRef = useRef(EMPTY_COMPOSER);
+
+  function resetInlineWriter() {
+    setInlineWriterPrompt('');
+    setInlineWriterBusy(false);
+    setInlineWriterError(null);
+    setInlineWriterMessageId(null);
+    setInlineWriterThreadId(null);
+    setInlineWriterSuggestion(null);
+    setInlineWriterLastAppliedBody('');
+  }
+
+  function applyInlineWriterDraft(reply: MailReplyDraftResponse) {
+    const nextComposer = {
+      ...composerRef.current,
+      subject: reply.subject,
+      body: reply.body,
+    };
+    composerRef.current = nextComposer;
+    setComposer(() => ({
+      ...nextComposer,
+    }));
+    setInlineWriterLastAppliedBody(reply.body);
+    setInlineWriterSuggestion(null);
+    setInlineWriterError(null);
+  }
 
   function upsertDraftState(draft: MailDraft) {
     setDrafts((current) => {
@@ -517,6 +573,7 @@ export default function MailPage() {
   }
 
   function applyDraftToComposer(draft: MailDraft) {
+    resetInlineWriter();
     setComposerOpen(true);
     setShowRecipientValidation(false);
     setComposer({
@@ -529,6 +586,7 @@ export default function MailPage() {
   }
 
   function startNewComposer(preset?: Partial<typeof EMPTY_COMPOSER>) {
+    resetInlineWriter();
     setComposerOpen(true);
     setActiveFolder('drafts');
     setShowRecipientValidation(false);
@@ -554,12 +612,57 @@ export default function MailPage() {
     }
   }
 
+  async function requestInlineWriterDraft(message: MailMessage, instruction: string) {
+    setInlineWriterBusy(true);
+    setInlineWriterError(null);
+    const existingDraftBody = instruction ? composerRef.current.body.trim() : '';
+    try {
+      const reply = await sendJson<MailReplyDraftResponse>(`/integrations/mail/messages/${message.id}/reply-draft`, {
+        thread_id: message.thread_id || '',
+        instruction,
+        existing_draft_body: existingDraftBody,
+        include_app_context: true,
+      });
+      const hasManualEdits = Boolean(composerRef.current.body.trim()) && composerRef.current.body !== inlineWriterLastAppliedBody;
+      if (hasManualEdits) {
+        setInlineWriterSuggestion({ ...reply, instruction });
+      } else {
+        applyInlineWriterDraft(reply);
+      }
+    } catch (replyError) {
+      const messageText = replyError instanceof Error ? replyError.message : 'Unable to draft a reply right now.';
+      setInlineWriterError(messageText);
+      notifyError(messageText);
+    } finally {
+      setInlineWriterBusy(false);
+    }
+  }
+
+  function startInlineReplyComposer(message: MailMessage, isSentView: boolean) {
+    const baseComposer = buildReplyComposer(message, isSentView);
+    resetInlineWriter();
+    composerRef.current = baseComposer;
+    setComposerOpen(true);
+    setShowRecipientValidation(false);
+    setComposer(baseComposer);
+    if (isSentView) {
+      return;
+    }
+    setInlineWriterMessageId(message.id);
+    setInlineWriterThreadId(message.thread_id || null);
+    void requestInlineWriterDraft(message, '');
+  }
+
   useEffect(() => {
     loadMailData().catch((loadError: Error) => {
       setError(loadError.message);
       notifyError(loadError.message);
     });
   }, []);
+
+  useEffect(() => {
+    composerRef.current = composer;
+  }, [composer]);
 
   useEffect(() => {
     const draftId = new URLSearchParams(window.location.search).get('draft');
@@ -751,6 +854,7 @@ export default function MailPage() {
   const activeDraft = savedDrafts.find((draft) => draft.id === composer.draft_id) || drafts.find((draft) => draft.id === composer.draft_id) || null;
   const listCount = resolvedActiveFolder === 'drafts' ? savedDrafts.length : filteredMessages.length;
   const rightModeLabel = composerOpen ? (activeDraft ? formatStatusLabel(activeDraft.status) : 'Unsaved draft') : selected ? 'Thread' : resolvedActiveFolder === 'drafts' ? 'Draft mode' : 'Reader';
+  const inlineWriterAvailable = composerOpen && Boolean(inlineWriterMessageId);
 
   async function connectProvider(provider: MailProvider) {
     if (!provider.configured) return;
@@ -842,6 +946,7 @@ export default function MailPage() {
       setComposer(EMPTY_COMPOSER);
       setComposerOpen(false);
       setShowRecipientValidation(false);
+      resetInlineWriter();
       if (hasProviderMail || connectedProvider) {
         setActiveFolder('sent');
       }
@@ -861,6 +966,7 @@ export default function MailPage() {
       setComposer(EMPTY_COMPOSER);
       setComposerOpen(false);
       setShowRecipientValidation(false);
+      resetInlineWriter();
       notifySuccess('Draft discarded.');
       return;
     }
@@ -877,6 +983,7 @@ export default function MailPage() {
         setComposer(EMPTY_COMPOSER);
         setComposerOpen(false);
         setShowRecipientValidation(false);
+        resetInlineWriter();
       }
       await loadMailData();
       notifySuccess('Draft deleted.');
@@ -1149,6 +1256,7 @@ export default function MailPage() {
                     type="button"
                     className={`${styles.messageRow} ${selectedId === message.id ? styles.messageRowActive : ''}`}
                     onClick={() => {
+                      resetInlineWriter();
                       setComposerOpen(false);
                       setSelectedId(message.id);
                     }}
@@ -1219,6 +1327,62 @@ export default function MailPage() {
                   onChange={(event) => setComposer((current) => ({ ...current, subject: event.target.value }))}
                   placeholder="Subject"
                 />
+                {inlineWriterAvailable && selected ? (
+                  <div className={styles.inlineWriterPanel}>
+                    <div className={styles.inlineWriterHeader}>
+                      <div className={styles.composerLabel}>Inline mail writer</div>
+                      {inlineWriterBusy ? <span className={styles.inlineWriterStatus}>Writing draft...</span> : null}
+                    </div>
+                    <div className={styles.inlineWriterControls}>
+                      <input
+                        className={styles.input}
+                        value={inlineWriterPrompt}
+                        onChange={(event) => setInlineWriterPrompt(event.target.value)}
+                        placeholder="Ask AI to refine this reply..."
+                      />
+                      <button
+                        type="button"
+                        className={styles.secondaryButton}
+                        onClick={() => void requestInlineWriterDraft(selected, inlineWriterPrompt.trim())}
+                        disabled={inlineWriterBusy || !inlineWriterPrompt.trim()}
+                      >
+                        Rewrite Draft
+                      </button>
+                    </div>
+                    <div className={styles.inlineWriterActions}>
+                      <button type="button" className={styles.secondaryButton} onClick={() => void requestInlineWriterDraft(selected, 'Regenerate the reply')} disabled={inlineWriterBusy}>
+                        Regenerate
+                      </button>
+                      <button type="button" className={styles.secondaryButton} onClick={() => void requestInlineWriterDraft(selected, 'Make it shorter')} disabled={inlineWriterBusy}>
+                        Shorter
+                      </button>
+                      <button type="button" className={styles.secondaryButton} onClick={() => void requestInlineWriterDraft(selected, 'Make it warmer')} disabled={inlineWriterBusy}>
+                        Warmer
+                      </button>
+                      <button type="button" className={styles.secondaryButton} onClick={() => void requestInlineWriterDraft(selected, 'Make it more direct')} disabled={inlineWriterBusy}>
+                        More Direct
+                      </button>
+                    </div>
+                    {inlineWriterError ? <div className={styles.fieldError}>{inlineWriterError}</div> : null}
+                    {inlineWriterSuggestion ? (
+                      <div className={styles.inlineWriterSuggestion}>
+                        <div className={styles.inlineWriterHeader}>
+                          <div className={styles.composerLabel}>AI revision ready</div>
+                          <span className={styles.inlineWriterStatus}>{inlineWriterSuggestion.instruction || 'Generated from this thread'}</span>
+                        </div>
+                        <div className={styles.inlineWriterPreview}>{inlineWriterSuggestion.body}</div>
+                        <div className={styles.actions}>
+                          <button type="button" className={styles.primaryButton} onClick={() => applyInlineWriterDraft(inlineWriterSuggestion)}>
+                            Replace Draft
+                          </button>
+                          <button type="button" className={styles.secondaryButton} onClick={() => setInlineWriterSuggestion(null)}>
+                            Keep Current Draft
+                          </button>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : null}
                 <textarea
                   className={styles.textarea}
                   value={composer.body}
@@ -1362,20 +1526,7 @@ export default function MailPage() {
                 <button
                   type="button"
                   className={styles.primaryButton}
-                  onClick={() => {
-                    const isSentView = resolvedActiveFolder === 'sent';
-                    setComposerOpen(true);
-                    setShowRecipientValidation(false);
-                    setComposer({
-                      draft_id: '',
-                      to_email: normalizeEmailAddress(selected.senderEmail),
-                      subject: selected.subject.toLowerCase().startsWith('re:') ? selected.subject : `Re: ${selected.subject}`,
-                      body: isSentView
-                        ? `Hi${selected.senderName ? ` ${selected.senderName}` : ''},\n\nFollowing up on my earlier email about ${selected.subject}.\n\n`
-                        : `Hi${selected.senderName ? ` ${selected.senderName}` : ''},\n\nThanks for reaching out about ${selected.subject}.\n\n`,
-                      tone: 'professional and warm',
-                    });
-                  }}
+                  onClick={() => startInlineReplyComposer(selected, resolvedActiveFolder === 'sent')}
                 >
                   {resolvedActiveFolder === 'sent' ? 'Draft Follow-up' : 'Draft Reply'}
                 </button>

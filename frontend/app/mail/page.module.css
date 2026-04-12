@@ -451,6 +451,52 @@
   gap: 12px;
 }
 
+.inlineWriterPanel,
+.inlineWriterSuggestion {
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 18%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-solid) 6%, var(--surface-1));
+}
+
+.inlineWriterHeader,
+.inlineWriterControls {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.inlineWriterControls {
+  align-items: stretch;
+}
+
+.inlineWriterControls .input {
+  flex: 1 1 260px;
+}
+
+.inlineWriterActions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inlineWriterStatus {
+  color: var(--text-2);
+  font-size: 0.78rem;
+  line-height: 1.45;
+}
+
+.inlineWriterPreview {
+  color: var(--text-1);
+  line-height: 1.62;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .hiddenInput {
   display: none;
 }

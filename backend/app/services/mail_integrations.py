@@ -24,6 +24,14 @@ from app.models.assistant_proposal_sheet import AssistantProposalSheet
 from app.models.managed_download import ManagedDownload
 from app.models.lead import Lead
 from app.models.integration_connection import IntegrationConnection
+from app.services.assistant_llm import (
+    configured_provider_name,
+    fallback_provider_name,
+    generate_json_response,
+    model_for_provider,
+    parse_json_payload,
+    provider_is_configured,
+)
 from app.services.finance_workspace import get_proposal_sheet, list_proposal_sheets_for_draft, serialize_proposal_sheet
 from app.services.downloads import attach_download_to_draft, build_email_attachment_payload, create_managed_download, list_draft_downloads, serialize_managed_download
 from app.services.lead_conversion import build_conversion_snapshot, persist_conversion_snapshot
@@ -31,6 +39,7 @@ from app.services.lead_conversion import build_conversion_snapshot, persist_conv
 ProviderName = Literal["gmail", "outlook"]
 MailFolderName = Literal["inbox", "sent"]
 RECIPIENT_EMAIL_PATTERN = re.compile(r"^[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+$", flags=re.IGNORECASE)
+EMAIL_ADDRESS_FINDER = re.compile(r"[A-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)+", flags=re.IGNORECASE)
 
 MAIL_PROVIDER_CONFIG: dict[ProviderName, dict[str, object]] = {
     "gmail": {
@@ -470,6 +479,335 @@ def _fetch_outlook_attachment_metadata(
     for item in attachments:
         item.update(saved_lookup.get(item["id"], {}))
     return attachments
+
+
+def _extract_email_address(value: str | None) -> str | None:
+    candidate = (value or "").strip()
+    if not candidate:
+        return None
+    match = EMAIL_ADDRESS_FINDER.search(candidate)
+    if not match:
+        return None
+    return match.group(0).strip().lower()
+
+
+def _extract_display_name(value: str | None) -> str | None:
+    candidate = html.unescape((value or "").strip()).strip()
+    if not candidate:
+        return None
+    candidate = re.sub(r"<[^>]+>", "", candidate).replace('"', "").strip(" ,")
+    email = _extract_email_address(value)
+    if not candidate or candidate.lower() == (email or "").lower():
+        return None
+    return candidate
+
+
+def _format_party_label(name: str | None, address: str | None, fallback: str) -> str:
+    normalized_name = (name or "").strip()
+    normalized_address = (address or "").strip()
+    if normalized_name and normalized_address and normalized_name.lower() != normalized_address.lower():
+        return f"{normalized_name} <{normalized_address}>"
+    if normalized_address:
+        return normalized_address
+    if normalized_name:
+        return normalized_name
+    return fallback
+
+
+def _gmail_header_map(payload: dict[str, Any] | None) -> dict[str, str]:
+    return {
+        str(entry.get("name") or "").lower(): str(entry.get("value") or "")
+        for entry in (payload or {}).get("headers", [])
+    }
+
+
+def _serialize_gmail_message_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    part_payload = payload.get("payload") or {}
+    headers = _gmail_header_map(part_payload)
+    party_label = headers.get("from") or headers.get("to") or "Unknown sender"
+    snippet = str(payload.get("snippet") or "").strip()
+    body_text = _extract_gmail_message_body(part_payload)
+    return {
+        "id": payload.get("id"),
+        "thread_id": payload.get("threadId"),
+        "from": party_label,
+        "subject": headers.get("subject", "No subject"),
+        "preview": snippet,
+        "body": body_text or snippet,
+        "received_at": headers.get("date"),
+        "web_link": f"https://mail.google.com/mail/u/0/#all/{payload.get('id')}" if payload.get("id") else None,
+    }
+
+
+def _serialize_outlook_message_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    from_payload = ((payload.get("from") or {}).get("emailAddress") or {})
+    to_payload = ((payload.get("toRecipients") or [{}])[0].get("emailAddress") or {})
+    party_label = _format_party_label(
+        str(from_payload.get("name") or "").strip() or str(to_payload.get("name") or "").strip() or None,
+        str(from_payload.get("address") or "").strip() or str(to_payload.get("address") or "").strip() or None,
+        "Unknown sender",
+    )
+    body_text = _strip_html_to_text(((payload.get("body") or {}).get("content") or "")) or str(payload.get("bodyPreview") or "")
+    return {
+        "id": payload.get("id"),
+        "thread_id": payload.get("conversationId"),
+        "from": party_label,
+        "subject": payload.get("subject") or "No subject",
+        "preview": payload.get("bodyPreview") or "",
+        "body": body_text,
+        "received_at": payload.get("receivedDateTime") or payload.get("sentDateTime"),
+        "web_link": payload.get("webLink"),
+    }
+
+
+def _fetch_provider_message(
+    db: Session,
+    connection: IntegrationConnection,
+    *,
+    message_id: str,
+) -> dict[str, Any]:
+    if connection.provider == "gmail":
+        response = _provider_request(
+            db,
+            connection,
+            method="GET",
+            url=f"https://gmail.googleapis.com/gmail/v1/users/me/messages/{message_id}",
+            action="load inbox message",
+            params={"format": "full"},
+            retry_on_refresh=False,
+        )
+        return _serialize_gmail_message_payload(response.json())
+
+    response = _provider_request(
+        db,
+        connection,
+        method="GET",
+        url=f"https://graph.microsoft.com/v1.0/me/messages/{message_id}",
+        action="load inbox message",
+        params={
+            "$select": "id,subject,receivedDateTime,sentDateTime,bodyPreview,body,webLink,from,toRecipients,conversationId",
+        },
+        retry_on_refresh=False,
+    )
+    return _serialize_outlook_message_payload(response.json())
+
+
+def _fetch_provider_thread_messages(
+    db: Session,
+    connection: IntegrationConnection,
+    *,
+    thread_id: str | None,
+) -> list[dict[str, Any]]:
+    normalized_thread = (thread_id or "").strip()
+    if not normalized_thread:
+        return []
+    if connection.provider == "gmail":
+        response = _provider_request(
+            db,
+            connection,
+            method="GET",
+            url=f"https://gmail.googleapis.com/gmail/v1/users/me/threads/{normalized_thread}",
+            action="load mail thread",
+            params={"format": "full"},
+            retry_on_refresh=False,
+        )
+        return [_serialize_gmail_message_payload(item) for item in response.json().get("messages", [])]
+
+    escaped_thread = normalized_thread.replace("'", "''")
+    response = _provider_request(
+        db,
+        connection,
+        method="GET",
+        url="https://graph.microsoft.com/v1.0/me/messages",
+        action="load mail thread",
+        params={
+            "$filter": f"conversationId eq '{escaped_thread}'",
+            "$orderby": "receivedDateTime ASC",
+            "$top": 25,
+            "$select": "id,subject,receivedDateTime,sentDateTime,bodyPreview,body,webLink,from,toRecipients,conversationId",
+        },
+        retry_on_refresh=False,
+    )
+    return [_serialize_outlook_message_payload(item) for item in response.json().get("value", [])]
+
+
+def _lookup_related_lead(
+    db: Session,
+    *,
+    party_label: str | None,
+    team_id: int | None,
+) -> Lead | None:
+    sender_email = _extract_email_address(party_label)
+    if not sender_email:
+        return None
+    query = db.query(Lead).filter(Lead.email.isnot(None), Lead.email.ilike(sender_email))
+    if team_id is not None:
+        query = query.filter(Lead.team_id == team_id)
+    return query.order_by(Lead.updated_at.desc(), Lead.created_at.desc()).first()
+
+
+def _build_mail_app_context(lead: Lead | None) -> tuple[dict[str, Any], str]:
+    if lead is None:
+        return {}, ""
+    summary_parts = [
+        f"Matched lead: {lead.lead_name}",
+        f"Status: {lead.status}",
+        f"Property: {lead.property_address}",
+    ]
+    if lead.notes:
+        summary_parts.append(f"Notes: {lead.notes}")
+    if lead.next_best_actions:
+        summary_parts.append(f"Next best actions: {lead.next_best_actions}")
+    context = {
+        "lead_name": lead.lead_name,
+        "status": lead.status,
+        "property_address": lead.property_address,
+        "notes": lead.notes,
+        "next_best_actions": lead.next_best_actions,
+    }
+    return context, "\n".join(part for part in summary_parts if part.strip())
+
+
+def _normalize_reply_subject(subject: str | None) -> str:
+    normalized = (subject or "").strip() or "No subject"
+    return normalized if normalized.lower().startswith("re:") else f"Re: {normalized}"
+
+
+def _mail_greeting_name(party_label: str | None) -> str:
+    display_name = _extract_display_name(party_label)
+    if display_name:
+        return display_name.split()[0]
+    email = _extract_email_address(party_label)
+    if email:
+        return email.split("@", 1)[0].replace(".", " ").title()
+    return "there"
+
+
+def _build_fallback_mail_reply(
+    *,
+    current_message: dict[str, Any],
+    app_context: dict[str, Any],
+    instruction: str | None,
+) -> dict[str, Any]:
+    greeting_name = _mail_greeting_name(current_message.get("from"))
+    property_address = str(app_context.get("property_address") or "").strip()
+    property_clause = f" about {property_address}" if property_address else ""
+    instruction_clause = f" {instruction.strip()}" if (instruction or "").strip() else ""
+    body = (
+        f"Hi {greeting_name},\n\n"
+        f"Thanks for your email{property_clause}. I can help with that and keep the next step moving.{instruction_clause}\n\n"
+        "Best,\nRiz"
+    )
+    return {
+        "subject": _normalize_reply_subject(current_message.get("subject")),
+        "body": body.strip(),
+    }
+
+
+def generate_mail_reply_draft(
+    db: Session,
+    *,
+    message_id: str,
+    thread_id: str | None,
+    instruction: str | None,
+    existing_draft_body: str | None,
+    include_app_context: bool,
+    provider: ProviderName | None = None,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> dict[str, Any]:
+    connection = get_active_connection(db, provider, user_id=user_id)
+    if not connection:
+        raise HTTPException(status_code=409, detail="No connected mail provider is available. Connect Gmail or Outlook first.")
+
+    current_message = _fetch_provider_message(db, connection, message_id=message_id)
+    context_scope: list[str] = []
+    fallback_used = False
+
+    thread_messages: list[dict[str, Any]] = []
+    requested_thread = (thread_id or current_message.get("thread_id") or "").strip()
+    if requested_thread:
+        try:
+            thread_messages = _fetch_provider_thread_messages(db, connection, thread_id=requested_thread)
+        except HTTPException:
+            thread_messages = []
+            fallback_used = True
+
+    if len(thread_messages) > 1:
+        context_scope.append("email_thread")
+    else:
+        thread_messages = [current_message]
+        context_scope.append("current_message")
+        fallback_used = fallback_used or bool(requested_thread)
+
+    related_lead = _lookup_related_lead(db, party_label=current_message.get("from"), team_id=team_id) if include_app_context else None
+    app_context, app_context_summary = _build_mail_app_context(related_lead)
+    if app_context_summary:
+        context_scope.append("app_context")
+
+    thread_summary = [
+        {
+            "from": item.get("from"),
+            "subject": item.get("subject"),
+            "received_at": item.get("received_at"),
+            "body": item.get("body"),
+        }
+        for item in thread_messages
+    ]
+
+    system_prompt = (
+        "You write natural email replies for a real estate operator. "
+        "Return JSON only in the shape {\"subject\":\"...\",\"body\":\"...\"}. "
+        "Rules: keep the reply professional, warm, and concise; use plain text only; do not invent facts; "
+        "respect the thread context first, then any supplied CRM context; keep the subject as a reply subject."
+    )
+    user_prompt = (
+        f"Current message: {current_message}\n"
+        f"Thread summary: {thread_summary}\n"
+        f"Existing draft body: {(existing_draft_body or '').strip()}\n"
+        f"Instruction: {(instruction or '').strip()}\n"
+        f"App context: {app_context_summary or 'None'}\n"
+        "Write the best direct reply for the operator to review and send."
+    )
+
+    provider_candidates = [configured_provider_name().lower()]
+    fallback_provider = fallback_provider_name().lower()
+    if fallback_provider not in provider_candidates:
+        provider_candidates.append(fallback_provider)
+
+    for candidate in provider_candidates:
+        if candidate == "fallback" or not provider_is_configured(candidate):
+            continue
+        llm_result = generate_json_response(
+            provider=candidate,
+            model=model_for_provider(candidate),
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+        )
+        if not llm_result:
+            continue
+        parsed = parse_json_payload(llm_result.content)
+        subject = str((parsed or {}).get("subject") or "").strip()
+        body = str((parsed or {}).get("body") or "").strip()
+        if subject and body:
+            return {
+                "subject": _normalize_reply_subject(subject),
+                "body": body,
+                "context_scope": context_scope,
+                "fallback_used": fallback_used,
+            }
+
+    fallback = _build_fallback_mail_reply(
+        current_message=current_message,
+        app_context=app_context,
+        instruction=instruction,
+    )
+    return {
+        "subject": fallback["subject"],
+        "body": fallback["body"],
+        "context_scope": context_scope,
+        "fallback_used": True if context_scope == ["current_message"] else fallback_used,
+    }
 
 
 def _provider_request(
@@ -1098,7 +1436,7 @@ def fetch_messages(
     params: dict[str, Any] = {
         "$top": limit,
         "$orderby": "sentDateTime DESC" if is_sent_folder else "receivedDateTime DESC",
-        "$select": "id,subject,sentDateTime,bodyPreview,body,webLink,toRecipients" if is_sent_folder else "id,subject,receivedDateTime,bodyPreview,body,webLink,from",
+        "$select": "id,subject,sentDateTime,receivedDateTime,bodyPreview,body,webLink,toRecipients,from,conversationId",
     }
     headers: dict[str, str] | None = None
     if normalized_query:
@@ -1117,7 +1455,7 @@ def fetch_messages(
     items = [
         {
             "id": message.get("id"),
-            "thread_id": None,
+            "thread_id": message.get("conversationId"),
             "from": (
                 (
                     lambda email_address: (
