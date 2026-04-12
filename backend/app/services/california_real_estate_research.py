@@ -60,16 +60,47 @@ _LEGAL_TERMS = (
     "claim",
     "ownership",
 )
+_COMPLIANCE_TERMS = (
+    "disclose",
+    "disclosure",
+    "fiduciary",
+    "dual agency",
+    "fair housing",
+    "steering",
+    "protected class",
+    "trust fund",
+    "can i say",
+    "advertis",
+    "legal advice",
+    "attorney",
+    "broker",
+    "material fact",
+    "roof leak",
+    "water damage",
+    "seller wants to hide",
+    "schools",
+    "crime",
+    "neighborhood",
+)
+_OFFICIAL_COMPLIANCE_DOMAINS = (
+    "dre.ca.gov",
+    "leginfo.legislature.ca.gov",
+    "courts.ca.gov",
+    "hud.gov",
+    "consumerfinance.gov",
+)
 _DOMAIN_SCORES = (
     ("leginfo.legislature.ca.gov", 30),
     ("courts.ca.gov", 28),
     ("dre.ca.gov", 26),
     (".ca.gov", 24),
-    ("california.public.law", 22),
-    ("public.law", 20),
-    ("findlaw.com", 18),
-    ("justia.com", 17),
-    ("nolo.com", 15),
+    ("hud.gov", 24),
+    ("consumerfinance.gov", 22),
+    ("california.public.law", 10),
+    ("public.law", 8),
+    ("findlaw.com", 4),
+    ("justia.com", 3),
+    ("nolo.com", 2),
 )
 
 
@@ -173,6 +204,14 @@ def _domain_score(domain: str) -> int:
     return 0
 
 
+def _is_official_compliance_domain(domain: str) -> bool:
+    normalized = domain.lower()
+    for official_domain in _OFFICIAL_COMPLIANCE_DOMAINS:
+        if normalized == official_domain or normalized.endswith(f".{official_domain}"):
+            return True
+    return normalized.endswith(".gov")
+
+
 def _extract_visible_text(html_text: str) -> str:
     without_scripts = _SCRIPT_STYLE_PATTERN.sub(" ", html_text)
     without_tags = _TAG_PATTERN.sub(" ", without_scripts)
@@ -211,6 +250,43 @@ def _best_snippet_from_text(text: str, query: str, max_length: int = 320) -> str
     if len(snippet) > max_length:
         snippet = snippet[: max_length - 3].rstrip() + "..."
     return snippet
+
+
+def _is_compliance_sensitive_query(query: str, matches: list[CaliforniaRealEstateKbMatch]) -> bool:
+    normalized = _normalize_text(query)
+    if any(term in normalized for term in _COMPLIANCE_TERMS):
+        return True
+    if any(term in normalized for term in _LEGAL_TERMS):
+        return True
+    for match in matches[:3]:
+        if match.entry.layer in {"law", "ethics", "compliance_risk", "scenario"}:
+            return True
+        if match.entry.authority_level in {"statute", "official_guidance"}:
+            return True
+    return False
+
+
+def _filter_web_sources_for_query(
+    query: str,
+    matches: list[CaliforniaRealEstateKbMatch],
+    sources: tuple[WebResearchSource, ...] | list[WebResearchSource],
+) -> tuple[WebResearchSource, ...]:
+    items = list(sources)
+    if _is_compliance_sensitive_query(query, matches):
+        official_items = [item for item in items if _is_official_compliance_domain(item.domain)]
+        if official_items:
+            items = official_items
+
+    deduped: list[WebResearchSource] = []
+    seen: set[tuple[str, str]] = set()
+    for item in items:
+        key = (item.domain.lower(), item.title.strip().lower())
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(item)
+    deduped.sort(key=lambda item: (-item.score, item.domain, item.title))
+    return tuple(deduped)
 
 
 @lru_cache(maxsize=128)
@@ -317,7 +393,7 @@ def _deterministic_web_answer(
 
     lead = web_sources[0]
     lines = [
-        "I couldn't ground that confidently from the California starter knowledge base alone, so I checked current web sources.",
+        "I couldn't ground that confidently from the California real estate knowledge base alone, so I checked current web sources.",
     ]
     if lead.snippet:
         lines.append(lead.snippet)
@@ -397,7 +473,7 @@ def build_california_real_estate_research_response(
             no_results=not matches,
         )
 
-    web_sources = list(search_web_for_ca_real_estate_answer(query, top_k=4))
+    web_sources = list(_filter_web_sources_for_query(query, matches, search_web_for_ca_real_estate_answer(query, top_k=8)))[:4]
     fallback_mode: Literal["hybrid", "web"] = "web" if not matches else "hybrid"
     synthesized = _synthesize_web_fallback_answer(query, matches, web_sources)
     answer = synthesized or _deterministic_web_answer(query, matches, web_sources)

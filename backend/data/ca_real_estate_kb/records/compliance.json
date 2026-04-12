@@ -1,0 +1,242 @@
+[
+  {
+    "title": "Agency Relationship Disclosure",
+    "topic": "Agency",
+    "subtopic": "Agency Relationship Disclosure",
+    "category": "law",
+    "layer": "law",
+    "question": "What is the California agency relationship disclosure and when is it used?",
+    "answer": "California uses a statutory agency disclosure form to explain who represents the seller, the buyer, or both sides in a transaction.",
+    "practical_note": "Deliver the disclosure early, explain it in plain language, and avoid assuming the client understands dual agency from the form alone.",
+    "summary": "The agency disclosure explains representation and possible dual agency.",
+    "body": "California's agency disclosure is meant to tell consumers who a broker is representing and whether dual agency may arise. Agents should use it to frame the relationship before giving transaction-specific advice and should confirm any later agency election clearly.",
+    "tags": ["agency", "disclosure", "representation", "california", "dre"],
+    "source_refs": ["dre_law_book", "dre_reference_book"],
+    "related_topics": ["Fiduciary Duty", "Dual Agency"],
+    "aliases": ["agency disclosure", "disclosure regarding real estate agency relationships"],
+    "qa_pairs": [
+      {
+        "question": "Do I need to explain who I represent before writing an offer?",
+        "answer": "Yes. Explain the agency relationship before the client relies on you for deal-specific advice."
+      }
+    ]
+  },
+  {
+    "title": "Fiduciary Duty",
+    "topic": "Agency",
+    "subtopic": "Fiduciary Duty",
+    "category": "ethics",
+    "layer": "ethics",
+    "question": "What is fiduciary duty in California real estate?",
+    "answer": "A fiduciary duty requires the agent to act with loyalty, care, disclosure, confidentiality, and accounting for the client the agent represents.",
+    "practical_note": "Treat advice, marketing, negotiations, and handling of information as client-first duties, not just customer service.",
+    "summary": "Fiduciary duty means the client's interests come first within the law.",
+    "body": "In California real estate practice, an agent owes fiduciary duties to the principal the agent represents. That includes full disclosure of material information, reasonable care, obedience to lawful instructions, confidentiality, and proper accounting for money or property.",
+    "tags": ["fiduciary", "agency", "ethics", "client", "representation"],
+    "source_refs": ["dre_reference_book", "dre_law_book"],
+    "related_topics": ["Agency Relationship Disclosure", "Dual Agency"],
+    "aliases": ["fiduciary", "loyalty duty", "agent loyalty"],
+    "qa_pairs": [
+      {
+        "question": "What does fiduciary duty mean in plain English?",
+        "answer": "It means the agent must protect the client's interests, disclose important facts, and handle the representation with care."
+      }
+    ]
+  },
+  {
+    "title": "Dual Agency",
+    "topic": "Agency",
+    "subtopic": "Dual Agency",
+    "category": "law",
+    "layer": "law",
+    "question": "What is dual agency in California real estate?",
+    "answer": "Dual agency exists when the same brokerage represents both the buyer and the seller in the same transaction, which requires disclosure and informed consent.",
+    "practical_note": "Explain the limits carefully because a dual agent cannot favor one side over the other or disclose one side's confidential bargaining position without permission.",
+    "summary": "Dual agency means the brokerage represents both sides and must manage reduced advocacy carefully.",
+    "body": "California permits dual agency with proper disclosure and consent, but the relationship changes how advice and confidentiality must be handled. Agents should describe the practical limits, document consent, and escalate if the client expects one-sided advocacy that dual agency cannot provide.",
+    "tags": ["dual agency", "agency", "disclosure", "consent", "confidentiality"],
+    "source_refs": ["dre_law_book", "dre_reference_book"],
+    "related_topics": ["Agency Relationship Disclosure", "Fiduciary Duty"],
+    "aliases": ["both sides", "representing buyer and seller", "double ending"],
+    "prohibited_advice_flags": ["Do not imply dual agency removes the need for disclosure or consent."]
+  },
+  {
+    "title": "Transfer Disclosure Statement",
+    "topic": "Disclosures",
+    "subtopic": "Transfer Disclosure Statement",
+    "category": "law",
+    "layer": "law",
+    "question": "What is a Transfer Disclosure Statement in California?",
+    "answer": "A Transfer Disclosure Statement is the California form used in many one-to-four unit residential sales to disclose the seller's known property condition and related issues.",
+    "practical_note": "Use the TDS as a disclosure tool, not a guessing tool, and do not let the seller leave known defects vague or blank.",
+    "summary": "The TDS is a core California residential condition disclosure form.",
+    "body": "The TDS is required in many one-to-four unit residential sales and asks the seller to disclose known property conditions, malfunctions, and other material items. The agent's role includes reviewing the form for obvious omissions and supplementing it with the agent's own visual inspection disclosure when required.",
+    "tags": ["tds", "transfer disclosure statement", "seller disclosure", "property condition", "california"],
+    "source_refs": ["civil_code_1102_6", "dre_reference_book"],
+    "related_topics": ["Material Facts", "Agent Visual Inspection", "Seller Property Questionnaire"],
+    "aliases": ["tds", "transfer disclosure"],
+    "qa_pairs": [
+      {
+        "question": "What is a TDS?",
+        "answer": "It is the Transfer Disclosure Statement used to disclose known property condition issues in many California residential sales."
+      }
+    ]
+  },
+  {
+    "title": "Seller Property Questionnaire",
+    "topic": "Disclosures",
+    "subtopic": "Seller Property Questionnaire",
+    "category": "practice",
+    "layer": "compliance_risk",
+    "question": "What is the Seller Property Questionnaire used for?",
+    "answer": "The Seller Property Questionnaire is a supplemental disclosure form commonly used to gather more detailed seller information beyond the TDS.",
+    "practical_note": "If a seller answer is incomplete, contradictory, or evasive, pause and get it clarified instead of passing the ambiguity forward.",
+    "summary": "The SPQ often adds detail that helps surface issues not fully explained on the TDS.",
+    "body": "The SPQ is not a substitute for legal advice, but it is a practical tool for getting fuller seller disclosures about repairs, insurance claims, neighborhood issues, deaths, disputes, and other facts buyers often ask about. Agents should review it for internal consistency and compare it against what they already know from the file.",
+    "tags": ["spq", "seller property questionnaire", "disclosure", "seller", "workflow"],
+    "source_refs": ["dre_reference_book"],
+    "authority_level": "practice_guidance",
+    "source_type": "practice_guidance",
+    "related_topics": ["Transfer Disclosure Statement", "Material Facts"],
+    "aliases": ["spq", "seller questionnaire"]
+  },
+  {
+    "title": "Natural Hazard Disclosure",
+    "topic": "Disclosures",
+    "subtopic": "Natural Hazard Disclosure",
+    "category": "law",
+    "layer": "law",
+    "question": "What is a Natural Hazard Disclosure in California?",
+    "answer": "A Natural Hazard Disclosure identifies whether a property lies in specified mapped hazard areas such as flood, fire, seismic, or related zones covered by California law.",
+    "practical_note": "Do not improvise hazard conclusions from memory; use the report, maps, or vendor package actually obtained for the property.",
+    "summary": "The NHD covers specified statutory hazard zones and is not just a casual risk discussion.",
+    "body": "California law requires disclosure when property is located in certain mapped hazard areas. Agents should confirm the disclosure package includes the NHD and should avoid guessing about map status, insurance availability, or severity beyond the actual report and official materials.",
+    "tags": ["nhd", "natural hazard disclosure", "hazard", "fire", "flood"],
+    "source_refs": ["civil_code_1103_2", "dre_reference_book"],
+    "related_topics": ["Transfer Disclosure Statement", "Material Facts"],
+    "aliases": ["nhd", "hazard disclosure"]
+  },
+  {
+    "title": "Material Facts",
+    "topic": "Disclosures",
+    "subtopic": "Material Facts",
+    "category": "law",
+    "layer": "law",
+    "question": "What counts as a material fact that must be disclosed in California real estate?",
+    "answer": "A material fact is information a reasonable buyer would consider important to the decision to buy, the price offered, or the terms accepted.",
+    "practical_note": "If a fact could affect value, desirability, safety, or willingness to proceed, treat it as a disclosure issue and escalate uncertainty instead of minimizing it.",
+    "summary": "Material facts are facts a reasonable buyer would want before deciding how to proceed.",
+    "body": "Material facts can include leaks, water intrusion, foundation issues, unpermitted work, disputes, known hazards, or other conditions that could affect value or desirability. Agents should not decide that a known defect is too minor to matter simply because the seller wants a cleaner story.",
+    "tags": ["material facts", "disclosure", "roof leak", "water damage", "defects"],
+    "source_refs": ["dre_reference_book", "civil_code_1102_6"],
+    "related_topics": ["Agent Visual Inspection", "Transfer Disclosure Statement"],
+    "aliases": ["material fact", "roof leak", "water damage", "known defect"],
+    "qa_pairs": [
+      {
+        "question": "Do I need to disclose a roof leak to a buyer in California?",
+        "answer": "A roof leak or prior water intrusion is usually material and should be treated as a disclosure issue."
+      }
+    ],
+    "examples": [
+      {
+        "label": "disclose",
+        "text": "Known roof leak, prior water intrusion, or repeated repairs should be disclosed rather than guessed away."
+      }
+    ]
+  },
+  {
+    "title": "Agent Visual Inspection",
+    "topic": "Disclosures",
+    "subtopic": "Agent Visual Inspection",
+    "category": "law",
+    "layer": "law",
+    "question": "What does California require from an agent's visual inspection disclosure?",
+    "answer": "A California agent involved in a covered residential sale must conduct a reasonably competent and diligent visual inspection and disclose facts that such an inspection reveals.",
+    "practical_note": "Describe observable red flags factually, such as staining, cracking, or apparent water damage, without diagnosing hidden causes beyond your competence.",
+    "summary": "The agent must inspect what is reasonably visible and disclose observed red flags.",
+    "body": "Civil Code 2079 creates a duty for agents in covered one-to-four unit sales to visually inspect accessible areas and disclose observable conditions that may affect value or desirability. The duty is about what is reasonably seen, not about acting as a contractor, engineer, or forensic inspector.",
+    "tags": ["avid", "visual inspection", "agent inspection", "roof leak", "water damage"],
+    "source_refs": ["civil_code_2079", "dre_reference_book"],
+    "related_topics": ["Material Facts", "Transfer Disclosure Statement"],
+    "aliases": ["avid", "agent visual inspection disclosure", "staining", "observable defect"],
+    "qa_pairs": [
+      {
+        "question": "If I see water staining, do I need to mention it?",
+        "answer": "Yes. Observable staining or apparent damage should be disclosed factually even if you cannot diagnose the full cause."
+      }
+    ]
+  },
+  {
+    "title": "Fair Housing and Anti-Steering",
+    "topic": "Ethics, Fair Housing, and Advertising",
+    "subtopic": "Fair Housing and Anti-Steering",
+    "category": "ethics",
+    "layer": "ethics",
+    "question": "What are the fair housing and anti-steering guardrails for California agents?",
+    "answer": "Agents should provide equal professional service, avoid steering clients based on protected characteristics, and focus on objective property criteria instead of protected-class assumptions.",
+    "practical_note": "Ask buyers what objective features matter to them, then search and discuss homes using those criteria rather than demographic shortcuts.",
+    "summary": "Fair housing requires objective service and avoidance of steering or discriminatory language.",
+    "body": "Protected-class issues should never drive recommendations, property access, or how neighborhoods are described. If a client asks about residents, religion, race, schools, or whether an area is good for a certain family type, redirect to objective resources and property features instead of personal characterizations.",
+    "tags": ["fair housing", "steering", "discrimination", "protected classes", "ethics"],
+    "source_refs": ["hud_fair_housing", "dre_reference_book"],
+    "authority_level": "official_guidance",
+    "source_type": "federal_guidance",
+    "related_topics": ["Objective Neighborhood Guidance", "Advertising Compliance"],
+    "aliases": ["steering", "protected classes", "discrimination", "anti-steering"]
+  },
+  {
+    "title": "Advertising Compliance",
+    "topic": "Ethics, Fair Housing, and Advertising",
+    "subtopic": "Advertising Compliance",
+    "category": "compliance",
+    "layer": "compliance_risk",
+    "question": "What are the main California real estate advertising compliance rules for agents?",
+    "answer": "Advertising should be truthful, supportable, and free of misleading claims, discriminatory language, or guarantees the agent cannot back up.",
+    "practical_note": "Write ads around verified property facts and amenities, and remove anything that implies a protected-class preference or promises a result you cannot control.",
+    "summary": "Advertising problems often come from exaggeration, omission, or protected-class language.",
+    "body": "Common problems include false claims about permits or square footage, implying certain people belong in the neighborhood, or promising pricing outcomes, appreciation, or school quality. Agents should use objective facts, confirm what is verified, and avoid language that sounds selective, exclusive, or guaranteed.",
+    "tags": ["advertising", "marketing", "fair housing", "compliance", "misleading"],
+    "source_refs": ["dre_reference_book", "hud_fair_housing"],
+    "authority_level": "official_guidance",
+    "source_type": "official_guidance",
+    "related_topics": ["Fair Housing and Anti-Steering", "Legal Advice Boundary"],
+    "aliases": ["real estate ad", "marketing compliance", "listing ad"],
+    "prohibited_advice_flags": ["Do not approve protected-class language or unverifiable marketing claims."]
+  },
+  {
+    "title": "Trust Funds",
+    "topic": "Licensing and Regulation",
+    "subtopic": "Trust Funds",
+    "category": "law",
+    "layer": "law",
+    "question": "What should California agents know about trust funds?",
+    "answer": "Trust funds are money received on behalf of others, and California rules require proper handling, accounting, and timely delivery to the broker, escrow, or authorized account.",
+    "practical_note": "Never treat deposits casually; follow the broker's trust-fund procedures exactly and document where and when the funds went.",
+    "summary": "Trust-fund handling is a core DRE discipline-risk area.",
+    "body": "Business and Professions Code section 10145 and related DRE guidance treat trust-fund handling as a high-risk compliance area. Salespeople should not improvise personal holding arrangements, should follow broker instructions, and should account clearly for receipt and delivery of funds.",
+    "tags": ["trust funds", "deposit", "broker", "dre", "compliance"],
+    "source_refs": ["bpc_10145", "dre_law_book"],
+    "related_topics": ["Earnest Money Deposit", "Broker Escalation"],
+    "aliases": ["trust fund", "deposit handling", "earnest money handling"]
+  },
+  {
+    "title": "Legal Advice Boundary",
+    "topic": "Licensing and Regulation",
+    "subtopic": "Legal Advice Boundary",
+    "category": "compliance",
+    "layer": "compliance_risk",
+    "question": "How should an agent explain information without crossing into legal advice?",
+    "answer": "An agent can explain process, forms, and known facts, but should not interpret legal rights conclusively or advise a client as if the agent were the client's attorney.",
+    "practical_note": "Use factual explanations and option framing, then refer the client to a broker or attorney when the answer depends on legal conclusions, litigation risk, or document interpretation.",
+    "summary": "Explain the transaction, but do not pose as the client's lawyer.",
+    "body": "A safe boundary is to explain what a form says, what usually happens in practice, and what professionals commonly handle next. If the client asks what the law guarantees, whether to sue, how to interpret contract language, or whether non-disclosure creates liability, the agent should recommend broker and attorney review.",
+    "tags": ["legal advice", "broker escalation", "attorney referral", "compliance", "scope"],
+    "source_refs": ["dre_reference_book"],
+    "authority_level": "practice_guidance",
+    "source_type": "practice_guidance",
+    "related_topics": ["Broker Escalation", "Specialist Referral Guidance"],
+    "aliases": ["not legal advice", "when to refer to an attorney", "scope of agent advice"],
+    "escalation_targets": ["broker", "attorney"],
+    "prohibited_advice_flags": ["Do not tell the client what a court will decide or what legal rights definitely exist."]
+  }
+]

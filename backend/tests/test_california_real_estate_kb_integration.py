@@ -21,9 +21,12 @@ from app.services.california_real_estate_research import (
 def test_ca_real_estate_kb_loads_and_indexes():
     entries = load_ca_real_estate_kb()
 
-    assert len(entries) == 500
+    assert len(entries) >= 40
     assert entries[0].id == "ca_re_0001"
-    assert get_ca_real_estate_kb_entry("ca_re_0081") is not None
+    assert entries[0].layer
+    assert entries[0].authority_level
+    assert entries[0].source_type
+    assert get_ca_real_estate_kb_entry(entries[min(10, len(entries) - 1)].id) is not None
 
 
 def test_ca_real_estate_kb_retrieval_ranks_fiduciary_duty():
@@ -70,6 +73,47 @@ def test_ca_real_estate_kb_tool_returns_structured_results():
     assert result.result_payload["type"] == "knowledge_base_search"
     assert result.result_payload["items"]
     assert any("natural hazard" in item["subtopic"].lower() for item in result.result_payload["items"])
+    assert all(item["authority_level"] for item in result.result_payload["items"])
+    assert all(item["citation_label"] for item in result.result_payload["items"])
+
+
+def test_ca_real_estate_kb_retrieval_prioritizes_authoritative_disclosure_content():
+    matches = search_ca_real_estate_kb("Do I need to disclose a roof leak to a buyer in California?", top_k=3)
+
+    assert matches
+    assert matches[0].entry.topic == "Disclosures"
+    assert matches[0].entry.subtopic in {"Material Facts", "Agent Visual Inspection"}
+    assert matches[0].entry.authority_level in {"statute", "official_guidance"}
+    assert matches[0].entry.layer in {"law", "compliance_risk"}
+
+
+def test_ca_real_estate_kb_retrieval_handles_seller_concealment_scenario():
+    matches = search_ca_real_estate_kb("What should I do if my seller wants to hide prior water damage?", top_k=3)
+
+    assert matches
+    assert matches[0].entry.subtopic in {"Seller Concealment Request", "Broker Escalation"}
+    assert matches[0].entry.layer in {"scenario", "compliance_risk"}
+    assert "broker" in matches[0].entry.escalation_targets
+
+
+def test_ca_real_estate_kb_retrieval_handles_neighborhood_and_school_language():
+    matches = search_ca_real_estate_kb(
+        "What can I say about schools or whether a neighborhood is good for families?",
+        top_k=3,
+    )
+
+    assert matches
+    assert matches[0].entry.subtopic == "Objective Neighborhood Guidance"
+    assert matches[0].entry.layer in {"scenario", "compliance_risk", "client_education"}
+
+
+def test_ca_real_estate_kb_retrieval_handles_financing_product_basics():
+    matches = search_ca_real_estate_kb("Explain FHA vs VA vs conventional vs jumbo simply", top_k=3)
+
+    assert matches
+    assert matches[0].entry.topic == "Financing and Mortgages"
+    assert matches[0].entry.subtopic == "Loan Product Basics"
+    assert matches[0].entry.layer in {"faq", "client_education"}
 
 
 def test_ca_real_estate_kb_low_coverage_query_needs_web_fallback():

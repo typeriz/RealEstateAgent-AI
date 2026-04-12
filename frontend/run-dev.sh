@@ -47,4 +47,4 @@ Set NEXT_PUBLIC_API_URL only when you need a fixed API origin.
 EOF
 fi
 
-./node_modules/.bin/next dev -H "$HOST" -p "$PORT"
+exec ./node_modules/.bin/next dev -H "$HOST" -p "$PORT"

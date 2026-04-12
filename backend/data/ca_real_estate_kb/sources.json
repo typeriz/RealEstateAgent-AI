@@ -1,0 +1,74 @@
+[
+  {
+    "id": "dre_reference_book",
+    "label": "California DRE Real Estate Reference Book",
+    "url": "https://dre.ca.gov/files/pdf/forms/re425.pdf",
+    "source_type": "state_regulator_guidance",
+    "authority_level": "official_guidance",
+    "jurisdiction": "CA",
+    "trust_score": 0.96
+  },
+  {
+    "id": "dre_law_book",
+    "label": "California DRE Real Estate Law Book",
+    "url": "https://www.dre.ca.gov/files/pdf/forms/re603.pdf",
+    "source_type": "state_regulator_law_compilation",
+    "authority_level": "official_guidance",
+    "jurisdiction": "CA",
+    "trust_score": 0.95
+  },
+  {
+    "id": "civil_code_2079",
+    "label": "California Civil Code Section 2079",
+    "url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=CIV&sectionNum=2079.",
+    "source_type": "state_statute",
+    "authority_level": "statute",
+    "jurisdiction": "CA",
+    "trust_score": 0.99
+  },
+  {
+    "id": "civil_code_1102_6",
+    "label": "California Civil Code Section 1102.6",
+    "url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=CIV&sectionNum=1102.6",
+    "source_type": "state_statute",
+    "authority_level": "statute",
+    "jurisdiction": "CA",
+    "trust_score": 0.99
+  },
+  {
+    "id": "civil_code_1103_2",
+    "label": "California Civil Code Section 1103.2",
+    "url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=CIV&sectionNum=1103.2",
+    "source_type": "state_statute",
+    "authority_level": "statute",
+    "jurisdiction": "CA",
+    "trust_score": 0.99
+  },
+  {
+    "id": "bpc_10145",
+    "label": "California Business and Professions Code Section 10145",
+    "url": "https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?lawCode=BPC&sectionNum=10145.",
+    "source_type": "state_statute",
+    "authority_level": "statute",
+    "jurisdiction": "CA",
+    "trust_score": 0.99
+  },
+  {
+    "id": "hud_fair_housing",
+    "label": "HUD Fair Housing Guidance",
+    "url": "https://www.hud.gov/reporthousingdiscrimination",
+    "source_type": "federal_guidance",
+    "authority_level": "federal_guidance",
+    "jurisdiction": "Federal+CA",
+    "trust_score": 0.93
+  },
+  {
+    "id": "cfpb_home_loan_toolkit",
+    "label": "CFPB Your Home Loan Toolkit",
+    "url": "https://www.consumerfinance.gov/documents/5992/cfpb_your-home-loan-toolkit.pdf",
+    "source_type": "federal_guidance",
+    "authority_level": "federal_guidance",
+    "jurisdiction": "Federal",
+    "trust_score": 0.91
+  }
+]

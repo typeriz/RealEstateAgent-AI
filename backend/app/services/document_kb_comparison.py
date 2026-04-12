@@ -232,6 +232,8 @@ def _concept_aliases(group: list[CaliforniaRealEstateKbMatch]) -> tuple[str, ...
     concept_key = _normalize_text(base_entry.subtopic)
     aliases: list[str] = [concept_key]
     aliases.extend(_CONCEPT_ALIAS_OVERRIDES.get(concept_key, ()))
+    aliases.extend(_normalize_text(alias) for alias in base_entry.aliases)
+    aliases.extend(_normalize_text(topic) for topic in base_entry.related_topics)
     aliases.extend(_normalize_text(tag) for item in group for tag in item.entry.tags)
     deduped: list[str] = []
     for alias in aliases:

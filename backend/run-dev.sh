@@ -51,4 +51,4 @@ EOF
 fi
 
 cd "$BACKEND_DIR"
-PYTHONPATH="$BACKEND_DIR" "$PYTHON_BIN" -m uvicorn app.main:app --host "$HOST" --port "$PORT"
+exec env PYTHONPATH="$BACKEND_DIR" "$PYTHON_BIN" -m uvicorn app.main:app --host "$HOST" --port "$PORT"

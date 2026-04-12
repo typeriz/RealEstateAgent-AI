@@ -2714,7 +2714,7 @@ def tool_manifest() -> list[dict[str, Any]]:
         "searchContacts": "Search CRM contacts/leads.",
         "searchInboxMessages": "Search the connected Gmail or Outlook inbox for emails by sender, address, subject, or keywords.",
         "searchCalendarEvents": "Search the connected calendar for meetings, appointments, and events using dates, names, or keywords.",
-        "searchCaliforniaRealEstateKnowledgeBase": "Search the California real estate starter knowledge base for grounded explanations on agency, disclosures, contracts, title, escrow, financing, licensing, ethics, and related topics.",
+        "searchCaliforniaRealEstateKnowledgeBase": "Search the California real estate knowledge base for grounded explanations on California agency, disclosures, contracts, title, escrow, financing, compliance, workflows, and related topics.",
         "createListing": "Create a new property listing with address, price, and basic facts.",
         "searchProperties": "Search listings and properties.",
         "calculateMortgageScenario": "Calculate monthly mortgage payment details for a loan scenario.",

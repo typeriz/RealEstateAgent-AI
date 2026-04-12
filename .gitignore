@@ -44,6 +44,10 @@ backend/venv_win/
 *.db*
 *.json
 !backend/data/*.json
+!backend/data/ca_real_estate_kb/
+!backend/data/ca_real_estate_kb/*.json
+!backend/data/ca_real_estate_kb/records/
+!backend/data/ca_real_estate_kb/records/*.json
 .env.*
 tmp/
 *.webp
