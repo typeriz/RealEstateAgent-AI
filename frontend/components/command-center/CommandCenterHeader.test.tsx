@@ -46,6 +46,7 @@ describe('CommandCenterHeader', () => {
     );
 
     expect(screen.getByText('Client follow-up draft')).toBeInTheDocument();
+    expect(screen.getByLabelText('Thread actions')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Threads (4)' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pin' })).toBeInTheDocument();

@@ -55,7 +55,7 @@ export default function CommandCenterHeader({
           {sessionTimestamp ? <span className={styles.commandHeaderMetaPill}>Updated {sessionTimestamp}</span> : null}
         </div>
       </div>
-      <div className={styles.commandHeaderActions}>
+      <div className={styles.commandHeaderActions} aria-label="Thread actions">
         <button type="button" className={styles.secondaryButton} onClick={onOpenThreads}>
           Threads ({threadCount})
         </button>

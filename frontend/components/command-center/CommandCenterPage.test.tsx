@@ -207,9 +207,12 @@ describe('CommandCenterPage', () => {
     render(<CommandCenterPage />);
     await waitFor(() => expect(fetchJson).toHaveBeenCalledWith('/assistant/learning/insights'));
 
+    const transcriptRegion = screen.getByRole('region', { name: 'Transcript panel' });
+    const composerRegion = screen.getByRole('region', { name: 'Composer dock' });
     const messageList = screen.getByTestId('message-list');
     const composer = screen.getByTestId('composer');
 
+    expect(transcriptRegion.compareDocumentPosition(composerRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(messageList.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId('brief-panel')).not.toBeInTheDocument();
 

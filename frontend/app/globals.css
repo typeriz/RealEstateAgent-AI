@@ -4,8 +4,6 @@
    Info / status  : Teal    (#4EB2CD) — secondary only
    ───────────────────────────────────────────────────────────── */
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:ital,opsz,wght@0,14..32,400..900;1,14..32,400..900&display=swap');
-
 [data-theme='chrome'] {
   --frame-glow-left: rgba(249, 115, 22, 0.13);
   --frame-glow-right: rgba(214, 161, 92, 0.09);
@@ -484,9 +482,74 @@
   --card-soft-border: rgba(71, 85, 105, 0.08);
 }
 
+[data-theme] {
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  --radius-sm: 14px;
+  --radius-md: 20px;
+  --radius-lg: 28px;
+  --radius-xl: 28px;
+  --radius-panel: 28px;
+  --radius-card: 20px;
+
+  --surface-shell: color-mix(in srgb, var(--surface-1) 94%, black 6%);
+  --surface-panel-strong: color-mix(in srgb, var(--surface-panel) 96%, var(--surface-1));
+  --surface-inset: color-mix(in srgb, var(--surface-2) 88%, transparent);
+  --surface-interactive: color-mix(in srgb, var(--surface-3) 78%, transparent);
+  --text-strong: var(--text-1);
+  --text-muted: var(--text-3);
+  --border-subtle: color-mix(in srgb, var(--border-1) 72%, transparent);
+  --border-strong: color-mix(in srgb, var(--accent-solid) 28%, var(--border-1));
+
+  --shadow-soft: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-medium: 0 18px 42px rgba(0, 0, 0, 0.30);
+  --shadow-panel: 0 30px 92px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-card: 0 18px 36px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-premium: 0 48px 124px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+
+  --button-secondary-bg: var(--surface-inset);
+  --button-secondary-border: var(--border-subtle);
+  --field-bg: color-mix(in srgb, var(--surface-2) 92%, transparent);
+  --field-border: var(--border-subtle);
+  --card-soft-bg: var(--surface-card);
+  --card-soft-border: var(--border-subtle);
+
+  --nav-rail-bg:
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-shell) 96%, transparent), color-mix(in srgb, var(--surface-2) 96%, transparent));
+  --nav-border: var(--border-subtle);
+  --nav-shadow: 0 22px 62px rgba(0, 0, 0, 0.34);
+  --nav-brand-bg: linear-gradient(180deg, color-mix(in srgb, white 8%, transparent), color-mix(in srgb, var(--surface-2) 92%, transparent));
+  --nav-button-bg: transparent;
+  --nav-button-hover-bg: color-mix(in srgb, var(--accent-solid) 10%, var(--surface-inset));
+  --nav-button-hover-border: color-mix(in srgb, var(--accent-solid) 24%, var(--border-subtle));
+  --nav-button-active-bg: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 18%, transparent), color-mix(in srgb, var(--surface-inset) 88%, transparent));
+  --nav-button-active-border: color-mix(in srgb, var(--accent-solid) 34%, var(--border-subtle));
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --surface-shell: color-mix(in srgb, var(--surface-1) 96%, white 4%);
+  --surface-panel-strong: color-mix(in srgb, var(--surface-panel) 98%, white 2%);
+  --shadow-medium: 0 16px 34px rgba(74, 85, 104, 0.12);
+  --shadow-panel: 0 26px 68px rgba(74, 85, 104, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+  --shadow-card: 0 14px 28px rgba(74, 85, 104, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.88);
+  --shadow-premium: 0 34px 92px rgba(74, 85, 104, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+}
+
+:root,
+[data-theme]:not([data-theme='light']) {
+  color-scheme: dark;
+}
+
 
 :root {
-  color-scheme: dark;
+  --font-body: 'Manrope', 'SF Pro Text', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  --font-display: 'Sora', 'Manrope', 'SF Pro Display', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
 }
 
 * {
@@ -501,25 +564,50 @@ body {
 
 body {
   background: var(--bg-base);
-  color: var(--text-1);
+  color: var(--text-strong);
   transition: background 180ms ease, color 180ms ease;
-  font-family: 'Inter', 'SF Pro Text', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family: var(--font-body);
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   line-height: 1.5;
+  letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
 }
 
-h1, h2, h3, h4 {
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+}
+
+h4 {
   line-height: 1.15;
   letter-spacing: -0.02em;
   font-weight: 800;
 }
 
-h1 { font-weight: 900; letter-spacing: -0.03em; }
-h2 { font-weight: 800; }
-h3 { font-weight: 700; letter-spacing: -0.01em; }
+h1 { font-weight: 700; }
+h2 { font-weight: 600; }
+h3 { font-weight: 600; letter-spacing: -0.025em; }
+
+:where(
+  [class*='workspaceTitle'],
+  [class*='commandHeaderTitle'],
+  [class*='panelTitle'],
+  [class*='threadTitle'],
+  [class*='focusTitle'],
+  [class*='queueTitle'],
+  [class*='historyTitle'],
+  [class*='emptyHeading'],
+  [class*='title']
+):not([class*='subtitle']):not([class*='TitleBlock']) {
+  font-family: var(--font-display);
+  letter-spacing: -0.03em;
+}
 
 ::selection {
   background: color-mix(in srgb, var(--accent-solid) 28%, transparent);
@@ -605,8 +693,8 @@ select {
 ):not(:disabled):not([aria-disabled='true']):hover {
   border-color: color-mix(in srgb, var(--accent-solid) 48%, var(--border-1));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--accent-solid) 14%, transparent),
-    0 12px 28px color-mix(in srgb, var(--accent-solid) 10%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--accent-solid) 10%, transparent),
+    0 10px 22px rgba(0, 0, 0, 0.14);
 }
 
 :where(
@@ -617,8 +705,8 @@ select {
 ):not(:disabled):not([aria-disabled='true']):focus-visible {
   border-color: color-mix(in srgb, var(--accent-solid) 56%, var(--border-1));
   box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--accent-solid) 18%, transparent),
-    0 14px 32px color-mix(in srgb, var(--accent-solid) 12%, transparent);
+    0 0 0 2px color-mix(in srgb, var(--accent-solid) 16%, transparent),
+    0 12px 26px rgba(0, 0, 0, 0.16);
 }
 
 :where(
@@ -629,8 +717,8 @@ select {
   border-color: color-mix(in srgb, var(--accent-solid) 42%, var(--border-1));
   background: color-mix(in srgb, var(--accent-solid) 6%, var(--field-bg, var(--surface-2)));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--accent-solid) 10%, transparent),
-    0 10px 24px color-mix(in srgb, var(--accent-solid) 8%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--accent-solid) 8%, transparent),
+    0 8px 18px rgba(0, 0, 0, 0.12);
 }
 
 :where(
@@ -646,6 +734,24 @@ select {
   border-color: color-mix(in srgb, var(--accent-solid) 58%, var(--border-1));
   background: color-mix(in srgb, var(--accent-solid) 7%, var(--field-bg, var(--surface-2)));
   box-shadow:
-    0 0 0 2px color-mix(in srgb, var(--accent-solid) 16%, transparent),
-    0 14px 30px color-mix(in srgb, var(--accent-solid) 10%, transparent);
+    0 0 0 2px color-mix(in srgb, var(--accent-solid) 14%, transparent),
+    0 10px 24px rgba(0, 0, 0, 0.16);
+}
+
+:where(
+  [class*='summaryCard'],
+  [class*='surfaceCard'],
+  [class*='utilityCard'],
+  [class*='sidebarCard'],
+  [class*='onboardingCard'],
+  [class*='queueRow'],
+  [class*='leadRow'],
+  [class*='messageBubble'],
+  [class*='actionCard'],
+  [class*='draftCard'],
+  [class*='metric']
+) {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-color: var(--border-subtle);
 }

@@ -24,8 +24,8 @@
   overflow: hidden;
   display: grid;
   grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
-  gap: 14px;
-  padding: 18px 20px;
+  gap: 12px;
+  padding: 16px 18px;
 }
 
 .summaryBar::before {
@@ -43,7 +43,7 @@
   position: relative;
   z-index: 1;
   display: grid;
-  gap: 8px;
+  gap: 6px;
   align-content: start;
 }
 
@@ -120,16 +120,16 @@
 
 .title {
   margin: 0;
-  font-size: clamp(1.8rem, 3vw, 2.8rem);
-  line-height: 0.98;
+  font-size: clamp(1.65rem, 2.45vw, 2.15rem);
+  line-height: 1.02;
   letter-spacing: -0.05em;
 }
 
 .subtitle {
   margin: 0;
-  max-width: 680px;
+  max-width: 620px;
   color: var(--text-2);
-  line-height: 1.62;
+  line-height: 1.5;
 }
 
 .workspace {

@@ -28,14 +28,14 @@
 .workspaceBar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  gap: 14px;
+  gap: 12px;
   align-items: center;
-  padding: 18px;
+  padding: 16px 18px;
 }
 
 .titleBlock {
   display: grid;
-  gap: 6px;
+  gap: 4px;
 }
 
 .eyebrow,
@@ -56,7 +56,7 @@
 }
 
 .title {
-  font-size: clamp(1.7rem, 3vw, 2.35rem);
+  font-size: clamp(1.55rem, 2.35vw, 2.05rem);
   letter-spacing: -0.04em;
 }
 
@@ -81,7 +81,7 @@
 .queuePreview,
 .emptyState {
   margin: 0;
-  line-height: 1.55;
+  line-height: 1.48;
 }
 
 .contextLabel {
@@ -557,5 +557,171 @@
   .historyRow,
   .onboardingCard {
     padding: 10px 12px;
+  }
+}
+
+/* Visual refresh overrides */
+
+.page {
+  gap: 20px;
+}
+
+.workspaceBar {
+  grid-template-columns: minmax(0, 1.2fr) auto;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 30px;
+  border-color: var(--border-strong);
+  background:
+    linear-gradient(140deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 42%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  box-shadow: var(--shadow-panel);
+}
+
+.title {
+  font-family: var(--font-display);
+  font-size: clamp(1.8rem, 2.8vw, 2.35rem);
+  line-height: 1;
+}
+
+.subtitle {
+  max-width: 34rem;
+  color: var(--text-2);
+}
+
+.contextLabel {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-inset);
+  color: var(--text-2);
+}
+
+.workspaceActions {
+  gap: 8px;
+}
+
+.summaryRow {
+  grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.summaryCard,
+.surfaceCard,
+.onboardingPanel,
+.onboardingCard {
+  border-color: var(--border-subtle);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+}
+
+.summaryCard {
+  padding: 18px 20px;
+  gap: 10px;
+}
+
+.summaryHero {
+  position: relative;
+  overflow: hidden;
+  border-color: var(--border-strong);
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 14%, transparent), transparent 34%),
+    linear-gradient(155deg, color-mix(in srgb, var(--accent-solid) 16%, transparent), transparent 44%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  box-shadow: var(--shadow-panel);
+}
+
+.summaryHero::after {
+  content: '';
+  position: absolute;
+  inset: auto -12% -30% auto;
+  width: 180px;
+  height: 180px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-solid) 16%, transparent);
+  filter: blur(18px);
+  pointer-events: none;
+}
+
+.summaryValue {
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 2.4vw, 2.4rem);
+  line-height: 0.98;
+  max-width: 14ch;
+}
+
+.summaryDetail {
+  color: var(--text-2);
+}
+
+.workspaceLayout {
+  grid-template-columns: minmax(220px, 0.54fr) minmax(0, 1.82fr) minmax(250px, 0.7fr);
+  gap: 16px;
+}
+
+.navigationRail,
+.queuePanel,
+.detailRail,
+.historySection {
+  gap: 14px;
+}
+
+.navigationRail,
+.detailRail {
+  max-height: min(74vh, 900px);
+}
+
+.queueButton,
+.queueButtonActive {
+  min-height: 48px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: var(--surface-inset);
+  border-color: transparent;
+}
+
+.queueButtonActive {
+  border-color: var(--border-strong);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 16%, transparent), color-mix(in srgb, var(--surface-inset) 92%, transparent));
+}
+
+.queueRow {
+  gap: 8px;
+  padding: 16px 16px 15px;
+  border-radius: 22px;
+  border-color: var(--border-subtle);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-card) 98%, transparent), color-mix(in srgb, var(--surface-inset) 94%, transparent));
+  box-shadow: none;
+}
+
+.queueRowActive {
+  border-color: var(--border-strong);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 12%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+  box-shadow: 0 22px 40px rgba(0, 0, 0, 0.18);
+}
+
+.queueTitle,
+.panelTitle,
+.historyTitle,
+.onboardingTitle {
+  font-family: var(--font-display);
+  letter-spacing: -0.03em;
+}
+
+.recapCard {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-card) 98%, transparent), color-mix(in srgb, var(--surface-inset) 90%, transparent));
+}
+
+@media (max-width: 1280px) {
+  .summaryHero {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 960px) {
+  .workspaceBar {
+    padding: 20px;
   }
 }

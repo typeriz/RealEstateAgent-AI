@@ -442,3 +442,57 @@
     font-size: 0.68rem;
   }
 }
+
+/* Visual refresh overrides */
+
+.compactButton {
+  min-height: 36px;
+  min-width: 112px;
+  padding: 0 10px;
+  border-radius: 14px;
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-inset) 96%, transparent);
+  box-shadow: none;
+}
+
+.compactMeta {
+  font-size: 0.62rem;
+  letter-spacing: 0.14em;
+}
+
+.compactValue {
+  font-size: 0.78rem;
+}
+
+.compactMenu {
+  border-radius: 18px;
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-panel-strong) 98%, transparent);
+  box-shadow: var(--shadow-panel);
+}
+
+.toggle {
+  min-height: 36px;
+  padding: 3px;
+  border-radius: 999px;
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-inset) 96%, transparent);
+  box-shadow: none;
+}
+
+.modeButton {
+  min-height: 28px;
+  min-width: 48px;
+  padding: 0 8px;
+  gap: 6px;
+}
+
+.modeLabel {
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+}
+
+.modeDot {
+  width: 7px;
+  height: 7px;
+}

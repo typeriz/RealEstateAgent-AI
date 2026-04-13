@@ -849,7 +849,7 @@ export default function LeadsPage() {
       ) : (
       <section className={styles.shell}>
         <aside className={styles.leadRail}>
-          <section className={styles.surfaceCard}>
+          <section className={styles.surfaceCard} aria-label="Lead queue filters">
             <div className={styles.panelHeader}>
               <div>
                 <div className={styles.sectionLabel}>Step 1</div>

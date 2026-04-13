@@ -24,14 +24,14 @@
 .surfaceCard,
 .utilityCard {
   display: grid;
-  gap: 14px;
-  padding: 18px;
+  gap: 12px;
+  padding: 16px 18px;
 }
 
 .workspaceBar {
   grid-template-columns: minmax(0, 1.15fr) minmax(300px, 0.85fr);
-  align-items: end;
-  gap: 18px;
+  align-items: center;
+  gap: 14px;
 }
 
 .workspaceTitleBlock,
@@ -56,8 +56,8 @@
 
 .workspaceTitle {
   margin: 0;
-  font-size: clamp(2rem, 3vw, 2.6rem);
-  line-height: 1.02;
+  font-size: clamp(1.7rem, 2.6vw, 2.2rem);
+  line-height: 1.04;
   letter-spacing: -0.04em;
 }
 
@@ -84,7 +84,7 @@
 .utilityItem p,
 .draftBody,
 .callout {
-  line-height: 1.55;
+  line-height: 1.48;
 }
 
 .eyebrow,
@@ -742,5 +742,200 @@
 
   .selectionBar {
     flex-direction: column;
+  }
+}
+
+/* Visual refresh overrides */
+
+.page {
+  gap: 20px;
+}
+
+.workspaceBar {
+  grid-template-columns: minmax(0, 1.18fr) minmax(320px, 0.82fr);
+  gap: 16px;
+  padding: 18px 20px;
+  border-radius: 30px;
+  border-color: var(--border-strong);
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 12%, transparent), transparent 30%),
+    linear-gradient(145deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 44%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  box-shadow: var(--shadow-panel);
+}
+
+.workspaceTitle {
+  font-family: var(--font-display);
+  font-size: clamp(1.85rem, 2.85vw, 2.35rem);
+  line-height: 1;
+}
+
+.workspaceSubtitle {
+  max-width: 34rem;
+  color: var(--text-2);
+}
+
+.workspaceStats,
+.headerButtons,
+.inlineRow,
+.rowActions,
+.helperRow,
+.filterRow,
+.leadChipRow,
+.modeTabs,
+.messageStatusRow {
+  gap: 8px;
+}
+
+.workspaceStat,
+.workspaceStudioCta,
+.metaPill,
+.replyBadge,
+.newTag,
+.unreadTag,
+.tag,
+.priorityChip,
+.touchpoint,
+.deliveryChip {
+  min-height: 30px;
+  border-color: var(--border-subtle);
+  background: var(--surface-inset);
+}
+
+.shell {
+  grid-template-columns: minmax(260px, 0.62fr) minmax(0, 1.9fr) minmax(300px, 0.78fr);
+  gap: 16px;
+}
+
+.surfaceCard,
+.utilityCard,
+.newLeadPanel,
+.onboardingPanel {
+  border-color: var(--border-subtle);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+}
+
+.leadRail,
+.utilityRail {
+  max-height: calc(100vh - 188px);
+  padding-right: 2px;
+}
+
+.queueButton,
+.queueButtonActive,
+.filter,
+.filterActive,
+.modeTab,
+.modeTabActive,
+.directoryButton,
+.directoryButtonActive {
+  border-radius: 18px;
+}
+
+.queueButton,
+.filter,
+.modeTab,
+.directoryButton,
+.utilityToggle {
+  border-color: transparent;
+  background: var(--surface-inset);
+}
+
+.queueButtonActive,
+.filterActive,
+.modeTabActive,
+.directoryButtonActive {
+  border-color: var(--border-strong);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 14%, transparent), color-mix(in srgb, var(--surface-inset) 92%, transparent));
+}
+
+.filtersPanel {
+  padding: 14px;
+  border-radius: 22px;
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-inset) 92%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+}
+
+.leadList {
+  gap: 10px;
+  max-height: calc(100vh - 396px);
+}
+
+.leadRow,
+.draftCard,
+.utilityItem,
+.inlineRecommendation,
+.metric,
+.messageBubble {
+  border-color: var(--border-subtle);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+}
+
+.leadRow {
+  padding: 16px;
+  gap: 12px;
+  border-radius: 22px;
+}
+
+.leadRowActive {
+  border-color: var(--border-strong);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+  box-shadow: 0 22px 40px rgba(0, 0, 0, 0.18);
+}
+
+.threadPanel {
+  gap: 18px;
+}
+
+.threadTitle,
+.focusTitle,
+.panelHeader strong {
+  font-family: var(--font-display);
+  letter-spacing: -0.03em;
+}
+
+.messageThread {
+  max-height: 760px;
+  gap: 12px;
+}
+
+.messageBubble {
+  border-radius: 22px;
+}
+
+.messageOutbound {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 12%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+  border-color: var(--border-strong);
+}
+
+.utilityCard:first-child {
+  background:
+    linear-gradient(145deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 44%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 96%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+}
+
+@media (max-width: 1280px) {
+  .workspaceBar {
+    padding: 22px;
+  }
+
+  .shell {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 680px) {
+  .workspaceBar,
+  .newLeadPanel,
+  .onboardingPanel,
+  .surfaceCard,
+  .utilityCard {
+    padding: 16px;
+  }
+
+  .workspaceTitle {
+    font-size: clamp(2.15rem, 9vw, 2.8rem);
   }
 }

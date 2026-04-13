@@ -13,7 +13,7 @@
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   box-shadow: var(--shadow-card);
-  padding: 20px;
+  padding: 16px 18px;
 }
 
 .board {
@@ -25,21 +25,21 @@
   text-transform: uppercase;
   letter-spacing: 0.16em;
   font-size: 0.76rem;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .title {
   margin: 0;
-  font-size: clamp(2rem, 4vw, 3.2rem);
+  font-size: clamp(1.75rem, 2.7vw, 2.3rem);
   letter-spacing: -0.06em;
-  line-height: 0.96;
+  line-height: 1;
 }
 
 .subtitle {
-  margin-top: 14px;
+  margin-top: 8px;
   color: var(--text-2);
-  max-width: 760px;
-  line-height: 1.6;
+  max-width: 640px;
+  line-height: 1.5;
 }
 
 .columns {

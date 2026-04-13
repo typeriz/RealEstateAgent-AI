@@ -248,6 +248,7 @@ describe('LeadsPage', () => {
     render(<LeadsPage />);
 
     expect(await screen.findByRole('heading', { name: 'Lead inbox' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Lead queue filters')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText('Add a new inquiry without leaving the queue')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'More Filters' })).toBeInTheDocument();

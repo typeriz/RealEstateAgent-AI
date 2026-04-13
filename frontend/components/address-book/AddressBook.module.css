@@ -9,7 +9,7 @@
 }
 
 .hero {
-  padding: 48px 32px 32px;
+  padding: 26px 28px 22px;
   border-bottom: 1px solid var(--border-1);
   background: color-mix(in srgb, var(--surface-1) 50%, transparent);
 }
@@ -24,21 +24,21 @@
   letter-spacing: 0.16em;
   font-size: 0.8rem;
   font-weight: 700;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 
 .title {
-  font-size: 2.4rem;
+  font-size: clamp(1.7rem, 2.45vw, 2.15rem);
   font-weight: 800;
   letter-spacing: -0.02em;
-  margin-bottom: 16px;
+  margin-bottom: 10px;
   color: var(--text-1);
 }
 
 .subtitle {
-  font-size: 1.1rem;
+  font-size: 1rem;
   color: var(--text-2);
-  line-height: 1.6;
+  line-height: 1.52;
 }
 
 .toolbar {

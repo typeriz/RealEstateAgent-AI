@@ -3403,3 +3403,299 @@
     flex-direction: column;
   }
 }
+
+/* Visual refresh overrides */
+
+.page {
+  gap: 20px;
+}
+
+.header.commandHeader {
+  align-items: center;
+  gap: 18px;
+  padding: 22px 24px;
+  border-radius: 32px;
+  border-color: var(--border-strong);
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 12%, transparent), transparent 30%),
+    linear-gradient(145deg, color-mix(in srgb, var(--accent-solid) 12%, transparent), transparent 44%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  box-shadow: var(--shadow-panel);
+}
+
+.commandHeaderMain {
+  gap: 10px;
+}
+
+.commandHeaderTitle {
+  max-width: 14ch;
+  font-family: var(--font-display);
+  font-size: clamp(1.9rem, 2.8vw, 2.8rem);
+  line-height: 0.94;
+  letter-spacing: -0.04em;
+}
+
+.commandHeaderMetaPill {
+  min-height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-inset);
+  color: var(--text-2);
+}
+
+.commandHeaderActions {
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.commandHeaderActions .secondaryButton,
+.chatToolbar .secondaryButton,
+.chatToolbar .inlineButton {
+  border-color: transparent;
+  background: var(--surface-inset);
+}
+
+.commandHeaderActions .primaryButton {
+  box-shadow: 0 18px 34px color-mix(in srgb, var(--accent-solid) 18%, transparent);
+}
+
+.chatPanel {
+  border-radius: 32px;
+  border-color: var(--border-subtle);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  box-shadow: var(--shadow-panel);
+}
+
+.chatSurfaceHeader {
+  padding: 18px 20px 10px;
+  gap: 10px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.transcriptPanel {
+  min-height: min(72vh, 840px);
+  border: none;
+  border-radius: 0;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-shell) 94%, transparent), color-mix(in srgb, var(--surface-panel-strong) 98%, transparent));
+  box-shadow: none;
+}
+
+.transcriptScroll {
+  padding: 22px 22px 18px;
+}
+
+.messageList {
+  gap: 16px;
+}
+
+.messageBubble {
+  border-radius: 24px;
+  border-color: var(--border-subtle);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+}
+
+.assistantBubble {
+  background: color-mix(in srgb, var(--surface-card) 94%, transparent);
+}
+
+.userBubble {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 12%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+  border-color: var(--border-strong);
+}
+
+.promptShelf {
+  margin: 0 18px;
+  padding: 16px 18px;
+  border-radius: 24px;
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-inset) 92%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+}
+
+.templateRow {
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.templateChip {
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 16px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+}
+
+.composerDock {
+  padding: 8px 18px 10px;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: none;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-shell) 84%, transparent), color-mix(in srgb, var(--surface-panel-strong) 98%, transparent));
+}
+
+.composerShell {
+  gap: 0;
+  background: transparent;
+}
+
+.compactComposer {
+  border-radius: 28px;
+  border-color: var(--border-strong);
+  padding: 8px 10px 6px;
+  gap: 6px;
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 10%, transparent), transparent 34%),
+    linear-gradient(160deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 48%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+  box-shadow: var(--shadow-panel);
+}
+
+.compactTextarea {
+  min-height: 44px;
+  max-height: 180px;
+  padding: 10px 12px 8px;
+  line-height: 1.35;
+  font-size: 0.98rem;
+}
+
+.compactFooter {
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.compactFooterLeft,
+.compactFooterRight {
+  gap: 4px;
+}
+
+.compactIconButton {
+  width: 28px;
+  height: 28px;
+}
+
+.compactChip {
+  height: 24px;
+  padding: 0 7px;
+  font-size: 0.72rem;
+}
+
+.contextRail {
+  border-radius: 32px;
+  border-color: var(--border-subtle);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  box-shadow: var(--shadow-panel);
+}
+
+.sidebarCard {
+  border-color: var(--border-subtle);
+  background: var(--surface-card);
+  box-shadow: var(--shadow-card);
+}
+
+.threadPanelTitle {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  letter-spacing: -0.03em;
+  text-transform: none;
+  color: var(--text-1);
+}
+
+@media (max-width: 960px) {
+  .header.commandHeader {
+    padding: 20px;
+  }
+
+  .commandHeaderTitle {
+    max-width: none;
+  }
+
+  .promptShelf {
+    margin: 0 14px;
+  }
+}
+
+@media (max-width: 640px) {
+  .header.commandHeader,
+  .commandHeaderActions {
+    align-items: stretch;
+  }
+
+  .header.commandHeader {
+    padding: 18px;
+  }
+
+  .chatSurfaceHeader,
+  .promptShelf,
+  .composerDock {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .promptShelf {
+    margin: 0 12px;
+  }
+}
+
+/* Command-center visibility fix */
+
+.chatPanel {
+  grid-template-rows: auto minmax(340px, 1fr) auto auto;
+  min-height: calc(100vh - 220px);
+}
+
+.transcriptPanel {
+  min-height: clamp(320px, 38vh, 480px);
+  max-height: clamp(320px, 48vh, 640px);
+}
+
+.messageScroller {
+  padding-bottom: 56px;
+  scroll-padding-bottom: 56px;
+}
+
+.messageScrollerInner {
+  padding-bottom: 20px;
+}
+
+.composerDock {
+  display: flex;
+  justify-content: center;
+  margin-top: 0;
+  position: static;
+  bottom: auto;
+  z-index: auto;
+}
+
+.composerShell {
+  width: calc(100% - 12px);
+  max-width: none;
+  margin-inline: auto;
+}
+
+@media (max-width: 900px) {
+  .chatPanel {
+    min-height: 0;
+    grid-template-rows: auto minmax(260px, auto) auto auto;
+  }
+
+  .transcriptPanel {
+    min-height: 280px;
+    max-height: none;
+  }
+
+  .composerDock {
+    position: static;
+  }
+
+  .messageScroller {
+    padding-bottom: 32px;
+    scroll-padding-bottom: 32px;
+  }
+
+  .composerShell {
+    width: 100%;
+  }
+}

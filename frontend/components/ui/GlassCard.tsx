@@ -17,12 +17,10 @@ const GlassCard = forwardRef<HTMLDivElement, GlassCardProps>(
       className={className}
       onClick={onClick}
       style={{
-        borderRadius: 'var(--radius-xl)',
-        border: '1px solid var(--border)',
-        background: 'var(--surface)',
-        backdropFilter: 'blur(18px)',
-        WebkitBackdropFilter: 'blur(18px)',
-        boxShadow: 'var(--shadow-soft)',
+        borderRadius: 'var(--radius-lg)',
+        border: '1px solid var(--border-subtle, var(--border))',
+        background: 'var(--surface-panel-strong, var(--surface-panel, var(--surface)))',
+        boxShadow: 'var(--shadow-card)',
         padding,
         ...style,
       }}

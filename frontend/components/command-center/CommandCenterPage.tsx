@@ -262,7 +262,7 @@ export default function CommandCenterPage() {
             </div>
           </div>
 
-            <div className={styles.transcriptPanel}>
+            <div className={styles.transcriptPanel} role="region" aria-label="Transcript panel">
               <ChatMessageList
                 messages={messages}
                 messagesRef={messagesRef}
@@ -305,7 +305,7 @@ export default function CommandCenterPage() {
               </div>
             ) : null}
 
-            <div className={styles.composerDock}>
+            <div className={styles.composerDock} role="region" aria-label="Composer dock">
               <ChatComposer
                 value={composerValue}
                 onChange={setComposerValue}

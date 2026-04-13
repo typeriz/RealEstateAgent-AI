@@ -16,7 +16,7 @@
 }
 
 .hero {
-  padding: 18px;
+  padding: 16px 18px;
 }
 
 .eyebrow {
@@ -24,21 +24,21 @@
   text-transform: uppercase;
   letter-spacing: 0.16em;
   font-size: 0.76rem;
-  margin-bottom: 10px;
+  margin-bottom: 8px;
 }
 
 .title {
   margin: 0;
-  font-size: clamp(1.6rem, 3.2vw, 2.4rem);
-  line-height: 1.15;
+  font-size: clamp(1.5rem, 2.35vw, 2rem);
+  line-height: 1.08;
   letter-spacing: -0.02em;
 }
 
 .subtitle {
-  margin-top: 8px;
+  margin-top: 6px;
   color: var(--text-2);
-  line-height: 1.45;
-  max-width: 680px;
+  line-height: 1.42;
+  max-width: 620px;
 }
 
 .grid {

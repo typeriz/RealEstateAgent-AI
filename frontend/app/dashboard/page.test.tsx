@@ -214,6 +214,7 @@ describe('DashboardPage', () => {
     render(<DashboardPage />);
 
     expect(await screen.findByRole('heading', { name: 'Daily triage' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Daily summary')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: /Priorities/i })).toHaveAttribute('aria-pressed', 'true'));
     expect(screen.queryByText('Start with what needs action now.')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 3, name: 'Call the lender before noon' })).toBeInTheDocument();

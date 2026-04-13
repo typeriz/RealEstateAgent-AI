@@ -10,7 +10,7 @@
   border: 1px solid var(--border-1);
   border-radius: var(--radius-panel);
   box-shadow: var(--shadow-panel);
-  padding: 42px 32px;
+  padding: 22px 24px;
   position: relative;
   overflow: hidden;
 }
@@ -54,18 +54,18 @@
 }
 
 .title {
-  margin: 12px 0 0;
-  font-size: clamp(1.8rem, 3.6vw, 3rem);
-  line-height: 0.96;
+  margin: 8px 0 0;
+  font-size: clamp(1.65rem, 2.6vw, 2.25rem);
+  line-height: 1.02;
   letter-spacing: -0.05em;
 }
 
 .subtitle {
-  max-width: 640px;
-  margin: 16px 0 0;
+  max-width: 600px;
+  margin: 10px 0 0;
   color: var(--text-2);
-  font-size: 1.05rem;
-  line-height: 1.6;
+  font-size: 0.98rem;
+  line-height: 1.52;
   font-weight: 500;
 }
 

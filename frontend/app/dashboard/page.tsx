@@ -420,8 +420,13 @@ export default function DashboardPage() {
   }
 
   const nextOpenTask = stats.due_today_tasks.find((task) => task.status !== 'completed');
+  const featuredRecommendation = stats.recommendations[0];
   const summaryCards = [
-    { label: 'Priorities', value: String(queueCounts.priorities), detail: 'Live recommendations' },
+    {
+      label: 'Priorities',
+      value: featuredRecommendation?.title || (queueCounts.priorities > 0 ? `${queueCounts.priorities} live moves` : 'Board is clear'),
+      detail: featuredRecommendation?.reason || 'Work the highest-signal recommendation first to keep the day moving.',
+    },
     { label: 'Due today', value: String(queueCounts.due_today), detail: nextOpenTask ? nextOpenTask.title : 'No due-today tasks' },
     { label: 'Pipeline watch', value: currency.format(stats.metrics.pipeline_value), detail: `${queueCounts.at_risk} deals need recovery` },
   ];
@@ -484,9 +489,9 @@ export default function DashboardPage() {
         </section>
       ) : (
         <>
-      <section className={styles.summaryRow}>
+      <section className={styles.summaryRow} aria-label="Daily summary">
         {summaryCards.map((card) => (
-          <article key={card.label} className={styles.summaryCard}>
+          <article key={card.label} className={`${styles.summaryCard} ${card.label === 'Priorities' ? styles.summaryHero : ''}`}>
             <span className={styles.summaryLabel}>{card.label}</span>
             <strong className={styles.summaryValue}>{card.value}</strong>
             <span className={styles.summaryDetail}>{card.detail}</span>

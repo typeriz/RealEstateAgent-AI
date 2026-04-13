@@ -936,3 +936,85 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Visual refresh overrides */
+
+.chrome {
+  top: 16px;
+  gap: 8px;
+}
+
+.pill,
+.statusBar,
+.clockControls,
+.clock {
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-panel-strong) 96%, transparent);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: var(--shadow-card);
+}
+
+.pill {
+  min-height: 42px;
+  padding: 6px 10px;
+  border-radius: 18px;
+}
+
+.logoMarkTheme {
+  height: 30px;
+  width: 30px;
+}
+
+.logoWordmarkMain {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  letter-spacing: -0.05em;
+}
+
+.logoWordmarkSub {
+  margin-top: 2px;
+  font-size: 0.42rem;
+}
+
+.statusSummary,
+.statusMetric {
+  min-height: 42px;
+  border-radius: 16px;
+  border-color: var(--border-subtle);
+  background: var(--surface-inset);
+}
+
+.statusSummary {
+  padding-inline: 12px;
+}
+
+.statusPanel {
+  padding: 16px;
+  border-radius: 24px;
+  border-color: var(--border-subtle);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  box-shadow: var(--shadow-panel);
+}
+
+.statusMetrics {
+  gap: 8px;
+}
+
+.statusMetric {
+  padding: 0 11px;
+}
+
+@media (max-width: 640px) {
+  .chrome {
+    margin: 0 0 14px;
+  }
+
+  .pill {
+    min-width: 0;
+  }
+
+  .statusDock {
+    flex-basis: 100%;
+  }
+}

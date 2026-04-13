@@ -186,13 +186,13 @@
 .utilityPanel {
   height: 100%;
   min-height: 0;
-  padding: 14px 16px 16px;
+  padding: 12px 14px 14px;
 }
 
 .chatPanel {
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
-  gap: 12px;
+  gap: 10px;
 }
 
 .utilityPanel {
@@ -222,9 +222,9 @@
 }
 
 .composerCard {
-  padding: 14px;
+  padding: 10px 12px;
   display: grid;
-  gap: 12px;
+  gap: 8px;
 }
 
 .textarea,
@@ -234,11 +234,12 @@
   border-radius: 14px;
   background: var(--surface-3);
   color: var(--text-1);
-  padding: 12px 14px;
+  padding: 10px 12px;
 }
 
 .textarea {
-  min-height: 104px;
+  min-height: 72px;
+  max-height: 168px;
   resize: vertical;
 }
 
@@ -247,7 +248,7 @@
 }
 
 .primaryButton {
-  min-height: 38px;
+  min-height: 34px;
   padding: 0 14px;
   border-radius: 12px;
   border: none;
@@ -284,7 +285,7 @@
 }
 
 .messagesHeader {
-  padding: 12px 14px;
+  padding: 10px 12px;
   border-bottom: 1px solid var(--border-1);
   display: flex;
   justify-content: space-between;
@@ -303,10 +304,10 @@
 
 .messages {
   overflow: auto;
-  padding: 14px;
+  padding: 12px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
 }
 
 .emptyState,
