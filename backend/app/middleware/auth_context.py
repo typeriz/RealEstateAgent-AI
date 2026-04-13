@@ -32,10 +32,21 @@ class AuthContextMiddleware(BaseHTTPMiddleware):
         if request.method.upper() == "OPTIONS":
             return await call_next(request)
 
+        auth_header = request.headers.get("Authorization", "").strip()
+
         if any(request.url.path.startswith(prefix) for prefix in PUBLIC_PREFIXES):
+            if auth_header.startswith("Bearer "):
+                token = auth_header[7:]
+                with SessionLocal() as db:
+                    try:
+                        user = get_authenticated_user_from_token(db, token)
+                    except Exception:
+                        user = None
+                if user is not None:
+                    request.state.current_user = user
+                    request.state.team_id = user.team_id
             return await call_next(request)
 
-        auth_header = request.headers.get("Authorization", "").strip()
         if not auth_header.startswith("Bearer "):
             return JSONResponse({"detail": "Authentication required"}, status_code=status.HTTP_401_UNAUTHORIZED)
 

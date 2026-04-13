@@ -237,13 +237,13 @@ def _handle_deal_steps(goal_text: str, context: dict[str, Any]) -> list[dict[str
         _step_template("inspect", "Load deal context", "Review the linked lead, pipeline stage, open tasks, documents, and calendar context for this deal.", step_group="Completed"),
         _step_template(
             "tool",
-            "Review deal timeline",
-            "Pull the timeline, deadline, risk, and missing-action signals for this deal.",
-            tool_name="getDealTimeline",
+            "Review transaction coordinator snapshot",
+            "Pull the transaction health, document coverage, deadlines, missing items, and next actions for this deal.",
+            tool_name="getTransactionCoordinatorSnapshot",
             tool_arguments={"lead_id": lead_id},
             step_group="Insights",
         ),
-        _step_template("analyze", "Compute risks and missing actions", "Summarize the biggest risks, missing actions, and upcoming deadlines.", step_group="Insights"),
+        _step_template("analyze", "Compute risks and missing actions", "Summarize the biggest risks, missing actions, document gaps, and upcoming deadlines.", step_group="Insights"),
         _step_template(
             "tool",
             "Create next deal task",
@@ -314,6 +314,14 @@ def _handle_document_steps(goal_text: str, context: dict[str, Any]) -> list[dict
         _step_template("inspect", "Load document context", f"Review the selected file and any related lead or deal context for {document_name}.", step_group="Completed"),
         _step_template(
             "tool",
+            "Load transaction coordinator snapshot",
+            "Review the deal-side context before acting on the uploaded document.",
+            tool_name="getTransactionCoordinatorSnapshot",
+            tool_arguments={"lead_id": lead_id},
+            step_group="Insights",
+        ),
+        _step_template(
+            "tool",
             "Analyze the document",
             f"Run document intelligence on {document_name}.",
             tool_name="analyzeDocumentIntelligence",
@@ -373,6 +381,39 @@ def _handle_document_steps(goal_text: str, context: dict[str, Any]) -> list[dict
             )
         )
     steps.append(_step_template("summary", "Summarize the run", "Present the findings, created follow-up work, and anything still waiting on approval.", step_group="Next steps"))
+    return steps
+
+
+def _review_missing_items_steps(goal_text: str, context: dict[str, Any]) -> list[dict[str, Any]]:
+    lead_id = _lead_id(context)
+    lead_name = _lead_name(context, "this transaction")
+    steps = [
+        _step_template("inspect", "Load transaction context", "Review the lead, deal stage, documents, tasks, and recent activity for this transaction.", step_group="Completed"),
+        _step_template(
+            "tool",
+            "Review transaction coordinator snapshot",
+            "Pull missing items, document coverage gaps, and uncovered deadlines for this transaction.",
+            tool_name="getTransactionCoordinatorSnapshot",
+            tool_arguments={"lead_id": lead_id},
+            step_group="Insights",
+        ),
+        _step_template("analyze", "Group the missing work", "Separate safe internal actions from risky external follow-up needs.", step_group="Insights"),
+        _step_template(
+            "tool",
+            "Create the highest-priority internal task",
+            f"Create the safest internal follow-up task for {lead_name}.",
+            tool_name="createTask",
+            tool_arguments={
+                "title": f"Review missing transaction items for {lead_name}",
+                "priority": "high",
+                "notes": f"Created by the agent runtime while reviewing missing transaction items: {goal_text}",
+                "related_entity_type": "lead",
+                "related_entity_id": lead_id,
+            },
+            step_group="Auto actions",
+        ),
+        _step_template("summary", "Summarize the run", "Present the missing items, what was handled, and what still needs approval.", step_group="Next steps"),
+    ]
     return steps
 
 
@@ -531,9 +572,19 @@ GOAL_PACKS: dict[str, AgentGoalPack] = {
         goal_type="handle_deal",
         name="Handle deal",
         description="Review deal health, surface risks and missing actions, and prepare next steps.",
-        trigger_phrases=("take care of this deal", "handle this deal", "review this deal", "what's going on with this deal", "handle this transaction", "take care of this transaction"),
+        trigger_phrases=(
+            "take care of this deal",
+            "handle this deal",
+            "review this deal",
+            "what's going on with this deal",
+            "handle this transaction",
+            "take care of this transaction",
+            "review this transaction",
+            "prepare this for closing",
+            "what does the tc need to do next",
+        ),
         required_context_keys=("lead",),
-        tool_expectations=("getDealTimeline", "createTask", "createLeadFollowup", "sendEmail"),
+        tool_expectations=("getTransactionCoordinatorSnapshot", "createTask", "createLeadFollowup", "sendEmail"),
         missing_context_message="I need a lead or deal context to take care of this deal.",
         build_scope=_deal_scope,
         build_steps=_handle_deal_steps,
@@ -544,7 +595,7 @@ GOAL_PACKS: dict[str, AgentGoalPack] = {
         description="Read, analyze, compare, and organize follow-up work from the active document.",
         trigger_phrases=("handle this disclosure package", "handle this document", "review this document", "review this pdf", "process this file", "handle this loan estimate", "review this packet", "handle this package"),
         required_context_keys=("document",),
-        tool_expectations=("analyzeDocumentIntelligence", "compareDocumentToKnowledgeBase", "createTask", "attachNoteToContact"),
+        tool_expectations=("getTransactionCoordinatorSnapshot", "analyzeDocumentIntelligence", "compareDocumentToKnowledgeBase", "createTask", "attachNoteToContact"),
         missing_context_message="I need an uploaded document to review before I can handle this request.",
         build_scope=_document_scope,
         build_steps=_handle_document_steps,
@@ -571,6 +622,17 @@ GOAL_PACKS: dict[str, AgentGoalPack] = {
         build_scope=_priorities_scope,
         build_steps=_handle_priorities_steps,
     ),
+    "review_missing_items": AgentGoalPack(
+        goal_type="review_missing_items",
+        name="Review missing items",
+        description="Review the transaction coordinator snapshot and handle the missing transaction work.",
+        trigger_phrases=("figure out what's missing here", "review missing items", "what's missing here", "take care of whatever is missing here"),
+        required_context_keys=("lead",),
+        tool_expectations=("getTransactionCoordinatorSnapshot", "createTask"),
+        missing_context_message="I need a lead or deal context before I can review the missing transaction items.",
+        build_scope=_deal_scope,
+        build_steps=_review_missing_items_steps,
+    ),
 }
 
 
@@ -594,6 +656,8 @@ def detect_goal_pack(message: str, context: dict[str, Any]) -> AgentGoalPack | N
         return GOAL_PACKS["prepare_showing"]
     if any(term in normalized for term in ("document", "pdf", "packet", "file")) and any(term in normalized for term in ("handle", "review", "process")):
         return GOAL_PACKS["handle_document"]
+    if any(term in normalized for term in ("missing", "tc need", "closing")) and any(term in normalized for term in ("transaction", "deal", "tc")):
+        return GOAL_PACKS["handle_deal"]
     if "priority" in normalized or "priorities" in normalized:
         return GOAL_PACKS["handle_priorities"]
     if "what should i do today" in normalized:

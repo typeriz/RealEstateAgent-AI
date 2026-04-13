@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import assistant, auth, automation, billing, dashboard, downloads, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team
+from app.api.routes import assistant, auth, automation, billing, dashboard, downloads, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team, transactions
 from app.core.config import PRIVATE_DEV_CORS_ORIGIN_REGEX, settings
 from app.core.database import SessionLocal, initialize_database
 from app.db.seed import seed_core_data, seed_demo_data
@@ -30,6 +30,7 @@ from app.models import (
     AgentRunStep,
     Investment,
     Lead,
+    MailSignatureSettings,
     LeadInteractionProfile,
     LeadInteraction,
     LeadSequenceTemplate,
@@ -118,6 +119,7 @@ app.include_router(recommendations.router, prefix="/api")
 app.include_router(saved_views.router, prefix="/api")
 app.include_router(automation.router, prefix="/api")
 app.include_router(team.router, prefix="/api")
+app.include_router(transactions.router, prefix="/api")
 
 
 @app.get("/")

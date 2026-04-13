@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Iterable, Union
 
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 
 from app.db.lead_interactions_dao import get_interactions_for_lead
 from app.models.assistant_attachment import AssistantAttachment
@@ -45,11 +46,36 @@ def build_proactive_recommendations(
     limit: int = 12,
 ) -> list[RecommendationResponse]:
     now = datetime.now(timezone.utc)
-    leads = db.query(Lead).order_by(Lead.updated_at.desc(), Lead.created_at.desc()).all()
-    tasks = db.query(Task).order_by(Task.due_date.asc(), Task.created_at.desc()).all()
-    pipeline_items = db.query(PipelineItem).order_by(PipelineItem.updated_at.desc(), PipelineItem.created_at.desc()).all()
+    lead_query = db.query(Lead)
+    if team_id is not None:
+        lead_query = lead_query.filter(Lead.team_id == team_id)
+    leads = lead_query.order_by(Lead.updated_at.desc(), Lead.created_at.desc()).all()
+    lead_ids = [lead.id for lead in leads]
+
+    task_query = db.query(Task)
+    if team_id is not None:
+        team_filters = [Task.team_id == team_id]
+        if lead_ids:
+            team_filters.append(
+                (Task.related_entity_type == "lead") & Task.related_entity_id.in_(lead_ids)
+            )
+        task_query = task_query.filter(or_(*team_filters))
+    elif user_id is not None:
+        task_query = task_query.filter(Task.owner_user_id == user_id)
+    tasks = task_query.order_by(Task.due_date.asc(), Task.created_at.desc()).all()
+
+    pipeline_query = db.query(PipelineItem)
+    if lead_ids:
+        pipeline_query = pipeline_query.filter(PipelineItem.lead_id.in_(lead_ids))
+    else:
+        pipeline_query = pipeline_query.filter(PipelineItem.id == -1)
+    pipeline_items = pipeline_query.order_by(PipelineItem.updated_at.desc(), PipelineItem.created_at.desc()).all()
+
+    attachment_query = db.query(AssistantAttachment)
+    if user_id is not None:
+        attachment_query = attachment_query.filter(AssistantAttachment.user_id == user_id)
     attachments = (
-        db.query(AssistantAttachment)
+        attachment_query
         .order_by(AssistantAttachment.created_at.desc())
         .limit(12)
         .all()

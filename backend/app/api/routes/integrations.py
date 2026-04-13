@@ -23,6 +23,8 @@ from app.schemas.integrations import (
     MailReplyDraftResponse,
     MailDraftRequest,
     MailDraftResponse,
+    MailSignatureResponse,
+    MailSignatureUpdateRequest,
     MailIntegrationSummaryResponse,
     MailMessagesResponse,
     MailProviderResponse,
@@ -47,6 +49,7 @@ from app.services.mail_integrations import (
     fetch_calendar_events,
     fetch_messages,
     generate_mail_reply_draft,
+    get_active_connection,
     get_email_draft,
     get_proposal_sheet,
     list_provider_statuses,
@@ -58,6 +61,7 @@ from app.services.mail_integrations import (
     upsert_connection,
     verify_state,
 )
+from app.services.mail_signature import render_mail_signature_preview, upsert_mail_signature_settings, upload_mail_signature_logo, get_mail_signature_settings
 from app.services.finance_workspace import _proposal_pdf_bytes, _proposal_payload_from_html
 from app.services.billing import require_billing_feature
 from app.services.sms_integrations import send_sms_message, sms_provider_status, sync_sms_status, sync_sms_timeline
@@ -272,6 +276,77 @@ async def upload_mail_draft_attachment(
 def send_mail_draft(draft_id: str, provider: ProviderName | None = Query(default=None), db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     payload = send_email_draft(db, draft_id, provider=provider, user_id=current_user.id)
     return MailSendResponse(draft=MailDraftResponse(**payload["draft"]), provider=payload["provider"], account_email=payload.get("account_email"), external_id=payload.get("external_id"), web_link=payload.get("web_link"))
+
+
+@router.get("/mail/signature", response_model=MailSignatureResponse)
+def get_mail_signature(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    connection = get_active_connection(db, user_id=current_user.id)
+    return MailSignatureResponse(
+        **render_mail_signature_preview(
+            db,
+            get_mail_signature_settings(db, user_id=current_user.id),
+            team_id=current_user.team_id,
+            user_id=current_user.id,
+            sender_email=(connection.account_email if connection else None) or current_user.email,
+        )
+    )
+
+
+@router.put("/mail/signature", response_model=MailSignatureResponse)
+def update_mail_signature(
+    request: MailSignatureUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    settings_row = upsert_mail_signature_settings(
+        db,
+        user_id=current_user.id,
+        team_id=current_user.team_id,
+        sign_off=request.sign_off,
+        name=request.name,
+        title=request.title,
+        mls_id=request.mls_id,
+        phone=request.phone,
+        brokerage_label=request.brokerage_label,
+        clear_logo=request.clear_logo,
+    )
+    connection = get_active_connection(db, user_id=current_user.id)
+    return MailSignatureResponse(
+        **render_mail_signature_preview(
+            db,
+            settings_row,
+            team_id=current_user.team_id,
+            user_id=current_user.id,
+            sender_email=(connection.account_email if connection else None) or current_user.email,
+        )
+    )
+
+
+@router.post("/mail/signature/logo", response_model=MailSignatureResponse)
+async def upload_mail_signature(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    content = await file.read()
+    settings_row = upload_mail_signature_logo(
+        db,
+        user_id=current_user.id,
+        team_id=current_user.team_id,
+        filename=(file.filename or "signature-logo").strip() or "signature-logo",
+        content=content,
+        mime_type=file.content_type or "application/octet-stream",
+    )
+    connection = get_active_connection(db, user_id=current_user.id)
+    return MailSignatureResponse(
+        **render_mail_signature_preview(
+            db,
+            settings_row,
+            team_id=current_user.team_id,
+            user_id=current_user.id,
+            sender_email=(connection.account_email if connection else None) or current_user.email,
+        )
+    )
 
 
 @router.post("/mail/proposals", response_model=ProposalCreateResponse)

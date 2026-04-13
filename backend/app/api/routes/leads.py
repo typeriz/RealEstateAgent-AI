@@ -51,6 +51,7 @@ from app.schemas.leads import (
     LeadUpdateRequest,
 )
 from app.schemas.deal_timeline import DealTimelineResponse
+from app.schemas.transaction_coordinator import LeadTransactionCoordinatorResponse
 from app.schemas.automation import LeadAutomationStateUpdateRequest, ReviewQueueDecisionRequest
 from app.schemas.generated_messages import GeneratedMessageResponse
 from app.schemas.recommendations import RecommendationResponse
@@ -65,6 +66,7 @@ from app.services.lead_sequences import list_sequence_templates, serialize_seque
 from app.services.lead_communications import generate_lead_studio_draft, refresh_lead_studio_presets_with_ai, send_lead_message, suggest_lead_studio_presets
 from app.services.post_lead_create_workflow import run_post_lead_create_workflow
 from app.services.deal_timeline import compute_deal_timeline, invalidate_deal_timeline_cache, serialize_deal_timeline
+from app.services.transaction_coordinator import compute_transaction_coordinator_snapshot, serialize_transaction_coordinator_snapshot
 from app.services.webhook_security import validate_facebook_signature, validate_shared_webhook_secret
 from app.services.billing import (
     METRIC_AI_MESSAGES,
@@ -234,6 +236,15 @@ async def ingest_source_webhook(
         payload=payload,
         sequence_template_id=sequence_template_id,
     )
+    current_user = getattr(request.state, "current_user", None)
+    if current_user is not None:
+        lead.team_id = current_user.team_id
+        if current_user.role == "agent":
+            lead.assigned_agent_id = current_user.id
+            lead.assigned_agent_email = current_user.email
+        lead.agent_name = current_user.full_name or current_user.username
+        db.commit()
+        db.refresh(lead)
     return _serialize_lead(lead, get_interactions_for_lead(db, lead.id), get_notes_for_lead(db, lead.id))
 
 
@@ -428,6 +439,14 @@ def get_lead_deal_timeline_route(lead_id: int, db: Session = Depends(get_db), cu
     _ensure_lead_access(lead, current_user)
     bundle = compute_deal_timeline(db, lead_id=lead_id, team_id=current_user.team_id)
     return serialize_deal_timeline(bundle)
+
+
+@router.get("/{lead_id}/transaction-coordinator", response_model=LeadTransactionCoordinatorResponse)
+def get_lead_transaction_coordinator_route(lead_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    lead = get_lead_by_id(db, lead_id)
+    _ensure_lead_access(lead, current_user)
+    snapshot = compute_transaction_coordinator_snapshot(db, lead_id=lead_id, team_id=current_user.team_id)
+    return serialize_transaction_coordinator_snapshot(snapshot)
 
 
 @router.put("/{lead_id}", response_model=LeadResponse)

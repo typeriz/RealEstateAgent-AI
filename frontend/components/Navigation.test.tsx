@@ -34,4 +34,10 @@ describe('Navigation', () => {
 
     expect(screen.getByRole('link', { name: 'Rules' })).toHaveAttribute('href', '/automation');
   });
+
+  it('shows the transactions dashboard entry in navigation', () => {
+    render(<Navigation />);
+
+    expect(screen.getByRole('link', { name: 'Transactions' })).toHaveAttribute('href', '/transactions');
+  });
 });

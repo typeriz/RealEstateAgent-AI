@@ -1,3 +1,6 @@
+from datetime import datetime, timedelta, timezone
+from uuid import uuid4
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -6,12 +9,105 @@ from app.main import app
 client = TestClient(app)
 
 
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _login(email: str, password: str) -> dict:
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()
+
+
+client.headers.update(_auth_headers(_login("riz@northstarrealty.ai", "Password123!")["access_token"]))
+
+
+def _unique(text: str) -> str:
+    return f"{text} {uuid4().hex[:8]}"
+
+
+def _create_lead(*, name: str, stage: str = "new") -> dict:
+    slug = uuid4().hex[:8]
+    response = client.post(
+        "/api/leads",
+        json={
+            "name": name,
+            "phone": f"555-{slug[:4]}",
+            "email": f"{slug}@example.com",
+            "source": "manual",
+            "stage": stage,
+            "notes": "Test lead fixture.",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _create_listing() -> dict:
+    response = client.post(
+        "/api/listings/",
+        json={
+            "address": _unique("123 Harbor View Ave"),
+            "price": 925000,
+            "property_type": "Condo",
+            "bedrooms": 2,
+            "bathrooms": 2,
+            "square_feet": 1280,
+            "city": "Long Beach",
+            "neighborhood": "Belmont Shore",
+            "status": "available",
+            "gallery_images": ["https://example.com/listing.jpg"],
+            "notes": "Fresh listing for route coverage.",
+            "hoa_information": "HOA includes exterior maintenance.",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _create_task(*, lead_id: int, title: str, due_date: str | None = None, recurring_rule: str = "none") -> dict:
+    response = client.post(
+        "/api/tasks",
+        json={
+            "title": title,
+            "due_date": due_date or "2026-03-25T18:00:00Z",
+            "priority": "high",
+            "status": "open",
+            "review_state": "new",
+            "recurring_rule": recurring_rule,
+            "related_entity_type": "lead",
+            "related_entity_id": lead_id,
+            "notes": "Task fixture for product route coverage.",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _create_overdue_recommendation() -> dict:
+    lead = _create_lead(name=_unique("Recommendation Lead"))
+    task_title = _unique("Urgent transaction task")
+    overdue = _create_task(
+        lead_id=lead["id"],
+        title=task_title,
+        due_date=(datetime.now(timezone.utc) - timedelta(hours=3)).isoformat(),
+    )
+    recommendations = client.get("/api/proactive/recommendations?surface=dashboard&limit=40")
+    assert recommendations.status_code == 200
+    recommendation = next(item for item in recommendations.json() if item["title"] == f"{task_title} is overdue")
+    recommendation["_fixture_lead_id"] = lead["id"]
+    recommendation["_fixture_task_id"] = overdue["id"]
+    return recommendation
+
+
 def test_listing_detail_route():
+    listing = _create_listing()
+
     listings = client.get("/api/listings")
     assert listings.status_code == 200
-    listing_id = listings.json()[0]["id"]
+    assert any(item["id"] == listing["id"] for item in listings.json())
 
-    response = client.get(f"/api/listings/{listing_id}")
+    response = client.get(f"/api/listings/{listing['id']}")
     assert response.status_code == 200
     payload = response.json()
     assert "gallery_images" in payload
@@ -19,41 +115,21 @@ def test_listing_detail_route():
 
 
 def test_leads_tasks_and_pipeline_routes():
+    created = _create_lead(name="Morgan Lee")
+
     leads = client.get("/api/leads")
     assert leads.status_code == 200
-    assert "stage" in leads.json()[0]
-
-    created = client.post(
-        "/api/leads",
-        json={
-            "name": "Morgan Lee",
-            "phone": "555-0102",
-            "email": "morgan@example.com",
-            "source": "manual",
-            "notes": "Buyer interested in westside condos.",
-        },
-    )
-    assert created.status_code == 200
-    assert created.json()["name"] == "Morgan Lee"
-    assert created.json()["phone"] == "555-0102"
+    listed = next(item for item in leads.json() if item["id"] == created["id"])
+    assert listed["stage"] == "new"
+    assert created["name"] == "Morgan Lee"
 
     tasks = client.get("/api/tasks")
     assert tasks.status_code == 200
 
-    created_task = client.post(
-        "/api/tasks",
-        json={
-            "title": "Call seller about pricing update",
-            "due_date": "2026-03-25T18:00:00Z",
-            "priority": "high",
-            "status": "open",
-            "related_entity_type": "lead",
-            "related_entity_id": 1,
-            "notes": "Confirm appetite for a price improvement before weekend traffic.",
-        },
+    task_payload = _create_task(
+        lead_id=created["id"],
+        title="Call seller about pricing update",
     )
-    assert created_task.status_code == 200
-    task_payload = created_task.json()
     assert task_payload["title"] == "Call seller about pricing update"
 
     updated_task = client.put(
@@ -71,14 +147,14 @@ def test_leads_tasks_and_pipeline_routes():
 
 
 def test_mls_tracking_and_lead_attachment_routes():
-    leads = client.get("/api/leads")
-    assert leads.status_code == 200
-    lead_id = leads.json()[0]["id"]
+    lead = _create_lead(name=_unique("MLS Lead"))
+    lead_id = lead["id"]
+    mls_id = f"sandbox-{uuid4().hex[:6]}"
 
     tracked = client.post(
         "/api/mls/opportunities/track",
         json={
-            "mls_id": "sandbox-1001",
+            "mls_id": mls_id,
             "address": "1001 Demo Avenue",
             "city": "Houston",
             "state": "Texas",
@@ -100,7 +176,7 @@ def test_mls_tracking_and_lead_attachment_routes():
 
     attached = client.get(f"/api/mls/opportunities?lead_id={lead_id}")
     assert attached.status_code == 200
-    assert any(item["mls_id"] == "sandbox-1001" for item in attached.json())
+    assert any(item["mls_id"] == mls_id for item in attached.json())
 
     promote = client.post(
         f"/api/mls/opportunities/{payload['id']}/promote",
@@ -113,11 +189,11 @@ def test_mls_tracking_and_lead_attachment_routes():
 
 
 def test_mls_watch_evaluation_and_outreach_draft():
-    lead_id = client.get("/api/leads").json()[0]["id"]
+    lead_id = _create_lead(name=_unique("Watch Lead"))["id"]
     saved = client.post(
         "/api/workspace/views",
         json={
-            "name": "Houston active watch",
+            "name": _unique("Houston active watch"),
             "route": "mls",
             "filters": {"city": "Houston", "status": "Active"},
         },
@@ -161,10 +237,8 @@ def test_mls_watch_evaluation_and_outreach_draft():
 
 
 def test_recommendation_state_route():
-    recommendations = client.get("/api/dashboard/recommendations")
-    assert recommendations.status_code == 200
-    recommendation_id = recommendations.json()[0]["id"]
-    recommendation = recommendations.json()[0]
+    recommendation = _create_overdue_recommendation()
+    recommendation_id = recommendation["id"]
 
     updated = client.put(
         f"/api/recommendations/{recommendation_id}/state",
@@ -198,9 +272,7 @@ def test_recommendation_state_route():
 
 
 def test_task_completion_resolves_linked_recommendation():
-    recommendations = client.get("/api/dashboard/recommendations")
-    assert recommendations.status_code == 200
-    recommendation = recommendations.json()[0]
+    recommendation = _create_overdue_recommendation()
 
     created_task = client.post(
         "/api/tasks",
@@ -211,7 +283,7 @@ def test_task_completion_resolves_linked_recommendation():
             "status": "open",
             "review_state": "new",
             "related_entity_type": "lead",
-            "related_entity_id": recommendation.get("related_entity_id") or 1,
+            "related_entity_id": recommendation.get("related_entity_id") or recommendation["_fixture_lead_id"],
             "origin_type": "recommendation",
             "origin_id": recommendation["id"],
             "origin_title": recommendation["title"],
@@ -251,37 +323,14 @@ def test_task_completion_resolves_linked_recommendation():
 
 
 def test_batch_task_update_route():
-    first = client.post(
-        "/api/tasks",
-        json={
-            "title": "Batch task one",
-            "due_date": "2026-03-25T18:00:00Z",
-            "priority": "medium",
-            "status": "open",
-            "review_state": "new",
-            "related_entity_type": "lead",
-            "related_entity_id": 1,
-        },
-    )
-    second = client.post(
-        "/api/tasks",
-        json={
-            "title": "Batch task two",
-            "due_date": "2026-03-25T18:00:00Z",
-            "priority": "medium",
-            "status": "open",
-            "review_state": "new",
-            "related_entity_type": "lead",
-            "related_entity_id": 1,
-        },
-    )
-    assert first.status_code == 200
-    assert second.status_code == 200
+    lead = _create_lead(name=_unique("Batch Lead"))
+    first = _create_task(lead_id=lead["id"], title="Batch task one")
+    second = _create_task(lead_id=lead["id"], title="Batch task two")
 
     batch = client.post(
         "/api/tasks/batch-update",
         json={
-            "task_ids": [first.json()["id"], second.json()["id"]],
+            "task_ids": [first["id"], second["id"]],
             "review_state": "reviewed",
             "snooze_hours": 24,
         },
@@ -293,21 +342,9 @@ def test_batch_task_update_route():
 
 
 def test_recurring_task_completion_spawns_successor():
-    created = client.post(
-        "/api/tasks",
-        json={
-            "title": "Daily nurture follow-up",
-            "due_date": "2026-03-25T18:00:00Z",
-            "priority": "medium",
-            "status": "open",
-            "review_state": "new",
-            "recurring_rule": "daily",
-            "related_entity_type": "lead",
-            "related_entity_id": 1,
-        },
-    )
-    assert created.status_code == 200
-    task_id = created.json()["id"]
+    lead = _create_lead(name=_unique("Recurring Lead"))
+    created = _create_task(lead_id=lead["id"], title="Daily nurture follow-up", recurring_rule="daily")
+    task_id = created["id"]
 
     completed = client.put(f"/api/tasks/{task_id}", json={"status": "completed"})
     assert completed.status_code == 200
@@ -318,12 +355,45 @@ def test_recurring_task_completion_spawns_successor():
 
 
 def test_dashboard_creates_sla_follow_up_tasks():
+    override = client.put(
+        "/api/automation/preferences",
+        json={
+            "quiet_hours_enabled": False,
+            "sla_enabled": True,
+            "allow_weekend_automation": True,
+        },
+    )
+    assert override.status_code == 200
+
+    lead = _create_lead(name=_unique("SLA Lead"), stage="new")
     dashboard = client.get("/api/dashboard/stats")
     assert dashboard.status_code == 200
 
-    tasks = client.get("/api/tasks")
+    tasks = client.get(f"/api/tasks?related_entity_type=lead&related_entity_id={lead['id']}")
     assert tasks.status_code == 200
     assert any(item["recurring_rule"] == "sla_followup" for item in tasks.json())
+
+    restored = client.put(
+        "/api/automation/preferences",
+        json={
+            "quiet_hours_enabled": True,
+            "quiet_hours_start": "21:00",
+            "quiet_hours_end": "07:00",
+            "sla_enabled": True,
+            "allow_weekend_automation": True,
+            "automation_aggressiveness": "balanced",
+            "escalation_delay_hours": 24,
+            "recurring_task_generation_enabled": True,
+            "stage_sla_hours": {
+                "new": 4,
+                "contacted": 24,
+                "touring": 12,
+                "offer": 8,
+                "pending": 24,
+            },
+        },
+    )
+    assert restored.status_code == 200
 
 
 def test_automation_preferences_route():
@@ -383,22 +453,11 @@ def test_quiet_hours_suppress_sla_task_generation():
     )
     assert override.status_code == 200
 
-    created = client.post(
-        "/api/leads",
-        json={
-            "name": "Quiet Hours Lead",
-            "phone": "555-0110",
-            "email": "quiet@example.com",
-            "source": "manual",
-            "notes": "Used to verify quiet-hour suppression.",
-        },
-    )
-    assert created.status_code == 200
-    lead_id = created.json()["id"]
+    lead_id = _create_lead(name=_unique("Quiet Hours Lead"), stage="new")["id"]
 
     tasks = client.get(f"/api/tasks?related_entity_type=lead&related_entity_id={lead_id}")
     assert tasks.status_code == 200
-    assert tasks.json() == []
+    assert all(item["recurring_rule"] != "sla_followup" for item in tasks.json())
 
     restored = client.put(
         "/api/automation/preferences",

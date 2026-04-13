@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
@@ -159,7 +159,7 @@ def _serialize_pipeline(item: PipelineItem, *, lead_heat_score: str | None = Non
 
 
 @router.get("/recommendations", response_model=list[RecommendationResponse])
-def get_dashboard_recommendations(db: Session = Depends(get_db)):
+def get_dashboard_recommendations(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     listings = db.query(Listing).order_by(Listing.created_at.desc()).all()
     leads = db.query(Lead).order_by(Lead.created_at.desc()).all()
     tasks = db.query(Task).order_by(Task.due_date.asc()).all()
@@ -189,9 +189,12 @@ def get_dashboard_recommendations(db: Session = Depends(get_db)):
         listing.computed_insights, listing.computed_tags = compute_listing_insights(listing, listings)
     for item in pipeline_items:
         lead_heat_score = lead_map[item.lead_id].computed_heat_score if item.lead_id in lead_map else None
+        stage_reference = item.stage_updated_at or item.updated_at or item.created_at or datetime.now(timezone.utc)
+        if stage_reference.tzinfo is None:
+            stage_reference = stage_reference.replace(tzinfo=timezone.utc)
         item.computed_probability = compute_probability(
             stage=item.stage,
-            days_in_stage=max((datetime.utcnow() - (item.stage_updated_at or item.updated_at or item.created_at or datetime.utcnow())).days, 0),
+            days_in_stage=max((datetime.now(timezone.utc) - stage_reference).days, 0),
             has_next_action=bool(item.next_action),
             lead_heat_score=lead_heat_score,
             current_probability=item.probability,
@@ -208,7 +211,13 @@ def get_dashboard_recommendations(db: Session = Depends(get_db)):
             mls_watch_events=watch_events[:8],
         )
     )
-    recommendations = build_proactive_recommendations(db, surface="dashboard", limit=8)
+    recommendations = build_proactive_recommendations(
+        db,
+        team_id=current_user.team_id,
+        user_id=current_user.id,
+        surface="dashboard",
+        limit=8,
+    )
     return apply_recommendation_state(recommendations)
 
 
@@ -274,7 +283,15 @@ def get_dashboard_stats(db: Session = Depends(get_db), current_user=Depends(requ
             mls_watch_events=watch_events[:8],
         )
     )
-    recommendations = apply_recommendation_state(build_proactive_recommendations(db, surface="dashboard", limit=8))
+    recommendations = apply_recommendation_state(
+        build_proactive_recommendations(
+            db,
+            team_id=current_user.team_id,
+            user_id=current_user.id,
+            surface="dashboard",
+            limit=8,
+        )
+    )
     mls_buyer_matches = [match for summary in mls_watch_summaries for match in summary.top_matches][:4]
 
     recent_activity: list[RecentActivityItem] = []

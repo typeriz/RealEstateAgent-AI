@@ -1,5 +1,8 @@
 import atexit
+import base64
 from datetime import datetime, timezone
+from email import policy
+from email.parser import BytesParser
 from types import SimpleNamespace
 
 from fastapi import HTTPException
@@ -131,6 +134,119 @@ def test_mail_draft_save_and_send(monkeypatch):
     payload = send_response.json()
     assert payload["provider"] == "gmail"
     assert payload["draft"]["status"] == "sent"
+
+
+def test_mail_signature_crud_and_logo_upload():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
+    response = client.get("/api/integrations/mail/signature", headers=headers)
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["sign_off"] is None
+    assert payload["name"] is None
+    assert payload["text_preview"] == ""
+    assert payload["html_preview"] == ""
+    assert payload["logo"] is None
+
+    update_response = client.put(
+        "/api/integrations/mail/signature",
+        headers=headers,
+        json={
+            "sign_off": "Best regards,",
+            "name": "Riz Aziz",
+            "title": "Realtor",
+            "mls_id": "CA DRE 01234567",
+            "phone": "555-111-2222",
+            "brokerage_label": "Northstar Realty",
+        },
+    )
+    assert update_response.status_code == 200
+    updated = update_response.json()
+    assert updated["sign_off"] == "Best regards,"
+    assert updated["name"] == "Riz Aziz"
+    assert updated["title"] == "Realtor"
+    assert updated["mls_id"] == "CA DRE 01234567"
+    assert updated["phone"] == "555-111-2222"
+    assert updated["brokerage_label"] == "Northstar Realty"
+    assert "Best regards," in updated["text_preview"]
+    assert "Northstar Realty" in updated["html_preview"]
+
+    logo_response = client.post(
+        "/api/integrations/mail/signature/logo",
+        headers=headers,
+        files={"file": ("signature-logo.png", b"\x89PNG\r\n\x1a\nmock-image", "image/png")},
+    )
+    assert logo_response.status_code == 200
+    logo_payload = logo_response.json()
+    assert logo_payload["logo"]["filename"] == "signature-logo.png"
+    assert logo_payload["logo"]["mime_type"] == "image/png"
+
+    refreshed = client.get("/api/integrations/mail/signature", headers=headers)
+    assert refreshed.status_code == 200
+    assert refreshed.json()["logo"]["filename"] == "signature-logo.png"
+
+
+def test_send_email_draft_appends_signature_for_gmail(monkeypatch):
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
+    update_response = client.put(
+        "/api/integrations/mail/signature",
+        headers=headers,
+        json={
+            "sign_off": "Best regards,",
+            "name": "Riz Aziz",
+            "title": "Realtor",
+            "mls_id": "CA DRE 01234567",
+            "phone": "555-111-2222",
+            "brokerage_label": "Northstar Realty",
+        },
+    )
+    assert update_response.status_code == 200
+
+    saved_response = client.post(
+        "/api/integrations/mail/drafts",
+        headers=headers,
+        json={"to_email": "client@example.com", "subject": "Signature test", "body": "Hello from the app"},
+    )
+    assert saved_response.status_code == 200
+    draft_id = saved_response.json()["id"]
+
+    captured: dict[str, object] = {}
+
+    def _fake_provider_request(db, connection, *, method, url, action, headers=None, json=None, **kwargs):
+        captured["json"] = json
+        return SimpleNamespace(json=lambda: {"id": "gmail-message-1"})
+
+    monkeypatch.setattr(
+        mail_integrations,
+        "get_active_connection",
+        lambda db, provider=None, user_id=None: SimpleNamespace(provider="gmail", account_email="agent@example.com"),
+    )
+    monkeypatch.setattr(mail_integrations, "_provider_request", _fake_provider_request)
+
+    with SessionLocal() as db:
+        payload = mail_integrations.send_email_draft(db, draft_id, user_id=auth["user"]["id"])
+
+    assert payload["provider"] == "gmail"
+    raw_message = str((captured.get("json") or {}).get("raw") or "")
+    parsed = BytesParser(policy=policy.default).parsebytes(
+        base64.urlsafe_b64decode(f"{raw_message}{'=' * (-len(raw_message) % 4)}".encode("utf-8"))
+    )
+    plain_part = parsed.get_body(preferencelist=("plain",))
+    html_part = parsed.get_body(preferencelist=("html",))
+    assert plain_part is not None
+    assert html_part is not None
+    plain_text = plain_part.get_content()
+    html_text = html_part.get_content()
+    assert "Hello from the app" in plain_text
+    assert "Best regards," in plain_text
+    assert "Riz Aziz" in plain_text
+    assert "CA DRE 01234567" in plain_text
+    assert "agent@example.com" in plain_text
+    assert "Northstar Realty" in html_text
+    assert "<br" in html_text
 
 
 def test_mail_draft_send_rejects_invalid_recipient_but_save_succeeds():

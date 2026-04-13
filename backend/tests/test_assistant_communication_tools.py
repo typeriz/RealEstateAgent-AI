@@ -48,8 +48,15 @@ def _get_first_lead_id(tc: TestClient, token: str) -> int:
     response = tc.get("/api/leads", headers=_auth_headers(token))
     assert response.status_code == 200
     leads = response.json()
-    assert len(leads) > 0, "Seed data must include at least one lead"
-    return leads[0]["id"]
+    if leads:
+        return leads[0]["id"]
+    created = _create_lead(
+        tc,
+        token,
+        f"Assistant Lead {uuid4().hex[:6]}",
+        email=f"{uuid4().hex[:8]}@example.com",
+    )
+    return created["id"]
 
 
 def _create_lead(tc: TestClient, token: str, name: str, *, email: str | None = None, phone: str | None = None) -> dict:
@@ -526,10 +533,18 @@ def test_create_lead_triggers_post_lead_workflow():
         assert payload["actions"], "Expected createLead action"
         action = payload["actions"][0]
         assert action["tool_name"] == "createLead"
-        assert action["status"] == "completed"
-        assert action["result_payload"]["lead"]["name"] == "Test Workflow Contact"
-        assert isinstance(action["result_payload"].get("workflow_summary"), list)
-        assert len(action["result_payload"]["workflow_summary"]) > 0
+        assert action["status"] == "pending_confirmation"
+
+        confirm_response = tc.post(
+            f"/api/assistant/sessions/{session_id}/actions/{action['id']}/confirm",
+            headers=_auth_headers(token),
+        )
+        assert confirm_response.status_code == 200
+        confirmed = confirm_response.json()
+        assert confirmed["status"] == "completed"
+        assert confirmed["result_payload"]["lead"]["name"] == "Test Workflow Contact"
+        assert isinstance(confirmed["result_payload"].get("workflow_summary"), list)
+        assert len(confirmed["result_payload"]["workflow_summary"]) > 0
 
 
 def test_pending_action_edit_route_persists_preview_updates():

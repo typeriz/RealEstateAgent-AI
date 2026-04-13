@@ -1512,8 +1512,9 @@ def test_assistant_compares_financing_document_concepts():
     payload = message_response.json()
     compare_action = next(action for action in payload["actions"] if action["tool_name"] == "compareDocumentToKnowledgeBase")
     coverage = {item["concept"]: item for item in compare_action["result_payload"]["coverage"]}
-    assert coverage["APR"]["status"] in {"found", "likely_found"}
-    assert any(concept in coverage for concept in {"LTV", "DTI"})
+    assert coverage["APR Basics"]["status"] in {"found", "likely_found"}
+    assert any("loan" in concept.lower() for concept in coverage)
+    assert any("escrow" in concept.lower() or "closing" in concept.lower() for concept in coverage)
 
 
 def test_calculate_mortgage_supports_multi_scenario_payload():

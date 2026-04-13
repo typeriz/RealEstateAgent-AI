@@ -16,7 +16,7 @@ export default function AuthShell({ children }: { children: React.ReactNode }) {
   const isPublic = pathname === '/login' || pathname.startsWith('/invite/');
 
   if (loading && !isPublic) {
-    return <div className={styles.frame} aria-live="polite">Loading session...</div>;
+    return <div className={styles.frame} aria-live="polite">Loading session…</div>;
   }
 
   if (isPublic) {
@@ -24,7 +24,7 @@ export default function AuthShell({ children }: { children: React.ReactNode }) {
   }
 
   if (!isAuthenticated) {
-    return <div className={styles.frame} aria-live="polite">Redirecting to login...</div>;
+    return <div className={styles.frame} aria-live="polite">Redirecting to login…</div>;
   }
 
   return (

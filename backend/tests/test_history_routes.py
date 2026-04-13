@@ -9,6 +9,19 @@ from app.db import history as history_db
 client = TestClient(app)
 
 
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _login(email: str, password: str) -> dict:
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()
+
+
+client.headers.update(_auth_headers(_login("riz@northstarrealty.ai", "Password123!")["access_token"]))
+
+
 def test_recent_history_supports_kind_and_search_filters(tmp_path, monkeypatch):
     monkeypatch.setattr(history_db, "HISTORY_DIR", tmp_path)
     tmp_path.mkdir(exist_ok=True)

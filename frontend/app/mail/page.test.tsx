@@ -6,6 +6,7 @@ import MailPage from './page';
 
 const fetchJson = jest.fn();
 const sendJson = jest.fn();
+const updateJson = jest.fn();
 const sendFormData = jest.fn();
 const downloadBlobFile = jest.fn();
 const openBlobFile = jest.fn();
@@ -14,6 +15,7 @@ const resolveApiUrl = jest.fn((path: string) => `resolved:${path}`);
 jest.mock('@/lib/api', () => ({
   fetchJson: (path: string, init?: RequestInit) => fetchJson(path, init),
   sendJson: (path: string, body?: unknown) => sendJson(path, body),
+  updateJson: (path: string, body?: unknown, init?: RequestInit) => updateJson(path, body, init),
   sendFormData: (path: string, body: FormData) => sendFormData(path, body),
   downloadBlobFile: (url: string, filename: string) => downloadBlobFile(url, filename),
   openBlobFile: (url: string, filename: string) => openBlobFile(url, filename),
@@ -26,10 +28,12 @@ describe('MailPage', () => {
   let messagesResponse: Record<string, unknown>;
   let sentMessagesResponse: Record<string, unknown>;
   let draftsResponse: { drafts: Array<Record<string, unknown>> };
+  let signatureResponse: Record<string, unknown>;
 
   beforeEach(() => {
     fetchJson.mockReset();
     sendJson.mockReset();
+    updateJson.mockReset();
     sendFormData.mockReset();
     downloadBlobFile.mockReset();
     openBlobFile.mockReset();
@@ -43,6 +47,18 @@ describe('MailPage', () => {
     messagesResponse = { messages: [] };
     sentMessagesResponse = { messages: [] };
     draftsResponse = { drafts: [] };
+    signatureResponse = {
+      sign_off: null,
+      name: null,
+      title: null,
+      mls_id: null,
+      phone: null,
+      brokerage_label: null,
+      sender_email: null,
+      text_preview: '',
+      html_preview: '',
+      logo: null,
+    };
 
     fetchJson.mockImplementation((path: string, init?: RequestInit) => {
       if (path === '/integrations/mail') {
@@ -59,6 +75,9 @@ describe('MailPage', () => {
       }
       if (path === '/integrations/mail/drafts') {
         return Promise.resolve(draftsResponse);
+      }
+      if (path === '/integrations/mail/signature') {
+        return Promise.resolve(signatureResponse);
       }
       if (path === '/integrations/mail/drafts/draft-1' && init?.method === 'DELETE') {
         draftsResponse = { drafts: draftsResponse.drafts.filter((draft) => draft.id !== 'draft-1') };
@@ -403,6 +422,91 @@ describe('MailPage', () => {
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/integrations/mail/drafts/draft-1/send', {}));
   });
 
+  it('loads signature settings, saves updates, and keeps the composer body separate', async () => {
+    signatureResponse = {
+      sign_off: 'Best regards,',
+      name: 'Riz Aziz',
+      title: 'Realtor',
+      mls_id: 'CA DRE 01234567',
+      phone: '555-111-2222',
+      brokerage_label: 'Northstar Realty',
+      sender_email: 'agent@example.com',
+      text_preview: 'Best regards,\nRiz Aziz\nRealtor\nCA DRE 01234567\n555-111-2222\nNorthstar Realty\nagent@example.com',
+      html_preview: '<p>Best regards,<br>Riz Aziz</p>',
+      logo: null,
+    };
+    updateJson.mockResolvedValueOnce({
+      sign_off: 'Warmly,',
+      name: 'Riz Aziz',
+      title: 'Realtor',
+      mls_id: 'CA DRE 01234567',
+      phone: '555-111-2222',
+      brokerage_label: 'Northstar Realty',
+      sender_email: 'agent@example.com',
+      text_preview: 'Warmly,\nRiz Aziz',
+      html_preview: '<p>Warmly,<br>Riz Aziz</p>',
+      logo: null,
+    });
+
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Compose' }));
+    const bodyField = screen.getByPlaceholderText('Write the email body...');
+    await user.type(bodyField, 'Original mail body');
+
+    expect(await screen.findByDisplayValue('Best regards,')).toBeInTheDocument();
+    const nameField = screen.getByLabelText('Signature name');
+    await user.clear(nameField);
+    await user.type(nameField, 'Riz Aziz');
+    const signOffField = screen.getByLabelText('Sign-off');
+    await user.clear(signOffField);
+    await user.type(signOffField, 'Warmly,');
+    await user.click(screen.getByRole('button', { name: 'Save Signature' }));
+
+    await waitFor(() => expect(updateJson).toHaveBeenCalledTimes(1));
+    expect(updateJson.mock.calls[0]?.[0]).toBe('/integrations/mail/signature');
+    expect(updateJson.mock.calls[0]?.[1]).toEqual({
+      sign_off: 'Warmly,',
+      name: 'Riz Aziz',
+      title: 'Realtor',
+      mls_id: 'CA DRE 01234567',
+      phone: '555-111-2222',
+      brokerage_label: 'Northstar Realty',
+      clear_logo: false,
+    });
+    expect(bodyField).toHaveValue('Original mail body');
+    expect(screen.getByText('Signature is auto-applied on send and stays out of the draft body.')).toBeInTheDocument();
+  });
+
+  it('rewrites signature logo preview URLs through the active API origin', async () => {
+    signatureResponse = {
+      sign_off: 'Best regards,',
+      name: 'Riz Aziz',
+      title: 'Realtor',
+      mls_id: 'CA DRE 01234567',
+      phone: null,
+      brokerage_label: null,
+      sender_email: 'agent@example.com',
+      text_preview: 'Best regards,\nRiz Aziz',
+      html_preview:
+        '<div><p>Best regards,<br>Riz Aziz</p><img src="http://localhost:8000/api/downloads/logo-1/file" alt="Signature logo" /></div>',
+      logo: {
+        id: 'logo-1',
+        filename: 'logo.png',
+        mime_type: 'image/png',
+        file_url: '/api/downloads/logo-1/file',
+        app_url: '/downloads?download=logo-1',
+      },
+    };
+
+    render(<MailPage />);
+
+    const image = await screen.findByAltText('Signature logo');
+    expect(resolveApiUrl).toHaveBeenCalledWith('/api/downloads/logo-1/file');
+    expect(image).toHaveAttribute('src', 'resolved:/api/downloads/logo-1/file');
+  });
+
   it('blocks send for an invalid recipient, shows inline validation, and still allows save draft', async () => {
     sendJson.mockResolvedValue({
       id: 'draft-invalid',
@@ -611,11 +715,10 @@ describe('MailPage', () => {
     render(<MailPage />);
 
     await user.click(await screen.findByRole('button', { name: 'Compose' }));
-    const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement | null;
-    expect(fileInput).not.toBeNull();
+    const fileInput = screen.getByLabelText('Attach draft files') as HTMLInputElement;
 
     const file = new File(['pdf-body'], 'contract.pdf', { type: 'application/pdf' });
-    await user.upload(fileInput as HTMLInputElement, file);
+    await user.upload(fileInput, file);
 
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/integrations/mail/drafts', expect.any(Object)));
     await waitFor(() => expect(sendFormData).toHaveBeenCalled());

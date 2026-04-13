@@ -543,6 +543,189 @@ export interface DealTimelineResponse {
   generated_at: string;
 }
 
+export type TCConceptStatus = 'found' | 'likely_found' | 'unclear' | 'not_found';
+export type TCHealthStatus = 'green' | 'yellow' | 'red';
+export type TCActionKind = 'task' | 'calendar' | 'message' | 'note';
+export type TCQuickActionKind = 'route' | 'assistant_prompt' | 'task';
+
+export interface TCDocumentConceptStatus {
+  concept: string;
+  label: string;
+  status: TCConceptStatus;
+  source_document_ids: string[];
+  source_document_names: string[];
+  evidence_snippets: string[];
+  should_verify: boolean;
+  recommendation?: string | null;
+}
+
+export interface TCDocumentCoverage {
+  summary: string;
+  counts: Record<TCConceptStatus, number>;
+  concepts: TCDocumentConceptStatus[];
+  follow_up_recommendations: string[];
+}
+
+export interface TCObligation {
+  id: string;
+  title: string;
+  due_date?: string | null;
+  status: string;
+  source: string;
+  description: string;
+  has_task_coverage: boolean;
+  days_until_due?: number | null;
+  related_entity_type?: string | null;
+  related_entity_id?: string | number | null;
+}
+
+export interface TCMissingItem {
+  id: string;
+  category: string;
+  title: string;
+  description: string;
+  reason: string;
+  severity: 'high' | 'medium' | 'low';
+  status: string;
+  preferred_action_kind: TCActionKind;
+  suggested_prompt: string;
+  related_entity_type?: string | null;
+  related_entity_id?: string | number | null;
+}
+
+export interface TCRisk {
+  id: string;
+  severity: 'high' | 'medium' | 'low';
+  title: string;
+  description: string;
+  reason: string;
+  suggested_action: string;
+  signal: string;
+  related_entity_type?: string | null;
+  related_entity_id?: string | number | null;
+}
+
+export interface TCRecommendation {
+  id: string;
+  title: string;
+  description: string;
+  priority: 'high' | 'medium' | 'low';
+  action_kind: TCActionKind;
+  suggested_prompt: string;
+  source: string;
+  auto_action_eligible: boolean;
+  external_requires_approval: boolean;
+  related_entity_type?: string | null;
+  related_entity_id?: string | number | null;
+}
+
+export interface TCCommunicationDraftNeed {
+  id: string;
+  audience: string;
+  channel: string;
+  subject: string;
+  body: string;
+  reason: string;
+  requires_approval: boolean;
+}
+
+export interface TCQuickAction {
+  id: string;
+  label: string;
+  kind: TCQuickActionKind;
+  route?: string | null;
+  prompt?: string | null;
+  task_id?: number | null;
+  metadata: Record<string, unknown>;
+}
+
+export interface DealHealthSnapshot {
+  status: TCHealthStatus;
+  label: string;
+  summary: string;
+  reasons: string[];
+  top_risks: string[];
+  next_deadline?: string | null;
+  missing_item_count: number;
+  stale_activity: boolean;
+}
+
+export interface LeadTransactionCoordinatorResponse {
+  type: 'transaction_coordinator';
+  lead_id: number;
+  active: boolean;
+  activation_reasons: string[];
+  health: DealHealthSnapshot;
+  document_coverage: TCDocumentCoverage;
+  obligations: TCObligation[];
+  risks: TCRisk[];
+  missing_items: TCMissingItem[];
+  next_actions: TCRecommendation[];
+  communication_draft_needs: TCCommunicationDraftNeed[];
+  quick_actions: TCQuickAction[];
+  timeline: Array<Record<string, unknown>>;
+  documents: Array<Record<string, unknown>>;
+  generated_at: string;
+}
+
+export interface TCDashboardRow {
+  lead_id: number;
+  lead_name: string;
+  stage: string;
+  health_status: TCHealthStatus;
+  health_label: string;
+  top_risk?: string | null;
+  missing_item_count: number;
+  next_deadline?: string | null;
+  deadline_status?: string | null;
+  coverage_status: TCConceptStatus;
+  stale_activity: boolean;
+  quick_actions: TCQuickAction[];
+}
+
+export interface TCDashboardSummary {
+  active_deals: number;
+  at_risk_deals: number;
+  missing_doc_alerts: number;
+  overdue_coordination_tasks: number;
+  deadlines_due_this_week: number;
+}
+
+export interface TCMissingCoverageGroup {
+  concept: string;
+  label: string;
+  count: number;
+  lead_ids: number[];
+  lead_names: string[];
+}
+
+export interface TCRecentUpdate {
+  id: string;
+  lead_id: number;
+  lead_name: string;
+  title: string;
+  description: string;
+  update_type: string;
+  timestamp?: string | null;
+}
+
+export interface TCDashboardFilter {
+  id: string;
+  label: string;
+  count: number;
+}
+
+export interface TransactionsSummaryResponse {
+  type: 'transactions_summary';
+  summary: TCDashboardSummary;
+  rows: TCDashboardRow[];
+  missing_coverage_groups: TCMissingCoverageGroup[];
+  upcoming_obligations: Array<Record<string, unknown>>;
+  recent_updates: TCRecentUpdate[];
+  filters: TCDashboardFilter[];
+  generated_at: string;
+}
+
 export interface TaskItem {
   id: number;
   title: string;

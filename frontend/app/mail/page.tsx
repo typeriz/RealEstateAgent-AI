@@ -7,7 +7,7 @@ import MailReplyActionCard from '@/components/mail/MailReplyActionCard';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
-import { downloadBlobFile, fetchJson, openBlobFile, resolveApiUrl, sendFormData, sendJson } from '@/lib/api';
+import { downloadBlobFile, fetchJson, openBlobFile, resolveApiUrl, sendFormData, sendJson, updateJson } from '@/lib/api';
 import { getEmailValidationMessage, normalizeEmailAddress } from '@/lib/email';
 import type { DashboardStats } from '@/types/dashboard';
 
@@ -109,6 +109,27 @@ type MailDraft = {
 
 type MailDraftList = { drafts: MailDraft[] };
 
+type MailSignatureLogo = {
+  id: string;
+  filename: string;
+  mime_type: string;
+  file_url: string;
+  app_url: string;
+};
+
+type MailSignatureSettings = {
+  sign_off?: string | null;
+  name?: string | null;
+  title?: string | null;
+  mls_id?: string | null;
+  phone?: string | null;
+  brokerage_label?: string | null;
+  sender_email?: string | null;
+  text_preview: string;
+  html_preview: string;
+  logo?: MailSignatureLogo | null;
+};
+
 type MailSendResponse = {
   draft: MailDraft;
   provider: string;
@@ -147,6 +168,19 @@ const EMPTY_COMPOSER = {
   subject: '',
   body: '',
   tone: 'professional and warm',
+};
+
+const EMPTY_SIGNATURE: MailSignatureSettings = {
+  sign_off: '',
+  name: '',
+  title: '',
+  mls_id: '',
+  phone: '',
+  brokerage_label: '',
+  sender_email: '',
+  text_preview: '',
+  html_preview: '',
+  logo: null,
 };
 
 const INLINE_WRITER_QUICK_ACTIONS = [
@@ -214,6 +248,35 @@ function decodeHtmlEntities(value: string): string {
   const textarea = document.createElement('textarea');
   textarea.innerHTML = value;
   return textarea.value;
+}
+
+function normalizeSignatureHtmlPreview(htmlPreview: string, logo: MailSignatureLogo | null): string {
+  if (!htmlPreview || !logo?.file_url) {
+    return htmlPreview;
+  }
+  const resolvedLogoUrl = resolveApiUrl(logo.file_url);
+  if (!/<img\b/i.test(htmlPreview)) {
+    return htmlPreview;
+  }
+  return htmlPreview.replace(/(<img\b[^>]*\bsrc=")([^"]*)(")/i, `$1${resolvedLogoUrl}$3`);
+}
+
+function hydrateSignatureSettings(signatureData: MailSignatureSettings): MailSignatureSettings {
+  const logo = signatureData.logo || null;
+  return {
+    ...EMPTY_SIGNATURE,
+    ...signatureData,
+    sign_off: signatureData.sign_off || '',
+    name: signatureData.name || '',
+    title: signatureData.title || '',
+    mls_id: signatureData.mls_id || '',
+    phone: signatureData.phone || '',
+    brokerage_label: signatureData.brokerage_label || '',
+    sender_email: signatureData.sender_email || '',
+    text_preview: signatureData.text_preview || '',
+    html_preview: normalizeSignatureHtmlPreview(signatureData.html_preview || '', logo),
+    logo,
+  };
 }
 
 function normalizeMailText(value: string | null | undefined): string {
@@ -469,10 +532,12 @@ export default function MailPage() {
   const [externalMail, setExternalMail] = useState<ExternalMailPayload | null>(null);
   const [sentMail, setSentMail] = useState<ExternalMailPayload | null>(null);
   const [drafts, setDrafts] = useState<MailDraft[]>([]);
+  const [signature, setSignature] = useState<MailSignatureSettings>(EMPTY_SIGNATURE);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [composer, setComposer] = useState(EMPTY_COMPOSER);
   const [composerOpen, setComposerOpen] = useState(false);
   const [busy, setBusy] = useState<'save' | 'send' | 'attach' | 'delete' | null>(null);
+  const [signatureBusy, setSignatureBusy] = useState<'save' | 'upload' | 'remove' | null>(null);
   const [savingAttachmentId, setSavingAttachmentId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -487,6 +552,7 @@ export default function MailPage() {
   const [inlineWriterLastAppliedBody, setInlineWriterLastAppliedBody] = useState('');
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
   const attachmentInputRef = useRef<HTMLInputElement | null>(null);
+  const signatureLogoInputRef = useRef<HTMLInputElement | null>(null);
   const recipientInputRef = useRef<HTMLInputElement | null>(null);
   const composerRef = useRef(EMPTY_COMPOSER);
 
@@ -557,18 +623,20 @@ export default function MailPage() {
   }
 
   async function loadMailData() {
-    const [integrationData, dashboardData, externalMailData, sentMailData, draftData] = await Promise.all([
+    const [integrationData, dashboardData, externalMailData, sentMailData, draftData, signatureData] = await Promise.all([
       fetchJson<MailIntegrationSummary>('/integrations/mail'),
       fetchJson<DashboardStats>('/dashboard/stats'),
       fetchJson<ExternalMailPayload>('/integrations/mail/messages').catch(() => ({ messages: [] })),
       fetchJson<ExternalMailPayload>('/integrations/mail/messages?folder=sent').catch(() => ({ messages: [] })),
       fetchJson<MailDraftList>('/integrations/mail/drafts').catch(() => ({ drafts: [] })),
+      fetchJson<MailSignatureSettings>('/integrations/mail/signature').catch(() => EMPTY_SIGNATURE),
     ]);
     setIntegrations(integrationData);
     setStats(dashboardData);
     setExternalMail(externalMailData);
     setSentMail(sentMailData);
     setDrafts(draftData.drafts);
+    setSignature(hydrateSignatureSettings(signatureData));
   }
 
   async function refreshMailData() {
@@ -1033,6 +1101,68 @@ export default function MailPage() {
     }
   }
 
+  async function saveSignature() {
+    setSignatureBusy('save');
+    try {
+      const saved = await updateJson<MailSignatureSettings>('/integrations/mail/signature', {
+        sign_off: signature.sign_off || null,
+        name: signature.name || null,
+        title: signature.title || null,
+        mls_id: signature.mls_id || null,
+        phone: signature.phone || null,
+        brokerage_label: signature.brokerage_label || null,
+        clear_logo: false,
+      });
+      setSignature(hydrateSignatureSettings(saved));
+      notifySuccess('Signature saved.');
+    } catch (signatureError) {
+      notifyError(signatureError instanceof Error ? signatureError.message : 'Unable to save signature.');
+    } finally {
+      setSignatureBusy(null);
+    }
+  }
+
+  async function removeSignatureLogo() {
+    setSignatureBusy('remove');
+    try {
+      const saved = await updateJson<MailSignatureSettings>('/integrations/mail/signature', {
+        sign_off: signature.sign_off || null,
+        name: signature.name || null,
+        title: signature.title || null,
+        mls_id: signature.mls_id || null,
+        phone: signature.phone || null,
+        brokerage_label: signature.brokerage_label || null,
+        clear_logo: true,
+      });
+      setSignature(hydrateSignatureSettings(saved));
+      notifySuccess('Signature logo removed.');
+    } catch (signatureError) {
+      notifyError(signatureError instanceof Error ? signatureError.message : 'Unable to remove signature logo.');
+    } finally {
+      setSignatureBusy(null);
+    }
+  }
+
+  async function handleSignatureLogoSelection(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    setSignatureBusy('upload');
+    try {
+      const body = new FormData();
+      body.append('file', file);
+      const saved = await sendFormData<MailSignatureSettings>('/integrations/mail/signature/logo', body);
+      setSignature(hydrateSignatureSettings(saved));
+      notifySuccess(`${file.name} uploaded for the signature.`);
+    } catch (signatureError) {
+      notifyError(signatureError instanceof Error ? signatureError.message : 'Unable to upload signature logo.');
+    } finally {
+      if (signatureLogoInputRef.current) {
+        signatureLogoInputRef.current.value = '';
+      }
+      setSignatureBusy(null);
+    }
+  }
+
   async function saveMessageAttachment(messageId: string, attachment: MailAttachment) {
     if (!attachment.id || attachment.saved_download_app_url) {
       return;
@@ -1187,6 +1317,128 @@ export default function MailPage() {
               {savedDrafts.length > draftQueuePreview.length ? (
                 <div className={styles.utilityFooterHint}>Showing {draftQueuePreview.length} of {savedDrafts.length} saved drafts.</div>
               ) : null}
+            </div>
+          </div>
+
+          <div className={styles.panel}>
+            <div className={styles.panelHeader}>
+              <div className={styles.panelTitleGroup}>
+                <h2>Signature</h2>
+                <span>Per-agent email block</span>
+              </div>
+            </div>
+            <div className={styles.signaturePanel}>
+              <div className={styles.signatureHelp}>Signature is auto-applied on send and stays out of the draft body.</div>
+              <div className={styles.signatureSender}>
+                Sending as <strong>{signature.sender_email || 'your connected email once available'}</strong>
+              </div>
+              <div className={styles.signatureFields}>
+                <label className={styles.signatureField}>
+                  <span>Sign-off</span>
+                  <input
+                    aria-label="Sign-off"
+                    className={styles.input}
+                    value={signature.sign_off || ''}
+                    onChange={(event) => setSignature((current) => ({ ...current, sign_off: event.target.value }))}
+                    placeholder="Best regards,"
+                  />
+                </label>
+                <label className={styles.signatureField}>
+                  <span>Signature name</span>
+                  <input
+                    aria-label="Signature name"
+                    className={styles.input}
+                    value={signature.name || ''}
+                    onChange={(event) => setSignature((current) => ({ ...current, name: event.target.value }))}
+                    placeholder="Agent name"
+                  />
+                </label>
+                <label className={styles.signatureField}>
+                  <span>Title</span>
+                  <input
+                    aria-label="Title"
+                    className={styles.input}
+                    value={signature.title || ''}
+                    onChange={(event) => setSignature((current) => ({ ...current, title: event.target.value }))}
+                    placeholder="Realtor"
+                  />
+                </label>
+                <label className={styles.signatureField}>
+                  <span>MLS ID</span>
+                  <input
+                    aria-label="MLS ID"
+                    className={styles.input}
+                    value={signature.mls_id || ''}
+                    onChange={(event) => setSignature((current) => ({ ...current, mls_id: event.target.value }))}
+                    placeholder="CA DRE 01234567"
+                  />
+                </label>
+                <label className={styles.signatureField}>
+                  <span>Phone</span>
+                  <input
+                    aria-label="Phone"
+                    className={styles.input}
+                    value={signature.phone || ''}
+                    onChange={(event) => setSignature((current) => ({ ...current, phone: event.target.value }))}
+                    placeholder="555-111-2222"
+                  />
+                </label>
+                <label className={styles.signatureField}>
+                  <span>Brokerage label</span>
+                  <input
+                    aria-label="Brokerage label"
+                    className={styles.input}
+                    value={signature.brokerage_label || ''}
+                    onChange={(event) => setSignature((current) => ({ ...current, brokerage_label: event.target.value }))}
+                    placeholder="Northstar Realty"
+                  />
+                </label>
+              </div>
+              <input
+                ref={signatureLogoInputRef}
+                type="file"
+                aria-label="Upload signature logo"
+                className={styles.hiddenInput}
+                onChange={handleSignatureLogoSelection}
+                accept="image/*"
+              />
+              <div className={styles.logoRow}>
+                <div className={styles.logoMeta}>
+                  <strong>{signature.logo?.filename || 'No logo uploaded'}</strong>
+                  <span>{signature.logo ? 'One active logo is used on all outgoing emails.' : 'Optional image. Best for brokerage or personal branding marks.'}</span>
+                </div>
+                <div className={styles.actions}>
+                  <button
+                    type="button"
+                    className={styles.secondaryButton}
+                    onClick={() => signatureLogoInputRef.current?.click()}
+                    disabled={signatureBusy !== null}
+                  >
+                    {signatureBusy === 'upload' ? 'Uploading...' : 'Upload Logo'}
+                  </button>
+                  {signature.logo ? (
+                    <button type="button" className={styles.secondaryButton} onClick={removeSignatureLogo} disabled={signatureBusy !== null}>
+                      {signatureBusy === 'remove' ? 'Removing...' : 'Remove Logo'}
+                    </button>
+                  ) : null}
+                  <button type="button" className={styles.primaryButton} onClick={saveSignature} disabled={signatureBusy !== null}>
+                    {signatureBusy === 'save' ? 'Saving...' : 'Save Signature'}
+                  </button>
+                </div>
+              </div>
+              <div className={styles.signaturePreviewGrid}>
+                <div className={styles.signaturePreviewCard}>
+                  <div className={styles.composerLabel}>Text preview</div>
+                  <pre className={styles.signaturePreviewText}>{signature.text_preview || 'No signature preview yet.'}</pre>
+                </div>
+                <div className={styles.signaturePreviewCard}>
+                  <div className={styles.composerLabel}>HTML preview</div>
+                  <div
+                    className={styles.signaturePreviewHtml}
+                    dangerouslySetInnerHTML={{ __html: signature.html_preview || '<p>No signature preview yet.</p>' }}
+                  />
+                </div>
+              </div>
             </div>
           </div>
         </aside>
@@ -1367,6 +1619,7 @@ export default function MailPage() {
                 <input
                   ref={attachmentInputRef}
                   type="file"
+                  aria-label="Attach draft files"
                   className={styles.hiddenInput}
                   onChange={handleAttachmentSelection}
                   multiple

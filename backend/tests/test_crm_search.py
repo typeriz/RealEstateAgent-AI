@@ -5,6 +5,19 @@ import json
 
 client = TestClient(app)
 
+
+def _auth_headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _login(email: str, password: str) -> dict:
+    response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()
+
+
+client.headers.update(_auth_headers(_login("riz@northstarrealty.ai", "Password123!")["access_token"]))
+
 def test_search_crm_intelligence_endpoint():
     # 1. Ensure we have some test data via the API or direct DB if needed
     # For integration tests, we can use the leads endpoint to see what's there or create one

@@ -100,6 +100,37 @@ class MailDraftDeleteResponse(BaseModel):
     deleted: bool
 
 
+class MailSignatureLogoResponse(BaseModel):
+    id: str
+    filename: str
+    mime_type: str
+    file_url: str
+    app_url: str
+
+
+class MailSignatureResponse(BaseModel):
+    sign_off: str | None = None
+    name: str | None = None
+    title: str | None = None
+    mls_id: str | None = None
+    phone: str | None = None
+    brokerage_label: str | None = None
+    sender_email: str | None = None
+    text_preview: str
+    html_preview: str
+    logo: MailSignatureLogoResponse | None = None
+
+
+class MailSignatureUpdateRequest(BaseModel):
+    sign_off: str | None = Field(default=None, max_length=255)
+    name: str | None = Field(default=None, max_length=255)
+    title: str | None = Field(default=None, max_length=255)
+    mls_id: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=64)
+    brokerage_label: str | None = Field(default=None, max_length=255)
+    clear_logo: bool = False
+
+
 class MailSendResponse(BaseModel):
     draft: MailDraftResponse
     provider: str

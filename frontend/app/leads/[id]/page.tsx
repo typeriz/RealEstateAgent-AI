@@ -13,9 +13,9 @@ import { persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import { LEAD_STAGE_OPTIONS, formatLeadStage } from '@/lib/leadStages';
 import type {
-  DealTimelineResponse,
   GeneratedMessage,
   LeadDetail,
+  LeadTransactionCoordinatorResponse,
   LeadNote,
   ListingCard,
   MlsBuyerMatch,
@@ -48,7 +48,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
   const [mlsActivity, setMlsActivity] = useState<MlsWatchEvent[]>([]);
   const [recommendationHistory, setRecommendationHistory] = useState<RecommendationHistoryItem[]>([]);
   const [listingContext, setListingContext] = useState<ListingCard | null>(null);
-  const [dealTimeline, setDealTimeline] = useState<DealTimelineResponse | null>(null);
+  const [transactionCoordinator, setTransactionCoordinator] = useState<LeadTransactionCoordinatorResponse | null>(null);
   const [timelineNote, setTimelineNote] = useState('');
   const [crmNoteContent, setCrmNoteContent] = useState('');
   const [nextFollowUp, setNextFollowUp] = useState('');
@@ -62,9 +62,9 @@ export default function LeadDetailPage({ params }: { params: Params }) {
   const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<LeadWorkspaceTab>('activity');
   const [activeContextTab, setActiveContextTab] = useState<LeadContextTab>('deal');
   const [error, setError] = useState<string | null>(null);
-  const [timelineError, setTimelineError] = useState<string | null>(null);
+  const [transactionCoordinatorError, setTransactionCoordinatorError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [timelineLoading, setTimelineLoading] = useState(true);
+  const [transactionCoordinatorLoading, setTransactionCoordinatorLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
 
@@ -154,17 +154,17 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     router.push('/calendar');
   }
 
-  async function refreshDealTimeline() {
-    setTimelineLoading(true);
+  async function refreshTransactionCoordinator() {
+    setTransactionCoordinatorLoading(true);
     try {
-      const timeline = await fetchJson<DealTimelineResponse>(`/leads/${leadId}/deal-timeline`);
-      setDealTimeline(timeline);
-      setTimelineError(null);
+      const tcSnapshot = await fetchJson<LeadTransactionCoordinatorResponse>(`/leads/${leadId}/transaction-coordinator`);
+      setTransactionCoordinator(tcSnapshot);
+      setTransactionCoordinatorError(null);
     } catch (timelineLoadError) {
-      setDealTimeline(null);
-      setTimelineError(timelineLoadError instanceof Error ? timelineLoadError.message : 'Unable to load deal timeline.');
+      setTransactionCoordinator(null);
+      setTransactionCoordinatorError(timelineLoadError instanceof Error ? timelineLoadError.message : 'Unable to load the transaction coordinator.');
     } finally {
-      setTimelineLoading(false);
+      setTransactionCoordinatorLoading(false);
     }
   }
 
@@ -197,7 +197,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     setLeadTaskNotes(leadDetail.next_best_action || 'Reach out and confirm the next step.');
     setMessageSubject(`Follow-up for ${leadDetail.name}`);
     setMessageBody(`Hi ${leadDetail.name},\n\nI wanted to follow up and share the next step.\n`);
-    await refreshDealTimeline();
+    await refreshTransactionCoordinator();
   }
 
   useEffect(() => {
@@ -258,12 +258,12 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     return items.sort((left: { timestamp: number }, right: { timestamp: number }) => right.timestamp - left.timestamp);
   }, [lead, mlsActivity, pipelineItems, recommendationHistory, tasks]);
 
-  const nextMilestone = useMemo(
-    () => dealTimeline?.milestones.find((milestone) => milestone.status !== 'completed') ?? dealTimeline?.milestones[0] ?? null,
-    [dealTimeline],
+  const nextObligation = useMemo(
+    () => transactionCoordinator?.obligations.find((item) => item.due_date) ?? null,
+    [transactionCoordinator],
   );
-  const topRisk = dealTimeline?.risks[0] ?? null;
-  const topMissingAction = dealTimeline?.missing_actions[0] ?? null;
+  const topRisk = transactionCoordinator?.risks[0] ?? null;
+  const coverageCounts = transactionCoordinator?.document_coverage.counts ?? null;
 
   async function saveLead() {
     if (!lead) return;
@@ -282,7 +282,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
         next_follow_up_at: nextFollowUp ? new Date(nextFollowUp).toISOString() : null,
       });
       setLead(updated);
-      await refreshDealTimeline();
+      await refreshTransactionCoordinator();
       notifySuccess('Lead details saved.');
     } catch (saveError) {
       notifyError(saveError instanceof Error ? saveError.message : 'Unable to save lead.');
@@ -318,7 +318,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       });
       setLead((current) => current ? { ...current, crm_notes: [newNote, ...(current.crm_notes || [])] } as LeadDetail : null);
       setCrmNoteContent('');
-      await refreshDealTimeline();
+      await refreshTransactionCoordinator();
       notifySuccess('Intelligence note saved.');
     } catch (noteError) {
       notifyError(noteError instanceof Error ? noteError.message : 'Unable to save note.');
@@ -333,7 +333,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
     try {
       await fetchJson(`/leads/${lead.id}/notes/${noteId}`, { method: 'DELETE' });
       setLead((current) => current ? { ...current, crm_notes: current.crm_notes.filter((note) => note.id !== noteId) } : null);
-      await refreshDealTimeline();
+      await refreshTransactionCoordinator();
       notifySuccess('Note deleted.');
     } catch (noteError) {
       notifyError(noteError instanceof Error ? noteError.message : 'Unable to delete note.');
@@ -367,7 +367,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       });
       const relatedTasks = await fetchJson<TaskItem[]>(`/tasks?related_entity_type=lead&related_entity_id=${lead.id}`);
       setTasks(relatedTasks);
-      await refreshDealTimeline();
+      await refreshTransactionCoordinator();
       notifySuccess(recommendation ? `Task created from recommendation: ${title}` : `Task created: ${title}`);
     } catch (taskError) {
       notifyError(taskError instanceof Error ? taskError.message : 'Unable to create task.');
@@ -1036,17 +1036,30 @@ export default function LeadDetailPage({ params }: { params: Params }) {
             <section className={styles.sidePanel}>
               <div className={styles.sectionHeader}>
                 <h2>Deal</h2>
-                <span>{timelineLoading ? 'Updating...' : dealTimeline ? 'Live context' : 'No deal yet'}</span>
+                <span>{transactionCoordinatorLoading ? 'Updating...' : transactionCoordinator ? 'Live TC context' : 'No deal yet'}</span>
               </div>
-              {dealTimeline ? (
+              {transactionCoordinator ? (
                 <div className={styles.cardList}>
-                  {(nextMilestone || topRisk || topMissingAction) ? (
+                  {(nextObligation || topRisk || coverageCounts) ? (
                     <div className={styles.snapshotGrid}>
-                      {nextMilestone ? (
+                      <article className={styles.snapshotCard}>
+                        <span>Health</span>
+                        <strong>
+                          {transactionCoordinator.health.status === 'green'
+                            ? 'Healthy'
+                            : transactionCoordinator.health.status === 'yellow'
+                              ? 'Attention required'
+                              : 'At risk'}
+                        </strong>
+                        <div className={styles.reasonText}>
+                          {transactionCoordinator.health.reasons[0] || topRisk?.title || 'Transaction coordinator is actively monitoring this deal.'}
+                        </div>
+                      </article>
+                      {nextObligation ? (
                         <article className={styles.snapshotCard}>
-                          <span>Next milestone</span>
-                          <strong>{nextMilestone.label}</strong>
-                          <div className={styles.reasonText}>{nextMilestone.date ? formatDateTime(nextMilestone.date) : 'No date set'}</div>
+                          <span>Next deadline</span>
+                          <strong>{nextObligation.title}</strong>
+                          <div className={styles.reasonText}>{nextObligation.due_date ? formatDateTime(nextObligation.due_date) : 'No date set'}</div>
                         </article>
                       ) : null}
                       {topRisk ? (
@@ -1056,16 +1069,23 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                           <div className={styles.reasonText}>{topRisk.description}</div>
                         </article>
                       ) : null}
-                      {topMissingAction ? (
+                      {coverageCounts ? (
                         <article className={styles.snapshotCard}>
-                          <span>Missing action</span>
-                          <strong>{topMissingAction.title}</strong>
-                          <div className={styles.reasonText}>{topMissingAction.description}</div>
+                          <span>Coverage</span>
+                          <strong>{coverageCounts.found} found / {coverageCounts.unclear} unclear</strong>
+                          <div className={styles.reasonText}>
+                            {transactionCoordinator.health.missing_item_count} missing item{transactionCoordinator.health.missing_item_count === 1 ? '' : 's'} need follow-up.
+                          </div>
                         </article>
                       ) : null}
                     </div>
                   ) : null}
-                  <DealTimelinePanel data={dealTimeline} loading={timelineLoading} error={timelineError} onActionPrompt={openAssistant} />
+                  <DealTimelinePanel
+                    data={transactionCoordinator}
+                    loading={transactionCoordinatorLoading}
+                    error={transactionCoordinatorError}
+                    onActionPrompt={openAssistant}
+                  />
                   {pipelineItems[0] ? (
                     <article className={styles.infoCard}>
                       <span>Pipeline record</span>
@@ -1091,7 +1111,9 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                 </div>
               ) : (
                 <div className={styles.emptyState}>
-                  {timelineError ? `Deal timeline unavailable: ${timelineError}` : 'No deal timeline is available for this lead yet.'}
+                  {transactionCoordinatorError
+                    ? `Transaction coordinator unavailable: ${transactionCoordinatorError}`
+                    : 'No transaction coordinator snapshot is available for this lead yet.'}
                 </div>
               )}
             </section>

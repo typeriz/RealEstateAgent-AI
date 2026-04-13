@@ -1042,7 +1042,17 @@ def reset_learning_profile(db: Session, *, team_id: int, user_id: int) -> Assist
     profile.reset_at = _now()
     profile.last_reconciled_at = profile.reset_at
     db.flush()
-    return build_learning_insights(db, team_id=team_id, user_id=user_id)
+    db.refresh(profile)
+    return AssistantLearningInsightsResponse(
+        learning_enabled=learning_enabled_for_scope(db, team_id, user_id),
+        summary="The assistant is still gathering outcome data.",
+        highlights=[],
+        message_insights=[],
+        priority_insights=[],
+        auto_mode_insights=[],
+        updated_at=_iso(profile.reset_at or profile.updated_at),
+        sample_count=0,
+    )
 
 
 def _scope_rows(db: Session, model: Any, *, team_id: int | None, user_id: int | None):

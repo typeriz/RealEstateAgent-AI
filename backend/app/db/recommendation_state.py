@@ -3,21 +3,37 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from app.core.config import BACKEND_DIR, settings
 
-STATE_PATH = Path("recommendation_state.json")
+
+LEGACY_STATE_PATH = BACKEND_DIR / "recommendation_state.json"
+
+
+def get_recommendation_state_path() -> Path:
+    if settings.downloads_dir:
+        root = Path(settings.downloads_dir).resolve() / "state"
+    else:
+        root = (BACKEND_DIR / ".runtime").resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    return root / "recommendation_state.json"
 
 
 def _read_state() -> dict[str, dict[str, object]]:
-    if not STATE_PATH.exists():
+    state_path = get_recommendation_state_path()
+    if not state_path.exists():
+        if settings.downloads_dir or not LEGACY_STATE_PATH.exists():
+            return {}
+        state_path = LEGACY_STATE_PATH
+    if not state_path.exists():
         return {}
     try:
-        return json.loads(STATE_PATH.read_text(encoding="utf-8"))
+        return json.loads(state_path.read_text(encoding="utf-8"))
     except Exception:
         return {}
 
 
 def _write_state(state: dict[str, dict[str, object]]) -> None:
-    STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    get_recommendation_state_path().write_text(json.dumps(state, indent=2), encoding="utf-8")
 
 
 def get_recommendation_state() -> dict[str, dict[str, object]]:

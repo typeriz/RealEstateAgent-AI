@@ -189,7 +189,9 @@
 .providerStatus,
 .messagePane,
 .draftQueuePreview,
-.attachmentList {
+.attachmentList,
+.signatureFields,
+.signaturePreviewGrid {
   display: grid;
   gap: 6px;
 }
@@ -200,7 +202,8 @@
 .readerMeta,
 .composer,
 .attachmentPanel,
-.draftQueueCard {
+.draftQueueCard,
+.signaturePreviewCard {
   border: 1px solid var(--border-1);
   background: var(--surface-2);
 }
@@ -275,7 +278,9 @@
 
 .providerIdentity,
 .utilityMeta,
-.senderBlock {
+.senderBlock,
+.signatureField,
+.logoMeta {
   display: grid;
   gap: 2px;
   min-width: 0;
@@ -359,6 +364,72 @@
   color: var(--text-3);
   font-size: 0.76rem;
   line-height: 1.45;
+}
+
+.signaturePanel {
+  display: grid;
+  gap: 10px;
+}
+
+.signatureHelp,
+.signatureSender,
+.signaturePreviewText,
+.signaturePreviewHtml {
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.signatureHelp {
+  font-size: 0.82rem;
+}
+
+.signatureSender {
+  font-size: 0.8rem;
+}
+
+.signatureField span,
+.logoMeta span {
+  color: var(--text-2);
+  font-size: 0.76rem;
+}
+
+.logoRow {
+  display: grid;
+  gap: 10px;
+}
+
+.signaturePreviewGrid {
+  grid-template-columns: 1fr;
+}
+
+.signaturePreviewCard {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 16px;
+}
+
+.signaturePreviewText {
+  margin: 0;
+  white-space: pre-wrap;
+  font-family: var(--font-geist-mono, ui-monospace, SFMono-Regular, monospace);
+  font-size: 0.78rem;
+}
+
+.signaturePreviewHtml {
+  border-radius: 14px;
+  border: 1px solid var(--border-1);
+  background: var(--surface-1);
+  color: var(--text-1);
+  padding: 10px 12px;
+}
+
+.signaturePreviewHtml p {
+  margin: 0 0 8px;
+}
+
+.signaturePreviewHtml p:last-child {
+  margin-bottom: 0;
 }
 
 .messageList,

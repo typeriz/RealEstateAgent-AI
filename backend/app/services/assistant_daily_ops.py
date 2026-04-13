@@ -23,7 +23,7 @@ WEEKDAYS = {
 }
 
 OPS_PATTERN = re.compile(
-    r"\b(task|remind|book a call|send .*text|send .*sms|(?:send|draft|create|prepare|write) .*email|email this lead|text this lead)\b",
+    r"\b(task|tasks|remind|reschedul(?:e|ing)|complete(?:\s+the)?\s+.*task|book a call|send .*text|send .*sms|(?:send|draft|create|prepare|write) .*email|email this lead|text this lead)\b",
     flags=re.IGNORECASE,
 )
 EMAIL_MESSAGE_STOP_PATTERN = re.compile(
@@ -248,7 +248,7 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
             "actions": [{"tool_name": "listCalendarEvents", "arguments": {}}],
         }
 
-    if "mark" in normalized and "task" in normalized and "complete" in normalized:
+    if "complete" in normalized and "task" in normalized:
         task_title = _task_title(message, lead_reference)
         return {
             "reply": "I'm marking that task complete.",

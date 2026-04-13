@@ -1,97 +1,117 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
 
-import type { DealTimelineResponse } from '@/types/dashboard';
+import type { LeadTransactionCoordinatorResponse } from '@/types/dashboard';
 import DealTimelinePanel from './DealTimelinePanel';
 
-const payload: DealTimelineResponse = {
-  type: 'deal_timeline',
+const payload: LeadTransactionCoordinatorResponse = {
+  type: 'transaction_coordinator',
   lead_id: 1,
+  active: true,
+  activation_reasons: ['stage_offer'],
   generated_at: new Date().toISOString(),
-  summary: {
-    lead_id: 1,
-    lead_name: 'Timeline Buyer',
-    stage: 'offer',
-    headline: 'Timeline Buyer is currently in Offer. Next up: Inspection Contingency on 2026-04-12.',
-    next_up_title: 'Inspection Contingency',
-    next_up_date: '2026-04-12',
-    upcoming_count: 3,
-    overdue_count: 1,
-    risk_count: 2,
-    missing_action_count: 2,
-    last_activity_at: new Date().toISOString(),
-    document_count: 1,
+  health: {
+    status: 'yellow',
+    label: 'Yellow / Needs Attention',
+    summary: 'The transaction needs attention because some coverage or follow-up work is still unclear.',
+    reasons: ['Key disclosure coverage still needs review.'],
+    top_risks: ['Disclosure packet is unclear'],
+    next_deadline: '2026-04-12',
+    missing_item_count: 2,
+    stale_activity: false,
   },
-  timeline: [
+  document_coverage: {
+    summary: 'Found 2 document concepts clearly, 0 likely found, 1 unclear, and 0 not found in extracted text.',
+    counts: {
+      found: 2,
+      likely_found: 0,
+      unclear: 1,
+      not_found: 0,
+    },
+    concepts: [
+      {
+        concept: 'purchase_agreement',
+        label: 'Purchase Agreement',
+        status: 'found',
+        source_document_ids: ['doc1'],
+        source_document_names: ['purchase_agreement.pdf'],
+        evidence_snippets: ['Purchase agreement found.'],
+        should_verify: false,
+        recommendation: null,
+      },
+      {
+        concept: 'tds',
+        label: 'TDS',
+        status: 'unclear',
+        source_document_ids: ['doc2'],
+        source_document_names: ['seller_disclosures.pdf'],
+        evidence_snippets: ['TDS should verify.'],
+        should_verify: true,
+        recommendation: 'Verify whether the TDS appears in the packet.',
+      },
+    ],
+    follow_up_recommendations: ['Verify whether the TDS appears in the packet.'],
+  },
+  obligations: [
     {
-      id: 'deadline-1',
-      type: 'deadline',
-      title: 'Inspection Contingency',
-      date: '2026-04-12',
-      status: 'upcoming',
+      id: 'obligation-1',
+      title: 'Inspection contingency deadline',
+      due_date: '2026-04-12',
+      status: 'due_soon',
       source: 'document',
-      importance: 'high',
       description: 'Inspection contingency extracted from the purchase agreement.',
-      metadata: {},
+      has_task_coverage: false,
+      days_until_due: 1,
     },
-    {
-      id: 'task-1',
-      type: 'task',
-      title: 'Collect preapproval letter',
-      date: '2026-04-10',
-      status: 'overdue',
-      source: 'task',
-      importance: 'high',
-      description: 'Still waiting on lender confirmation.',
-      metadata: {},
-    },
-  ],
-  milestones: [
-    { id: 'm1', label: 'Purchase agreement on file', status: 'completed', date: '2026-04-08', source: 'document', details: 'Contract uploaded.' },
-    { id: 'm2', label: 'Close of Escrow', status: 'upcoming', date: '2026-04-30', source: 'document', details: 'Closing date extracted.' },
   ],
   risks: [
     {
       id: 'r1',
-      severity: 'high',
-      title: 'Overdue task: Collect preapproval letter',
-      description: 'This task is overdue and may block financing progress.',
-      reason: 'Due date already passed.',
-      suggested_action: 'Update the task and move it forward.',
-      suggested_prompt: 'Update the overdue task for Timeline Buyer.',
+      severity: 'medium',
+      title: 'Disclosure packet is unclear',
+      description: 'Some disclosure concepts are still unclear in extracted text.',
+      reason: 'TDS should verify.',
+      suggested_action: 'Verify the packet and request the missing pages if needed.',
+      signal: 'tc_tds',
     },
   ],
-  missing_actions: [
+  missing_items: [
     {
       id: 'ma1',
-      title: 'Track Inspection Contingency',
-      description: 'No open task appears to be tracking the contingency.',
-      reason: 'Deadline is close.',
+      category: 'document_coverage',
+      title: 'Verify TDS',
+      description: 'TDS is unclear in extracted text.',
+      reason: 'Verify whether the TDS appears in the packet.',
       severity: 'medium',
+      status: 'should_verify',
       preferred_action_kind: 'task',
-      suggested_prompt: 'Create a task to track the inspection contingency.',
-      due_date: '2026-04-12',
+      suggested_prompt: 'Create a task to verify the TDS packet.',
     },
   ],
-  next_best_actions: [
+  next_actions: [
     {
       id: 'na1',
-      title: 'Track Inspection Contingency',
-      rationale: 'No task exists for the upcoming contingency deadline.',
+      title: 'Track inspection contingency deadline',
+      description: 'This deadline is approaching and does not appear to have open task coverage.',
       priority: 'high',
-      kind: 'task',
+      action_kind: 'task',
       suggested_prompt: 'Create a task to track the inspection contingency.',
-      due_date: '2026-04-12',
-      source: 'timeline_intelligence',
+      source: 'transaction_coordinator',
+      auto_action_eligible: true,
+      external_requires_approval: false,
     },
+  ],
+  communication_draft_needs: [],
+  quick_actions: [],
+  timeline: [
     {
-      id: 'na2',
-      title: 'Follow up after showing',
-      rationale: 'A recent showing has no logged follow-up yet.',
-      priority: 'medium',
-      kind: 'message',
-      suggested_prompt: 'Draft a follow-up message after the recent showing.',
-      source: 'timeline_intelligence',
+      id: 'timeline-1',
+      title: 'Inspection contingency deadline',
+      type: 'deadline',
+      date: '2026-04-12',
+      status: 'upcoming',
+      description: 'Inspection contingency extracted from the contract.',
+      source: 'deal_timeline',
     },
   ],
   documents: [
@@ -110,14 +130,14 @@ const payload: DealTimelineResponse = {
 };
 
 describe('DealTimelinePanel', () => {
-  it('renders risks, milestones, and next actions', () => {
+  it('renders health, coverage, and obligations', () => {
     render(<DealTimelinePanel data={payload} onActionPrompt={jest.fn()} />);
 
-    expect(screen.getByText('Where the deal stands')).toBeInTheDocument();
-    expect(screen.getByText('Purchase agreement on file')).toBeInTheDocument();
-    expect(screen.getByText('Overdue task: Collect preapproval letter')).toBeInTheDocument();
-    expect(screen.getAllByText('Track Inspection Contingency').length).toBeGreaterThan(0);
-    expect(screen.getByText('Missing Actions')).toBeInTheDocument();
+    expect(screen.getByText('Transaction Coordinator')).toBeInTheDocument();
+    expect(screen.getByText('Yellow / Needs Attention')).toBeInTheDocument();
+    expect(screen.getByText('Inspection contingency deadline')).toBeInTheDocument();
+    expect(screen.getByText('Document Coverage')).toBeInTheDocument();
+    expect(screen.getByText('Verify TDS')).toBeInTheDocument();
     expect(screen.getAllByText('Purchase Agreement').length).toBeGreaterThan(0);
   });
 
@@ -126,6 +146,6 @@ describe('DealTimelinePanel', () => {
     render(<DealTimelinePanel data={payload} onActionPrompt={onActionPrompt} />);
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Create Task' })[0]);
-    expect(onActionPrompt).toHaveBeenCalledWith('Create a task to track the inspection contingency.');
+    expect(onActionPrompt).toHaveBeenCalledWith('Create a task to verify the TDS packet.');
   });
 });

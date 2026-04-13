@@ -692,6 +692,7 @@ def _create_message(
         model=model,
         suggested_prompts=suggested_prompts or [],
         message_metadata=metadata or {},
+        created_at=datetime.now(timezone.utc),
     )
     db.add(message)
     db.flush()
@@ -3832,6 +3833,16 @@ def cancel_action(
         return False
 
     message_id = action.message_id
+    from app.models.agent_learning import ActionFeedbackEvent, AgentActionOutcome
+
+    outcome_ids = [
+        outcome_id
+        for (outcome_id,) in db.query(AgentActionOutcome.id).filter(AgentActionOutcome.action_id == action.id).all()
+    ]
+    if outcome_ids:
+        db.query(ActionFeedbackEvent).filter(ActionFeedbackEvent.outcome_id.in_(outcome_ids)).delete(synchronize_session=False)
+    db.query(ActionFeedbackEvent).filter(ActionFeedbackEvent.action_id == action.id).delete(synchronize_session=False)
+    db.query(AgentActionOutcome).filter(AgentActionOutcome.action_id == action.id).delete(synchronize_session=False)
     db.delete(action)
     db.commit()
     assistant_message = (

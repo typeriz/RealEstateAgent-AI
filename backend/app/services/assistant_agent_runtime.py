@@ -280,8 +280,6 @@ def _classify_goal_type(message: str, context: dict[str, Any]) -> str | None:
     for goal_type, phrases in LEGACY_RUNTIME_TEMPLATES:
         if any(phrase in normalized for phrase in phrases):
             return goal_type
-    if "follow-up" in normalized or "follow up" in normalized:
-        return "create_follow_up_plan"
     return None
 
 

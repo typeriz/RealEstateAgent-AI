@@ -10,7 +10,6 @@ from app.models.lead import Lead
 from app.models.task import Task
 from app.schemas.leads import LeadReplyRequest
 from app.services.generator import generate_lead_reply
-from app.services.automation_governance import automation_allowed_now, load_preferences
 from app.services.lead_conversion import build_conversion_snapshot, persist_conversion_snapshot
 from app.services.lead_sequences import build_sequence_state, get_sequence_template
 from app.services.mail_integrations import save_email_draft
@@ -35,10 +34,8 @@ def run_post_lead_create_workflow(
     draft_id: str | None = None
     sequence_started = False
     summary_bits: list[str] = []
-    preferences = load_preferences()
-    automation_open = automation_allowed_now(datetime.now(timezone.utc), preferences)
 
-    if _existing_open_task(db, lead_id=lead.id, team_id=lead.team_id) is None and automation_open:
+    if _existing_open_task(db, lead_id=lead.id, team_id=lead.team_id) is None:
         task = create_task(
             db,
             {
@@ -61,8 +58,6 @@ def run_post_lead_create_workflow(
         )
         created_task_id = task.id
         summary_bits.append("follow-up task created")
-    elif not automation_open:
-        summary_bits.append("follow-up task held for automation quiet hours")
 
     if ensure_first_response_draft and not list(lead.followup_drafts or []):
         lead_message = (lead.lead_message or "").strip()

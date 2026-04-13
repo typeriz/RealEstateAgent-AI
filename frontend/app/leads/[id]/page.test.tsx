@@ -72,34 +72,91 @@ const leadPayload = {
   followup_drafts: [],
 } as any;
 
-const timelinePayload = {
-  type: 'deal_timeline',
+const transactionCoordinatorPayload = {
+  type: 'transaction_coordinator',
   lead_id: 1,
-  summary: {
-    lead_id: 1,
-    lead_name: 'Timeline Buyer',
-    stage: 'offer',
-    headline: 'Timeline Buyer is currently in Offer.',
-    next_up_title: 'Inspection contingency deadline',
-    next_up_date: '2026-04-12',
-    upcoming_count: 1,
-    overdue_count: 0,
-    risk_count: 1,
-    missing_action_count: 1,
-    last_activity_at: new Date().toISOString(),
-    document_count: 1,
+  active: true,
+  activation_reasons: ['stage_offer', 'transaction_documents_found'],
+  health: {
+    status: 'yellow',
+    label: 'Yellow / Needs Attention',
+    summary: 'The transaction needs attention because some coverage or follow-up work is still unclear.',
+    reasons: ['Key coverage still needs review: TDS, SPQ.'],
+    top_risks: ['Disclosure package is unclear'],
+    next_deadline: '2026-04-12',
+    missing_item_count: 2,
+    stale_activity: false,
   },
+  document_coverage: {
+    summary: 'Found 3 document concepts clearly, 0 likely found, 2 unclear, and 1 not found in extracted text.',
+    counts: { found: 3, likely_found: 0, unclear: 2, not_found: 1 },
+    concepts: [
+      { concept: 'purchase_agreement', label: 'Purchase agreement', status: 'found', source_document_ids: ['doc-1'], source_document_names: ['purchase_agreement.pdf'], evidence_snippets: ['Purchase agreement found.'], should_verify: false, recommendation: null },
+      { concept: 'tds', label: 'TDS', status: 'unclear', source_document_ids: ['doc-2'], source_document_names: ['seller_disclosures.pdf'], evidence_snippets: ['TDS should verify.'], should_verify: true, recommendation: 'Verify whether the TDS appears in the packet.' },
+    ],
+    follow_up_recommendations: ['Verify whether the TDS appears in the packet.'],
+  },
+  obligations: [
+    {
+      id: 'obl-1',
+      title: 'Inspection contingency deadline',
+      due_date: '2026-04-12',
+      status: 'due_soon',
+      source: 'document',
+      description: 'Inspection contingency deadline from the purchase agreement.',
+      has_task_coverage: false,
+      days_until_due: 1,
+    },
+  ],
+  risks: [
+    {
+      id: 'risk-1',
+      severity: 'medium',
+      title: 'Disclosure package is unclear',
+      description: 'Some disclosure concepts are still unclear in extracted text.',
+      reason: 'TDS should be verified.',
+      suggested_action: 'Verify the packet and request the missing pages if needed.',
+      signal: 'tc_tds',
+    },
+  ],
+  missing_items: [
+    {
+      id: 'missing-1',
+      category: 'document_coverage',
+      title: 'Verify TDS',
+      description: 'TDS is unclear in extracted text.',
+      reason: 'Verify whether the TDS appears in the packet.',
+      severity: 'medium',
+      status: 'should_verify',
+      preferred_action_kind: 'task',
+      suggested_prompt: 'Create a task to verify TDS for Timeline Buyer.',
+    },
+  ],
+  next_actions: [
+    {
+      id: 'next-1',
+      title: 'Track inspection contingency deadline',
+      description: 'This deadline is approaching and does not appear to have open task coverage.',
+      priority: 'high',
+      action_kind: 'task',
+      suggested_prompt: 'Create a task to track the inspection contingency deadline.',
+      source: 'transaction_coordinator',
+      auto_action_eligible: true,
+      external_requires_approval: false,
+    },
+  ],
+  communication_draft_needs: [],
+  quick_actions: [
+    { id: 'qa-1', label: 'Create Task', kind: 'assistant_prompt', prompt: 'Create a transaction coordination task for Timeline Buyer.' },
+    { id: 'qa-2', label: 'View Full Timeline', kind: 'route', route: '/leads/1' },
+  ],
   timeline: [],
-  milestones: [],
-  risks: [],
-  missing_actions: [],
-  next_best_actions: [],
   documents: [],
   generated_at: new Date().toISOString(),
 } as any;
 
-function timelineFetchCount() {
-  return fetchJson.mock.calls.filter(([path]) => path === '/leads/1/deal-timeline').length;
+function tcFetchCount() {
+  return fetchJson.mock.calls.filter(([path]) => path === '/leads/1/transaction-coordinator').length;
 }
 
 describe('LeadDetailPage workspace', () => {
@@ -122,7 +179,7 @@ describe('LeadDetailPage workspace', () => {
       if (path === '/mls/lead-matches/1') return Promise.resolve([]);
       if (path === '/mls/lead-activity/1') return Promise.resolve([]);
       if (path === '/recommendations/history?related_entity_type=lead&related_entity_id=1') return Promise.resolve([]);
-      if (path === '/leads/1/deal-timeline') return Promise.resolve(timelinePayload);
+      if (path === '/leads/1/transaction-coordinator') return Promise.resolve(transactionCoordinatorPayload);
       return Promise.reject(new Error(`unexpected fetch ${path}`));
     });
 
@@ -142,15 +199,16 @@ describe('LeadDetailPage workspace', () => {
     });
   });
 
-  it('renders the lead detail workspace with activity and deal as defaults', async () => {
+  it('renders the lead detail workspace with activity and the TC deal surface as defaults', async () => {
     render(<LeadDetailPage params={{ id: '1' }} />);
 
     expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Activity' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Deal' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText('At a glance')).toBeInTheDocument();
-    expect(screen.getByText('Where the deal stands')).toBeInTheDocument();
-    expect(screen.getByText('Timeline Buyer is currently in Offer.')).toBeInTheDocument();
+    expect(screen.getByText('Transaction Coordinator')).toBeInTheDocument();
+    expect(screen.getByText('Yellow / Needs Attention')).toBeInTheDocument();
+    expect(screen.getByText('The transaction needs attention because some coverage or follow-up work is still unclear.')).toBeInTheDocument();
     expect(screen.queryByText('Speed Layer')).not.toBeInTheDocument();
     expect(screen.queryByText('Open Task Flow')).not.toBeInTheDocument();
   });
@@ -197,14 +255,14 @@ describe('LeadDetailPage workspace', () => {
     render(<LeadDetailPage params={{ id: '1' }} />);
 
     expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
-    expect(timelineFetchCount()).toBe(1);
+    expect(tcFetchCount()).toBe(1);
 
     await user.click(screen.getByRole('tab', { name: /Intelligence/ }));
     await user.type(screen.getByPlaceholderText(/Store a personal detail/i), 'Client wants a faster close.');
     await user.click(screen.getByRole('button', { name: 'Add Intelligence Note' }));
 
     await waitFor(() => expect(sendJson).toHaveBeenCalledWith('/leads/1/notes', { content: 'Client wants a faster close.' }));
-    await waitFor(() => expect(timelineFetchCount()).toBe(2));
+    await waitFor(() => expect(tcFetchCount()).toBe(2));
   });
 
   it('opens the lead studio from the detail header with lead context', async () => {
@@ -227,7 +285,7 @@ describe('LeadDetailPage workspace', () => {
     render(<LeadDetailPage params={{ id: '1' }} />);
 
     expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
-    expect(timelineFetchCount()).toBe(1);
+    expect(tcFetchCount()).toBe(1);
 
     await user.click(screen.getByRole('tab', { name: 'Task' }));
     await user.click(screen.getByRole('button', { name: 'Add Task' }));
@@ -237,6 +295,6 @@ describe('LeadDetailPage workspace', () => {
       related_entity_type: 'lead',
       related_entity_id: 1,
     })));
-    await waitFor(() => expect(timelineFetchCount()).toBe(2));
+    await waitFor(() => expect(tcFetchCount()).toBe(2));
   });
 });

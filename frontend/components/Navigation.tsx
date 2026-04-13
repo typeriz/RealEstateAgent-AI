@@ -9,6 +9,7 @@ import styles from './Navigation.module.css';
 const navItems = [
   { href: '/command-center', label: 'Assistant', description: 'Agent copilot', icon: <path d="M4.5 10.5 12 4l7.5 6.5V19H14v-5H10v5H4.5z" /> },
   { href: '/dashboard', label: 'Today', description: 'Daily priorities', icon: <path d="M5 5h5v6H5zm9 0h5v10h-5zM5 15h5v4H5zm9-2h5v6h-5z" /> },
+  { href: '/transactions', label: 'Transactions', description: 'Coordinator monitor', icon: <path d="M5 6.5h14M5 12h14M5 17.5h8m4-10v10m4-6v6" /> },
   { href: '/workspace', label: 'Workspace', description: 'Personal workbench', icon: <path d="M6 5.5h12v13H6zM9 9h6M9 12.5h6M9 16h4" /> },
   { href: '/calendar', label: 'Calendar', description: 'System schedule', icon: <path d="M7 4.5v3M17 4.5v3M5.5 8h13M6 6.5h12a1.5 1.5 0 0 1 1.5 1.5v10A1.5 1.5 0 0 1 18 19.5H6A1.5 1.5 0 0 1 4.5 18V8A1.5 1.5 0 0 1 6 6.5Zm2.5 4h3v3h-3z" /> },
   { href: '/mail', label: 'Mail', description: 'Inbox console', icon: <path d="M4.5 7.5h15v9h-15zM5.5 8.5 12 13l6.5-4.5" /> },

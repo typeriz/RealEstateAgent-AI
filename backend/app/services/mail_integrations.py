@@ -34,6 +34,7 @@ from app.services.assistant_llm import (
 )
 from app.services.finance_workspace import get_proposal_sheet, list_proposal_sheets_for_draft, serialize_proposal_sheet
 from app.services.downloads import attach_download_to_draft, build_email_attachment_payload, create_managed_download, list_draft_downloads, serialize_managed_download
+from app.services.mail_signature import build_signature_context, render_composed_mail_body
 from app.services.lead_conversion import build_conversion_snapshot, persist_conversion_snapshot
 
 ProviderName = Literal["gmail", "outlook"]
@@ -1084,12 +1085,37 @@ def _build_mail_attachments(db: Session, draft_id: str) -> list[dict[str, str]]:
     return attachments
 
 
-def _encode_gmail_message(to_email: str, subject: str, body: str, attachments: list[dict[str, str]] | None = None) -> str:
+def _encode_gmail_message(
+    to_email: str,
+    subject: str,
+    text_body: str,
+    html_body: str | None = None,
+    attachments: list[dict[str, Any]] | None = None,
+) -> str:
     message = EmailMessage()
     message["To"] = to_email
     message["Subject"] = subject
-    message.set_content(body)
+    message.set_content(text_body)
+    if html_body:
+        message.add_alternative(html_body, subtype="html")
+        html_part = message.get_body(preferencelist=("html",))
+        for attachment in attachments or []:
+            if not attachment.get("is_inline"):
+                continue
+            content_type = str(attachment.get("content_type") or "application/octet-stream")
+            maintype, subtype = content_type.split("/", 1)
+            if html_part is not None:
+                html_part.add_related(
+                    attachment.get("content_bytes") or base64.b64decode(str(attachment["content_bytes_b64"])),
+                    maintype=maintype,
+                    subtype=subtype,
+                    cid=f"<{attachment['content_id']}>",
+                    filename=attachment.get("file_name"),
+                    disposition="inline",
+                )
     for attachment in attachments or []:
+        if attachment.get("is_inline"):
+            continue
         maintype, subtype = (attachment.get("content_type") or "text/csv").split("/", 1)
         message.add_attachment(
             base64.b64decode(attachment["content_bytes_b64"]),
@@ -1115,6 +1141,28 @@ def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None =
     if not connection:
         raise HTTPException(status_code=409, detail="No connected mail provider is available. Connect Gmail or Outlook first.")
     attachments = _build_mail_attachments(db, draft.id)
+    signature_context = build_signature_context(
+        db,
+        user_id=draft.user_id or user_id or 0,
+        team_id=draft.team_id,
+        sender_email=connection.account_email,
+    )
+    composed_body = render_composed_mail_body(
+        draft.body,
+        text_signature=signature_context["text_signature"],
+        html_signature=signature_context["html_signature"],
+    )
+    if signature_context["inline_logo"] is not None:
+        attachments.append(
+            {
+                "file_name": signature_context["inline_logo"]["file_name"],
+                "content_type": signature_context["inline_logo"]["content_type"],
+                "content_bytes_b64": base64.b64encode(signature_context["inline_logo"]["content_bytes"]).decode("utf-8"),
+                "content_id": signature_context["inline_logo"]["content_id"],
+                "is_inline": True,
+                "content_bytes": signature_context["inline_logo"]["content_bytes"],
+            }
+        )
 
     external_id = None
     web_link = None
@@ -1126,7 +1174,7 @@ def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None =
             url="https://gmail.googleapis.com/gmail/v1/users/me/messages/send",
             action="send email",
             headers={"Content-Type": "application/json"},
-            json={"raw": _encode_gmail_message(recipient_email, draft.subject, draft.body, attachments)},
+            json={"raw": _encode_gmail_message(recipient_email, draft.subject, composed_body["text_body"], composed_body["html_body"], attachments)},
         )
         payload = response.json()
         external_id = payload.get("id")
@@ -1142,7 +1190,7 @@ def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None =
             json={
                 "message": {
                     "subject": draft.subject,
-                    "body": {"contentType": "Text", "content": draft.body},
+                    "body": {"contentType": "HTML", "content": composed_body["html_body"]},
                     "toRecipients": [{"emailAddress": {"address": recipient_email}}],
                     "attachments": [
                         {
@@ -1150,6 +1198,7 @@ def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None =
                             "name": attachment["file_name"],
                             "contentType": attachment["content_type"],
                             "contentBytes": attachment["content_bytes_b64"],
+                            **({"isInline": True, "contentId": attachment["content_id"]} if attachment.get("is_inline") else {}),
                         }
                         for attachment in attachments
                     ],
@@ -1170,7 +1219,7 @@ def send_email_draft(db: Session, draft_id: str, provider: ProviderName | None =
                     "interaction_type": "email",
                     "direction": "outbound",
                     "channel": "email",
-                    "content": draft.body,
+                    "content": composed_body["text_body"],
                     "interaction_metadata": {
                         "provider": connection.provider,
                         "subject": draft.subject,

@@ -27,6 +27,7 @@ from .assistant_calendar_event import AssistantCalendarEvent
 from .assistant_email_draft import AssistantEmailDraft
 from .assistant_email_draft_attachment import AssistantEmailDraftAttachment
 from .assistant_proposal_sheet import AssistantProposalSheet
+from .mail_signature_settings import MailSignatureSettings
 from .lead_sequence_template import LeadSequenceTemplate
 from .team import Team
 from .agent_user import AgentUser
@@ -68,6 +69,7 @@ __all__ = [
     "AssistantEmailDraft",
     "AssistantEmailDraftAttachment",
     "AssistantProposalSheet",
+    "MailSignatureSettings",
     "LeadSequenceTemplate",
     "Team",
     "AgentUser",

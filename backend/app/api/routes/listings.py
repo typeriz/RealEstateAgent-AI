@@ -304,11 +304,12 @@ def list_listings(
 
 
 @router.get("/{listing_id}", response_model=ListingDetailResponse)
-def get_listing_route(listing_id: str, db: Session = Depends(get_db)):
-    if not listing_id.isdigit():
+def get_listing_route(listing_id: str | int, db: Session = Depends(get_db)):
+    listing_id_str = str(listing_id)
+    if not listing_id_str.isdigit():
         raise HTTPException(status_code=404, detail="Listing not found (numeric ID required)")
     
-    numeric_id = int(listing_id)
+    numeric_id = int(listing_id_str)
     listing = db.query(Listing).filter(Listing.id == numeric_id).first()
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")

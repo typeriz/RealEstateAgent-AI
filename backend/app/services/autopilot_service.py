@@ -18,6 +18,7 @@ from app.schemas.assistant_intelligence import (
 from app.services.proactive_assistant import _parse_datetime
 from app.services.assistant_learning import apply_learning_to_priority
 from app.services.lead_conversion import build_conversion_snapshot
+from app.services.transaction_coordinator import compute_transaction_coordinator_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -36,11 +37,46 @@ def compute_operational_priorities(db: Session, user_id: int | None = None) -> L
     priorities = []
 
     # 1. SCAN LEADS
-    leads = db.query(Lead).all()
+    leads_query = db.query(Lead)
+    if team_id is not None:
+        leads_query = leads_query.filter(Lead.team_id == team_id)
+    leads = leads_query.all()
     for lead in leads:
         interactions = get_interactions_for_lead(db, lead.id)
         snapshot = build_conversion_snapshot(lead, interactions)
-        
+
+        try:
+            tc_snapshot = compute_transaction_coordinator_snapshot(db, lead_id=lead.id, team_id=team_id)
+        except Exception:
+            tc_snapshot = None
+        if tc_snapshot is not None and tc_snapshot.active:
+            if any(signal == "tc_purchase_agreement" for signal in [risk.signal for risk in tc_snapshot.risks]):
+                pass
+            if tc_snapshot.health.status in {"red", "yellow"}:
+                top_reason = tc_snapshot.health.reasons[0] if tc_snapshot.health.reasons else tc_snapshot.health.summary
+                top_action = tc_snapshot.next_actions[0] if tc_snapshot.next_actions else None
+                support = [risk.signal for risk in tc_snapshot.risks[:4]]
+                if any(
+                    concept.concept == "purchase_agreement" and concept.status == "not_found"
+                    for concept in tc_snapshot.document_coverage.concepts
+                ):
+                    support.append("tc_missing_purchase_agreement")
+                priorities.append(OperationalPriority(
+                    id=f"tc-{lead.id}",
+                    type="deal",
+                    title=f"Transaction Coordinator: {lead.lead_name}",
+                    description=top_reason,
+                    urgency="critical" if tc_snapshot.health.status == "red" else "high",
+                    related_entity_type="lead",
+                    related_entity_id=lead.id,
+                    recommended_action=top_action.title if top_action else "Review transaction",
+                    action_prompt=top_action.suggested_prompt if top_action else f"Review the transaction coordinator snapshot for {lead.lead_name}.",
+                    tool_name="getTransactionCoordinatorSnapshot",
+                    tool_arguments={"lead_id": lead.id},
+                    confidence_score=0.92,
+                    supporting_signals=support,
+                ))
+
         # Hot lead not replied to
         if snapshot.reply_needed and snapshot.score_category == "hot":
             latest_inbound = next((item for item in reversed(snapshot.conversation_messages) if item["direction"] == "inbound"), None)

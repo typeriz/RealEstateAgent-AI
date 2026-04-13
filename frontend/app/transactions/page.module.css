@@ -1,0 +1,295 @@
+.page,
+.metricGrid,
+.filterBar,
+.layout,
+.primaryColumn,
+.secondaryColumn,
+.rowList,
+.cardList {
+  display: grid;
+}
+
+.page {
+  gap: 18px;
+}
+
+.state {
+  min-height: 60vh;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+}
+
+.hero,
+.surface,
+.metricCard {
+  border-radius: 30px;
+  border: 1px solid var(--border-subtle);
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 12%, transparent), transparent 36%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-card) 98%, transparent), color-mix(in srgb, var(--surface-inset) 94%, transparent));
+  box-shadow: var(--shadow-card);
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 24px;
+}
+
+.heroCopy {
+  display: grid;
+  gap: 8px;
+}
+
+.eyebrow,
+.sectionEyebrow,
+.metricCard span,
+.rowMetaGrid span {
+  color: var(--accent-solid);
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.72rem;
+}
+
+.title,
+.sectionHeader h2,
+.rowCard strong,
+.infoCard strong {
+  font-family: var(--font-display);
+  letter-spacing: -0.04em;
+}
+
+.title {
+  margin: 0;
+  font-size: clamp(1.8rem, 2.8vw, 2.4rem);
+  line-height: 0.98;
+}
+
+.subtitle,
+.rowRisk,
+.infoCard p,
+.emptyState {
+  margin: 0;
+  color: var(--text-2);
+  line-height: 1.55;
+}
+
+.heroMeta {
+  display: grid;
+  gap: 10px;
+  justify-items: end;
+  color: var(--text-3);
+  font-size: 0.84rem;
+}
+
+.secondaryLink,
+.actionLink,
+.actionButton,
+.filterButton,
+.filterButtonActive {
+  min-height: 40px;
+  border-radius: 14px;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.secondaryLink,
+.actionLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 16px;
+  text-decoration: none;
+  color: var(--text-1);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-inset);
+}
+
+.metricGrid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.metricCard {
+  gap: 10px;
+  padding: 18px;
+}
+
+.metricCard strong {
+  font-size: clamp(1.55rem, 2.4vw, 2rem);
+  line-height: 1;
+}
+
+.metricCard small,
+.infoCard small,
+.metaLine {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+
+.filterBar {
+  grid-template-columns: repeat(auto-fit, minmax(140px, max-content));
+  gap: 10px;
+}
+
+.filterButton,
+.filterButtonActive {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 14px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  color: var(--text-1);
+}
+
+.filterButtonActive {
+  border-color: var(--border-strong);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 14%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+}
+
+.layout {
+  grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.85fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.primaryColumn,
+.secondaryColumn,
+.rowList,
+.cardList {
+  gap: 14px;
+}
+
+.surface {
+  display: grid;
+  gap: 14px;
+  padding: 18px;
+}
+
+.sectionHeader,
+.rowTop,
+.rowMetaGrid,
+.actionRow {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.sectionHeader {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.sectionHeader h2 {
+  margin: 0;
+  font-size: 1.08rem;
+}
+
+.sectionHeader span {
+  color: var(--text-3);
+  font-size: 0.82rem;
+}
+
+.rowCard,
+.infoCard {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 22px;
+  border: 1px solid var(--border-subtle);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 96%, transparent), color-mix(in srgb, var(--surface-inset) 94%, transparent));
+}
+
+.rowTop {
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.statusPill {
+  min-height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.status_red {
+  background: color-mix(in srgb, #ff7878 18%, transparent);
+  color: #ffb3b3;
+}
+
+.status_yellow {
+  background: color-mix(in srgb, #ffb84d 18%, transparent);
+  color: #ffd492;
+}
+
+.status_green {
+  background: color-mix(in srgb, #2dbb74 18%, transparent);
+  color: #7fe4aa;
+}
+
+.rowMetaGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.rowMetaGrid div {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface-card) 70%, transparent);
+}
+
+.rowMetaGrid strong {
+  font-size: 0.95rem;
+}
+
+.actionRow {
+  align-items: center;
+}
+
+.actionButton {
+  padding: 0 16px;
+  border: none;
+  background: var(--accent-gradient);
+  color: #fff;
+}
+
+@media (max-width: 1240px) {
+  .metricGrid,
+  .layout,
+  .rowMetaGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .hero {
+    grid-template-columns: 1fr;
+    padding: 18px;
+  }
+
+  .heroMeta,
+  .sectionHeader,
+  .rowTop,
+  .actionRow {
+    justify-items: start;
+    align-items: flex-start;
+  }
+
+  .surface,
+  .metricCard {
+    padding: 14px;
+  }
+}

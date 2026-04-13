@@ -76,6 +76,11 @@ from app.services.generator import generate_lead_reply
 from app.services.lead_scoring import normalize_preferences
 from app.services.lead_communications import resolve_lead_for_message, send_lead_message
 from app.services.mail_integrations import create_calendar_event, fetch_calendar_events, fetch_messages, save_email_draft, send_email_draft
+from app.services.transaction_coordinator import (
+    build_transaction_coordinator_answer,
+    compute_transaction_coordinator_snapshot,
+    serialize_transaction_coordinator_snapshot,
+)
 
 
 ActionStatus = Literal["completed", "pending_confirmation", "failed"]
@@ -119,6 +124,10 @@ class AnalyzeDocumentIntelligenceToolInput(BaseModel):
 class GetDealTimelineToolInput(BaseModel):
     lead_id: int | None = None
     include_completed: bool = True
+
+
+class GetTransactionCoordinatorSnapshotToolInput(BaseModel):
+    lead_id: int | None = None
 
 
 class ListDownloadsToolInput(BaseModel):
@@ -918,12 +927,21 @@ def _handle_confirm_pending_action(db: Session, payload: ConfirmPendingActionInp
 
 
 def _handle_cancel_pending_action(db: Session, payload: CancelPendingActionInput, context: dict[str, Any]) -> ToolExecutionResult:
+    from app.models.agent_learning import ActionFeedbackEvent, AgentActionOutcome
     from app.models.assistant_action import AssistantAction
     action = db.query(AssistantAction).filter(AssistantAction.id == payload.action_id, AssistantAction.session_id == context.get("session_id")).first()
     if not action:
         return ToolExecutionResult(tool_name="cancelPendingAction", title="Cancellation failed", description="Action not found.", status="failed")
     
     title = action.title
+    outcome_ids = [
+        outcome_id
+        for (outcome_id,) in db.query(AgentActionOutcome.id).filter(AgentActionOutcome.action_id == action.id).all()
+    ]
+    if outcome_ids:
+        db.query(ActionFeedbackEvent).filter(ActionFeedbackEvent.outcome_id.in_(outcome_ids)).delete(synchronize_session=False)
+    db.query(ActionFeedbackEvent).filter(ActionFeedbackEvent.action_id == action.id).delete(synchronize_session=False)
+    db.query(AgentActionOutcome).filter(AgentActionOutcome.action_id == action.id).delete(synchronize_session=False)
     db.delete(action)
     db.commit()
     
@@ -2178,6 +2196,35 @@ def _handle_get_deal_timeline(
     )
 
 
+def _handle_get_transaction_coordinator_snapshot(
+    db: Session, payload: GetTransactionCoordinatorSnapshotToolInput, context: dict[str, Any]
+) -> ToolExecutionResult:
+    lead_id = payload.lead_id
+    if lead_id is None and str(context.get("entity_type") or "") == "lead":
+        raw_context_id = context.get("entity_id")
+        if raw_context_id is not None:
+            lead_id = int(raw_context_id)
+    if lead_id is None:
+        return ToolExecutionResult(
+            tool_name="getTransactionCoordinatorSnapshot",
+            title="Transaction coordinator snapshot unavailable",
+            description="I need an active lead or deal context to review the transaction.",
+            status="failed",
+        )
+    snapshot = compute_transaction_coordinator_snapshot(db, lead_id=lead_id, team_id=context.get("team_id"))
+    payload_data = serialize_transaction_coordinator_snapshot(snapshot)
+    return ToolExecutionResult(
+        tool_name="getTransactionCoordinatorSnapshot",
+        title=f"Transaction coordinator: lead {snapshot.lead_id}",
+        description=build_transaction_coordinator_answer(snapshot),
+        status="completed",
+        route=f"/leads/{snapshot.lead_id}",
+        entity_type="lead",
+        entity_id=str(snapshot.lead_id),
+        result_payload=payload_data,
+    )
+
+
 def _handle_list_downloads(db: Session, payload: ListDownloadsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     rows = list_managed_downloads(
         db,
@@ -2417,6 +2464,12 @@ def _handle_attach_download_to_email(db: Session, payload: AttachDownloadToEmail
 TOOLS: dict[str, ToolDefinition] = {
     "getDocumentContent": ToolDefinition("getDocumentContent", GetDocumentContentToolInput, _handle_get_document_content, False),
     "getDealTimeline": ToolDefinition("getDealTimeline", GetDealTimelineToolInput, _handle_get_deal_timeline, False),
+    "getTransactionCoordinatorSnapshot": ToolDefinition(
+        "getTransactionCoordinatorSnapshot",
+        GetTransactionCoordinatorSnapshotToolInput,
+        _handle_get_transaction_coordinator_snapshot,
+        False,
+    ),
     "analyzeDocumentIntelligence": ToolDefinition(
         "analyzeDocumentIntelligence",
         AnalyzeDocumentIntelligenceToolInput,
@@ -2726,6 +2779,7 @@ def tool_manifest() -> list[dict[str, Any]]:
         "getDailyIntelligenceBrief": "Fetch the user's daily intelligence brief, including priority actions and queue counts.",
         "getDocumentContent": "Fetch the full text content or specific pages from an uploaded PDF or document using its document_id.",
         "getDealTimeline": "Aggregate lead, task, calendar, document, and CRM signals into a unified deal timeline with risks, missing actions, milestones, and next-best actions.",
+        "getTransactionCoordinatorSnapshot": "Aggregate deal timeline, document coverage, obligations, missing items, and transaction health into one transaction coordinator snapshot for the active lead.",
         "analyzeDocumentIntelligence": "Classify an uploaded real estate document, run a specialized extractor, and return structured fields, deadlines, action items, and risks.",
         "compareDocumentToKnowledgeBase": "Compare an uploaded document against relevant California real estate knowledge-base concepts and return grounded coverage findings with evidence snippets.",
         "listDownloads": "List recent files from the managed downloads shelf.",
