@@ -676,6 +676,51 @@ describe('MailPage', () => {
     expect(screen.getByText(/I can help you evaluate options, answer questions, and keep the process moving\./i)).toBeInTheDocument();
   });
 
+  it('renders provider html in the selected reader when html_body is available', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: true,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
+          account_email: 'ziza.mailer@gmail.com',
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+    messagesResponse = {
+      account_email: 'ziza.mailer@gmail.com',
+      messages: [
+        {
+          id: 'msg-html-body',
+          from_: 'Google Community Team <googlecommunityteam-noreply@google.com>',
+          subject: 'Business Tip: Show up on Google Search and Maps',
+          preview: 'Create a free Business Profile.',
+          body: 'GARBLED PROVIDER BODY SHOULD NOT RENDER',
+          html_body:
+            '<div onclick="alert(1)"><p>Stand out on Google</p><img src="http://localhost:8000/api/downloads/logo-1/file" alt="Business profile preview" /><script>alert(1)</script></div>',
+          received_at: '2026-04-07T22:42:00Z',
+        },
+      ],
+    };
+
+    render(<MailPage />);
+
+    const frame = await screen.findByTitle('HTML email preview');
+    const srcDoc = frame.getAttribute('srcdoc') || '';
+    expect(resolveApiUrl).toHaveBeenCalledWith('/api/downloads/logo-1/file');
+    expect(srcDoc).toContain('Stand out on Google');
+    expect(srcDoc).toContain('Business profile preview');
+    expect(srcDoc).toContain('resolved:/api/downloads/logo-1/file');
+    expect(srcDoc).not.toContain('onclick=');
+    expect(srcDoc).not.toContain('<script');
+    expect(screen.queryByText('GARBLED PROVIDER BODY SHOULD NOT RENDER')).not.toBeInTheDocument();
+  });
+
   it('creates a draft if needed and uploads manual attachments from the composer', async () => {
     sendJson.mockImplementation(async () => {
       const draft = {

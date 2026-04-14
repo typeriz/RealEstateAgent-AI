@@ -517,6 +517,21 @@
   overflow-wrap: anywhere;
 }
 
+.readerHtmlShell {
+  border-radius: 22px;
+  border: 1px solid var(--border-1);
+  background: #fff;
+  overflow: hidden;
+}
+
+.readerHtmlFrame {
+  width: 100%;
+  min-height: 320px;
+  border: 0;
+  display: block;
+  background: #fff;
+}
+
 .composer {
   display: grid;
   gap: 12px;

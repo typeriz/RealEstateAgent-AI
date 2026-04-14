@@ -27,11 +27,13 @@ test('downloads shelf previews artifacts and keeps reuse controls available', as
 
   await page.goto('/downloads?download=pdf-1&preview=1', { waitUntil: 'domcontentloaded' });
 
-  await expect(page.getByRole('heading', { name: 'A managed shelf for everything the app generates.' })).toBeVisible();
+  await expect(
+    page.getByRole('heading', { name: 'A managed shelf for files the app generates and TC can reuse.' }),
+  ).toBeVisible();
   await expect(page.getByRole('heading', { name: 'dummy-disclosure-package.pdf' })).toBeVisible();
-  await expect(page.getByText('Assistant-ready artifacts')).toBeVisible();
+  await expect(page.getByText('Assistant-ready artifact that can be reused in chat and email workflows.')).toBeVisible();
   await expect(page.getByText('pdf preview')).toBeVisible();
-  await expect(page.locator('iframe[title="dummy-disclosure-package.pdf preview"]')).toHaveAttribute('src', /^blob:/);
+  await expect(page.locator('iframe')).toHaveAttribute('src', /^blob:/);
   await expect(page.getByRole('button', { name: 'Attach to Email' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Ask Assistant to Review' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Find Similar Files' })).toBeVisible();

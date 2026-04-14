@@ -142,6 +142,7 @@ def get_mail_messages(
             "subject": item.get("subject"),
             "preview": item.get("preview"),
             "body": item.get("body"),
+            "html_body": item.get("html_body"),
             "received_at": item.get("received_at"),
             "web_link": item.get("web_link"),
             "attachments": item.get("attachments", []),

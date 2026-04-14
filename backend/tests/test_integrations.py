@@ -249,6 +249,64 @@ def test_send_email_draft_appends_signature_for_gmail(monkeypatch):
     assert "<br" in html_text
 
 
+def test_serialize_gmail_message_payload_preserves_html_body():
+    plain_text = "Stand out on Google with a free Business Profile"
+    html_body = '<div><h1>Stand out on Google</h1><img src="https://example.com/phone.png" alt="Business profile preview" /></div>'
+    payload = {
+        "id": "gmail-message-1",
+        "threadId": "thread-1",
+        "snippet": "Business Tip",
+        "payload": {
+            "headers": [
+                {"name": "From", "value": "Google Community Team <google@example.com>"},
+                {"name": "Subject", "value": "Business Tip"},
+                {"name": "Date", "value": "Tue, 7 Apr 2026 15:42:00 -0700"},
+            ],
+            "parts": [
+                {
+                    "mimeType": "text/plain",
+                    "body": {
+                        "data": base64.urlsafe_b64encode(plain_text.encode("utf-8")).decode("utf-8").rstrip("="),
+                    },
+                },
+                {
+                    "mimeType": "text/html",
+                    "body": {
+                        "data": base64.urlsafe_b64encode(html_body.encode("utf-8")).decode("utf-8").rstrip("="),
+                    },
+                },
+            ],
+        },
+    }
+
+    serialized = mail_integrations._serialize_gmail_message_payload(payload)
+
+    assert serialized["body"] == plain_text
+    assert serialized["html_body"] == html_body
+    assert serialized["preview"] == "Business Tip"
+
+
+def test_serialize_outlook_message_payload_preserves_html_body():
+    html_body = '<div><h1>Stand out on Google</h1><img src="https://example.com/phone.png" alt="Business profile preview" /></div>'
+    payload = {
+        "id": "outlook-message-1",
+        "conversationId": "thread-1",
+        "subject": "Business Tip",
+        "bodyPreview": "Business Tip preview",
+        "body": {"contentType": "html", "content": html_body},
+        "receivedDateTime": "2026-04-07T22:42:00Z",
+        "webLink": "https://outlook.office.com/mail/message/1",
+        "from": {"emailAddress": {"name": "Google Community Team", "address": "google@example.com"}},
+        "toRecipients": [{"emailAddress": {"name": "Agent", "address": "agent@example.com"}}],
+    }
+
+    serialized = mail_integrations._serialize_outlook_message_payload(payload)
+
+    assert "Stand out on Google" in serialized["body"]
+    assert serialized["html_body"] == html_body
+    assert serialized["preview"] == "Business Tip preview"
+
+
 def test_mail_draft_send_rejects_invalid_recipient_but_save_succeeds():
     auth = _login()
     headers = _auth_headers(auth["access_token"])

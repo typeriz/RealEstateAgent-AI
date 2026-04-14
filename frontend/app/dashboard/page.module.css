@@ -725,3 +725,89 @@
     padding: 20px;
   }
 }
+
+@media (max-width: 1280px) {
+  .workspaceBar {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+  }
+
+  .contextLabel {
+    justify-self: start;
+  }
+
+  .workspaceActions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+
+  .summaryRow {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .summaryHero {
+    grid-column: 1 / -1;
+  }
+
+  .workspaceLayout {
+    grid-template-columns: minmax(208px, 0.62fr) minmax(0, 1fr);
+  }
+
+  .navigationRail,
+  .detailRail {
+    grid-column: 1 / -1;
+    max-height: none;
+    overflow: visible;
+  }
+}
+
+@media (max-width: 960px) {
+  .workspaceBar {
+    grid-template-columns: 1fr;
+  }
+
+  .summaryRow,
+  .onboardingGrid,
+  .workspaceLayout,
+  .historyList,
+  .historyCompactList {
+    grid-template-columns: 1fr;
+  }
+
+  .navigationRail,
+  .detailRail {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .historyBar,
+  .historyActions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  .surfaceCard,
+  .workspaceBar,
+  .summaryCard {
+    padding: 14px;
+  }
+
+  .panelHeaderCompact,
+  .workspaceActions,
+  .queueRowHeader,
+  .queueHeadline,
+  .detailActions,
+  .historyBar,
+  .historyActions {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .queueRow,
+  .historyRow,
+  .onboardingCard {
+    padding: 10px 12px;
+  }
+}

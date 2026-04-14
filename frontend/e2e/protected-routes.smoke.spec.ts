@@ -197,6 +197,179 @@ test('dashboard triage keeps queue switching and shared command chrome accessibl
   await expectPaletteToOpenAndRestore(page);
 });
 
+test('dashboard mobile layout does not overflow horizontally', async ({ page }) => {
+  await mockAuthenticatedApi(page, {
+    'GET /dashboard/stats': () =>
+      json({
+        metrics: {
+          active_listings: 2,
+          new_leads: 3,
+          pending_deals: 1,
+          pipeline_value: 2430000,
+          tasks_due_today: 4,
+        },
+        featured_listings: [
+          {
+            id: 4,
+            image: '/listing.jpg',
+            price: 1295000,
+            address: '123 Ocean View Ave',
+            beds: 4,
+            baths: 3,
+            sqft: 2450,
+            status: 'available',
+            city: 'Los Angeles',
+            neighborhood: 'Westchester',
+            views: 112,
+            leads: 5,
+            revenue: 0,
+            description: 'Bright updated home with outdoor entertaining space.',
+            property_type: 'Single-family home',
+            tags: [],
+            insights: [],
+          },
+        ],
+        recent_leads: [],
+        hot_leads: [
+          {
+            id: 9,
+            name: 'Amber Farooqui',
+            phone: '510-340-8663',
+            email: 'amber@example.com',
+            budget: 1700000,
+            preferences: [],
+            stage: 'qualified',
+            heat_score: 'hot',
+            notes: '',
+            property_address: '123 Ocean View Ave',
+            source: 'Website',
+            last_contacted_at: null,
+            next_follow_up_at: null,
+            next_best_action: 'Offer two showing windows today.',
+            created_at: '2026-03-30T09:00:00.000Z',
+            latest_message_preview: 'Interested in touring this week.',
+            unread_count: 1,
+            reply_needed: true,
+            ai_summary: 'Needs a fast showing follow-up.',
+            tags: [],
+            score_details: { category: 'hot', value: 93, reason: 'Recent inbound engagement.' },
+          },
+        ],
+        due_today_tasks: [
+          {
+            id: 31,
+            title: 'Confirm showing window',
+            due_date: '2026-03-31T18:00:00.000Z',
+            priority: 'high',
+            status: 'open',
+            review_state: 'new',
+            recurring_rule: 'none',
+            related_entity_type: 'lead',
+            related_entity_id: 9,
+            origin_type: 'assistant',
+            origin_title: 'Reply queue',
+            notes: 'Offer 2pm or 4pm.',
+            created_at: '2026-03-31T09:00:00.000Z',
+          },
+        ],
+        pipeline_items: [],
+        at_risk_deals: [
+          {
+            id: 7,
+            title: 'Ocean View escrow',
+            stage: 'pending',
+            deal_value: 1250000,
+            confidence_label: 'watch',
+            at_risk: true,
+            lead_id: 9,
+            listing_id: null,
+            client_name: 'Amber Farooqui',
+            next_action: 'Call the lender before noon.',
+            days_in_stage: 6,
+            stage_updated_at: '2026-03-29T09:00:00.000Z',
+            created_at: '2026-03-01T09:00:00.000Z',
+            recommendations: [],
+          },
+        ],
+        recent_activity: [],
+        recommendations: [
+          {
+            id: 'rec-1',
+            title: 'Follow up on financing proposal for 555 Studio Lane is overdue',
+            reason: 'This high priority task is overdue by 120 hours. Clear it or move it forward now.',
+            priority: 'high',
+            related_entity_type: 'deal',
+            related_entity_id: 7,
+            entity_label: 'Follow up on financing proposal for 555 Studio Lane',
+            cta_label: 'Open',
+            action_path: '/pipeline',
+            source_signals: ['overdue task', 'high'],
+          },
+        ],
+        notifications: [
+          {
+            id: 'note-1',
+            type: 'system',
+            title: 'New buyer interest',
+            message: 'A matched buyer opened the listing three times this morning.',
+            priority: 'medium',
+            created_at: '2026-03-31T16:30:00.000Z',
+            read: false,
+            action_path: '/leads/9',
+          },
+        ],
+        mls_watch_summaries: [
+          {
+            id: 'watch-1',
+            name: 'Westside buyers',
+            route: '/mls',
+            watch_status: 'active',
+            cache_status: 'fresh',
+            result_count: 12,
+            high_fit_count: 3,
+            top_matches: [],
+            filters: {},
+          },
+        ],
+        mls_buyer_matches: [],
+        total_listings: 2,
+        total_leads: 1,
+        total_investments: 0,
+        active_listings: 2,
+        pending_listings: 0,
+        sold_listings: 0,
+        total_views: 112,
+        estimated_revenue: 0,
+        recent_entries: [],
+        activity_by_day: [],
+        investment_summary: {},
+      }),
+    'GET /recommendations/history': () =>
+      json([
+        {
+          id: 'rec-history-1',
+          title: 'Follow up with Proactive Buyer',
+          reason: 'No reply has gone out for 0 hours. Keep speed-to-lead momentum.',
+          updated_at: '2026-03-31T15:00:00.000Z',
+        },
+      ]),
+  });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+
+  await expect(page.getByRole('heading', { name: 'Daily triage' })).toBeVisible();
+
+  const layoutMetrics = await page.evaluate(() => ({
+    innerWidth: window.innerWidth,
+    docScrollWidth: document.documentElement.scrollWidth,
+    bodyScrollWidth: document.body.scrollWidth,
+  }));
+
+  expect(layoutMetrics.docScrollWidth).toBeLessThanOrEqual(layoutMetrics.innerWidth);
+  expect(layoutMetrics.bodyScrollWidth).toBeLessThanOrEqual(layoutMetrics.innerWidth);
+});
+
 test('billing workspace keeps plan controls and shared command chrome accessible', async ({ page }) => {
   await mockAuthenticatedApi(page, {
     'GET /billing/overview': () =>
@@ -280,7 +453,8 @@ test('billing workspace keeps plan controls and shared command chrome accessible
 
   await expect(page.getByRole('heading', { name: 'Northstar Realty' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Manage Billing' })).toBeVisible();
-  await expect(page.getByText('Upgrade or change plan')).toBeVisible();
+  await expect(page.getByText('Broker and team plans are coming later. Right now the product is focused on the solo agent workflow.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Start Agent plan' })).toBeVisible();
   await expectPaletteToOpenAndRestore(page);
 });
 
@@ -483,7 +657,7 @@ test('workspace operations desk keeps queue switching and studio access accessib
 
   await page.goto('/workspace', { waitUntil: 'domcontentloaded' });
 
-  await expect(page.getByRole('heading', { name: 'Operations desk' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Workspace' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Choose a queue' })).toBeVisible();
   await expect(page.getByRole('button', { name: /Inventory/i })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('link', { name: 'Open Studio' }).first()).toHaveAttribute('href', '/workspace/studio');

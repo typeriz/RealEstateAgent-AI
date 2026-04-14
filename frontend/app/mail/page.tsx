@@ -42,6 +42,7 @@ type MailMessage = {
   subject: string;
   preview: string;
   body: string;
+  htmlBody?: string | null;
   receivedAt: string;
   receivedLabel: string;
   categories: MailMessageCategory[];
@@ -67,6 +68,7 @@ type ExternalMailMessage = {
   subject?: string | null;
   preview?: string | null;
   body?: string | null;
+  html_body?: string | null;
   received_at?: string | null;
   web_link?: string | null;
   attachments?: MailAttachment[] | null;
@@ -250,6 +252,19 @@ function decodeHtmlEntities(value: string): string {
   return textarea.value;
 }
 
+function resolveMailAssetUrl(value: string): string {
+  const candidate = (value || '').trim();
+  if (!candidate) return candidate;
+  if (candidate.startsWith('/api/')) {
+    return resolveApiUrl(candidate);
+  }
+  const localApiMatch = candidate.match(/^https?:\/\/(?:localhost|127(?:\.\d+){3}|0\.0\.0\.0)(?::\d+)?(\/api\/.*)$/i);
+  if (localApiMatch?.[1]) {
+    return resolveApiUrl(localApiMatch[1]);
+  }
+  return candidate;
+}
+
 function normalizeSignatureHtmlPreview(htmlPreview: string, logo: MailSignatureLogo | null): string {
   if (!htmlPreview || !logo?.file_url) {
     return htmlPreview;
@@ -259,6 +274,63 @@ function normalizeSignatureHtmlPreview(htmlPreview: string, logo: MailSignatureL
     return htmlPreview;
   }
   return htmlPreview.replace(/(<img\b[^>]*\bsrc=")([^"]*)(")/i, `$1${resolvedLogoUrl}$3`);
+}
+
+function normalizeMailHtmlBody(htmlBody: string | null | undefined): string {
+  const candidate = (htmlBody || '').trim();
+  if (!candidate) return '';
+  if (typeof DOMParser === 'undefined') {
+    return candidate.replace(/<script[\s\S]*?<\/script>/gi, '');
+  }
+
+  const parser = new DOMParser();
+  const documentRoot = parser.parseFromString(candidate, 'text/html');
+
+  documentRoot.querySelectorAll('script, iframe, object, embed, base, form, input, button, textarea, select').forEach((element) => {
+    element.remove();
+  });
+
+  documentRoot.querySelectorAll<HTMLElement>('*').forEach((element) => {
+    Array.from(element.attributes).forEach((attribute) => {
+      if (/^on/i.test(attribute.name)) {
+        element.removeAttribute(attribute.name);
+      }
+    });
+  });
+
+  documentRoot.querySelectorAll<HTMLElement>('[src]').forEach((element) => {
+    const value = element.getAttribute('src');
+    if (!value) return;
+    element.setAttribute('src', resolveMailAssetUrl(value));
+  });
+
+  documentRoot.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((anchor) => {
+    const value = anchor.getAttribute('href');
+    if (value) {
+      anchor.setAttribute('href', resolveMailAssetUrl(value));
+    }
+    anchor.setAttribute('target', '_blank');
+    anchor.setAttribute('rel', 'noreferrer noopener');
+  });
+
+  const bodyMarkup = documentRoot.body?.innerHTML?.trim() || candidate;
+  return [
+    '<!doctype html>',
+    '<html>',
+    '<head>',
+    '<meta charset="utf-8" />',
+    '<meta name="viewport" content="width=device-width, initial-scale=1" />',
+    '<style>',
+    'html,body{margin:0;padding:0;background:#fff;color:#111;}',
+    'body{font:16px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;}',
+    'img{max-width:100%;height:auto;}',
+    'table{max-width:100%;}',
+    'a{color:#1a73e8;}',
+    '</style>',
+    '</head>',
+    `<body>${bodyMarkup}</body>`,
+    '</html>',
+  ].join('');
 }
 
 function hydrateSignatureSettings(signatureData: MailSignatureSettings): MailSignatureSettings {
@@ -474,6 +546,7 @@ function buildProviderMessage(
     subject: normalizeMailText(message.subject || 'No subject'),
     preview: cleanedPreview,
     body: cleanedBody,
+    htmlBody: normalizeMailHtmlBody(message.html_body),
     receivedAt,
     receivedLabel: formatMailTimestamp(receivedAt, 'compact'),
     categories,
@@ -524,6 +597,57 @@ function shouldDisplayMessageAttachment(attachment: MailAttachment): boolean {
     return false;
   }
   return true;
+}
+
+function MailHtmlFrame({ htmlBody }: { htmlBody: string }) {
+  const frameRef = useRef<HTMLIFrameElement | null>(null);
+  const [frameHeight, setFrameHeight] = useState(520);
+
+  useEffect(() => {
+    setFrameHeight(520);
+  }, [htmlBody]);
+
+  useEffect(() => {
+    if (!htmlBody) return undefined;
+
+    let cancelled = false;
+    const syncFrameHeight = () => {
+      const frame = frameRef.current;
+      const doc = frame?.contentDocument;
+      if (!doc) return;
+      const measuredHeight = Math.max(doc.body?.scrollHeight || 0, doc.documentElement?.scrollHeight || 0, 320);
+      if (measuredHeight > 0) {
+        setFrameHeight((currentHeight) => (Math.abs(currentHeight - measuredHeight) > 4 ? measuredHeight : currentHeight));
+      }
+    };
+
+    const timers = [0, 120, 400, 1200].map((delay) =>
+      window.setTimeout(() => {
+        if (!cancelled) {
+          syncFrameHeight();
+        }
+      }, delay),
+    );
+
+    return () => {
+      cancelled = true;
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [htmlBody]);
+
+  return (
+    <div className={styles.readerHtmlShell}>
+      <iframe
+        ref={frameRef}
+        title="HTML email preview"
+        className={styles.readerHtmlFrame}
+        sandbox="allow-popups allow-popups-to-escape-sandbox allow-same-origin"
+        referrerPolicy="no-referrer"
+        srcDoc={htmlBody}
+        style={{ height: `${frameHeight}px` }}
+      />
+    </div>
+  );
 }
 
 export default function MailPage() {
@@ -1710,7 +1834,7 @@ export default function MailPage() {
                 </div>
                 <strong>{formatMailTimestamp(selected.receivedAt, 'full')}</strong>
               </div>
-              <p className={styles.readerCopy}>{selected.body || selected.preview}</p>
+              {selected.htmlBody ? <MailHtmlFrame htmlBody={selected.htmlBody} /> : <p className={styles.readerCopy}>{selected.body || selected.preview}</p>}
               {selected.attachments.filter(shouldDisplayMessageAttachment).length ? (
                 <div className={styles.attachmentPanel}>
                   <div className={styles.composerLabel}>Message attachments</div>

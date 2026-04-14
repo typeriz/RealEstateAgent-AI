@@ -254,9 +254,13 @@ def _strip_html_to_text(value: str | None) -> str:
     return text.strip()
 
 
-def _extract_gmail_message_body(payload: dict[str, Any] | None) -> str:
+def _join_message_parts(parts: list[str]) -> str:
+    return "\n\n".join(part for part in parts if part.strip()).strip()
+
+
+def _extract_gmail_message_content(payload: dict[str, Any] | None) -> tuple[str, str]:
     if not payload:
-        return ""
+        return "", ""
 
     plain_parts: list[str] = []
     html_parts: list[str] = []
@@ -277,11 +281,24 @@ def _extract_gmail_message_body(payload: dict[str, Any] | None) -> str:
             _walk(child)
 
     _walk(payload)
-    if plain_parts:
-        return "\n\n".join(part for part in plain_parts if part.strip()).strip()
-    if html_parts:
-        return _strip_html_to_text("\n\n".join(part for part in html_parts if part.strip()))
-    return ""
+    plain_text = _join_message_parts(plain_parts)
+    html_body = _join_message_parts(html_parts)
+    if not plain_text and html_body:
+        plain_text = _strip_html_to_text(html_body)
+    return plain_text, html_body
+
+
+def _extract_gmail_message_body(payload: dict[str, Any] | None) -> str:
+    return _extract_gmail_message_content(payload)[0]
+
+
+def _extract_outlook_message_content(payload: dict[str, Any]) -> tuple[str, str]:
+    body_payload = payload.get("body") or {}
+    content = str(body_payload.get("content") or "").strip()
+    content_type = str(body_payload.get("contentType") or "").strip().lower()
+    html_body = content if content and (content_type == "html" or bool(re.search(r"<[a-z][\s\S]*?>", content, re.IGNORECASE))) else ""
+    plain_text = _strip_html_to_text(content) if content else ""
+    return plain_text or str(payload.get("bodyPreview") or ""), html_body
 
 
 def _mail_attachment_tags(
@@ -527,7 +544,7 @@ def _serialize_gmail_message_payload(payload: dict[str, Any]) -> dict[str, Any]:
     headers = _gmail_header_map(part_payload)
     party_label = headers.get("from") or headers.get("to") or "Unknown sender"
     snippet = str(payload.get("snippet") or "").strip()
-    body_text = _extract_gmail_message_body(part_payload)
+    body_text, html_body = _extract_gmail_message_content(part_payload)
     return {
         "id": payload.get("id"),
         "thread_id": payload.get("threadId"),
@@ -535,6 +552,7 @@ def _serialize_gmail_message_payload(payload: dict[str, Any]) -> dict[str, Any]:
         "subject": headers.get("subject", "No subject"),
         "preview": snippet,
         "body": body_text or snippet,
+        "html_body": html_body or None,
         "received_at": headers.get("date"),
         "web_link": f"https://mail.google.com/mail/u/0/#all/{payload.get('id')}" if payload.get("id") else None,
     }
@@ -548,7 +566,7 @@ def _serialize_outlook_message_payload(payload: dict[str, Any]) -> dict[str, Any
         str(from_payload.get("address") or "").strip() or str(to_payload.get("address") or "").strip() or None,
         "Unknown sender",
     )
-    body_text = _strip_html_to_text(((payload.get("body") or {}).get("content") or "")) or str(payload.get("bodyPreview") or "")
+    body_text, html_body = _extract_outlook_message_content(payload)
     return {
         "id": payload.get("id"),
         "thread_id": payload.get("conversationId"),
@@ -556,6 +574,7 @@ def _serialize_outlook_message_payload(payload: dict[str, Any]) -> dict[str, Any
         "subject": payload.get("subject") or "No subject",
         "preview": payload.get("bodyPreview") or "",
         "body": body_text,
+        "html_body": html_body or None,
         "received_at": payload.get("receivedDateTime") or payload.get("sentDateTime"),
         "web_link": payload.get("webLink"),
     }
@@ -1469,7 +1488,7 @@ def fetch_messages(
             payload = detail.json()
             headers = {entry.get("name", "").lower(): entry.get("value", "") for entry in payload.get("payload", {}).get("headers", [])}
             snippet = payload.get("snippet", "")
-            body_text = _extract_gmail_message_body(payload.get("payload"))
+            body_text, html_body = _extract_gmail_message_content(payload.get("payload"))
             party_label = headers.get("to" if is_sent_folder else "from", "Unknown recipient" if is_sent_folder else "Unknown sender")
             attachments = _collect_gmail_attachments(
                 payload.get("payload"),
@@ -1487,6 +1506,7 @@ def fetch_messages(
                     "subject": headers.get("subject", "No subject"),
                     "preview": snippet,
                     "body": body_text or snippet,
+                    "html_body": html_body or None,
                     "received_at": headers.get("date"),
                     "web_link": f"https://mail.google.com/mail/u/0/#{'sent' if is_sent_folder else 'inbox'}/{payload.get('id')}",
                     "attachments": attachments,
@@ -1519,38 +1539,41 @@ def fetch_messages(
         params=params,
         headers=headers,
     )
-    items = [
-        {
-            "id": message.get("id"),
-            "thread_id": message.get("conversationId"),
-            "from": (
-                (
-                    lambda email_address: (
-                        f"{email_address.get('name')} <{email_address.get('address')}>"
-                        if email_address.get("name") and email_address.get("address") and email_address.get("name") != email_address.get("address")
-                        else email_address.get("address") or email_address.get("name") or "Unknown recipient"
-                    )
-                )(((message.get("toRecipients") or [{}])[0].get("emailAddress") or {}))
-                if is_sent_folder
-                else ((message.get("from") or {}).get("emailAddress") or {}).get("address", "Unknown sender")
-            ),
-            "subject": message.get("subject") or "No subject",
-            "preview": message.get("bodyPreview") or "",
-            "body": _strip_html_to_text(((message.get("body") or {}).get("content") or "")) or (message.get("bodyPreview") or ""),
-            "received_at": message.get("sentDateTime") if is_sent_folder else message.get("receivedDateTime"),
-            "web_link": message.get("webLink"),
-            "attachments": _fetch_outlook_attachment_metadata(
-                db,
-                connection,
-                message_id=str(message.get("id") or ""),
-                team_id=getattr(connection, "team_id", None),
-                user_id=user_id,
-            )
-            if message.get("id")
-            else [],
-        }
-        for message in response.json().get("value", [])
-    ]
+    items = []
+    for message in response.json().get("value", []):
+        body_text, html_body = _extract_outlook_message_content(message)
+        items.append(
+            {
+                "id": message.get("id"),
+                "thread_id": message.get("conversationId"),
+                "from": (
+                    (
+                        lambda email_address: (
+                            f"{email_address.get('name')} <{email_address.get('address')}>"
+                            if email_address.get("name") and email_address.get("address") and email_address.get("name") != email_address.get("address")
+                            else email_address.get("address") or email_address.get("name") or "Unknown recipient"
+                        )
+                    )(((message.get("toRecipients") or [{}])[0].get("emailAddress") or {}))
+                    if is_sent_folder
+                    else ((message.get("from") or {}).get("emailAddress") or {}).get("address", "Unknown sender")
+                ),
+                "subject": message.get("subject") or "No subject",
+                "preview": message.get("bodyPreview") or "",
+                "body": body_text or (message.get("bodyPreview") or ""),
+                "html_body": html_body or None,
+                "received_at": message.get("sentDateTime") if is_sent_folder else message.get("receivedDateTime"),
+                "web_link": message.get("webLink"),
+                "attachments": _fetch_outlook_attachment_metadata(
+                    db,
+                    connection,
+                    message_id=str(message.get("id") or ""),
+                    team_id=getattr(connection, "team_id", None),
+                    user_id=user_id,
+                )
+                if message.get("id")
+                else [],
+            }
+        )
     return {
         "provider": connection.provider,
         "account_email": connection.account_email,

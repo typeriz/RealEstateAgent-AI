@@ -32,6 +32,7 @@ class ExternalMailMessageResponse(BaseModel):
     subject: str | None = None
     preview: str | None = None
     body: str | None = None
+    html_body: str | None = None
     received_at: str | None = None
     web_link: str | None = None
     attachments: list[dict[str, object]] = Field(default_factory=list)

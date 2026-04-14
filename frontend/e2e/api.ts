@@ -190,8 +190,20 @@ export async function mockAuthenticatedApi(
 
   await page.addInitScript(
     ({ storedToken, storedUser }) => {
-      window.localStorage.setItem('reauth-token', storedToken);
-      window.localStorage.setItem('reauth-user', JSON.stringify(storedUser));
+      if (typeof window === 'undefined' || !/^https?:$/.test(window.location.protocol)) {
+        return;
+      }
+
+      try {
+        const storage = window.localStorage;
+        if (!storage || typeof storage.setItem !== 'function') {
+          return;
+        }
+        storage.setItem('reauth-token', storedToken);
+        storage.setItem('reauth-user', JSON.stringify(storedUser));
+      } catch {
+        // Sandboxed iframe and preview contexts can deny storage access during bootstrap.
+      }
     },
     { storedToken: token, storedUser: user },
   );
