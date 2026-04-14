@@ -13,11 +13,57 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import BASE_DIR
+from app.models.document import Document
 from app.models.assistant_email_draft import AssistantEmailDraft
 from app.models.assistant_email_draft_attachment import AssistantEmailDraftAttachment
 from app.models.managed_download import ManagedDownload
+from app.services.assistant_attachments import extract_pdf_text
 
 DOWNLOADS_DIR = Path(settings.downloads_dir or (BASE_DIR / "downloads")).resolve()
+MAX_DOWNLOAD_UPLOAD_BYTES = 25 * 1024 * 1024
+ALLOWED_UPLOAD_EXTENSIONS = {
+    ".pdf",
+    ".png",
+    ".jpg",
+    ".jpeg",
+    ".gif",
+    ".webp",
+    ".txt",
+    ".md",
+    ".markdown",
+    ".json",
+    ".xml",
+    ".csv",
+    ".doc",
+    ".docx",
+    ".rtf",
+    ".xls",
+    ".xlsx",
+}
+ALLOWED_UPLOAD_MIME_TYPES = {
+    "application/pdf",
+    "application/msword",
+    "application/rtf",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/json",
+    "application/xml",
+    "text/csv",
+    "text/plain",
+    "text/markdown",
+    "text/xml",
+}
+TC_ANALYZABLE_EXTENSIONS = {".pdf", ".txt", ".md", ".markdown", ".json", ".xml", ".csv"}
+TC_ANALYZABLE_MIME_TYPES = {
+    "application/pdf",
+    "application/json",
+    "application/xml",
+    "text/plain",
+    "text/markdown",
+    "text/xml",
+    "text/csv",
+}
 
 
 def ensure_downloads_dir() -> Path:
@@ -52,6 +98,144 @@ def _category_from_name(filename: str, mime_type: str | None = None) -> str:
     if lowered.endswith((".doc", ".docx", ".txt", ".md", ".rtf")):
         return "document"
     return "report"
+
+
+def normalize_download_tags(tags: list[str] | tuple[str, ...] | str | None) -> list[str]:
+    if tags is None:
+        return []
+    raw_items: list[str]
+    if isinstance(tags, str):
+        raw_items = re.split(r"[,\n]", tags)
+    else:
+        raw_items = [str(item) for item in tags]
+
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_items:
+        cleaned = re.sub(r"\s+", " ", raw).strip()
+        if not cleaned:
+            continue
+        lowered = cleaned.lower()
+        if lowered in seen:
+            continue
+        seen.add(lowered)
+        normalized.append(cleaned[:64])
+    return normalized
+
+
+def validate_download_upload(*, filename: str, content: bytes, mime_type: str | None = None) -> tuple[str, str]:
+    safe_filename = Path(filename or "upload").name.strip() or "upload"
+    if not content:
+        raise HTTPException(status_code=400, detail="The selected file is empty.")
+    if len(content) > MAX_DOWNLOAD_UPLOAD_BYTES:
+        raise HTTPException(status_code=400, detail="Downloads uploads must be 25 MB or smaller.")
+
+    extension = Path(safe_filename).suffix.lower()
+    detected_mime = (mime_type or mimetypes.guess_type(safe_filename)[0] or "application/octet-stream").split(";", 1)[0].lower()
+    if extension not in ALLOWED_UPLOAD_EXTENSIONS and detected_mime not in ALLOWED_UPLOAD_MIME_TYPES and not detected_mime.startswith("image/"):
+        raise HTTPException(
+            status_code=400,
+            detail="Supported upload types are PDF, common images, TXT, MD, JSON, XML, CSV, DOC, DOCX, RTF, XLS, and XLSX.",
+        )
+    return safe_filename, detected_mime
+
+
+def _decode_text_bytes(raw: bytes) -> str:
+    for encoding in ("utf-8", "utf-16", "latin-1"):
+        try:
+            text = raw.decode(encoding)
+            if text:
+                return text.replace("\x00", "").lstrip("\ufeff")
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="ignore").replace("\x00", "").lstrip("\ufeff")
+
+
+def _is_tc_ingest_target(download: ManagedDownload) -> bool:
+    return download.related_entity_type == "lead" and download.related_entity_id is not None
+
+
+def _tc_can_analyze(download: ManagedDownload) -> bool:
+    extension = Path(download.filename or "").suffix.lower()
+    mime_type = (download.mime_type or "").split(";", 1)[0].lower()
+    return extension in TC_ANALYZABLE_EXTENSIONS or mime_type in TC_ANALYZABLE_MIME_TYPES
+
+
+def _extract_managed_download_text(download: ManagedDownload) -> str:
+    raw = read_download_bytes(download)
+    extension = Path(download.filename or "").suffix.lower()
+    mime_type = (download.mime_type or "").split(";", 1)[0].lower()
+    if extension == ".pdf" or mime_type == "application/pdf" or download.category == "pdf":
+        text, _ = extract_pdf_text(raw)
+        return text or ""
+    return _decode_text_bytes(raw)
+
+
+def _persist_download_state(db: Session, download: ManagedDownload, *, tc_ingest_status: str, document_id: str | None = None) -> ManagedDownload:
+    download.tc_ingest_status = tc_ingest_status
+    download.document_id = document_id
+    db.add(download)
+    db.commit()
+    db.refresh(download)
+    return download
+
+
+def update_managed_download_link(
+    db: Session,
+    download: ManagedDownload,
+    *,
+    related_entity_type: str | None,
+    related_entity_id: int | None,
+    tags: list[str] | None = None,
+) -> ManagedDownload:
+    download.related_entity_type = related_entity_type
+    download.related_entity_id = related_entity_id
+    if tags is not None:
+        download.tags = normalize_download_tags(tags)
+    db.add(download)
+    db.commit()
+    db.refresh(download)
+    return download
+
+
+def ingest_managed_download_for_tc(db: Session, download: ManagedDownload) -> ManagedDownload:
+    if not _is_tc_ingest_target(download):
+        return _persist_download_state(db, download, tc_ingest_status="not_requested", document_id=download.document_id)
+
+    if download.document_id:
+        document = db.query(Document).filter(Document.id == download.document_id).first()
+        if document is not None:
+            if document.lead_id != download.related_entity_id:
+                document.lead_id = int(download.related_entity_id)
+                db.add(document)
+                db.commit()
+            return _persist_download_state(db, download, tc_ingest_status="ready", document_id=document.id)
+        download.document_id = None
+        db.add(download)
+        db.commit()
+        db.refresh(download)
+
+    if not _tc_can_analyze(download):
+        return _persist_download_state(db, download, tc_ingest_status="unsupported", document_id=None)
+
+    try:
+        document = Document(
+            id=uuid4().hex,
+            filename=download.filename,
+            extracted_text=_extract_managed_download_text(download),
+            lead_id=int(download.related_entity_id),
+        )
+        db.add(document)
+        db.flush()
+        download.document_id = document.id
+        download.tc_ingest_status = "ready"
+        db.add(download)
+        db.commit()
+        db.refresh(download)
+        return download
+    except Exception:
+        db.rollback()
+        return _persist_download_state(db, download, tc_ingest_status="failed", document_id=None)
 
 
 def _scoped_query(db: Session, *, team_id: int | None, user_id: int | None):
@@ -92,6 +276,8 @@ def serialize_managed_download(download: ManagedDownload) -> dict[str, Any]:
         "created_by": download.created_by,
         "related_entity_type": download.related_entity_type,
         "related_entity_id": download.related_entity_id,
+        "document_id": download.document_id,
+        "tc_ingest_status": str(download.tc_ingest_status or "not_requested"),
         "tags": list(download.tags or []),
         "assistant_accessible": bool(download.assistant_accessible),
         "created_at": _utc_iso(download.created_at),
@@ -118,6 +304,8 @@ def create_managed_download(
     related_entity_id: int | None = None,
     tags: list[str] | None = None,
     assistant_accessible: bool = True,
+    document_id: str | None = None,
+    tc_ingest_status: str = "not_requested",
 ) -> ManagedDownload:
     root = ensure_downloads_dir()
     download_id = uuid4().hex
@@ -150,7 +338,9 @@ def create_managed_download(
         created_by=created_by,
         related_entity_type=related_entity_type,
         related_entity_id=related_entity_id,
-        tags=tags or [],
+        document_id=document_id,
+        tc_ingest_status=tc_ingest_status,
+        tags=normalize_download_tags(tags),
         storage_path=relative_path.as_posix(),
         assistant_accessible=assistant_accessible,
     )

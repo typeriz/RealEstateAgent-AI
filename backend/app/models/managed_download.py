@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from sqlalchemy import JSON, Boolean, Column, DateTime, Integer, String
+from sqlalchemy import JSON, Boolean, Column, DateTime, ForeignKey, Integer, String
 from sqlalchemy.sql import func
 
 from .base import Base
@@ -21,6 +21,8 @@ class ManagedDownload(Base):
     created_by = Column(String(64), nullable=True)
     related_entity_type = Column(String(64), nullable=True, index=True)
     related_entity_id = Column(Integer, nullable=True, index=True)
+    document_id = Column(String(64), ForeignKey("documents.id"), nullable=True, index=True)
+    tc_ingest_status = Column(String(32), nullable=False, default="not_requested")
     tags = Column(JSON, nullable=True)
     storage_path = Column(String(500), nullable=False, unique=True)
     assistant_accessible = Column(Boolean, nullable=False, default=True)

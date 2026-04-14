@@ -5,7 +5,9 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core.database import SessionLocal
+from app.db import create_lead
 from app.db.models import User
+from app.models.document import Document
 from app.models.managed_download import ManagedDownload
 
 
@@ -20,6 +22,34 @@ def _login(email: str = "riz@northstarrealty.ai", password: str = "Password123!"
     response = client.post("/api/auth/login", json={"email": email, "password": password})
     assert response.status_code == 200
     return response.json()
+
+
+def _first_lead_id(headers: dict[str, str]) -> int:
+    response = client.get("/api/leads", headers=headers)
+    assert response.status_code == 200
+    leads = response.json()
+    if leads:
+        return int(leads[0]["id"])
+
+    with SessionLocal() as db:
+        user = db.query(User).filter(User.email == "riz@northstarrealty.ai").first()
+        assert user is not None
+        lead = create_lead(
+            db,
+            {
+                "lead_name": "TC Upload Fixture",
+                "lead_message": "Need help tracking a live transaction.",
+                "property_address": "123 Fixture Lane",
+                "agent_name": user.full_name or user.username or "Fixture Agent",
+                "team_id": user.team_id,
+                "assigned_agent_id": user.id,
+                "assigned_agent_email": user.email,
+                "email": "fixture@example.com",
+                "status": "offer",
+                "source": "test",
+            },
+        )
+        return int(lead.id)
 
 
 def test_downloads_route_lists_managed_finance_exports():
@@ -129,3 +159,136 @@ def test_download_file_route_blocks_invalid_storage_path():
     with SessionLocal() as db:
         db.query(ManagedDownload).filter(ManagedDownload.id == unsafe_id).delete()
         db.commit()
+
+
+def test_download_upload_route_creates_shelf_only_managed_download_without_document():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+
+    response = client.post(
+        "/api/downloads/upload",
+        headers=headers,
+        files=[("files", ("transaction-notes.md", b"# Notes\nNeed escrow update.", "text/markdown"))],
+        data={"tags": "tc,notes", "ingest_for_tc": "false"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert len(payload["items"]) == 1
+    item = payload["items"][0]
+    assert item["filename"] == "transaction-notes.md"
+    assert item["document_id"] is None
+    assert item["tc_ingest_status"] == "not_requested"
+    assert item["tags"] == ["tc", "notes"]
+
+    with SessionLocal() as db:
+        row = db.query(ManagedDownload).filter(ManagedDownload.id == item["id"]).first()
+        assert row is not None
+        assert row.document_id is None
+
+
+def test_download_upload_route_ingests_lead_linked_pdf_for_tc():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+    lead_id = _first_lead_id(headers)
+
+    response = client.post(
+        "/api/downloads/upload",
+        headers=headers,
+        files=[("files", ("purchase-agreement.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF", "application/pdf"))],
+        data={
+            "related_entity_type": "lead",
+            "related_entity_id": str(lead_id),
+            "ingest_for_tc": "true",
+            "tags": "purchase_agreement",
+        },
+    )
+
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["related_entity_type"] == "lead"
+    assert item["related_entity_id"] == lead_id
+    assert item["document_id"]
+    assert item["tc_ingest_status"] == "ready"
+
+    with SessionLocal() as db:
+        row = db.query(ManagedDownload).filter(ManagedDownload.id == item["id"]).first()
+        assert row is not None
+        assert row.document_id == item["document_id"]
+        document = db.query(Document).filter(Document.id == row.document_id).first()
+        assert document is not None
+        assert document.lead_id == lead_id
+        assert document.filename == "purchase-agreement.pdf"
+
+
+def test_download_upload_route_marks_unsupported_tc_file_types_without_failing():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+    lead_id = _first_lead_id(headers)
+
+    response = client.post(
+        "/api/downloads/upload",
+        headers=headers,
+        files=[("files", ("closing-checklist.xlsx", b"spreadsheet-bytes", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))],
+        data={
+            "related_entity_type": "lead",
+            "related_entity_id": str(lead_id),
+            "ingest_for_tc": "true",
+        },
+    )
+
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert item["filename"] == "closing-checklist.xlsx"
+    assert item["document_id"] is None
+    assert item["tc_ingest_status"] == "unsupported"
+
+
+def test_download_link_route_promotes_existing_download_into_tc_idempotently():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+    lead_id = _first_lead_id(headers)
+
+    upload = client.post(
+        "/api/downloads/upload",
+        headers=headers,
+        files=[("files", ("disclosure-package.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF", "application/pdf"))],
+        data={"ingest_for_tc": "false"},
+    )
+    assert upload.status_code == 200
+    item = upload.json()["items"][0]
+    assert item["document_id"] is None
+
+    first_link = client.post(
+        f"/api/downloads/{item['id']}/link",
+        headers=headers,
+        json={
+            "related_entity_type": "lead",
+            "related_entity_id": lead_id,
+            "ingest_for_tc": True,
+        },
+    )
+    assert first_link.status_code == 200
+    first_payload = first_link.json()
+    assert first_payload["related_entity_type"] == "lead"
+    assert first_payload["related_entity_id"] == lead_id
+    assert first_payload["document_id"]
+    assert first_payload["tc_ingest_status"] == "ready"
+
+    second_link = client.post(
+        f"/api/downloads/{item['id']}/link",
+        headers=headers,
+        json={
+            "related_entity_type": "lead",
+            "related_entity_id": lead_id,
+            "ingest_for_tc": True,
+        },
+    )
+    assert second_link.status_code == 200
+    second_payload = second_link.json()
+    assert second_payload["document_id"] == first_payload["document_id"]
+    assert second_payload["tc_ingest_status"] == "ready"
+
+    with SessionLocal() as db:
+        documents = db.query(Document).filter(Document.id == first_payload["document_id"]).all()
+        assert len(documents) == 1

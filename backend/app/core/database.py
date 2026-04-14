@@ -48,6 +48,25 @@ def ensure_postgres_runtime_columns() -> None:
                 "ADD COLUMN IF NOT EXISTS learning_enabled BOOLEAN DEFAULT TRUE"
             )
         )
+        connection.execute(
+            text(
+                "ALTER TABLE managed_downloads "
+                "ADD COLUMN IF NOT EXISTS document_id VARCHAR(64)"
+            )
+        )
+        connection.execute(
+            text(
+                "ALTER TABLE managed_downloads "
+                "ADD COLUMN IF NOT EXISTS tc_ingest_status VARCHAR(32) DEFAULT 'not_requested'"
+            )
+        )
+        connection.execute(
+            text(
+                "UPDATE managed_downloads "
+                "SET tc_ingest_status = 'not_requested' "
+                "WHERE tc_ingest_status IS NULL OR btrim(tc_ingest_status) = ''"
+            )
+        )
 
 
 def initialize_database() -> None:

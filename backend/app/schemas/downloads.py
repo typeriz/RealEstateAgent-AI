@@ -14,6 +14,8 @@ class ManagedDownloadResponse(BaseModel):
     created_by: str | None = None
     related_entity_type: str | None = None
     related_entity_id: int | None = None
+    document_id: str | None = None
+    tc_ingest_status: str = "not_requested"
     tags: list[str] = Field(default_factory=list)
     assistant_accessible: bool = True
     created_at: str | None = None
@@ -37,3 +39,10 @@ class AttachDownloadRequest(BaseModel):
 class DeleteDownloadResponse(BaseModel):
     ok: bool
     deleted_id: str
+
+
+class LinkManagedDownloadRequest(BaseModel):
+    related_entity_type: str | None = None
+    related_entity_id: int | None = None
+    ingest_for_tc: bool = False
+    tags: list[str] | None = None

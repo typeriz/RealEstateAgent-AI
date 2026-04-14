@@ -81,6 +81,7 @@ describe('DownloadsPanel', () => {
         onAskAssistant={jest.fn()}
         onCopyAssistantPrompt={jest.fn()}
         onFindSimilar={jest.fn()}
+        onLinkToLead={jest.fn()}
         onDelete={jest.fn()}
       />,
     );
@@ -118,6 +119,7 @@ describe('DownloadsPanel', () => {
         onAskAssistant={jest.fn()}
         onCopyAssistantPrompt={jest.fn()}
         onFindSimilar={jest.fn()}
+        onLinkToLead={jest.fn()}
         onDelete={jest.fn()}
       />,
     );
@@ -155,6 +157,7 @@ describe('DownloadsPanel', () => {
         onAskAssistant={jest.fn()}
         onCopyAssistantPrompt={jest.fn()}
         onFindSimilar={jest.fn()}
+        onLinkToLead={jest.fn()}
         onDelete={jest.fn()}
       />,
     );
@@ -193,6 +196,7 @@ describe('DownloadsPanel', () => {
         onAskAssistant={jest.fn()}
         onCopyAssistantPrompt={jest.fn()}
         onFindSimilar={jest.fn()}
+        onLinkToLead={jest.fn()}
         onDelete={jest.fn()}
       />,
     );
@@ -226,6 +230,7 @@ describe('DownloadsPanel', () => {
         onAskAssistant={onAskAssistant}
         onCopyAssistantPrompt={onCopyAssistantPrompt}
         onFindSimilar={onFindSimilar}
+        onLinkToLead={jest.fn()}
         onDelete={jest.fn()}
       />,
     );

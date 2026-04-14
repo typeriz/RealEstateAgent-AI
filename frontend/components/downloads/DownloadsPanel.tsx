@@ -13,6 +13,8 @@ export type ManagedDownloadItem = {
   created_by?: string | null;
   related_entity_type?: string | null;
   related_entity_id?: number | null;
+  document_id?: string | null;
+  tc_ingest_status?: 'not_requested' | 'ready' | 'unsupported' | 'failed' | null;
   tags?: string[];
   assistant_accessible: boolean;
   created_at?: string | null;
@@ -55,6 +57,7 @@ type DownloadsPanelProps = {
   onAskAssistant: (item: ManagedDownloadItem) => void;
   onCopyAssistantPrompt: (item: ManagedDownloadItem) => void;
   onFindSimilar: (item: ManagedDownloadItem) => void;
+  onLinkToLead: (item: ManagedDownloadItem) => void;
   onDelete: (item: ManagedDownloadItem) => void;
   relatedHref?: string | null;
   onOpenRelated?: () => void;
@@ -73,6 +76,31 @@ function formatDate(value?: string | null) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return 'Unknown date';
   return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+}
+
+function tcStatusLabel(item: ManagedDownloadItem) {
+  const status = item.tc_ingest_status || 'not_requested';
+  if (status === 'ready') return 'TC ready';
+  if (status === 'unsupported') return 'TC shelf-only';
+  if (status === 'failed') return 'TC retry needed';
+  return 'TC not linked';
+}
+
+function tcStatusSummary(item: ManagedDownloadItem) {
+  const status = item.tc_ingest_status || 'not_requested';
+  if (status === 'ready' && item.related_entity_type === 'lead') {
+    return 'TC-ready document linked to lead.';
+  }
+  if (status === 'unsupported' && item.related_entity_type === 'lead') {
+    return 'Stored in Downloads and linked to lead, but TC cannot analyze this file type yet.';
+  }
+  if (status === 'failed' && item.related_entity_type === 'lead') {
+    return 'Stored in Downloads and linked to lead, but TC ingestion failed.';
+  }
+  if (item.assistant_accessible) {
+    return 'Assistant-ready artifact that can be reused in chat and email workflows.';
+  }
+  return 'Stored artifact.';
 }
 
 export default function DownloadsPanel({
@@ -96,6 +124,7 @@ export default function DownloadsPanel({
   onAskAssistant,
   onCopyAssistantPrompt,
   onFindSimilar,
+  onLinkToLead,
   onDelete,
   relatedHref,
   onOpenRelated,
@@ -242,12 +271,13 @@ export default function DownloadsPanel({
                 <div className={styles.eyebrow}>Managed Download</div>
                 <h2 className={styles.title}>{selected.filename}</h2>
                 <div className={styles.detailText}>
-                  {selected.assistant_accessible ? 'Assistant-ready artifact that can be reused in chat and email workflows.' : 'Stored artifact.'}
+                  {tcStatusSummary(selected)}
                 </div>
               </div>
 
               <div className={styles.visibilityRow}>
                 <span className={styles.badge}>{selected.assistant_accessible ? 'assistant ready' : 'stored only'}</span>
+                <span className={styles.metaPill}>{tcStatusLabel(selected)}</span>
                 {selected.original_filename ? <span className={styles.metaPill}>Original: {selected.original_filename}</span> : null}
                 {selected.related_entity_type && selected.related_entity_id != null ? (
                   <span className={styles.metaPill}>{selected.related_entity_type} #{selected.related_entity_id}</span>
@@ -285,6 +315,7 @@ export default function DownloadsPanel({
               <div className={styles.actionSecondaryRow}>
                 <button type="button" className={styles.tertiaryButton} onClick={() => onAttach(selected)}>Attach to Email</button>
                 <button type="button" className={styles.tertiaryButton} onClick={() => onCopyLink(selected)}>Copy Link</button>
+                <button type="button" className={styles.tertiaryButton} onClick={() => onLinkToLead(selected)}>Link to Lead / TC</button>
                 {relatedHref && onOpenRelated ? (
                   <button type="button" className={styles.tertiaryButton} onClick={onOpenRelated}>Open Related</button>
                 ) : null}

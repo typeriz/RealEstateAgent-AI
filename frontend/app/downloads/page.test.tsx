@@ -7,6 +7,7 @@ import DownloadsPage from './page';
 const mockFetchJson = jest.fn();
 const mockFetchBlob = jest.fn();
 const mockSendJson = jest.fn();
+const mockSendFormData = jest.fn();
 const mockDownloadBlobFile = jest.fn();
 const mockOpenBlobFile = jest.fn();
 const mockReplace = jest.fn();
@@ -22,6 +23,7 @@ jest.mock('@/lib/api', () => ({
   fetchJson: (...args: unknown[]) => mockFetchJson(...args),
   fetchBlob: (...args: unknown[]) => mockFetchBlob(...args),
   sendJson: (...args: unknown[]) => mockSendJson(...args),
+  sendFormData: (...args: unknown[]) => mockSendFormData(...args),
   downloadBlobFile: (...args: unknown[]) => mockDownloadBlobFile(...args),
   openBlobFile: (...args: unknown[]) => mockOpenBlobFile(...args),
 }));
@@ -47,6 +49,8 @@ const downloadsResponse = {
       category: 'pdf',
       source_label: 'test_fixture',
       assistant_accessible: true,
+      document_id: null,
+      tc_ingest_status: 'not_requested',
       metadata_url: '/api/downloads/pdf-1',
       file_url: '/api/downloads/pdf-1/file',
       app_url: '/downloads?download=pdf-1',
@@ -60,6 +64,8 @@ const downloadsResponse = {
       category: 'document',
       source_label: 'test_fixture',
       assistant_accessible: true,
+      document_id: null,
+      tc_ingest_status: 'not_requested',
       metadata_url: '/api/downloads/text-1',
       file_url: '/api/downloads/text-1/file',
       app_url: '/downloads?download=text-1',
@@ -73,6 +79,8 @@ const downloadsResponse = {
       category: 'csv',
       source_label: 'test_fixture',
       assistant_accessible: true,
+      document_id: null,
+      tc_ingest_status: 'not_requested',
       metadata_url: '/api/downloads/csv-1',
       file_url: '/api/downloads/csv-1/file',
       app_url: '/downloads?download=csv-1',
@@ -86,6 +94,8 @@ const downloadsResponse = {
       category: 'image',
       source_label: 'listing_media',
       assistant_accessible: true,
+      document_id: null,
+      tc_ingest_status: 'not_requested',
       metadata_url: '/api/downloads/image-1',
       file_url: '/api/downloads/image-1/file',
       app_url: '/downloads?download=image-1',
@@ -99,6 +109,8 @@ const downloadsResponse = {
       category: 'spreadsheet',
       source_label: 'finance_export',
       assistant_accessible: true,
+      document_id: null,
+      tc_ingest_status: 'not_requested',
       metadata_url: '/api/downloads/xls-1',
       file_url: '/api/downloads/xls-1/file',
       app_url: '/downloads?download=xls-1',
@@ -112,6 +124,7 @@ describe('DownloadsPage', () => {
     mockFetchJson.mockReset();
     mockFetchBlob.mockReset();
     mockSendJson.mockReset();
+    mockSendFormData.mockReset();
     mockDownloadBlobFile.mockReset();
     mockOpenBlobFile.mockReset();
     mockReplace.mockReset();
@@ -125,6 +138,11 @@ describe('DownloadsPage', () => {
     mockFetchJson.mockImplementation((path: string) => {
       if (path.startsWith('/downloads?')) {
         return Promise.resolve(downloadsResponse);
+      }
+      if (path.startsWith('/leads?')) {
+        return Promise.resolve([
+          { id: 41, name: 'Mia Thompson', stage: 'offer' },
+        ]);
       }
       return Promise.reject(new Error(`Unexpected fetchJson path: ${path}`));
     });
@@ -331,5 +349,87 @@ describe('DownloadsPage', () => {
     );
 
     dispatchSpy.mockRestore();
+  });
+
+  it('uploads files from the downloads shelf and refreshes into the new TC-ready state', async () => {
+    const user = userEvent.setup();
+    const uploadedItem = {
+      id: 'upload-1',
+      filename: 'tc-intake.pdf',
+      mime_type: 'application/pdf',
+      file_size: 2400,
+      category: 'pdf',
+      source_label: 'manual_upload',
+      assistant_accessible: true,
+      document_id: 'doc-1',
+      tc_ingest_status: 'ready',
+      related_entity_type: 'lead',
+      related_entity_id: 41,
+      tags: ['purchase_agreement'],
+      metadata_url: '/api/downloads/upload-1',
+      file_url: '/api/downloads/upload-1/file',
+      app_url: '/downloads?download=upload-1',
+      created_at: '2026-03-31T20:00:00Z',
+    };
+    mockSendFormData.mockResolvedValue({ items: [uploadedItem] });
+    mockFetchJson.mockImplementation((path: string) => {
+      if (path.startsWith('/downloads?')) {
+        return Promise.resolve({ items: [uploadedItem, ...downloadsResponse.items] });
+      }
+      if (path.startsWith('/leads?')) {
+        return Promise.resolve([{ id: 41, name: 'Mia Thompson', stage: 'offer' }]);
+      }
+      return Promise.reject(new Error(`Unexpected fetchJson path: ${path}`));
+    });
+
+    render(<DownloadsPage />);
+
+    await screen.findByRole('button', { name: /Upload Files/i });
+    await user.click(screen.getByRole('button', { name: /Upload Files/i }));
+    expect(screen.getByText(/Upload files into Downloads/i)).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText(/Search leads/i), 'Mia');
+    expect(await screen.findByRole('button', { name: /Mia Thompson/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Mia Thompson/i }));
+    await user.click(screen.getByLabelText(/Make available to TC/i));
+
+    const input = screen.getByLabelText(/Choose files/i) as HTMLInputElement;
+    const file = new File(['pdf-body'], 'tc-intake.pdf', { type: 'application/pdf' });
+    await user.upload(input, file);
+    await user.click(screen.getByRole('button', { name: /^Upload$/i }));
+
+    await waitFor(() => expect(mockSendFormData).toHaveBeenCalledWith('/downloads/upload', expect.any(FormData)));
+    expect(await screen.findByRole('heading', { name: 'tc-intake.pdf' })).toBeInTheDocument();
+    expect(screen.getByText(/TC-ready document linked to lead/i)).toBeInTheDocument();
+    expect(mockNotifySuccess).toHaveBeenCalledWith(expect.stringMatching(/uploaded/i));
+  });
+
+  it('links an existing download to a lead for TC without re-uploading', async () => {
+    const user = userEvent.setup();
+    mockSendJson.mockResolvedValue({
+      ...downloadsResponse.items[0],
+      related_entity_type: 'lead',
+      related_entity_id: 41,
+      document_id: 'doc-linked-1',
+      tc_ingest_status: 'ready',
+    });
+
+    render(<DownloadsPage />);
+
+    await screen.findByRole('button', { name: /dummy-disclosure-package\.pdf/i });
+    await user.click(screen.getByRole('button', { name: /Link to Lead \/ TC/i }));
+    await user.type(screen.getByLabelText(/Search leads/i), 'Mia');
+    await user.click(await screen.findByRole('button', { name: /Mia Thompson/i }));
+    await user.click(screen.getByLabelText(/Make available to TC/i));
+    await user.click(screen.getByRole('button', { name: /^Link File$/i }));
+
+    await waitFor(() =>
+      expect(mockSendJson).toHaveBeenCalledWith('/downloads/pdf-1/link', {
+        related_entity_type: 'lead',
+        related_entity_id: 41,
+        ingest_for_tc: true,
+      }),
+    );
+    expect(mockNotifySuccess).toHaveBeenCalledWith(expect.stringMatching(/linked/i));
   });
 });
