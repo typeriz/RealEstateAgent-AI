@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import BASE_DIR
+from app.models.assistant_attachment import AssistantAttachment
 from app.models.document import Document
 from app.models.assistant_email_draft import AssistantEmailDraft
 from app.models.assistant_email_draft_attachment import AssistantEmailDraftAttachment
@@ -180,19 +181,71 @@ def _persist_download_state(db: Session, download: ManagedDownload, *, tc_ingest
     return download
 
 
+def _delete_document_if_unreferenced(db: Session, document_id: str, *, excluding_download_id: str | None = None) -> None:
+    has_other_download = (
+        db.query(ManagedDownload)
+        .filter(
+            ManagedDownload.document_id == document_id,
+            ManagedDownload.id != excluding_download_id,
+        )
+        .first()
+        is not None
+    )
+    if has_other_download:
+        return
+
+    has_attachment_reference = (
+        db.query(AssistantAttachment)
+        .filter(AssistantAttachment.document_id == document_id)
+        .first()
+        is not None
+    )
+    if has_attachment_reference:
+        return
+
+    document = db.query(Document).filter(Document.id == document_id).first()
+    if document is not None:
+        db.delete(document)
+
+
 def update_managed_download_link(
     db: Session,
     download: ManagedDownload,
     *,
     related_entity_type: str | None,
     related_entity_id: int | None,
+    ingest_for_tc: bool | None = None,
     tags: list[str] | None = None,
 ) -> ManagedDownload:
+    target_changed = (
+        download.related_entity_type != related_entity_type
+        or download.related_entity_id != related_entity_id
+    )
+    should_clear_tc_state = (
+        ingest_for_tc is False
+        or related_entity_type != "lead"
+        or target_changed
+    ) and (
+        download.document_id is not None
+        or str(download.tc_ingest_status or "not_requested") != "not_requested"
+    )
+    stale_document_id = download.document_id if should_clear_tc_state else None
+
     download.related_entity_type = related_entity_type
     download.related_entity_id = related_entity_id
     if tags is not None:
         download.tags = normalize_download_tags(tags)
+    if should_clear_tc_state:
+        download.document_id = None
+        download.tc_ingest_status = "not_requested"
     db.add(download)
+    db.flush()
+    if stale_document_id:
+        _delete_document_if_unreferenced(
+            db,
+            stale_document_id,
+            excluding_download_id=download.id,
+        )
     db.commit()
     db.refresh(download)
     return download
@@ -488,10 +541,18 @@ def attach_download_to_draft(
 
 def delete_managed_download(db: Session, download: ManagedDownload) -> None:
     path = resolve_storage_path(download)
+    document_id = download.document_id
     if path.exists():
         path.unlink()
     db.query(AssistantEmailDraftAttachment).filter(AssistantEmailDraftAttachment.managed_file_id == download.id).delete()
     db.delete(download)
+    db.flush()
+    if document_id:
+        _delete_document_if_unreferenced(
+            db,
+            document_id,
+            excluding_download_id=download.id,
+        )
     db.commit()
 
 

@@ -44,5 +44,5 @@ class DeleteDownloadResponse(BaseModel):
 class LinkManagedDownloadRequest(BaseModel):
     related_entity_type: str | None = None
     related_entity_id: int | None = None
-    ingest_for_tc: bool = False
+    ingest_for_tc: bool | None = None
     tags: list[str] | None = None

@@ -24,6 +24,45 @@ def _login(email: str = "riz@northstarrealty.ai", password: str = "Password123!"
     return response.json()
 
 
+def _register_broker(prefix: str) -> dict:
+    suffix = uuid4().hex[:8]
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"{prefix}_{suffix}",
+            "full_name": f"{prefix.title()} Broker",
+            "email": f"{prefix}.{suffix}@example.com",
+            "password": "Password123!",
+            "team_name": f"{prefix.title()} Realty",
+            "role": "admin",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _create_lead_for_email(email: str, *, name: str) -> int:
+    with SessionLocal() as db:
+        user = db.query(User).filter(User.email == email).first()
+        assert user is not None
+        lead = create_lead(
+            db,
+            {
+                "lead_name": name,
+                "lead_message": f"{name} needs help tracking a live transaction.",
+                "property_address": "123 Fixture Lane",
+                "agent_name": user.full_name or user.username or "Fixture Agent",
+                "team_id": user.team_id,
+                "assigned_agent_id": user.id,
+                "assigned_agent_email": user.email,
+                "email": f"{uuid4().hex[:8]}@example.com",
+                "status": "offer",
+                "source": "test",
+            },
+        )
+        return int(lead.id)
+
+
 def _first_lead_id(headers: dict[str, str]) -> int:
     response = client.get("/api/leads", headers=headers)
     assert response.status_code == 200
@@ -31,25 +70,7 @@ def _first_lead_id(headers: dict[str, str]) -> int:
     if leads:
         return int(leads[0]["id"])
 
-    with SessionLocal() as db:
-        user = db.query(User).filter(User.email == "riz@northstarrealty.ai").first()
-        assert user is not None
-        lead = create_lead(
-            db,
-            {
-                "lead_name": "TC Upload Fixture",
-                "lead_message": "Need help tracking a live transaction.",
-                "property_address": "123 Fixture Lane",
-                "agent_name": user.full_name or user.username or "Fixture Agent",
-                "team_id": user.team_id,
-                "assigned_agent_id": user.id,
-                "assigned_agent_email": user.email,
-                "email": "fixture@example.com",
-                "status": "offer",
-                "source": "test",
-            },
-        )
-        return int(lead.id)
+    return _create_lead_for_email("riz@northstarrealty.ai", name="TC Upload Fixture")
 
 
 def test_downloads_route_lists_managed_finance_exports():
@@ -244,6 +265,27 @@ def test_download_upload_route_marks_unsupported_tc_file_types_without_failing()
     assert item["tc_ingest_status"] == "unsupported"
 
 
+def test_download_upload_route_rejects_cross_team_lead_targets():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+    other_team = _register_broker("downloads_scope")
+    other_lead_id = _create_lead_for_email(other_team["user"]["email"], name="Private Team Lead")
+
+    response = client.post(
+        "/api/downloads/upload",
+        headers=headers,
+        files=[("files", ("private-packet.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF", "application/pdf"))],
+        data={
+            "related_entity_type": "lead",
+            "related_entity_id": str(other_lead_id),
+            "ingest_for_tc": "true",
+        },
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Lead not found"
+
+
 def test_download_link_route_promotes_existing_download_into_tc_idempotently():
     auth = _login()
     headers = _auth_headers(auth["access_token"])
@@ -292,3 +334,76 @@ def test_download_link_route_promotes_existing_download_into_tc_idempotently():
     with SessionLocal() as db:
         documents = db.query(Document).filter(Document.id == first_payload["document_id"]).all()
         assert len(documents) == 1
+
+
+def test_download_link_route_clears_tc_state_when_relinked_without_ingest():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+    first_lead_id = _create_lead_for_email(auth["user"]["email"], name="Original TC Lead")
+    second_lead_id = _create_lead_for_email(auth["user"]["email"], name="Relinked Shelf Lead")
+
+    upload = client.post(
+        "/api/downloads/upload",
+        headers=headers,
+        files=[("files", ("timeline.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF", "application/pdf"))],
+        data={
+            "related_entity_type": "lead",
+            "related_entity_id": str(first_lead_id),
+            "ingest_for_tc": "true",
+        },
+    )
+    assert upload.status_code == 200
+    item = upload.json()["items"][0]
+    original_document_id = item["document_id"]
+    assert original_document_id
+
+    relink = client.post(
+        f"/api/downloads/{item['id']}/link",
+        headers=headers,
+        json={
+            "related_entity_type": "lead",
+            "related_entity_id": second_lead_id,
+            "ingest_for_tc": False,
+        },
+    )
+
+    assert relink.status_code == 200
+    payload = relink.json()
+    assert payload["related_entity_type"] == "lead"
+    assert payload["related_entity_id"] == second_lead_id
+    assert payload["document_id"] is None
+    assert payload["tc_ingest_status"] == "not_requested"
+
+    with SessionLocal() as db:
+        document = db.query(Document).filter(Document.id == original_document_id).first()
+        assert document is None
+
+
+def test_delete_download_route_removes_unreferenced_tc_document():
+    auth = _login()
+    headers = _auth_headers(auth["access_token"])
+    lead_id = _first_lead_id(headers)
+
+    upload = client.post(
+        "/api/downloads/upload",
+        headers=headers,
+        files=[("files", ("escrow-summary.pdf", b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF", "application/pdf"))],
+        data={
+            "related_entity_type": "lead",
+            "related_entity_id": str(lead_id),
+            "ingest_for_tc": "true",
+        },
+    )
+    assert upload.status_code == 200
+    item = upload.json()["items"][0]
+    document_id = item["document_id"]
+    assert document_id
+
+    delete_response = client.delete(f"/api/downloads/{item['id']}", headers=headers)
+    assert delete_response.status_code == 200
+
+    with SessionLocal() as db:
+        download = db.query(ManagedDownload).filter(ManagedDownload.id == item["id"]).first()
+        document = db.query(Document).filter(Document.id == document_id).first()
+        assert download is None
+        assert document is None

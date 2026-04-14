@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import require_current_user
 from app.core.database import get_db
+from app.db import get_lead_by_id
 from app.schemas.downloads import (
     AttachDownloadRequest,
     DeleteDownloadResponse,
@@ -32,6 +33,32 @@ from app.services.downloads import (
 from app.services.mail_integrations import save_email_draft, serialize_email_draft
 
 router = APIRouter(prefix="/downloads", tags=["downloads"])
+
+
+def _validate_download_lead_target(
+    db: Session,
+    *,
+    current_user,
+    related_entity_type: str | None,
+    related_entity_id: int | None,
+    ingest_for_tc: bool,
+) -> None:
+    if related_entity_type == "lead":
+        if related_entity_id is None:
+            raise HTTPException(status_code=400, detail="Lead id is required when linking a download to a lead.")
+        lead = get_lead_by_id(db, related_entity_id, team_id=current_user.team_id)
+        if lead is None:
+            raise HTTPException(status_code=404, detail="Lead not found")
+        if (
+            current_user.role == "agent"
+            and lead.assigned_agent_id not in {None, current_user.id}
+            and (lead.assigned_agent_email or "").lower() != current_user.email.lower()
+        ):
+            raise HTTPException(status_code=403, detail="You do not have access to this lead")
+        return
+
+    if ingest_for_tc:
+        raise HTTPException(status_code=400, detail="TC ingestion requires a lead-linked download.")
 
 
 @router.get("", response_model=ManagedDownloadListResponse)
@@ -81,6 +108,14 @@ async def upload_downloads_route(
 ) -> ManagedDownloadListResponse:
     if not files:
         raise HTTPException(status_code=400, detail="At least one file is required.")
+
+    _validate_download_lead_target(
+        db,
+        current_user=current_user,
+        related_entity_type=related_entity_type,
+        related_entity_id=related_entity_id,
+        ingest_for_tc=ingest_for_tc,
+    )
 
     normalized_tags = normalize_download_tags(tags)
     items: list[ManagedDownloadResponse] = []
@@ -138,6 +173,13 @@ def link_download_route(
     db: Session = Depends(get_db),
     current_user=Depends(require_current_user),
 ):
+    _validate_download_lead_target(
+        db,
+        current_user=current_user,
+        related_entity_type=request.related_entity_type,
+        related_entity_id=request.related_entity_id,
+        ingest_for_tc=bool(request.ingest_for_tc),
+    )
     row = get_managed_download(db, download_id, team_id=current_user.team_id, user_id=current_user.id)
     if row is None:
         raise HTTPException(status_code=404, detail="Download not found")
@@ -146,9 +188,10 @@ def link_download_route(
         row,
         related_entity_type=request.related_entity_type,
         related_entity_id=request.related_entity_id,
+        ingest_for_tc=request.ingest_for_tc,
         tags=request.tags,
     )
-    if request.ingest_for_tc and request.related_entity_type == "lead" and request.related_entity_id is not None:
+    if request.ingest_for_tc is True and request.related_entity_type == "lead" and request.related_entity_id is not None:
         row = ingest_managed_download_for_tc(db, row)
     return ManagedDownloadResponse(**serialize_managed_download(row))
 
