@@ -518,7 +518,7 @@
 }
 
 .readerHtmlShell {
-  border-radius: 22px;
+  border-radius: 0 0 22px 22px;
   border: 1px solid var(--border-1);
   background: #fff;
   overflow: hidden;
