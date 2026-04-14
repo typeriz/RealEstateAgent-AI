@@ -17,10 +17,10 @@ type Props = {
 
 export default function EmptyStatePrompts({
   eyebrow = 'Start Here',
-  title = 'Ask a question, drop in a document, or launch a starter prompt.',
-  body = 'Keep the main lane simple: read the transcript here, use the starter tray for common flows, and open context only when you need extra detail.',
+  title = 'Ask a question or drop in a document.',
+  body = 'Keep the main lane simple: read the transcript here, use the composer for direct requests, and open context only when you need extra detail.',
   helperTitle = 'Best first move',
-  helperBody = 'Use the composer below for a direct request, or open `Starters` for guided drafting flows.',
+  helperBody = 'Use the composer below for a direct request, then keep the thread moving from there.',
   actions = [],
 }: Props) {
   return (

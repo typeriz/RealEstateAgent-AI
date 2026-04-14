@@ -1,12 +1,13 @@
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 
 import CommandCenterHeader from './CommandCenterHeader';
 
 jest.mock('./AssistantStatusBadge', () => () => <div>Status badge</div>);
 
 describe('CommandCenterHeader', () => {
-  it('renders the active thread title and exposes compact workspace actions', () => {
+  function renderHeader(overrides?: Partial<ComponentProps<typeof CommandCenterHeader>>) {
     const onOpenThreads = jest.fn();
     const onOpenBrief = jest.fn();
     const onTogglePinCurrent = jest.fn();
@@ -42,52 +43,100 @@ describe('CommandCenterHeader', () => {
         threadCount={4}
         activePinned={false}
         onTogglePinCurrent={onTogglePinCurrent}
+        {...overrides}
       />,
     );
+
+    return {
+      onOpenThreads,
+      onOpenBrief,
+      onTogglePinCurrent,
+      onNewChat,
+    };
+  }
+
+  it('shows only the title and primary action until the overflow menu opens', () => {
+    renderHeader();
 
     expect(screen.getByText('Client follow-up draft')).toBeInTheDocument();
     expect(screen.getByLabelText('Thread actions')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Threads (4)' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More thread options' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Thread options' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Threads/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Overview' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pin' })).not.toBeInTheDocument();
+  });
+
+  it('opens the overflow menu and preserves the thread actions and metadata', () => {
+    const { onOpenThreads, onOpenBrief, onTogglePinCurrent, onNewChat } = renderHeader();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Chat' }));
+    expect(onNewChat).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More thread options' }));
+    expect(screen.getByRole('dialog', { name: 'Thread options' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Threads/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Overview' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pin' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New Chat' })).toBeInTheDocument();
+    expect(screen.getByText('Status badge')).toBeInTheDocument();
+    expect(screen.getByText('Assist Mode')).toBeInTheDocument();
+    expect(screen.getByText(/Updated /i)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Threads (4)' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Pin' }));
-    fireEvent.click(screen.getByRole('button', { name: 'New Chat' }));
-
+    fireEvent.click(screen.getByRole('button', { name: /Threads/i }));
     expect(onOpenThreads).toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Thread options' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More thread options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Overview' }));
     expect(onOpenBrief).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More thread options' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Pin' }));
     expect(onTogglePinCurrent).toHaveBeenCalled();
-    expect(onNewChat).toHaveBeenCalled();
+  });
+
+  it('shows the pinned state label inside the overflow menu', () => {
+    renderHeader({ activePinned: true });
+
+    fireEvent.click(screen.getByRole('button', { name: 'More thread options' }));
+    expect(screen.getByRole('button', { name: 'Pinned' })).toBeInTheDocument();
+  });
+
+  it('closes the overflow menu on outside click and Escape', () => {
+    renderHeader();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More thread options' }));
+    expect(screen.getByRole('dialog', { name: 'Thread options' })).toBeInTheDocument();
+
+    fireEvent.mouseDown(document.body);
+    expect(screen.queryByRole('dialog', { name: 'Thread options' })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'More thread options' }));
+    expect(screen.getByRole('dialog', { name: 'Thread options' })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Thread options' })).not.toBeInTheDocument();
   });
 
   it('hides malformed timestamps instead of rendering Invalid Date', () => {
-    render(
-      <CommandCenterHeader
-        status={null}
-        preferences={null}
-        session={{
-          id: 'session-1',
-          title: 'Client follow-up draft',
-          route: '/command-center',
-          entity_context: {},
-          summary: null,
-          created_at: '',
-          updated_at: 'not-a-date',
-          attachments: [],
-          messages: [],
-        }}
-        onNewChat={jest.fn()}
-        onOpenThreads={jest.fn()}
-        onOpenBrief={jest.fn()}
-        onOpenSession={jest.fn()}
-        threadCount={1}
-        activePinned={false}
-        onTogglePinCurrent={jest.fn()}
-      />,
-    );
+    renderHeader({
+      preferences: null,
+      session: {
+        id: 'session-1',
+        title: 'Client follow-up draft',
+        route: '/command-center',
+        entity_context: {},
+        summary: null,
+        created_at: '',
+        updated_at: 'not-a-date',
+        attachments: [],
+        messages: [],
+      },
+      threadCount: 1,
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: 'More thread options' }));
 
     expect(screen.queryByText(/Updated Invalid Date/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Updated /i)).not.toBeInTheDocument();

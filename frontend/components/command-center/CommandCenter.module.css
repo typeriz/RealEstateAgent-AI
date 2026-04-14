@@ -2159,26 +2159,28 @@
   position: static;
   top: auto;
   z-index: auto;
-  padding: 14px 16px;
+  padding: 10px 12px;
   align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border-1);
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
+  box-shadow: none;
 }
 
 .commandHeaderMain {
   min-width: 0;
-  display: grid;
-  gap: 6px;
+  display: flex;
+  align-items: center;
 }
 
 .commandHeaderEyebrow {
-  color: var(--accent-solid);
-  text-transform: uppercase;
-  letter-spacing: 0.16em;
-  font-size: 0.68rem;
+  display: none;
 }
 
 .commandHeaderTitle {
   min-width: 0;
-  font-size: clamp(1rem, 1.55vw, 1.4rem);
+  font-size: 0.96rem;
   font-weight: 800;
   letter-spacing: -0.03em;
   white-space: nowrap;
@@ -2194,10 +2196,10 @@
 }
 
 .commandHeaderMetaPill {
-  min-height: 26px;
+  min-height: 28px;
   display: inline-flex;
   align-items: center;
-  padding: 0 9px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--border-1);
   background: color-mix(in srgb, var(--surface-2) 82%, transparent);
@@ -2207,7 +2209,7 @@
 
 .commandHeaderActions {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
   align-items: center;
   justify-content: flex-end;
@@ -2215,10 +2217,70 @@
 
 .commandHeaderActions .secondaryButton,
 .commandHeaderActions .primaryButton {
-  min-height: 34px;
+  min-height: 32px;
   padding: 0 12px;
   border-radius: 12px;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
+}
+
+.commandHeaderMenuButton {
+  min-width: 0;
+}
+
+.commandHeaderMenuIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.commandHeaderMenuIconSvg {
+  width: 14px;
+  height: 14px;
+}
+
+.commandHeaderMenu {
+  position: fixed;
+  z-index: 80;
+  width: min(280px, calc(100vw - 24px));
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  box-shadow: var(--shadow-panel);
+}
+
+.commandHeaderMenuSection {
+  display: grid;
+  gap: 8px;
+}
+
+.commandHeaderMenuLabel {
+  color: var(--text-3);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  font-size: 0.66rem;
+  font-weight: 700;
+}
+
+.commandHeaderMenuAction {
+  width: 100%;
+  justify-content: space-between;
+  padding: 0 12px;
+}
+
+.commandHeaderMenuValue {
+  color: var(--text-2);
+  font-size: 0.76rem;
+}
+
+.commandHeaderMenuMeta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
 }
 
 .shell {
@@ -2832,7 +2894,7 @@
 
 .chatContainer {
   min-height: 0;
-  height: min(78vh, calc(100vh - 220px));
+  height: auto;
 }
 
 .chatPanel {
@@ -2846,23 +2908,8 @@
 .chatSurfaceHeader {
   display: grid;
   gap: 8px;
-  padding: 12px 16px 10px;
+  padding: 12px 16px 8px;
   border-bottom: 1px solid var(--border-1);
-}
-
-.chatToolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-
-.chatToolbar .secondaryButton,
-.chatToolbar .inlineButton {
-  min-height: 32px;
-  padding: 0 11px;
-  border-radius: 12px;
-  font-size: 0.78rem;
 }
 
 .transcriptPanel {
@@ -2908,30 +2955,8 @@
   outline-offset: -1px;
 }
 
-.promptShelf {
-  order: 3;
-  gap: 10px;
-  padding: 10px 16px;
-  border-top: 1px solid var(--border-1);
-  background: color-mix(in srgb, var(--surface-2) 46%, transparent);
-}
-
-.promptShelfTop {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.promptShelfHint {
-  margin-top: 3px;
-  color: var(--text-2);
-  font-size: 0.8rem;
-  line-height: 1.4;
-}
-
 .composerDock {
-  order: 4;
+  order: 3;
   padding: 10px 16px 16px;
   border-top: 1px solid var(--border-1);
   background:
@@ -3006,12 +3031,6 @@
     padding: 12px 14px 10px;
   }
 
-  .chatToolbar,
-  .promptShelfTop {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
   .emptyShell {
     padding: 16px;
   }
@@ -3020,7 +3039,6 @@
     padding: 12px 14px 6px;
   }
 
-  .promptShelf,
   .composerDock {
     padding-left: 14px;
     padding-right: 14px;
@@ -3412,32 +3430,32 @@
 
 .header.commandHeader {
   align-items: center;
-  gap: 18px;
-  padding: 22px 24px;
-  border-radius: 32px;
-  border-color: var(--border-strong);
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  border-color: var(--border-subtle);
   background:
-    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 12%, transparent), transparent 30%),
-    linear-gradient(145deg, color-mix(in srgb, var(--accent-solid) 12%, transparent), transparent 44%),
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 7%, transparent), transparent 32%),
+    linear-gradient(145deg, color-mix(in srgb, var(--accent-solid) 8%, transparent), transparent 44%),
     linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
-  box-shadow: var(--shadow-panel);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--surface-2) 42%, transparent);
 }
 
 .commandHeaderMain {
-  gap: 10px;
+  gap: 0;
 }
 
 .commandHeaderTitle {
-  max-width: 14ch;
+  max-width: none;
   font-family: var(--font-display);
-  font-size: clamp(1.9rem, 2.8vw, 2.8rem);
-  line-height: 0.94;
-  letter-spacing: -0.04em;
+  font-size: clamp(1rem, 1.28vw, 1.2rem);
+  line-height: 1;
+  letter-spacing: -0.03em;
 }
 
 .commandHeaderMetaPill {
-  min-height: 30px;
-  padding: 0 11px;
+  min-height: 28px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
   background: var(--surface-inset);
@@ -3445,19 +3463,13 @@
 }
 
 .commandHeaderActions {
-  gap: 8px;
+  gap: 6px;
   justify-content: flex-end;
 }
 
 .commandHeaderActions .secondaryButton,
-.chatToolbar .secondaryButton,
-.chatToolbar .inlineButton {
-  border-color: transparent;
-  background: var(--surface-inset);
-}
-
 .commandHeaderActions .primaryButton {
-  box-shadow: 0 18px 34px color-mix(in srgb, var(--accent-solid) 18%, transparent);
+  box-shadow: 0 12px 24px color-mix(in srgb, var(--accent-solid) 14%, transparent);
 }
 
 .chatPanel {
@@ -3469,8 +3481,8 @@
 }
 
 .chatSurfaceHeader {
-  padding: 18px 20px 10px;
-  gap: 10px;
+  padding: 16px 20px 8px;
+  gap: 8px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -3505,14 +3517,6 @@
 .userBubble {
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 12%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
   border-color: var(--border-strong);
-}
-
-.promptShelf {
-  margin: 0 18px;
-  padding: 16px 18px;
-  border-radius: 24px;
-  border: 1px solid var(--border-subtle);
-  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-inset) 92%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
 }
 
 .templateRow {
@@ -3605,97 +3609,103 @@
 
 @media (max-width: 960px) {
   .header.commandHeader {
-    padding: 20px;
+    padding: 11px 12px;
   }
 
   .commandHeaderTitle {
     max-width: none;
   }
-
-  .promptShelf {
-    margin: 0 14px;
-  }
 }
 
 @media (max-width: 640px) {
-  .header.commandHeader,
-  .commandHeaderActions {
-    align-items: stretch;
+  .header.commandHeader {
+    padding: 10px 12px;
+    align-items: center;
   }
 
-  .header.commandHeader {
-    padding: 18px;
+  .commandHeaderActions {
+    align-items: center;
   }
 
   .chatSurfaceHeader,
-  .promptShelf,
   .composerDock {
     padding-left: 16px;
     padding-right: 16px;
   }
-
-  .promptShelf {
-    margin: 0 12px;
-  }
 }
 
-/* Command-center visibility fix */
+/* Command-center layout stabilization */
+
+.chatContainer {
+  min-height: 0;
+  height: auto;
+}
+
+.page,
+.shell,
+.chatContainer {
+  min-height: 0;
+}
 
 .chatPanel {
-  grid-template-rows: auto minmax(340px, 1fr) auto auto;
-  min-height: calc(100vh - 220px);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: calc(100dvh - var(--chrome-height, 76px) - var(--frame-padding, 24px) - var(--frame-bottom-padding, 24px) - 2px);
+  max-height: calc(100dvh - var(--chrome-height, 76px) - var(--frame-padding, 24px) - var(--frame-bottom-padding, 24px) - 2px);
 }
 
 .transcriptPanel {
-  min-height: clamp(320px, 38vh, 480px);
-  max-height: clamp(320px, 48vh, 640px);
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: none;
 }
 
 .messageScroller {
-  padding-bottom: 56px;
-  scroll-padding-bottom: 56px;
+  padding-bottom: 32px;
+  scroll-padding-bottom: 32px;
+  min-height: 0;
 }
 
 .messageScrollerInner {
-  padding-bottom: 20px;
+  padding-bottom: 12px;
 }
 
 .composerDock {
   display: flex;
+  flex: 0 0 auto;
   justify-content: center;
   margin-top: 0;
+  padding-bottom: 18px;
   position: static;
   bottom: auto;
   z-index: auto;
 }
 
 .composerShell {
-  width: calc(100% - 12px);
+  width: 100%;
   max-width: none;
   margin-inline: auto;
 }
 
 @media (max-width: 900px) {
-  .chatPanel {
+  .chatPanel,
+  .transcriptPanel {
     min-height: 0;
-    grid-template-rows: auto minmax(260px, auto) auto auto;
   }
 
-  .transcriptPanel {
-    min-height: 280px;
+  .chatPanel {
+    height: auto;
     max-height: none;
   }
 
-  .composerDock {
-    position: static;
-  }
-
   .messageScroller {
-    padding-bottom: 32px;
-    scroll-padding-bottom: 32px;
+    padding-bottom: 24px;
+    scroll-padding-bottom: 24px;
   }
 
-  .composerShell {
-    width: 100%;
+  .composerDock {
+    padding-bottom: 16px;
+    position: static;
   }
 }

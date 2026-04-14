@@ -215,6 +215,7 @@ describe('CommandCenterPage', () => {
     expect(transcriptRegion.compareDocumentPosition(composerRegion) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(messageList.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.queryByTestId('brief-panel')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Starters/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Brief' }));
     expect(screen.getByRole('button', { name: 'Overview' })).toHaveAttribute('aria-pressed', 'true');

@@ -1,5 +1,8 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
 import type { AssistantPreferencePayload, AssistantProviderStatus, AssistantSession } from '@/types/dashboard';
 import { formatDateValue } from '@/lib/dates';
 
@@ -41,34 +44,148 @@ export default function CommandCenterHeader({
   activePinned,
   onTogglePinCurrent,
 }: Props) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuPosition, setMenuPosition] = useState<{ top: number; left: number } | null>(null);
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
   const sessionTitle = session?.title || 'Untitled chat';
   const sessionTimestamp = formatSessionTimestamp(session?.updated_at || session?.created_at);
 
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [session?.id]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+
+    function updateMenuPosition() {
+      if (!buttonRef.current) return;
+      const rect = buttonRef.current.getBoundingClientRect();
+      const width = window.innerWidth <= 640 ? Math.min(280, window.innerWidth - 24) : 280;
+      const left = Math.max(12, Math.min(rect.right - width, window.innerWidth - width - 12));
+      setMenuPosition({
+        top: rect.bottom + 10,
+        left,
+      });
+    }
+
+    function handlePointerDown(event: MouseEvent) {
+      const target = event.target as Node;
+      if (menuRef.current?.contains(target) || buttonRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setMenuOpen(false);
+      }
+    }
+
+    updateMenuPosition();
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleEscape);
+    window.addEventListener('resize', updateMenuPosition);
+    window.addEventListener('scroll', updateMenuPosition, true);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleEscape);
+      window.removeEventListener('resize', updateMenuPosition);
+      window.removeEventListener('scroll', updateMenuPosition, true);
+    };
+  }, [menuOpen]);
+
+  const menu =
+    menuOpen && menuPosition && typeof document !== 'undefined'
+      ? createPortal(
+          <div
+            ref={menuRef}
+            className={styles.commandHeaderMenu}
+            style={{ top: `${menuPosition.top}px`, left: `${menuPosition.left}px` }}
+            role="dialog"
+            aria-label="Thread options"
+          >
+            <div className={styles.commandHeaderMenuSection}>
+              <div className={styles.commandHeaderMenuLabel}>Thread actions</div>
+              <button
+                type="button"
+                className={`${styles.secondaryButton} ${styles.commandHeaderMenuAction}`}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenThreads();
+                }}
+              >
+                <span>Threads</span>
+                <span className={styles.commandHeaderMenuValue}>{threadCount}</span>
+              </button>
+              <button
+                type="button"
+                className={`${styles.secondaryButton} ${styles.commandHeaderMenuAction}`}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenBrief();
+                }}
+              >
+                <span>Overview</span>
+              </button>
+              <button
+                type="button"
+                className={`${styles.secondaryButton} ${styles.commandHeaderMenuAction}`}
+                onClick={() => {
+                  setMenuOpen(false);
+                  onTogglePinCurrent();
+                }}
+              >
+                <span>{activePinned ? 'Pinned' : 'Pin'}</span>
+              </button>
+            </div>
+
+            <div className={styles.commandHeaderMenuSection}>
+              <div className={styles.commandHeaderMenuLabel}>Session</div>
+              <div className={styles.commandHeaderMenuMeta}>
+                <AssistantStatusBadge status={status} />
+                <span className={styles.commandHeaderMetaPill}>{autoModeLabel(preferences?.assistant_auto_mode)}</span>
+                {sessionTimestamp ? (
+                  <span className={styles.commandHeaderMetaPill}>Updated {sessionTimestamp}</span>
+                ) : null}
+              </div>
+            </div>
+          </div>,
+          document.body,
+        )
+      : null;
+
   return (
-    <header className={`${styles.header} ${styles.commandHeader}`}>
-      <div className={styles.commandHeaderMain}>
-        <div className={styles.commandHeaderEyebrow}>Assistant</div>
-        <div className={styles.commandHeaderTitle}>{sessionTitle}</div>
-        <div className={styles.commandHeaderMetaRow}>
-          <AssistantStatusBadge status={status} />
-          <span className={styles.commandHeaderMetaPill}>{autoModeLabel(preferences?.assistant_auto_mode)}</span>
-          {sessionTimestamp ? <span className={styles.commandHeaderMetaPill}>Updated {sessionTimestamp}</span> : null}
+    <>
+      <header className={`${styles.header} ${styles.commandHeader}`}>
+        <div className={styles.commandHeaderMain}>
+          <div className={styles.commandHeaderTitle}>{sessionTitle}</div>
         </div>
-      </div>
-      <div className={styles.commandHeaderActions} aria-label="Thread actions">
-        <button type="button" className={styles.secondaryButton} onClick={onOpenThreads}>
-          Threads ({threadCount})
-        </button>
-        <button type="button" className={styles.secondaryButton} onClick={onOpenBrief}>
-          Overview
-        </button>
-        <button type="button" className={styles.secondaryButton} onClick={onTogglePinCurrent}>
-          {activePinned ? 'Pinned' : 'Pin'}
-        </button>
-        <button type="button" className={styles.primaryButton} onClick={onNewChat}>
-          New Chat
-        </button>
-      </div>
-    </header>
+        <div className={styles.commandHeaderActions} aria-label="Thread actions">
+          <button type="button" className={styles.primaryButton} onClick={onNewChat}>
+            New Chat
+          </button>
+          <button
+            ref={buttonRef}
+            type="button"
+            className={`${styles.secondaryButton} ${styles.commandHeaderMenuButton}`}
+            aria-haspopup="dialog"
+            aria-expanded={menuOpen}
+            aria-label="More thread options"
+            onClick={() => setMenuOpen((current) => !current)}
+          >
+            <span>More</span>
+            <span className={styles.commandHeaderMenuIcon} aria-hidden="true">
+              <svg viewBox="0 0 12 12" className={styles.commandHeaderMenuIconSvg}>
+                <path
+                  d="M3 6a.9.9 0 1 1 0-1.8A.9.9 0 0 1 3 6Zm3 0a.9.9 0 1 1 0-1.8A.9.9 0 0 1 6 6Zm3 0a.9.9 0 1 1 0-1.8A.9.9 0 0 1 9 6Z"
+                  fill="currentColor"
+                />
+              </svg>
+            </span>
+          </button>
+        </div>
+      </header>
+      {menu}
+    </>
   );
 }

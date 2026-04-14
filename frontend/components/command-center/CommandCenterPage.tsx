@@ -45,7 +45,6 @@ export default function CommandCenterPage() {
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
   const [threadLabels, setThreadLabels] = useState<Record<string, 'general' | 'client' | 'listing' | 'transaction'>>({});
   const [activeContextTab, setActiveContextTab] = useState<CommandCenterContextTab>('brief');
-  const [starterTrayOpen, setStarterTrayOpen] = useState(true);
   const [sessionDraft, setSessionDraft] = useState<AssistantPreferencePayload | null>(null);
   const [learningInsights, setLearningInsights] = useState<AssistantLearningInsights | null>(null);
   const [learningLoading, setLearningLoading] = useState(false);
@@ -93,16 +92,6 @@ export default function CommandCenterPage() {
   useEffect(() => {
     setSessionDraft(preferences);
   }, [preferences]);
-
-  useEffect(() => {
-    setStarterTrayOpen(messages.length === 0);
-  }, [session?.id]);
-
-  useEffect(() => {
-    if (messages.length > 0) {
-      setStarterTrayOpen(false);
-    }
-  }, [messages.length]);
 
   useEffect(() => {
     void refreshLearningInsights();
@@ -172,19 +161,14 @@ export default function CommandCenterPage() {
   const emptyState = sessions.length === 0 ? (
     <EmptyStatePrompts
       eyebrow="First Message"
-      title="Start with one lead or load a starter."
+      title="Start with one lead or send a direct request."
       body="Add one lead to unlock context, or drop a direct request into the composer and keep moving."
       helperTitle="Recommended setup"
-      helperBody="Use the composer for a direct request, or open Starters only when you want a guided first draft."
+      helperBody="Use the composer for a direct request, or add your first lead to bring context into the thread."
       actions={[
         {
-          label: 'Load starter',
-          variant: 'primary',
-          onClick: () => setComposerValue(promptTemplates[0]?.prompt || 'Draft a buyer follow-up email'),
-        },
-        {
           label: 'Add first lead',
-          variant: 'secondary',
+          variant: 'primary',
           onClick: () => router.push('/leads'),
         },
       ]}
@@ -193,19 +177,6 @@ export default function CommandCenterPage() {
 
   return (
     <main className={styles.page}>
-      <CommandCenterHeader
-        status={providerStatus}
-        preferences={preferences}
-        session={session}
-        onNewChat={startNewChat}
-        onOpenThreads={() => setThreadsOpen(true)}
-        onOpenBrief={() => openContextTab('brief')}
-        onOpenSession={() => openContextTab('session')}
-        threadCount={sessions.length}
-        activePinned={session ? pinnedIds.includes(session.id) : false}
-        onTogglePinCurrent={toggleCurrentPin}
-      />
-
       {threadsOpen ? (
         <>
           <button
@@ -241,6 +212,18 @@ export default function CommandCenterPage() {
         <div className={styles.chatContainer}>
           <section className={`${styles.panel} ${styles.chatPanel}`}>
             <div className={styles.chatSurfaceHeader}>
+              <CommandCenterHeader
+                status={providerStatus}
+                preferences={preferences}
+                session={session}
+                onNewChat={startNewChat}
+                onOpenThreads={() => setThreadsOpen(true)}
+                onOpenBrief={() => openContextTab('brief')}
+                onOpenSession={() => openContextTab('session')}
+                threadCount={sessions.length}
+                activePinned={session ? pinnedIds.includes(session.id) : false}
+                onTogglePinCurrent={toggleCurrentPin}
+              />
               <ContextBar
                 pills={contextPills}
                 onPillClick={(pillId) => {
@@ -251,16 +234,7 @@ export default function CommandCenterPage() {
                   openContextTab('brief');
                 }}
               />
-            <div className={styles.chatToolbar}>
-              <button
-                type="button"
-                className={styles.secondaryButton}
-                onClick={() => setStarterTrayOpen((current) => !current)}
-              >
-                  {starterTrayOpen ? 'Hide Starters' : 'Starters'}
-              </button>
             </div>
-          </div>
 
             <div className={styles.transcriptPanel} role="region" aria-label="Transcript panel">
               <ChatMessageList
@@ -274,36 +248,6 @@ export default function CommandCenterPage() {
                 onAttachmentPrompt={runAttachmentAction}
               />
             </div>
-
-            {starterTrayOpen ? (
-              <div className={styles.promptShelf}>
-                <div className={styles.promptShelfTop}>
-                  <div>
-                    <div className={styles.promptShelfLabel}>Starters</div>
-                    <div className={styles.promptShelfHint}>Use one when you want a guided first move, otherwise type straight into the composer.</div>
-                  </div>
-                  <button
-                    type="button"
-                    className={styles.inlineButton}
-                    onClick={() => setStarterTrayOpen(false)}
-                  >
-                    Collapse
-                  </button>
-                </div>
-                <div className={styles.templateRow}>
-                  {promptTemplates.map((template) => (
-                    <button
-                      key={template.id}
-                      type="button"
-                      className={styles.templateChip}
-                      onClick={() => setComposerValue(template.prompt)}
-                    >
-                      {template.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : null}
 
             <div className={styles.composerDock} role="region" aria-label="Composer dock">
               <ChatComposer
