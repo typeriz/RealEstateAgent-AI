@@ -775,3 +775,4 @@ describe('AssistantShell', () => {
     expect(window.localStorage.getItem('assistant-session-id')).toBe('session-fresh');
   });
 });
+

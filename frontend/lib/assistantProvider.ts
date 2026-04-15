@@ -6,7 +6,7 @@ export const ASSISTANT_DISPLAY_NAME = 'Ziza';
 
 function isRetiredOllamaModel(model?: string | null) {
   if (!model) return false;
-  return ['qwen3.5:9b', 'qwen3-coder:30b-a3b-q4_K_M', 'gemma4-xl:latest', 'gemma4:e4b'].includes(model.trim());
+  return ['qwen3.5:9b', 'qwen3-coder:30b-a3b-q4_K_M', 'gemma4:26b', 'gemma4-xl:latest', 'gemma4:e4b'].includes(model.trim());
 }
 
 function isLegacyRemoteModel(model?: string | null) {

@@ -221,3 +221,4 @@ export function json(json: unknown, status = 200): ApiResponse {
 export function text(body: string, contentType = 'text/plain', status = 200): ApiResponse {
   return { status, body, contentType };
 }
+

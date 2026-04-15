@@ -64,6 +64,7 @@ export default function CommandCenterPage() {
     removeDraftAttachment,
     loading,
     uploading,
+    streamingMessageId,
     error,
     messagesRef,
     startNewChat,
@@ -76,6 +77,7 @@ export default function CommandCenterPage() {
     cancelAction,
     decideAgentRun,
     sendMessage,
+    stopMessage,
     runAttachmentAction,
     promptTemplates,
     leadMemory,
@@ -261,6 +263,8 @@ export default function CommandCenterPage() {
                 onAddFiles={addDraftAttachments}
                 loading={loading}
                 uploading={uploading}
+                canStop={Boolean(streamingMessageId)}
+                onStop={stopMessage}
                 error={error}
                 templates={promptTemplates}
                 onApplyTemplate={setComposerValue}

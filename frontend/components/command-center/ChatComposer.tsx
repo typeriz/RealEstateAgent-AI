@@ -15,6 +15,8 @@ type Props = {
   value: string;
   onChange: (value: string) => void;
   onSend: (override?: string) => void | Promise<void>;
+  onStop: () => void | Promise<void>;
+  canStop: boolean;
   attachments: Parameters<typeof AttachmentPreviewList>[0]['attachments'];
   onRemoveAttachment: (id: string) => void;
   onAddFiles: (files: File[], source?: 'upload' | 'camera') => void;
@@ -29,6 +31,8 @@ export default function ChatComposer({
   value,
   onChange,
   onSend,
+  onStop,
+  canStop,
   attachments,
   onRemoveAttachment,
   onAddFiles,
@@ -233,7 +237,7 @@ export default function ChatComposer({
                   if (event.key === 'Enter') {
                     if (!event.shiftKey) {
                       event.preventDefault();
-                      const canSend = !loading && !uploading && (value.trim() || attachments.length > 0);
+                      const canSend = !canStop && !loading && !uploading && (value.trim() || attachments.length > 0);
                       if (canSend) {
                         onSend();
                       }
@@ -288,15 +292,29 @@ export default function ChatComposer({
               >
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2m7 11v-4"/></svg>
               </button>
-              <button 
-                type="button" 
-                className={`${styles.compactIconButton} ${styles.compactSendButton}`} 
-                onClick={() => onSend()} 
-                disabled={loading || uploading || (!value.trim() && !attachments.length)}
-                title="Send"
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
-              </button>
+              {canStop ? (
+                <button
+                  type="button"
+                  className={`${styles.compactIconButton} ${styles.compactStopButton}`}
+                  onClick={() => onStop()}
+                  aria-label="Stop generation"
+                  title="Stop generation"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <rect x="6" y="6" width="12" height="12" rx="2" />
+                  </svg>
+                </button>
+              ) : (
+                <button 
+                  type="button" 
+                  className={`${styles.compactIconButton} ${styles.compactSendButton}`} 
+                  onClick={() => onSend()} 
+                  disabled={loading || uploading || (!value.trim() && !attachments.length)}
+                  title="Send"
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14m-7-7 7 7-7 7"/></svg>
+                </button>
+              )}
             </div>
           </div>
           

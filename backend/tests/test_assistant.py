@@ -257,6 +257,28 @@ def test_assistant_stream_consultation_short_circuits_to_calendar_confirmation()
     assert "Ziza is thinking..." not in response.text
 
 
+def test_assistant_stream_cancel_endpoint_returns_ok(monkeypatch):
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    called: dict[str, object] = {}
+
+    def fake_cancel_streaming_session_message(db, target_session_id: str, *, user_id=None, team_id=None):
+        called["session_id"] = target_session_id
+        called["user_id"] = user_id
+        called["team_id"] = team_id
+        return True
+
+    monkeypatch.setattr(assistant_route, "cancel_streaming_session_message", fake_cancel_streaming_session_message)
+
+    response = client.post(f"/api/assistant/sessions/{session_id}/messages/cancel")
+
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "cancelled": True}
+    assert called["session_id"] == session_id
+
+
 def test_assistant_stream_create_email_phrase_short_circuits_to_pending_email_confirmation():
     session_response = client.post("/api/assistant/sessions", json={"route": "/dashboard"})
     assert session_response.status_code == 200
@@ -323,6 +345,89 @@ def test_assistant_stream_name_only_prompt_short_circuits_to_crm_lookup():
     assert "Ziza is thinking..." not in response.text
 
 
+def test_assistant_new_leads_prompt_short_circuits_to_recent_leads_tool():
+    suffix = uuid4().hex[:6]
+    lead_id = _create_test_lead(f"Recent Lead {suffix}", email=f"recent.{suffix}@example.com")
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={"content": "Any new leads?", "context": {"route": "/command-center"}},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    lead_actions = [action for action in payload["actions"] if action["tool_name"] == "listRecentLeads"]
+    assert len(lead_actions) == 1
+    search_action = lead_actions[0]
+    assert search_action["status"] == "completed"
+    assert payload["provider"] == "fallback"
+    assert payload["model"] == "deterministic-fallback"
+    assert "new leads" in payload["content"].lower()
+    assert any(item["id"] == lead_id for item in search_action["result_payload"]["items"])
+
+
+def test_assistant_stream_new_leads_prompt_short_circuits_to_recent_leads_tool():
+    suffix = uuid4().hex[:6]
+    _create_test_lead(f"Stream Recent Lead {suffix}", email=f"stream.recent.{suffix}@example.com")
+
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages/stream",
+        json={"content": "Any new leads?", "context": {"route": "/command-center"}},
+    )
+
+    assert response.status_code == 200
+    assert "event: complete" in response.text
+    assert "listRecentLeads" in response.text
+    assert "deterministic-fallback" in response.text
+    assert "Ziza is thinking..." not in response.text
+
+
+def test_assistant_agenda_prompt_short_circuits_to_combined_daily_ops():
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages",
+        json={"content": "What's on my agenda for today?", "context": {"route": "/command-center"}},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    tool_names = [action["tool_name"] for action in payload["actions"]]
+    assert tool_names.count("searchCalendarEvents") == 1
+    assert tool_names.count("listTasks") == 1
+    assert payload["provider"] == "fallback"
+    assert payload["model"] == "deterministic-fallback"
+    assert "agenda" in payload["content"].lower()
+
+
+def test_assistant_stream_agenda_prompt_short_circuits_to_combined_daily_ops():
+    session_response = client.post("/api/assistant/sessions", json={"route": "/command-center"})
+    assert session_response.status_code == 200
+    session_id = session_response.json()["id"]
+
+    response = client.post(
+        f"/api/assistant/sessions/{session_id}/messages/stream",
+        json={"content": "What's on my agenda for today?", "context": {"route": "/command-center"}},
+    )
+
+    assert response.status_code == 200
+    assert "event: complete" in response.text
+    assert "searchCalendarEvents" in response.text
+    assert "listTasks" in response.text
+    assert "deterministic-fallback" in response.text
+    assert "Ziza is thinking..." not in response.text
+
+
 def test_assistant_page_review_prompt_returns_structured_page_review_card():
     listing_id = _create_test_listing()
     session_response = client.post("/api/assistant/sessions", json={"route": "/workspace"})
@@ -358,14 +463,15 @@ def test_assistant_page_review_prompt_returns_structured_page_review_card():
 
     assert message_response.status_code == 200
     payload = message_response.json()
-    assert "555 studio lane" in payload["content"].lower()
-    assert "What matters:" in payload["content"]
-    assert "Next steps:" in payload["content"]
+    assert "reviewed the current screen" in payload["content"].lower()
     action = next(item for item in payload["actions"] if item["tool_name"] == "reviewCurrentPage")
     assert action["status"] == "completed"
     assert action["result_payload"]["type"] == "page_review"
     assert action["result_payload"]["page"]["title"] == "Workspace"
     assert action["result_payload"]["page"]["focus"] == "555 Studio Lane"
+    assert "555 studio lane" in action["result_payload"]["assistant_answer"].lower()
+    assert "What matters:" in action["result_payload"]["assistant_answer"]
+    assert "Next steps:" in action["result_payload"]["assistant_answer"]
     assert action["result_payload"]["recommended_next_steps"]
     assert any(prompt["prompt"] == "Prepare listing copy from what is on this page." for prompt in action["result_payload"]["suggested_prompts"])
 
@@ -407,11 +513,12 @@ def test_assistant_page_review_prompt_routes_what_matters_most_on_this_page():
 
     assert message_response.status_code == 200
     payload = message_response.json()
-    assert "555 studio lane" in payload["content"].lower()
+    assert "reviewed the current screen" in payload["content"].lower()
     action = next(item for item in payload["actions"] if item["tool_name"] == "reviewCurrentPage")
     assert action["status"] == "completed"
     assert action["result_payload"]["type"] == "page_review"
     assert action["result_payload"]["page"]["title"] == "Workspace"
+    assert "555 studio lane" in action["result_payload"]["assistant_answer"].lower()
 
 
 def test_assistant_stream_page_review_routes_what_matters_most_on_this_page():
@@ -566,12 +673,12 @@ def test_assistant_provider_status_normalizes_legacy_provider_to_ollama():
     assert status_payload["selected_model"] == "gemma4-26b-unsloth:latest"
 
 
-def test_assistant_provider_status_retires_gemma4_e4b():
+def test_assistant_provider_status_retires_previous_26b_model():
     update_response = client.put(
         "/api/assistant/preferences",
         json={
             "preferred_provider": "ollama",
-            "preferred_model": "gemma4:e4b",
+            "preferred_model": "gemma4:26b",
             "assistant_name": "Harbor",
             "tone_style": "Concise and executive",
             "confirm_high_risk_actions": True,
@@ -593,7 +700,7 @@ def test_assistant_provider_status_retires_gemma4_e4b():
 
 
 def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
-    async def fake_stream_json_response(*, provider: str, model: str, system_prompt: str, user_prompt: str):
+    async def fake_stream_json_response(*, provider: str, model: str, system_prompt: str, user_prompt: str, should_cancel=None):
         assert provider == "ollama"
         assert model == "gemma4-26b-unsloth:latest"
         yield '{"reply":"Hello '
@@ -1710,7 +1817,8 @@ def test_assistant_reviews_managed_download_and_follow_up_can_attach_that_to_ema
     assert review_action["status"] == "completed"
     assert review_action["entity_id"] == download.id
     assert review_action["result_payload"]["type"] == "download_review"
-    assert "disclosure package" in first_payload["content"].lower()
+    assert "reviewing the matching managed download" in first_payload["content"].lower()
+    assert "disclosure package" in review_action["result_payload"]["assistant_answer"].lower()
 
     second_response = client.post(
         f"/api/assistant/sessions/{session_id}/messages",

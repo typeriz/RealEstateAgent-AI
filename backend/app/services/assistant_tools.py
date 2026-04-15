@@ -8,7 +8,9 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.core.config import settings
 from app.db import create_lead_interaction, create_task, get_all_tasks, get_lead_by_id, update_lead, update_task, create_lead_note, search_lead_notes
 from app.db.tasks_dao import get_task_by_id
 from app.models.assistant_calendar_event import AssistantCalendarEvent
@@ -84,6 +86,11 @@ from app.services.transaction_coordinator import (
 
 
 ActionStatus = Literal["completed", "pending_confirmation", "failed"]
+
+try:
+    ASSISTANT_TOOLS_LOCAL_TZ = ZoneInfo(settings.app_timezone)
+except ZoneInfoNotFoundError:
+    ASSISTANT_TOOLS_LOCAL_TZ = timezone.utc
 
 
 class ToolExecutionResult(BaseModel):
@@ -189,6 +196,11 @@ class NavigationToolInput(BaseModel):
 class ListTasksToolInput(BaseModel):
     due_today: bool = False
     status: TaskStatus | None = None
+
+
+class ListRecentLeadsToolInput(BaseModel):
+    window: Literal["today", "recent"] = "today"
+    limit: int = Field(default=10, ge=1, le=25)
 
 
 class CreateTaskToolInput(BaseModel):
@@ -1473,6 +1485,71 @@ def _handle_search_crm_intelligence(db: Session, payload: SearchCRMIntelligenceT
     )
 
 
+def _handle_list_recent_leads(db: Session, payload: ListRecentLeadsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    team_id = context.get("team_id")
+    if team_id is None:
+        return ToolExecutionResult(
+            tool_name="listRecentLeads",
+            title="Recent leads unavailable",
+            description="No team context was available for the lead lookup.",
+            status="failed",
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    if payload.window == "recent":
+        cutoff = now_utc - timedelta(days=7)
+        title = "Recent leads"
+        empty_description = "No new leads arrived in the recent window."
+    else:
+        local_now = now_utc.astimezone(ASSISTANT_TOOLS_LOCAL_TZ)
+        local_midnight = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        cutoff = local_midnight.astimezone(timezone.utc)
+        title = "Today's new leads"
+        empty_description = "No new leads arrived today."
+
+    rows = (
+        db.query(Lead)
+        .filter(Lead.team_id == team_id, Lead.created_at >= cutoff)
+        .order_by(Lead.created_at.desc(), Lead.id.desc())
+        .limit(payload.limit)
+        .all()
+    )
+
+    items: list[dict[str, Any]] = []
+    for lead in rows:
+        created_at = lead.created_at or now_utc
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=timezone.utc)
+        items.append(
+            {
+                "id": lead.id,
+                "name": lead.lead_name,
+                "stage": lead.status,
+                "source": lead.source,
+                "created_at": created_at.isoformat(),
+                "route": f"/leads/{lead.id}",
+            }
+        )
+
+    description = (
+        f"Found {len(items)} new lead{'s' if len(items) != 1 else ''}."
+        if items
+        else empty_description
+    )
+    return ToolExecutionResult(
+        tool_name="listRecentLeads",
+        title=title,
+        description=description,
+        status="completed",
+        route="/leads",
+        result_payload={
+            "items": items,
+            "window": payload.window,
+            "cutoff_at": cutoff.isoformat(),
+        },
+    )
+
+
 def _handle_search_inbox_messages(db: Session, payload: SearchInboxMessagesToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     search = fetch_messages(
         db,
@@ -2520,6 +2597,7 @@ TOOLS: dict[str, ToolDefinition] = {
     "updateLeadStage": ToolDefinition("updateLeadStage", UpdateLeadStageToolInput, _handle_update_lead_stage, False),
     "createLeadFollowup": ToolDefinition("createLeadFollowup", CreateLeadFollowupToolInput, _handle_create_lead_followup, False),
     "attachNoteToContact": ToolDefinition("attachNoteToContact", AttachNoteToContactToolInput, _handle_attach_note, True),
+    "listRecentLeads": ToolDefinition("listRecentLeads", ListRecentLeadsToolInput, _handle_list_recent_leads, False),
     "searchCRMIntelligence": ToolDefinition("searchCRMIntelligence", SearchCRMIntelligenceToolInput, _handle_search_crm_intelligence, False),
     "searchInboxMessages": ToolDefinition("searchInboxMessages", SearchInboxMessagesToolInput, _handle_search_inbox_messages, False),
     "searchCalendarEvents": ToolDefinition("searchCalendarEvents", SearchCalendarEventsToolInput, _handle_search_calendar_events, False),
@@ -2764,6 +2842,7 @@ def tool_manifest() -> list[dict[str, Any]]:
         "updateLeadStage": "Move a CRM lead to a new stage or status.",
         "createLeadFollowup": "Generate a follow-up draft for a lead.",
         "attachNoteToContact": "Attach a note to a lead record.",
+        "listRecentLeads": "List newly created CRM leads from today or the recent period.",
         "searchContacts": "Search CRM contacts/leads.",
         "searchInboxMessages": "Search the connected Gmail or Outlook inbox for emails by sender, address, subject, or keywords.",
         "searchCalendarEvents": "Search the connected calendar for meetings, appointments, and events using dates, names, or keywords.",

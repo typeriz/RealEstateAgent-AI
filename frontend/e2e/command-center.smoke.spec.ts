@@ -137,3 +137,4 @@ test('command center keeps document review affordances and staged attachments vi
   await expect(stagedPdf).toContainText('Will upload when you send. The assistant can then classify it, pull key dates, and suggest follow-up actions.');
   await expect(page.getByText('Documents stay linked to this thread after upload.')).toBeVisible();
 });
+

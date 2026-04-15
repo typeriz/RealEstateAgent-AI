@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import logging
 from dataclasses import dataclass
-from typing import Any, AsyncIterator
+from typing import Any, AsyncIterator, Callable
 
 import httpx
 
@@ -25,6 +27,10 @@ class AssistantLLMResult:
     model: str
     content: str
     raw: dict[str, Any] | None = None
+
+
+class AssistantStreamCancelled(Exception):
+    """Raised when an in-flight provider stream is cancelled by the user."""
 
 
 PROVIDER_LABELS = {
@@ -81,9 +87,21 @@ def generate_json_response(*, provider: str, model: str, system_prompt: str, use
     return None
 
 
-async def stream_json_response(*, provider: str, model: str, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
+async def stream_json_response(
+    *,
+    provider: str,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    should_cancel: Callable[[], bool] | None = None,
+) -> AsyncIterator[str]:
     if provider == "ollama":
-        async for chunk in _stream_ollama(model=model, system_prompt=system_prompt, user_prompt=user_prompt):
+        async for chunk in _stream_ollama(
+            model=model,
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            should_cancel=should_cancel,
+        ):
             yield chunk
 
 
@@ -116,7 +134,13 @@ def _generate_ollama(*, model: str, system_prompt: str, user_prompt: str) -> Ass
         return None
 
 
-async def _stream_ollama(*, model: str, system_prompt: str, user_prompt: str) -> AsyncIterator[str]:
+async def _stream_ollama(
+    *,
+    model: str,
+    system_prompt: str,
+    user_prompt: str,
+    should_cancel: Callable[[], bool] | None = None,
+) -> AsyncIterator[str]:
     try:
         async with httpx.AsyncClient(timeout=_ollama_request_timeout()) as client:
             async with client.stream(
@@ -133,13 +157,33 @@ async def _stream_ollama(*, model: str, system_prompt: str, user_prompt: str) ->
                 },
             ) as response:
                 response.raise_for_status()
-                async for line in response.aiter_lines():
+                line_iterator = response.aiter_lines()
+                while True:
+                    if should_cancel and should_cancel():
+                        raise AssistantStreamCancelled()
+                    try:
+                        line_task = asyncio.create_task(line_iterator.__anext__())
+                        while True:
+                            done, _ = await asyncio.wait({line_task}, timeout=0.1)
+                            if line_task in done:
+                                line = line_task.result()
+                                break
+                            if should_cancel and should_cancel():
+                                line_task.cancel()
+                                with contextlib.suppress(asyncio.CancelledError):
+                                    await line_task
+                                raise AssistantStreamCancelled()
+                    except StopAsyncIteration:
+                        break
                     if not line:
                         continue
                     payload = json.loads(line)
                     content = str((payload.get("message") or {}).get("content", "") or "")
                     if content:
                         yield content
+    except AssistantStreamCancelled:
+        logger.info("assistant ollama stream cancelled for model=%s", model)
+        return
     except Exception:
         logger.exception("assistant ollama stream failed for model=%s", model)
         raise

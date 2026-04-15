@@ -45,6 +45,7 @@ from app.schemas.assistant import (
     AssistantSessionResponse,
 )
 from app.services.assistant_llm import (
+    AssistantStreamCancelled,
     configured_provider_name,
     fallback_provider_name,
     generate_json_response,
@@ -54,6 +55,7 @@ from app.services.assistant_llm import (
     provider_status_snapshot,
     stream_json_response,
 )
+from app.services.assistant_stream_control import stream_registry
 from app.services.assistant_attachments import (
     list_message_attachments,
     list_session_attachments,
@@ -127,6 +129,7 @@ except ZoneInfoNotFoundError:
 RETIRED_OLLAMA_MODELS = {
     "qwen3.5:9b",
     "qwen3-coder:30b-a3b-q4_K_M",
+    "gemma4:26b",
     "gemma4-xl:latest",
     "gemma4:e4b",
 }
@@ -670,6 +673,19 @@ def get_provider_status(db: Session, team_id: int | None = None, user_id: int | 
         selected_model=selected_model,
     )
     return AssistantProviderStatusResponse(**snapshot)
+
+
+def cancel_streaming_session_message(
+    db: Session,
+    session_id: str,
+    *,
+    user_id: int | None = None,
+    team_id: int | None = None,
+) -> bool:
+    session = get_session(db, session_id, user_id=user_id, team_id=team_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Assistant session not found")
+    return stream_registry.cancel(session_id)
 
 
 def _create_message(
@@ -1281,6 +1297,34 @@ def _is_crm_search_request(message: str, context: dict[str, Any]) -> bool:
     return context.get("route") in {"/leads", "/address-book"} and ("lead" in normalized or "contact" in normalized) and any(
         token in normalized for token in {"dog", "pet", "budget", "pool", "garden", "timeline", "reply", "replied", "inactive"}
     )
+
+
+def _is_recent_leads_request(message: str) -> bool:
+    normalized = re.sub(r"\s+", " ", (message or "").strip().lower())
+    if not normalized or is_lead_creation_request(message):
+        return False
+    explicit_phrases = (
+        "any new leads",
+        "show new leads",
+        "show me new leads",
+        "new leads today",
+        "any leads today",
+        "did any leads come in",
+        "did any new leads come in",
+        "recent leads",
+        "latest leads",
+        "newest leads",
+    )
+    if any(phrase in normalized for phrase in explicit_phrases):
+        return True
+    return bool(re.search(r"\b(?:new|recent|latest|newest)\s+leads?\b", normalized))
+
+
+def _recent_leads_window(message: str) -> str:
+    normalized = (message or "").lower()
+    if any(term in normalized for term in ("recent", "latest", "newest")):
+        return "recent"
+    return "today"
 
 
 def _crm_name_lookup_query(db: Session, message: str, context: dict[str, Any]) -> str | None:
@@ -2206,6 +2250,13 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             reply = f'I searched your connected calendar for what is scheduled {label}.'
         else:
             reply = "I searched your connected calendar for matching meetings and events."
+    elif _is_recent_leads_request(message):
+        window = _recent_leads_window(message)
+        actions.append({"tool_name": "listRecentLeads", "arguments": {"window": window, "limit": 10}})
+        if window == "recent":
+            reply = "I checked your most recent leads."
+        else:
+            reply = "I checked for new leads from today."
     elif crm_name_lookup or _is_crm_search_request(message, context):
         actions.append({"tool_name": "searchCRMIntelligence", "arguments": {"query": message}})
         if crm_name_lookup:
@@ -3163,6 +3214,7 @@ def _should_use_deterministic_plan(db: Session, message: str, context_payload: d
         or _is_document_kb_comparison_without_document(message, context_payload)
         or _is_document_intelligence_request(message, context_payload)
         or _is_document_intelligence_without_document(message, context_payload)
+        or _is_recent_leads_request(message)
         or _is_crm_search_request(message, context_payload)
         or _crm_name_lookup_query(db, message, context_payload)
     )
@@ -3375,10 +3427,11 @@ def post_session_message(
             and action.tool_name in {"analyzeDocumentIntelligence", "compareDocumentToKnowledgeBase"}
             for action in serialized.actions
         )
+        needs_continuation = bool(plan.get("needs_continuation", False))
 
         if has_document_informational_completion:
             break
-        if not has_new_automatic_completion:
+        if not (needs_continuation and has_new_automatic_completion):
             break
 
     if assistant_message is None:
@@ -3444,261 +3497,276 @@ async def stream_session_message(
         selected_provider,
         None if normalized_request_provider else (request.selected_model or preference.preferred_model),
     ) or model_for_provider(selected_provider)
-    
-    yield {"event": "start", "payload": {"session_id": session_id}}
+    stream_handle = stream_registry.begin(session.id)
 
-    runtime_routing = classify_agent_runtime_request(db, session, request.content, context_payload)
-    if runtime_routing.ambiguity_reply is not None:
-        yield {"event": "status", "payload": {"text": "Clarifying whether to continue the active run..."}}
-        assistant_message = _create_message(
-            db,
-            session_id=session.id,
-            role="assistant",
-            content=runtime_routing.ambiguity_reply,
-            provider="deterministic-safety",
-            model="deterministic-safety",
-            suggested_prompts=["Continue this run", "Confirm that", "Start a new run"],
-            metadata={
-                "context_summary": context_summary,
-                "source_user_message_id": user_message.id,
-                "agent_runtime_clarification": True,
-                "active_run_id": runtime_routing.active_run_id,
-            },
-        )
-        db.commit()
-        _finalize_assistant_turn(db, session, assistant_message, context_payload)
-        yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
-        return
+    def stream_cancelled() -> bool:
+        return stream_handle.cancelled
 
-    if runtime_routing.should_use_runtime:
-        yield {"event": "status", "payload": {"text": "Planning agent run..."}}
-        outcome = execute_agent_runtime_turn(db, session, request.content, context_payload)
-        for snapshot in outcome.snapshots:
-            yield {"event": "run_update", "payload": snapshot.model_dump()}
-        reply = outcome.reply or "The agent run is ready."
-        for index in range(0, len(reply), 24):
-            yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
-        session.route = request.context.route if request.context and request.context.route else session.route
-        session.entity_context = context_payload
-        if not session.title:
-            session.title = request.content[:72]
-        session.summary = context_summary
-        assistant_message = _create_message(
-            db,
-            session_id=session.id,
-            role="assistant",
-            content=reply,
-            provider="agent-runtime",
-            model="agent-runtime",
-            suggested_prompts=outcome.suggested_prompts,
-            metadata={
-                "context_summary": context_summary,
-                "agent_run_id": outcome.run.id,
-                "agent_runtime": True,
-                "source_user_message_id": user_message.id,
-            },
-        )
-        db.commit()
-        attach_run_to_message(db, outcome.run.id, assistant_message.id)
-        _finalize_assistant_turn(db, session, assistant_message, context_payload)
-        yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
-        return
-    
-    assistant_message: AssistantMessage | None = None
-    trace = OrchestrationTrace()
+    try:
+        yield {"event": "start", "payload": {"session_id": session_id}}
 
-    for iteration in range(5):
-        is_first_step = iteration == 0
-        
-        # Build tool result context from previous steps (the ReAct "Observation" phase)
-        tool_result_ctx = build_tool_result_context(trace) if not is_first_step else None
-        
-        status_text = "Analyzing context..." if is_first_step else f"Step {iteration + 1}: Reasoning over results..."
-        yield {"event": "status", "payload": {"text": status_text}}
-        
-        current_history = list_session_messages(db, session.id, user_id=user_id, team_id=team_id)
-        old_action_ids: set[str] = set()
-        if assistant_message:
-            old_actions = db.query(AssistantAction).filter(AssistantAction.message_id == assistant_message.id).all()
-            old_action_ids = {a.id for a in old_actions}
+        runtime_routing = classify_agent_runtime_request(db, session, request.content, context_payload)
+        if runtime_routing.ambiguity_reply is not None:
+            yield {"event": "status", "payload": {"text": "Clarifying whether to continue the active run..."}}
+            assistant_message = _create_message(
+                db,
+                session_id=session.id,
+                role="assistant",
+                content=runtime_routing.ambiguity_reply,
+                provider="deterministic-safety",
+                model="deterministic-safety",
+                suggested_prompts=["Continue this run", "Confirm that", "Start a new run"],
+                metadata={
+                    "context_summary": context_summary,
+                    "source_user_message_id": user_message.id,
+                    "agent_runtime_clarification": True,
+                    "active_run_id": runtime_routing.active_run_id,
+                },
+            )
+            db.commit()
+            _finalize_assistant_turn(db, session, assistant_message, context_payload)
+            yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
+            return
 
-        logger.info(f"Iteration {iteration}: preparing context and prompts")
-        system_prompt, user_prompt = _llm_prompt(
-            preference, context_summary, current_history, request.content,
-            tool_result_context=tool_result_ctx,
-        )
-        
-        plan: dict[str, Any] | None = None
-        used_provider = selected_provider
-        used_model = selected_model
-        
-        # 1. Deterministic check (first step only — don't short-circuit follow-up reasoning)
-        kb_followup_plan = _kb_followup_plan_from_history(
-            current_history,
-            message=request.content,
-            context=context_payload,
-        )
-        if kb_followup_plan is not None:
-            plan = kb_followup_plan
-            used_provider = "fallback"
-            used_model = "deterministic-fallback"
-        elif is_first_step and _should_use_deterministic_plan(db, request.content, context_payload):
-             plan = _deterministic_plan(db, request.content, context_payload)
-             used_provider = "fallback"
-             used_model = "deterministic-fallback"
-             reply = str(plan.get("reply") or "I'm ready to help.")
-             for index in range(0, len(reply), 24):
-                 yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
-        
-        # 2. Main Provider
-        if plan is None and provider_is_configured(used_provider) and used_provider != "fallback":
-            yield {"event": "status", "payload": {"text": "Ziza is thinking..."}}
-            raw_content = ""
-            extractor = _ReplyStreamExtractor()
-            try:
-                async for chunk in stream_json_response(
-                    provider=used_provider,
-                    model=used_model,
-                    system_prompt=system_prompt,
-                    user_prompt=user_prompt,
-                ):
-                    raw_content += chunk
-                    reply_delta = extractor.push(chunk)
-                    if reply_delta:
-                        yield {"event": "delta", "payload": {"content": reply_delta}}
-                parsed = parse_json_payload(raw_content)
-                if parsed:
-                    plan = parsed
-            except Exception:
-                logger.exception("assistant provider stream failed for provider=%s model=%s", used_provider, used_model)
-            
-            if plan is None:
-                provider_plan = _generate_plan_via_provider(
-                    provider=used_provider,
-                    model=used_model,
-                    system_prompt=system_prompt,
-                    user_prompt=user_prompt,
-                )
-                if provider_plan:
-                    used_provider, used_model, plan = provider_plan
-                    reply = str(plan.get("reply") or "I'm ready to help.")
-                    if not raw_content.strip():
-                        for index in range(0, len(reply), 24):
-                            yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
-
-        # 3. Fallback Provider
-        if plan is None and fallback_provider_name() != used_provider and provider_is_configured(fallback_provider_name()):
-            fallback_provider = fallback_provider_name()
-            fallback_model = model_for_provider(fallback_provider)
-            yield {"event": "status", "payload": {"text": f"Retrying with {fallback_provider}..."}}
-            raw_content = ""
-            extractor = _ReplyStreamExtractor()
-            try:
-                async for chunk in stream_json_response(
-                    provider=fallback_provider,
-                    model=fallback_model,
-                    system_prompt=system_prompt,
-                    user_prompt=user_prompt,
-                ):
-                    raw_content += chunk
-                    reply_delta = extractor.push(chunk)
-                    if reply_delta:
-                        yield {"event": "delta", "payload": {"content": reply_delta}}
-                parsed = parse_json_payload(raw_content)
-                if parsed:
-                    used_provider = fallback_provider
-                    used_model = fallback_model
-                    plan = parsed
-            except Exception:
-                logger.exception("assistant fallback stream failed for provider=%s model=%s", fallback_provider, fallback_model)
-            if plan is None:
-                fallback_plan = _generate_plan_via_provider(
-                    provider=fallback_provider,
-                    model=fallback_model,
-                    system_prompt=system_prompt,
-                    user_prompt=user_prompt,
-                )
-                if fallback_plan:
-                    used_provider, used_model, plan = fallback_plan
-                    reply = str(plan.get("reply") or "I'm ready to help.")
-                    if not raw_content.strip():
-                        for index in range(0, len(reply), 24):
-                            yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
-
-        # 4. Final Deterministic Fallback
-        if plan is None:
-            used_provider = "fallback"
-            used_model = "deterministic-fallback"
-            plan = _deterministic_plan(db, request.content, context_payload)
-            reply = str(plan.get("reply") or "I'm ready to help.")
+        if runtime_routing.should_use_runtime:
+            yield {"event": "status", "payload": {"text": "Planning agent run..."}}
+            outcome = execute_agent_runtime_turn(db, session, request.content, context_payload)
+            for snapshot in outcome.snapshots:
+                yield {"event": "run_update", "payload": snapshot.model_dump()}
+            reply = outcome.reply or "The agent run is ready."
             for index in range(0, len(reply), 24):
                 yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+            session.route = request.context.route if request.context and request.context.route else session.route
+            session.entity_context = context_payload
+            if not session.title:
+                session.title = request.content[:72]
+            session.summary = context_summary
+            assistant_message = _create_message(
+                db,
+                session_id=session.id,
+                role="assistant",
+                content=reply,
+                provider="agent-runtime",
+                model="agent-runtime",
+                suggested_prompts=outcome.suggested_prompts,
+                metadata={
+                    "context_summary": context_summary,
+                    "agent_run_id": outcome.run.id,
+                    "agent_runtime": True,
+                    "source_user_message_id": user_message.id,
+                },
+            )
+            db.commit()
+            attach_run_to_message(db, outcome.run.id, assistant_message.id)
+            _finalize_assistant_turn(db, session, assistant_message, context_payload)
+            yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
+            return
 
-        plan = _ensure_document_tool_action(plan or {}, message=request.content, context=context_payload)
+        assistant_message: AssistantMessage | None = None
+        trace = OrchestrationTrace()
 
-        # Persist this step
-        num_actions = len(plan.get("actions", [])) if plan else 0
-        if num_actions > 0:
-            yield {"event": "status", "payload": {"text": f"Executing {num_actions} action{'s' if num_actions > 1 else ''}..."}}
+        for iteration in range(5):
+            if stream_cancelled():
+                return
+            is_first_step = iteration == 0
+            tool_result_ctx = build_tool_result_context(trace) if not is_first_step else None
 
-        assistant_message = _persist_assistant_plan(
-            db,
-            session=session,
-            request=request,
-            context_summary=context_summary,
-            context_payload=context_payload,
-            provider=used_provider,
-            model=used_model,
-            plan=plan or {},
-            assistant_message=assistant_message,
-        )
+            status_text = "Analyzing context..." if is_first_step else f"Step {iteration + 1}: Reasoning over results..."
+            yield {"event": "status", "payload": {"text": status_text}}
 
-        logger.info(f"Iteration {iteration}: turn complete, persisted assistant message {assistant_message.id if assistant_message else 'None'}")
-        
-        # Collect tool results for the orchestration trace
-        serialized = _serialize_message(db, assistant_message)
-        step_tool_results = [
-            {
-                "tool_name": a.tool_name,
-                "title": a.title,
-                "status": a.status,
-                "description": a.description,
-                "result_payload": a.result_payload,
-            }
-            for a in serialized.actions
-            if a.id not in old_action_ids
-        ]
+            current_history = list_session_messages(db, session.id, user_id=user_id, team_id=team_id)
+            old_action_ids: set[str] = set()
+            if assistant_message:
+                old_actions = db.query(AssistantAction).filter(AssistantAction.message_id == assistant_message.id).all()
+                old_action_ids = {a.id for a in old_actions}
 
-        orch_step = OrchestrationStep(
-            step_index=iteration,
-            provider=used_provider,
-            model=used_model,
-            plan=plan or {},
-            tool_results=step_tool_results,
-        )
+            logger.info(f"Iteration {iteration}: preparing context and prompts")
+            system_prompt, user_prompt = _llm_prompt(
+                preference,
+                context_summary,
+                current_history,
+                request.content,
+                tool_result_context=tool_result_ctx,
+            )
 
-        # Safety check — halt on pending confirmations or critical failures
-        should_halt, halt_reason = should_halt_on_step(step_tool_results)
-        if should_halt:
-            orch_step.halted = True
-            orch_step.halt_reason = halt_reason
+            plan: dict[str, Any] | None = None
+            used_provider = selected_provider
+            used_model = selected_model
+            raw_content = ""
+
+            kb_followup_plan = _kb_followup_plan_from_history(
+                current_history,
+                message=request.content,
+                context=context_payload,
+            )
+            if kb_followup_plan is not None:
+                plan = kb_followup_plan
+                used_provider = "fallback"
+                used_model = "deterministic-fallback"
+            elif is_first_step and _should_use_deterministic_plan(db, request.content, context_payload):
+                plan = _deterministic_plan(db, request.content, context_payload)
+                used_provider = "fallback"
+                used_model = "deterministic-fallback"
+                reply = str(plan.get("reply") or "I'm ready to help.")
+                for index in range(0, len(reply), 24):
+                    yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+            if plan is None and provider_is_configured(used_provider) and used_provider != "fallback":
+                yield {"event": "status", "payload": {"text": "Ziza is thinking..."}}
+                extractor = _ReplyStreamExtractor()
+                try:
+                    async for chunk in stream_json_response(
+                        provider=used_provider,
+                        model=used_model,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        should_cancel=stream_cancelled,
+                    ):
+                        if stream_cancelled():
+                            return
+                        raw_content += chunk
+                        reply_delta = extractor.push(chunk)
+                        if reply_delta:
+                            yield {"event": "delta", "payload": {"content": reply_delta}}
+                    parsed = parse_json_payload(raw_content)
+                    if parsed:
+                        plan = parsed
+                except AssistantStreamCancelled:
+                    return
+                except Exception:
+                    logger.exception("assistant provider stream failed for provider=%s model=%s", used_provider, used_model)
+
+                if plan is None:
+                    provider_plan = _generate_plan_via_provider(
+                        provider=used_provider,
+                        model=used_model,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                    )
+                    if provider_plan:
+                        used_provider, used_model, plan = provider_plan
+                        reply = str(plan.get("reply") or "I'm ready to help.")
+                        if not raw_content.strip():
+                            for index in range(0, len(reply), 24):
+                                yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+            if plan is None and fallback_provider_name() != used_provider and provider_is_configured(fallback_provider_name()):
+                fallback_provider = fallback_provider_name()
+                fallback_model = model_for_provider(fallback_provider)
+                yield {"event": "status", "payload": {"text": f"Retrying with {fallback_provider}..."}}
+                raw_content = ""
+                extractor = _ReplyStreamExtractor()
+                try:
+                    async for chunk in stream_json_response(
+                        provider=fallback_provider,
+                        model=fallback_model,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                        should_cancel=stream_cancelled,
+                    ):
+                        if stream_cancelled():
+                            return
+                        raw_content += chunk
+                        reply_delta = extractor.push(chunk)
+                        if reply_delta:
+                            yield {"event": "delta", "payload": {"content": reply_delta}}
+                    parsed = parse_json_payload(raw_content)
+                    if parsed:
+                        used_provider = fallback_provider
+                        used_model = fallback_model
+                        plan = parsed
+                except AssistantStreamCancelled:
+                    return
+                except Exception:
+                    logger.exception("assistant fallback stream failed for provider=%s model=%s", fallback_provider, fallback_model)
+
+                if plan is None:
+                    fallback_plan = _generate_plan_via_provider(
+                        provider=fallback_provider,
+                        model=fallback_model,
+                        system_prompt=system_prompt,
+                        user_prompt=user_prompt,
+                    )
+                    if fallback_plan:
+                        used_provider, used_model, plan = fallback_plan
+                        reply = str(plan.get("reply") or "I'm ready to help.")
+                        if not raw_content.strip():
+                            for index in range(0, len(reply), 24):
+                                yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+            if plan is None:
+                used_provider = "fallback"
+                used_model = "deterministic-fallback"
+                plan = _deterministic_plan(db, request.content, context_payload)
+                reply = str(plan.get("reply") or "I'm ready to help.")
+                for index in range(0, len(reply), 24):
+                    yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+
+            plan = _ensure_document_tool_action(plan or {}, message=request.content, context=context_payload)
+
+            num_actions = len(plan.get("actions", [])) if plan else 0
+            if num_actions > 0:
+                yield {"event": "status", "payload": {"text": f"Executing {num_actions} action{'s' if num_actions > 1 else ''}..."}}
+
+            assistant_message = _persist_assistant_plan(
+                db,
+                session=session,
+                request=request,
+                context_summary=context_summary,
+                context_payload=context_payload,
+                provider=used_provider,
+                model=used_model,
+                plan=plan or {},
+                assistant_message=assistant_message,
+            )
+
+            logger.info(
+                f"Iteration {iteration}: turn complete, persisted assistant message {assistant_message.id if assistant_message else 'None'}"
+            )
+
+            serialized = _serialize_message(db, assistant_message)
+            step_tool_results = [
+                {
+                    "tool_name": a.tool_name,
+                    "title": a.title,
+                    "status": a.status,
+                    "description": a.description,
+                    "result_payload": a.result_payload,
+                }
+                for a in serialized.actions
+                if a.id not in old_action_ids
+            ]
+
+            orch_step = OrchestrationStep(
+                step_index=iteration,
+                provider=used_provider,
+                model=used_model,
+                plan=plan or {},
+                tool_results=step_tool_results,
+            )
+
+            should_halt, halt_reason = should_halt_on_step(step_tool_results)
+            if should_halt:
+                orch_step.halted = True
+                orch_step.halt_reason = halt_reason
+                trace.add_step(orch_step)
+                if halt_reason:
+                    yield {"event": "status", "payload": {"text": f"⏸ {halt_reason}"}}
+                break
+
             trace.add_step(orch_step)
-            if halt_reason:
-                yield {"event": "status", "payload": {"text": f"⏸ {halt_reason}"}}
-            break
 
-        trace.add_step(orch_step)
+            if num_actions > 0:
+                yield {"event": "status", "payload": {"text": "Step complete."}}
 
-        if num_actions > 0:
-            yield {"event": "status", "payload": {"text": "Step complete."}}
+            if not trace.should_continue():
+                break
 
-        # Decide whether to continue the ReAct loop
-        if not trace.should_continue():
-            break
-
-    if assistant_message:
-        _finalize_assistant_turn(db, session, assistant_message, context_payload)
-        yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
+        if assistant_message:
+            _finalize_assistant_turn(db, session, assistant_message, context_payload)
+            yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
+    finally:
+        stream_registry.finish(session.id, stream_handle.id)
 
 
 def confirm_action(

@@ -35,6 +35,7 @@ from app.schemas.assistant import (
     ConfirmAppointmentSlotRequest,
 )
 from app.services.assistant import (
+    cancel_streaming_session_message,
     cancel_action,
     get_learning_insights,
     confirm_action,
@@ -293,6 +294,22 @@ async def stream_assistant_session_message(
             yield f"event: complete\ndata: {json.dumps(latest_assistant)}\n\n"
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+@router.post("/sessions/{session_id}/messages/cancel")
+def cancel_assistant_session_message_stream(
+    session_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    cancelled = cancel_streaming_session_message(
+        db,
+        session_id,
+        user_id=current_user.id,
+        team_id=current_user.team_id,
+    )
+    return {"ok": True, "cancelled": cancelled}
 
 
 @router.post("/sessions/{session_id}/actions/{action_id}/confirm", response_model=AssistantActionCardResponse)

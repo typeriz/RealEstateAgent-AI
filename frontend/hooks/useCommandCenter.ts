@@ -78,6 +78,8 @@ export function useCommandCenter() {
   const [proactiveRecommendationsError, setProactiveRecommendationsError] = useState<string | null>(null);
   const messagesRef = useRef<HTMLDivElement | null>(null);
   const sendInFlightRef = useRef(false);
+  const activeStreamAbortRef = useRef<AbortController | null>(null);
+  const userStoppedRef = useRef(false);
   const syncSourceRef = useRef(`command-center-${Math.random().toString(36).slice(2)}`);
   const shouldStickTranscriptToBottomRef = useRef(true);
   const transcriptSettledRef = useRef(false);
@@ -159,6 +161,41 @@ export function useCommandCenter() {
           : null,
       };
     }));
+  }
+
+  function markStreamStopped(placeholderId: string) {
+    setMessages((current) => current.map((message) => {
+      if (message.id !== placeholderId) {
+        return message;
+      }
+      const priorContent = message.content.trim();
+      const nextContent = priorContent
+        ? `${priorContent}\n\nGeneration stopped by user.`
+        : 'Generation stopped by user.';
+      return {
+        ...message,
+        content: nextContent,
+        status_text: 'stopped',
+        agent_run: message.agent_run
+          ? {
+              ...message.agent_run,
+              status: 'stale',
+              state: {
+                ...message.agent_run.state,
+                status: 'stale',
+                last_error: 'Generation stopped by user.',
+              },
+            }
+          : null,
+      };
+    }));
+  }
+
+  function isAbortError(error: unknown) {
+    return (
+      (error instanceof DOMException && error.name === 'AbortError')
+      || (error instanceof Error && error.name === 'AbortError')
+    );
   }
 
   async function loadSession(sessionId?: string, options?: { resetScroll?: boolean }) {
@@ -308,6 +345,10 @@ export function useCommandCenter() {
     });
   }, [attachments]);
 
+  useEffect(() => () => {
+    activeStreamAbortRef.current?.abort();
+  }, []);
+
   async function refreshSessions() {
     const sessionList = await fetchJson<AssistantSessionSummary[]>('/assistant/sessions');
     setSessions(sessionList);
@@ -321,6 +362,25 @@ export function useCommandCenter() {
     setProviderStatus(normalizeAssistantProviderStatus(status));
     setPreferences(normalizeAssistantPreferences(prefs));
   }
+
+  useEffect(() => {
+    function handleWindowFocus() {
+      void refreshAssistantMeta().catch(() => null);
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'visible') {
+        void refreshAssistantMeta().catch(() => null);
+      }
+    }
+
+    window.addEventListener('focus', handleWindowFocus);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      window.removeEventListener('focus', handleWindowFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, []);
 
   async function refreshProactiveRecommendations(entityType?: string, entityId?: number) {
     const query = new URLSearchParams({ surface: 'command_center', limit: '5' });
@@ -527,6 +587,9 @@ export function useCommandCenter() {
       });
 
       const messageContext = buildCommandCenterContext((activeSession.entity_context || {}) as AssistantContext);
+      const streamAbortController = new AbortController();
+      activeStreamAbortRef.current = streamAbortController;
+      userStoppedRef.current = false;
       await streamJsonEvents(`/assistant/sessions/${activeSession.id}/messages/stream`, {
         content: trimmed || defaultAttachmentPrompt,
         context: messageContext,
@@ -557,18 +620,24 @@ export function useCommandCenter() {
           const finalMessage = payload as AssistantTranscriptMessage;
           setMessages((current) => replaceTranscriptMessage(current, placeholderId!, finalMessage));
         },
-      });
+      }, { signal: streamAbortController.signal });
 
       await refreshSessionState(activeSession.id, { broadcast: true });
     } catch (sendError) {
-      const message = sendError instanceof Error ? sendError.message : 'Unable to send the message.';
-      setError(message);
-      if (placeholderId) {
-        markStreamFailure(placeholderId, `Assistant run failed: ${message}`);
+      if (placeholderId && userStoppedRef.current && isAbortError(sendError)) {
+        markStreamStopped(placeholderId);
       } else {
-        appendFailureArtifact(`Assistant run failed before a response was created: ${message}`);
+        const message = sendError instanceof Error ? sendError.message : 'Unable to send the message.';
+        setError(message);
+        if (placeholderId) {
+          markStreamFailure(placeholderId, `Assistant run failed: ${message}`);
+        } else {
+          appendFailureArtifact(`Assistant run failed before a response was created: ${message}`);
+        }
       }
     } finally {
+      activeStreamAbortRef.current = null;
+      userStoppedRef.current = false;
       sendInFlightRef.current = false;
       setLoading(false);
       setUploading(false);
@@ -582,6 +651,34 @@ export function useCommandCenter() {
 
   async function runAttachmentAction(prompt: string) {
     await sendMessage(prompt);
+  }
+
+  async function stopMessage() {
+    const activeSessionId = session?.id;
+    const placeholderId = streamingMessageId;
+    const streamAbortController = activeStreamAbortRef.current;
+    if (!activeSessionId || !placeholderId || !streamAbortController) {
+      return;
+    }
+
+    userStoppedRef.current = true;
+    setMessages((current) => current.map((message) => (
+      message.id === placeholderId
+        ? { ...message, status_text: 'stopping' }
+        : message
+    )));
+
+    const cancelRequest = sendJson<{ ok: boolean; cancelled: boolean }>(
+      `/assistant/sessions/${activeSessionId}/messages/cancel`,
+      {},
+    ).catch(() => null);
+    streamAbortController.abort();
+
+    try {
+      await cancelRequest;
+    } catch {
+      // Abort the local stream even if the backend cancel request races or fails.
+    }
   }
 
   async function confirmAction(action: AssistantActionCard) {
@@ -718,6 +815,7 @@ export function useCommandCenter() {
     cancelAction,
     decideAgentRun,
     sendMessage,
+    stopMessage,
     runAttachmentAction,
     promptTemplates,
     leadMemory,

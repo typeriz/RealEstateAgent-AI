@@ -140,6 +140,7 @@ function buildCommandCenterValue(): ReturnType<typeof useCommandCenter> {
     updateAction: jest.fn(),
     cancelAction: jest.fn(),
     sendMessage: jest.fn(),
+    stopMessage: jest.fn(),
     runAttachmentAction: jest.fn(),
     promptTemplates: [{ id: 't1', label: 'Buyer Follow-Up', prompt: 'Draft a buyer follow-up' }],
     leadMemory: {
@@ -292,3 +293,4 @@ describe('CommandCenterPage', () => {
     expect(refreshProactiveRecommendations).toHaveBeenCalled();
   });
 });
+

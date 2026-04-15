@@ -481,6 +481,62 @@ describe('useCommandCenter failure visibility', () => {
     expect(failedMessage?.content).toContain('Assistant run failed: Stream connection dropped');
   });
 
+  it('cancels the active stream cleanly when stopMessage is triggered', async () => {
+    streamJsonEvents.mockImplementation(
+      async (
+        _path: string,
+        _body: unknown,
+        handlers: { onStatus?: (payload: { text?: string }) => void },
+        options?: { signal?: AbortSignal },
+      ) =>
+        new Promise<void>((_resolve, reject) => {
+          handlers.onStatus?.({ text: 'Ziza is thinking...' });
+          options?.signal?.addEventListener('abort', () => {
+            const error = new Error('The operation was aborted.');
+            (error as Error & { name: string }).name = 'AbortError';
+            reject(error);
+          });
+        }),
+    );
+
+    sendJson.mockImplementation((path: string) => {
+      if (path === '/assistant/sessions') {
+        return Promise.resolve(buildSession());
+      }
+      if (path === '/assistant/sessions/session-1/messages/cancel') {
+        return Promise.resolve({ ok: true, cancelled: true });
+      }
+      throw new Error(`unexpected send ${path}`);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    let sendPromise: Promise<void> | undefined;
+    act(() => {
+      sendPromise = result.current.sendMessage('Give me the latest update');
+    });
+
+    await waitFor(() => expect(result.current.streamingMessageId).not.toBeNull());
+
+    await act(async () => {
+      await result.current.stopMessage();
+    });
+
+    await act(async () => {
+      await sendPromise;
+    });
+
+    expect(sendJson).toHaveBeenCalledWith('/assistant/sessions/session-1/messages/cancel', {});
+
+    const stoppedMessage = result.current.messages.find((message) => message.role === 'assistant');
+    expect(stoppedMessage).toBeDefined();
+    expect(stoppedMessage?.status_text).toBe('stopped');
+    expect(stoppedMessage?.content).toContain('Generation stopped');
+    expect(result.current.streamingMessageId).toBeNull();
+  });
+
   it('clears unsent composer drafts and attachments when switching sessions', async () => {
     const mockedCreateDraftAttachment = createDraftAttachment as jest.MockedFunction<typeof createDraftAttachment>;
     const photoFile = new File(['img'], 'front.jpg', { type: 'image/jpeg' });
@@ -544,6 +600,52 @@ describe('useCommandCenter failure visibility', () => {
     expect(result.current.composerValue).toBe('');
     expect(result.current.attachments).toEqual([]);
     expect(result.current.session?.id).toBe('session-2');
+  });
+
+  it('refreshes provider status when the window regains focus', async () => {
+    let providerStatusCalls = 0;
+
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/assistant/providers/status') {
+        providerStatusCalls += 1;
+        return Promise.resolve({
+          selected_provider: 'ollama',
+          selected_model: providerStatusCalls === 1 ? 'gemma4:26b' : 'gemma4-26b-unsloth:latest',
+          providers: [],
+        });
+      }
+      if (path === '/assistant/sessions') {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/preferences') {
+        return Promise.resolve({
+          preferred_provider: 'ollama',
+          preferred_model: 'gemma4-26b-unsloth:latest',
+          assistant_name: 'Ziza',
+          tone_style: 'direct',
+          confirm_high_risk_actions: true,
+          assistant_auto_mode: 'assist',
+          learning_enabled: true,
+        });
+      }
+      if (path.startsWith('/proactive/recommendations?')) {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/sessions/session-1') {
+        return Promise.resolve(buildSession());
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+
+    await waitFor(() => expect(result.current.providerStatus?.selected_model).toBe('gemma4:26b'));
+
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    await waitFor(() => expect(result.current.providerStatus?.selected_model).toBe('gemma4-26b-unsloth:latest'));
   });
 
   it('does not re-upload attachments that already succeeded when retrying a mixed upload batch', async () => {
@@ -898,3 +1000,4 @@ describe('useCommandCenter failure visibility', () => {
     requestAnimationFrameSpy.mockRestore();
   });
 });
+

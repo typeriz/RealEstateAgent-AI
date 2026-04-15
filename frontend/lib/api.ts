@@ -234,11 +234,15 @@ export async function streamJsonEvents(
     onRunUpdate?: (payload: unknown) => void;
     onComplete: (payload: unknown) => void;
   },
+  init?: {
+    signal?: AbortSignal;
+  },
 ): Promise<void> {
   let response: Response;
   try {
     response = await fetch(`${getApiBaseUrl()}${path}`, {
       method: 'POST',
+      signal: init?.signal,
       headers: {
         'Content-Type': 'application/json',
         ...(typeof window !== 'undefined' && window.localStorage.getItem('reauth-token')

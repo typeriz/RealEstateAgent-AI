@@ -44,10 +44,10 @@ describe('assistantProvider normalization', () => {
     expect(normalized?.preferred_model).toBe('gemma4-26b-unsloth:latest');
   });
 
-  it('replaces retired gemma4:e4b selections with the new default model', () => {
+  it('replaces retired local model selections with the new default model', () => {
     const normalizedStatus = normalizeAssistantProviderStatus({
       selected_provider: 'ollama',
-      selected_model: 'gemma4:e4b',
+      selected_model: 'gemma4:26b',
       fallback_provider: 'fallback',
       providers: [
         {
@@ -56,7 +56,7 @@ describe('assistantProvider normalization', () => {
           configured: true,
           healthy: true,
           selected: true,
-          model: 'gemma4:e4b',
+          model: 'gemma4:26b',
           capabilities: {
             supports_streaming: true,
             supports_json_mode: true,
@@ -67,8 +67,8 @@ describe('assistantProvider normalization', () => {
     });
     const normalizedPreferences = normalizeAssistantPreferences({
       preferred_provider: 'ollama',
-      preferred_model: 'gemma4:e4b',
-      preferred_ollama_model: 'gemma4:e4b',
+      preferred_model: 'gemma4:26b',
+      preferred_ollama_model: 'gemma4:26b',
       assistant_name: 'Harbor',
       tone_style: 'warm',
       confirm_high_risk_actions: true,

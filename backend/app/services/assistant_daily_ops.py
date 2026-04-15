@@ -32,9 +32,30 @@ EMAIL_MESSAGE_STOP_PATTERN = re.compile(
 )
 
 
+def _is_agenda_request(normalized: str) -> bool:
+    explicit_phrases = (
+        "what's on my agenda",
+        "what is on my agenda",
+        "agenda for today",
+        "agenda today",
+        "show my agenda",
+    )
+    return any(phrase in normalized for phrase in explicit_phrases)
+
+
+def _today_window() -> tuple[datetime, datetime]:
+    start = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
+    return start, start + timedelta(days=1)
+
+
 def is_daily_ops_request(message: str) -> bool:
     normalized = message.lower()
-    return bool(OPS_PATTERN.search(normalized) or "what's on my calendar" in normalized or "show my tasks" in normalized)
+    return bool(
+        OPS_PATTERN.search(normalized)
+        or "what's on my calendar" in normalized
+        or "show my tasks" in normalized
+        or _is_agenda_request(normalized)
+    )
 
 
 def _extract_lead_reference(message: str) -> str | None:
@@ -233,6 +254,27 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
     if lead_reference == "__context__" and context.get("entity_type") != "lead":
         lead_reference = None
     lead_reference = _prefer_context_lead_reference(message, lead_reference, context)
+
+    if _is_agenda_request(normalized):
+        start_at, end_at = _today_window()
+        return {
+            "reply": "Here is your agenda for today.",
+            "suggested_prompts": ["Show my tasks for today", "What is on my calendar today?", "Any new leads?"],
+            "actions": [
+                {
+                    "tool_name": "searchCalendarEvents",
+                    "arguments": {
+                        "limit": 10,
+                        "start_at": start_at.isoformat(),
+                        "end_at": end_at.isoformat(),
+                    },
+                },
+                {
+                    "tool_name": "listTasks",
+                    "arguments": {"due_today": True},
+                },
+            ],
+        }
 
     if "show my tasks" in normalized or "tasks for today" in normalized:
         return {

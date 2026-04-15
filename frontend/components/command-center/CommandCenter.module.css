@@ -1489,6 +1489,18 @@
   color: white;
 }
 
+.compactStopButton {
+  background: color-mix(in srgb, var(--danger) 12%, var(--surface-2));
+  border: 1px solid color-mix(in srgb, var(--danger) 50%, var(--border-1));
+  color: color-mix(in srgb, var(--danger) 88%, white);
+}
+
+.compactStopButton:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 18%, var(--surface-2));
+  border-color: color-mix(in srgb, var(--danger) 72%, var(--border-1));
+  color: white;
+}
+
 .compactChip {
   display: flex;
   align-items: center;

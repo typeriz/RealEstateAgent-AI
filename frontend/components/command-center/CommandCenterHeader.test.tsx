@@ -142,3 +142,4 @@ describe('CommandCenterHeader', () => {
     expect(screen.queryByText(/Updated /i)).not.toBeInTheDocument();
   });
 });
+

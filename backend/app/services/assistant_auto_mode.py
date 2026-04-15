@@ -23,6 +23,7 @@ READ_ONLY_TOOLS = {
     "draftEmail",
     "replyToEmail",
     "summarizeLead",
+    "listRecentLeads",
     "searchContacts",
     "searchCRMIntelligence",
     "searchInboxMessages",
