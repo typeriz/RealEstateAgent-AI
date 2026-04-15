@@ -1200,10 +1200,11 @@ def _handle_reschedule_lead_event(db: Session, payload: RescheduleLeadEventToolI
 
 
 def _resolve_lead(db: Session, payload_id: int | None, context: dict[str, Any]) -> Lead | None:
+    team_id = context.get("team_id")
     if payload_id is not None:
-        return get_lead_by_id(db, payload_id)
+        return get_lead_by_id(db, payload_id, team_id=team_id)
     if context.get("entity_type") == "lead" and context.get("entity_id") is not None:
-        return get_lead_by_id(db, int(context["entity_id"]))
+        return get_lead_by_id(db, int(context["entity_id"]), team_id=team_id)
     return None
 
 
@@ -1666,10 +1667,13 @@ def _handle_search_california_real_estate_knowledge_base(
     )
 
 
-def _handle_search_properties(db: Session, payload: SearchPropertiesToolInput, _: dict[str, Any]) -> ToolExecutionResult:
+def _handle_search_properties(db: Session, payload: SearchPropertiesToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     needle = payload.query.lower().strip()
     items = []
-    for listing in db.query(Listing).order_by(Listing.created_at.desc()).all():
+    query = db.query(Listing)
+    if context.get("team_id") is not None:
+        query = query.filter(Listing.team_id == context["team_id"])
+    for listing in query.order_by(Listing.created_at.desc()).all():
         haystack = " ".join(filter(None, [listing.address, listing.city, listing.neighborhood, listing.description or ""])).lower()
         if needle in haystack:
             items.append({"id": listing.id, "address": listing.address, "route": f"/listings/{listing.id}"})
@@ -2029,34 +2033,44 @@ from app.services.booking_engine import (
 from app.models.lead import Lead
 
 def _handle_propose_appointment_slots(db: Session, payload: ProposeAppointmentSlotsInput, context: dict[str, Any]) -> ToolExecutionResult:
-    lead_id = context.get("entity_id") if context.get("entity_type") == "lead" else None
-    
-    # Resolve name to ID if provided
-    if payload.lead_reference:
-        lead = db.query(Lead).filter((Lead.lead_name.ilike(f"%{payload.lead_reference}%")) | (Lead.id == payload.lead_reference)).first()
-        if lead:
-            lead_id = lead.id
+    lead = None
+    team_id = context.get("team_id")
+    if context.get("entity_type") == "lead" and context.get("entity_id") is not None:
+        lead = get_lead_by_id(db, int(context["entity_id"]), team_id=team_id)
 
-    if not lead_id:
+    if payload.lead_reference:
+        reference = payload.lead_reference.strip()
+        if reference.isdigit():
+            lead = get_lead_by_id(db, int(reference), team_id=team_id)
+        if lead is None:
+            query = db.query(Lead)
+            if team_id is not None:
+                query = query.filter(Lead.team_id == team_id)
+            lead = query.filter(Lead.lead_name.ilike(f"%{reference}%")).order_by(Lead.created_at.desc()).first()
+
+    if lead is None:
         return ToolExecutionResult(tool_name="proposeAppointmentSlots", title="Lead not found", description="Could not resolve lead for proposal.", status="failed")
 
-    event = propose_appointment(
-        db,
-        lead_id=lead_id,
-        team_id=context.get("team_id"),
-        user_id=context.get("user_id"),
-        appointment_type=payload.appointment_type,
-        title=payload.title,
-        slots=payload.slots,
-        description=payload.description
-    )
+    try:
+        event = propose_appointment(
+            db,
+            lead_id=lead.id,
+            team_id=team_id,
+            user_id=context.get("user_id"),
+            appointment_type=payload.appointment_type,
+            title=payload.title,
+            slots=payload.slots,
+            description=payload.description,
+        )
+    except ValueError:
+        return ToolExecutionResult(tool_name="proposeAppointmentSlots", title="Lead not found", description="Could not resolve lead for proposal.", status="failed")
 
     return ToolExecutionResult(
         tool_name="proposeAppointmentSlots",
         title="Appointment Proposed",
         description=f"Generated {len(payload.slots)} time options for {payload.title}.",
         status="completed",
-        route=f"/leads/{lead_id}" if lead_id else "/calendar",
+        route=f"/leads/{lead.id}" if lead.id else "/calendar",
         entity_type="calendar_event",
         entity_id=event.id,
         result_payload={
@@ -2072,7 +2086,12 @@ def _handle_propose_appointment_slots(db: Session, payload: ProposeAppointmentSl
     )
 
 def _handle_confirm_appointment(db: Session, payload: ConfirmAppointmentInput, context: dict[str, Any]) -> ToolExecutionResult:
-    event = confirm_appointment(db, event_id=payload.event_id, selected_slot_index=payload.selected_slot_index)
+    event = confirm_appointment(
+        db,
+        event_id=payload.event_id,
+        selected_slot_index=payload.selected_slot_index,
+        team_id=context.get("team_id"),
+    )
     if not event:
         return ToolExecutionResult(tool_name="confirmAppointment", title="Confirmation failed", description="Appointment not found or already confirmed.", status="failed")
 
@@ -2095,9 +2114,12 @@ def _handle_confirm_appointment(db: Session, payload: ConfirmAppointmentInput, c
 from app.db import create_listing
 
 def _handle_create_listing(db: Session, payload: CreateListingToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    listing_payload = payload.model_dump(exclude={"related_entity_type", "related_entity_id"}, exclude_none=True)
+    if context.get("team_id") is not None:
+        listing_payload["team_id"] = context["team_id"]
     listing = create_listing(
         db,
-        payload.model_dump(exclude={"related_entity_type", "related_entity_id"}, exclude_none=True),
+        listing_payload,
     )
     return ToolExecutionResult(
         tool_name="createListing",

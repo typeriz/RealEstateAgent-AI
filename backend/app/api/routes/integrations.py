@@ -419,8 +419,9 @@ def download_mail_proposal(
     proposal_id: str,
     format: Literal["workbook", "pdf"] = Query(default="workbook"),
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
-    proposal = get_proposal_sheet(db, proposal_id)
+    proposal = get_proposal_sheet(db, proposal_id, user_id=current_user.id)
     if proposal is None:
         raise HTTPException(status_code=404, detail="Proposal sheet not found")
     base_name = proposal.file_name.rsplit(".", 1)[0]

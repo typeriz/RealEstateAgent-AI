@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from app.models.assistant_calendar_event import AssistantCalendarEvent
 from app.models.lead import Lead
-from app.db import create_lead_interaction, update_lead
+from app.db import create_lead_interaction, get_lead_by_id, update_lead
 from app.schemas.assistant import AppointmentStatus, AppointmentType
 
 logger = logging.getLogger(__name__)
@@ -27,6 +27,10 @@ def propose_appointment(
     """
     Creates an appointment in 'proposed' status with multiple time options.
     """
+    lead = get_lead_by_id(db, lead_id, team_id=team_id) if team_id is not None else get_lead_by_id(db, lead_id)
+    if lead is None:
+        raise ValueError("Lead not found for this team.")
+
     # Use the first slot as a placeholder for the starts_at/ends_at
     # The actual confirmation will narrow it down
     first_slot = slots[0]
@@ -49,7 +53,7 @@ def propose_appointment(
         team_id=team_id,
         user_id=user_id,
         related_entity_type="lead",
-        related_entity_id=lead_id,
+        related_entity_id=lead.id,
         title=title,
         description=description,
         starts_at=starts_at,
@@ -67,7 +71,7 @@ def propose_appointment(
     create_lead_interaction(
         db,
         {
-            "lead_id": lead_id,
+            "lead_id": lead.id,
             "interaction_type": "appointment_proposal",
             "content": f"Appointment Proposed: {title} ({appointment_type})",
             "interaction_metadata": {"event_id": event.id, "slots": slots}
@@ -80,14 +84,25 @@ def confirm_appointment(
     db: Session,
     *,
     event_id: str,
-    selected_slot_index: int = 0
+    selected_slot_index: int = 0,
+    team_id: int | None = None,
 ) -> AssistantCalendarEvent | None:
     """
     Moves a 'proposed' appointment to 'confirmed' status and updates the lead stage.
     """
-    event = db.query(AssistantCalendarEvent).filter(AssistantCalendarEvent.id == event_id).first()
+    query = db.query(AssistantCalendarEvent).filter(AssistantCalendarEvent.id == event_id)
+    if team_id is not None:
+        query = query.filter(AssistantCalendarEvent.team_id == team_id)
+    event = query.first()
     if not event or event.status != "proposed":
         return None
+
+    lead: Lead | None = None
+    if event.related_entity_type == "lead" and event.related_entity_id:
+        effective_team_id = team_id if team_id is not None else event.team_id
+        lead = get_lead_by_id(db, event.related_entity_id, team_id=effective_team_id) if effective_team_id is not None else get_lead_by_id(db, event.related_entity_id)
+        if lead is None:
+            return None
 
     # Update slot if needed
     if event.proposal_metadata and "slots" in event.proposal_metadata:
@@ -107,19 +122,17 @@ def confirm_appointment(
     db.refresh(event)
 
     # Update Lead Stage
-    if event.related_entity_type == "lead" and event.related_entity_id:
-        lead = db.query(Lead).filter(Lead.id == event.related_entity_id).first()
-        if lead:
-            update_lead(db, lead.id, {"status": "appointment_set"})
-            create_lead_interaction(
-                db,
-                {
-                    "lead_id": lead.id,
-                    "interaction_type": "appointment_confirmed",
-                    "content": f"Appointment Booked: {event.title}",
-                    "interaction_metadata": {"event_id": event.id}
-                }
-            )
+    if lead is not None:
+        update_lead(db, lead.id, {"status": "appointment_set"})
+        create_lead_interaction(
+            db,
+            {
+                "lead_id": lead.id,
+                "interaction_type": "appointment_confirmed",
+                "content": f"Appointment Booked: {event.title}",
+                "interaction_metadata": {"event_id": event.id}
+            }
+        )
 
     return event
 

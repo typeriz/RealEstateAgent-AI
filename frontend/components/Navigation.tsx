@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { isAgentMode } from '@/lib/productMode';
+import { isAgentMode, isSingleUserMode } from '@/lib/productMode';
 import styles from './Navigation.module.css';
 
 const navItems = [
@@ -36,7 +36,8 @@ function isActivePath(currentPath: string, href: string) {
 
 export default function Navigation() {
   const pathname = usePathname();
-  const visibleNavItems = isAgentMode() ? navItems.filter((item) => !agentHiddenHrefs.has(item.href)) : navItems;
+  const hideBrokerageRoutes = isAgentMode() || isSingleUserMode();
+  const visibleNavItems = hideBrokerageRoutes ? navItems.filter((item) => !agentHiddenHrefs.has(item.href)) : navItems;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const shellRef = useRef<HTMLElement | null>(null);
 

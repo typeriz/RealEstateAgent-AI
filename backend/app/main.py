@@ -64,10 +64,6 @@ ensure_downloads_dir()
 def initialize_schema() -> None:
     initialize_database()
 
-
-initialize_schema()
-
-
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     initialize_schema()

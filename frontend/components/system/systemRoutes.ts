@@ -1,5 +1,5 @@
 import type { AssistantWorkflow } from '@/lib/assistantWorkflow';
-import { isAgentMode } from '@/lib/productMode';
+import { isAgentMode, isSingleUserMode } from '@/lib/productMode';
 
 export type SystemRouteItem = {
   label: string;
@@ -28,7 +28,9 @@ const baseSystemRoutes: SystemRouteItem[] = [
   { label: 'Automation', description: 'Automation rules and logs', route: '/automation' },
 ];
 
-export const systemRoutes: SystemRouteItem[] = isAgentMode()
+const hideBrokerageRoutes = isAgentMode() || isSingleUserMode();
+
+export const systemRoutes: SystemRouteItem[] = hideBrokerageRoutes
   ? baseSystemRoutes.filter((item) => item.route !== '/automation')
   : baseSystemRoutes;
 

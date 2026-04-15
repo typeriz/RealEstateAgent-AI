@@ -1,5 +1,5 @@
 import atexit
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -9,10 +9,16 @@ from app.db import create_listing
 from app.main import app
 from app.api.routes import assistant as assistant_route
 from app.models.assistant_attachment import AssistantAttachment
+from app.models.assistant_calendar_event import AssistantCalendarEvent
+from app.models.assistant_email_draft import AssistantEmailDraft
 from app.models.assistant_preference import AssistantPreference
 from app.models.assistant_session import AssistantSession
 from app.models.lead import Lead
+from app.models.lead_interaction import LeadInteraction
+from app.models.listing import Listing
+from app.models.assistant_message import AssistantMessage
 from app.models.task import Task
+from app.schemas.assistant import AssistantContext
 from app.services import assistant as assistant_service
 from app.services import assistant_tools
 from app.services import intelligence_service
@@ -33,6 +39,23 @@ atexit.register(lambda: client.__exit__(None, None, None))
 
 def _login(email: str, password: str) -> dict:
     response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()
+
+
+def _register_broker(prefix: str) -> dict:
+    suffix = uuid4().hex[:8]
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"{prefix}_{suffix}",
+            "full_name": f"{prefix.title()} Broker",
+            "email": f"{prefix}.{suffix}@example.com",
+            "password": "Password123!",
+            "team_name": f"{prefix.title()} Realty",
+            "role": "admin",
+        },
+    )
     assert response.status_code == 200
     return response.json()
 
@@ -97,6 +120,40 @@ def _create_test_listing() -> int:
         return listing.id
 
 
+def _create_direct_listing(
+    *,
+    address: str,
+    team_id: int,
+    city: str = "Fremont",
+    neighborhood: str = "Mission",
+    description: str = "Listing created for assistant search coverage.",
+) -> int:
+    with SessionLocal() as db:
+        listing = create_listing(
+            db,
+            {
+                "address": address,
+                "price": 1250000,
+                "property_type": "Single-family home",
+                "bedrooms": 3,
+                "bathrooms": 2.5,
+                "square_feet": 1800,
+                "city": city,
+                "neighborhood": neighborhood,
+                "status": "available",
+                "image_url": "https://example.com/listing-test.jpg",
+                "gallery_images": ["https://example.com/listing-test.jpg"],
+                "description": description,
+                "features": ["Updated kitchen"],
+                "upgrades": ["New flooring"],
+                "neighborhood_highlights": ["Top-rated schools"],
+                "hoa_information": "No HOA",
+                "team_id": team_id,
+            },
+        )
+        return listing.id
+
+
 def _create_test_lead(name: str, *, email: str | None = None) -> int:
     response = client.post(
         "/api/leads",
@@ -112,6 +169,24 @@ def _create_test_lead(name: str, *, email: str | None = None) -> int:
     )
     assert response.status_code == 200
     return response.json()["id"]
+
+
+def _create_direct_lead(name: str, *, team_id: int, email: str | None = None, status: str = "new") -> int:
+    with SessionLocal() as db:
+        lead = Lead(
+            lead_name=name,
+            lead_message="Assistant appointment coverage test",
+            property_address="",
+            agent_name="Broker",
+            email=email,
+            status=status,
+            source="website",
+            team_id=team_id,
+        )
+        db.add(lead)
+        db.commit()
+        db.refresh(lead)
+        return lead.id
 
 
 def test_assistant_chat_with_listing_context():
@@ -1654,6 +1729,378 @@ def test_calculate_mortgage_supports_multi_scenario_payload():
     assert scenarios[0]["label"] == "30-Year Fixed"
     assert scenarios[1]["label"] == "15-Year Fixed"
     assert scenarios[2]["scenario_type"] == "arm"
+
+
+def test_search_properties_returns_same_team_listing_only():
+    term = f"TeamScope-{uuid4().hex[:8]}"
+    listing_id = _create_direct_listing(
+        address=f"123 {term} Avenue",
+        team_id=_AUTH["user"]["team_id"],
+        description=f"{term} listing for the current team.",
+    )
+
+    with SessionLocal() as db:
+        result = assistant_tools.execute_tool(
+            db,
+            "searchProperties",
+            {"query": term},
+            {"team_id": _AUTH["user"]["team_id"], "user_id": _AUTH["user"]["id"]},
+            confirmed=True,
+        )
+
+    assert result.status == "completed"
+    assert result.result_payload["items"] == [
+        {"id": listing_id, "address": f"123 {term} Avenue", "route": f"/listings/{listing_id}"}
+    ]
+
+
+def test_search_properties_hides_cross_team_listings():
+    term = f"SharedScope-{uuid4().hex[:8]}"
+    own_listing_id = _create_direct_listing(
+        address=f"500 {term} Court",
+        team_id=_AUTH["user"]["team_id"],
+        description=f"{term} listing for the current team.",
+    )
+    foreign_broker = _register_broker("listing_scope")
+    _create_direct_listing(
+        address=f"900 {term} Court",
+        team_id=foreign_broker["user"]["team_id"],
+        description=f"{term} listing for a foreign team.",
+    )
+
+    with SessionLocal() as db:
+        result = assistant_tools.execute_tool(
+            db,
+            "searchProperties",
+            {"query": term},
+            {"team_id": _AUTH["user"]["team_id"], "user_id": _AUTH["user"]["id"]},
+            confirmed=True,
+        )
+
+    assert result.status == "completed"
+    assert result.result_payload["items"] == [
+        {"id": own_listing_id, "address": f"500 {term} Court", "route": f"/listings/{own_listing_id}"}
+    ]
+
+
+def test_build_context_summary_scopes_counts_and_hides_foreign_entities():
+    own_team_id = _AUTH["user"]["team_id"]
+    own_user_id = _AUTH["user"]["id"]
+    foreign_broker = _register_broker("context_scope")
+    foreign_team_id = foreign_broker["user"]["team_id"]
+
+    own_listing_id = _create_direct_listing(
+        address=f"111 Scope Lane {uuid4().hex[:6]}",
+        team_id=own_team_id,
+        description="Current-team listing for summary coverage.",
+    )
+    foreign_listing_id = _create_direct_listing(
+        address=f"999 Foreign Lane {uuid4().hex[:6]}",
+        team_id=foreign_team_id,
+        description="Foreign-team listing for summary coverage.",
+    )
+    own_lead_id = _create_direct_lead(f"Own Scope Lead {uuid4().hex[:6]}", team_id=own_team_id)
+    foreign_lead_id = _create_direct_lead(f"Foreign Scope Lead {uuid4().hex[:6]}", team_id=foreign_team_id)
+
+    with SessionLocal() as db:
+        db.add_all(
+            [
+                Task(
+                    team_id=own_team_id,
+                    owner_user_id=own_user_id,
+                    title="Own team open task",
+                    due_date=datetime.now(timezone.utc) + timedelta(days=1),
+                    priority="high",
+                    status="open",
+                    related_entity_type="lead",
+                    related_entity_id=own_lead_id,
+                ),
+                Task(
+                    team_id=foreign_team_id,
+                    owner_user_id=foreign_broker["user"]["id"],
+                    title="Foreign team open task",
+                    due_date=datetime.now(timezone.utc) + timedelta(days=1),
+                    priority="high",
+                    status="open",
+                    related_entity_type="lead",
+                    related_entity_id=foreign_lead_id,
+                ),
+                AssistantEmailDraft(
+                    id=uuid4().hex,
+                    team_id=own_team_id,
+                    user_id=own_user_id,
+                    subject="Own draft",
+                    body="Own draft body",
+                    status="draft",
+                ),
+                AssistantEmailDraft(
+                    id=uuid4().hex,
+                    team_id=foreign_team_id,
+                    user_id=foreign_broker["user"]["id"],
+                    subject="Foreign draft",
+                    body="Foreign draft body",
+                    status="draft",
+                ),
+                AssistantCalendarEvent(
+                    id=uuid4().hex,
+                    team_id=own_team_id,
+                    user_id=own_user_id,
+                    related_entity_type="lead",
+                    related_entity_id=own_lead_id,
+                    title="Own event",
+                    starts_at=datetime.now(timezone.utc) + timedelta(days=1),
+                    ends_at=datetime.now(timezone.utc) + timedelta(days=1, hours=1),
+                    status="confirmed",
+                    appointment_type="showing",
+                    source="test",
+                ),
+                AssistantCalendarEvent(
+                    id=uuid4().hex,
+                    team_id=foreign_team_id,
+                    user_id=foreign_broker["user"]["id"],
+                    related_entity_type="lead",
+                    related_entity_id=foreign_lead_id,
+                    title="Foreign event",
+                    starts_at=datetime.now(timezone.utc) + timedelta(days=1),
+                    ends_at=datetime.now(timezone.utc) + timedelta(days=1, hours=1),
+                    status="confirmed",
+                    appointment_type="showing",
+                    source="test",
+                ),
+                ]
+            )
+        db.commit()
+
+        expected_listing_count = db.query(Listing).filter(Listing.team_id == own_team_id).count()
+        expected_lead_count = db.query(Lead).filter(Lead.team_id == own_team_id).count()
+        expected_task_count = db.query(Task).filter(Task.team_id == own_team_id, Task.status != "completed").count()
+        expected_draft_count = (
+            db.query(AssistantEmailDraft)
+            .filter(
+                AssistantEmailDraft.team_id == own_team_id,
+                AssistantEmailDraft.user_id == own_user_id,
+                AssistantEmailDraft.status == "draft",
+            )
+            .count()
+        )
+        expected_calendar_count = (
+            db.query(AssistantCalendarEvent)
+            .filter(AssistantCalendarEvent.team_id == own_team_id)
+            .count()
+        )
+
+        workspace_summary, _ = assistant_service._build_context_summary(
+            db,
+            AssistantContext(route="/workspace", entity_type="listing", entity_id=foreign_listing_id),
+            team_id=own_team_id,
+            user_id=own_user_id,
+        )
+        lead_summary, _ = assistant_service._build_context_summary(
+            db,
+            AssistantContext(route=f"/leads/{foreign_lead_id}", entity_type="lead", entity_id=foreign_lead_id),
+            team_id=own_team_id,
+            user_id=own_user_id,
+        )
+        tasks_summary, _ = assistant_service._build_context_summary(
+            db,
+            AssistantContext(route="/tasks"),
+            team_id=own_team_id,
+            user_id=own_user_id,
+        )
+        mail_summary, _ = assistant_service._build_context_summary(
+            db,
+            AssistantContext(route="/mail"),
+            team_id=own_team_id,
+            user_id=own_user_id,
+        )
+        calendar_summary, _ = assistant_service._build_context_summary(
+            db,
+            AssistantContext(route="/calendar"),
+            team_id=own_team_id,
+            user_id=own_user_id,
+        )
+
+    assert workspace_summary is not None
+    assert f"/workspace" in workspace_summary
+    assert "Foreign Lane" not in workspace_summary
+    assert (
+        f"Workspace overview: {expected_listing_count} listings and {expected_lead_count} leads are loaded in the app."
+        in workspace_summary
+    )
+    assert f"{foreign_listing_id}" not in workspace_summary
+    assert lead_summary is not None
+    assert "Lead:" not in lead_summary
+    assert f"Tasks view: {expected_task_count} open tasks in the system." in tasks_summary
+    assert f"Mail view: {expected_draft_count} saved email drafts are available." in mail_summary
+    assert f"Calendar view: {expected_calendar_count} assistant-managed events are available." in calendar_summary
+
+
+def test_finalize_assistant_turn_skips_foreign_team_lead_context(monkeypatch):
+    foreign_broker = _register_broker("finalize_scope")
+    foreign_lead_id = _create_direct_lead(
+        f"Foreign Finalize Lead {uuid4().hex[:6]}",
+        team_id=foreign_broker["user"]["team_id"],
+    )
+    sync_calls: list[int] = []
+    monkeypatch.setattr(
+        assistant_service,
+        "sync_lead_intelligence",
+        lambda _db, *, lead, messages: sync_calls.append(lead.id),
+    )
+
+    with SessionLocal() as db:
+        session = AssistantSession(
+            id=uuid4().hex,
+            user_id=_AUTH["user"]["id"],
+            team_id=_AUTH["user"]["team_id"],
+            title="Finalize scope",
+            route="/command-center",
+            entity_context={},
+        )
+        db.add(session)
+        db.commit()
+        message = AssistantMessage(
+            id=uuid4().hex,
+            session_id=session.id,
+            user_id=_AUTH["user"]["id"],
+            role="assistant",
+            content="Scoped finalize test",
+        )
+        db.add(message)
+        db.commit()
+
+        assistant_service._finalize_assistant_turn(
+            db,
+            session,
+            message,
+            {"entity_type": "lead", "entity_id": foreign_lead_id},
+        )
+
+    assert sync_calls == []
+
+
+def test_propose_appointment_slots_resolves_same_team_lead_reference():
+    lead_name = f"Appointment Lead {uuid4().hex[:8]}"
+    lead_id = _create_direct_lead(lead_name, team_id=_AUTH["user"]["team_id"])
+
+    with SessionLocal() as db:
+        result = assistant_tools.execute_tool(
+            db,
+            "proposeAppointmentSlots",
+            {
+                "lead_reference": lead_name,
+                "title": "Initial Showing",
+                "appointment_type": "showing",
+                "slots": [
+                    {
+                        "start": "2026-04-16T17:00:00Z",
+                        "end": "2026-04-16T18:00:00Z",
+                    }
+                ],
+            },
+            {"team_id": _AUTH["user"]["team_id"], "user_id": _AUTH["user"]["id"]},
+            confirmed=True,
+        )
+
+        assert result.status == "completed"
+        event = db.query(AssistantCalendarEvent).filter(AssistantCalendarEvent.id == result.entity_id).first()
+        assert event is not None
+        assert event.related_entity_id == lead_id
+        assert event.team_id == _AUTH["user"]["team_id"]
+
+
+def test_propose_appointment_slots_rejects_cross_team_lead_reference():
+    foreign_broker = _register_broker("appt_scope")
+    foreign_lead_name = f"Foreign Appointment Lead {uuid4().hex[:8]}"
+    foreign_lead_id = _create_direct_lead(
+        foreign_lead_name,
+        team_id=foreign_broker["user"]["team_id"],
+    )
+
+    with SessionLocal() as db:
+        result = assistant_tools.execute_tool(
+            db,
+            "proposeAppointmentSlots",
+            {
+                "lead_reference": foreign_lead_name,
+                "title": "Cross-Team Showing",
+                "appointment_type": "showing",
+                "slots": [
+                    {
+                        "start": "2026-04-16T19:00:00Z",
+                        "end": "2026-04-16T20:00:00Z",
+                    }
+                ],
+            },
+            {"team_id": _AUTH["user"]["team_id"], "user_id": _AUTH["user"]["id"]},
+            confirmed=True,
+        )
+
+        assert result.status == "failed"
+        assert "could not resolve lead" in result.description.lower()
+        assert (
+            db.query(AssistantCalendarEvent)
+            .filter(AssistantCalendarEvent.related_entity_id == foreign_lead_id)
+            .count()
+            == 0
+        )
+
+
+def test_confirm_appointment_rejects_forged_foreign_team_lead_event():
+    foreign_broker = _register_broker("confirm_scope")
+    foreign_lead_id = _create_direct_lead(
+        f"Foreign Confirm Lead {uuid4().hex[:8]}",
+        team_id=foreign_broker["user"]["team_id"],
+    )
+
+    with SessionLocal() as db:
+        forged_event = AssistantCalendarEvent(
+            id=uuid4().hex,
+            team_id=_AUTH["user"]["team_id"],
+            user_id=_AUTH["user"]["id"],
+            related_entity_type="lead",
+            related_entity_id=foreign_lead_id,
+            title="Forged Appointment",
+            starts_at=datetime.now(timezone.utc) + timedelta(days=1),
+            ends_at=datetime.now(timezone.utc) + timedelta(days=1, hours=1),
+            status="proposed",
+            appointment_type="showing",
+            proposal_metadata={
+                "slots": [
+                    {
+                        "start": "2026-04-16T21:00:00Z",
+                        "end": "2026-04-16T22:00:00Z",
+                    }
+                ]
+            },
+            source="test",
+        )
+        db.add(forged_event)
+        db.commit()
+
+        result = assistant_tools.execute_tool(
+            db,
+            "confirmAppointment",
+            {"event_id": forged_event.id, "selected_slot_index": 0},
+            {"team_id": _AUTH["user"]["team_id"], "user_id": _AUTH["user"]["id"]},
+            confirmed=True,
+        )
+
+        assert result.status == "failed"
+        db.refresh(forged_event)
+        assert forged_event.status == "proposed"
+        foreign_lead = db.query(Lead).filter(Lead.id == foreign_lead_id).first()
+        assert foreign_lead is not None
+        assert foreign_lead.status == "new"
+        assert (
+            db.query(LeadInteraction)
+            .filter(
+                LeadInteraction.lead_id == foreign_lead_id,
+                LeadInteraction.interaction_type == "appointment_confirmed",
+            )
+            .count()
+            == 0
+        )
 
 
 def test_assistant_download_tools_can_resolve_and_attach_latest_file():

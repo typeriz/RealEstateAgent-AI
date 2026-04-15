@@ -34,8 +34,8 @@ export default function LoginPage() {
     <main className={styles.page}>
       <section className={styles.card}>
         <div className={styles.eyebrow}>Secure Access</div>
-        <h1 className={styles.title}>Sign in to your team workspace</h1>
-        <p className={styles.subtitle}>Broker and agent access is now authenticated and tenant-scoped.</p>
+        <h1 className={styles.title}>Sign in to your workspace</h1>
+        <p className={styles.subtitle}>Secure access to your personal real estate operator workspace.</p>
         <label className={styles.field}>
           <span>Email</span>
           <input

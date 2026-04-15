@@ -255,6 +255,48 @@ describe('useCommandCenter failure visibility', () => {
     });
   });
 
+  it('sends plain action updates when confirming approval', async () => {
+    const action = buildAction();
+    sendJson.mockImplementation((path: string, body?: unknown) => {
+      if (path === '/assistant/sessions') {
+        return Promise.resolve(buildSession());
+      }
+      if (path === '/assistant/sessions/session-1/actions/action-1/confirm') {
+        expect(body).toEqual({ updates: action.result_payload });
+        return Promise.resolve({
+          ...action,
+          status: 'completed',
+        });
+      }
+      throw new Error(`unexpected send ${path}`);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    act(() => {
+      result.current.pushMessage({
+        id: 'assistant-1',
+        role: 'assistant',
+        content: 'Approval is waiting.',
+        suggested_prompts: [],
+        actions: [action],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    await act(async () => {
+      await result.current.confirmAction(action);
+    });
+
+    expect(sendJson).toHaveBeenCalledWith(
+      '/assistant/sessions/session-1/actions/action-1/confirm',
+      { updates: action.result_payload },
+    );
+  });
+
   it('persists edited pending action previews to backend state', async () => {
     const action = buildAction();
     const updatedAction = {

@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.core.auth import require_current_user, require_roles
 from app.core.database import get_db
+from app.core.product_mode import ensure_multi_user_enabled
 from app.db.leads_dao import get_lead_by_id
 from app.models.lead import Lead
 from app.models.lead_sequence_template import LeadSequenceTemplate
@@ -45,7 +46,11 @@ from app.services.team_control import (
 )
 
 
-router = APIRouter(prefix="/team", tags=["team"])
+router = APIRouter(
+    prefix="/team",
+    tags=["team"],
+    dependencies=[Depends(ensure_multi_user_enabled)],
+)
 
 
 @router.get("/control-center", response_model=TeamControlCenterResponse)
@@ -67,6 +72,7 @@ def get_team_agents(db: Session = Depends(get_db), current_user=Depends(require_
 
 @router.post("/agents", response_model=AgentUserResponse)
 def create_team_agent(request: AgentUserCreateRequest, db: Session = Depends(get_db), current_user=Depends(require_roles("broker", "team_lead"))):
+    ensure_multi_user_enabled()
     require_billing_feature(db, current_user, "team_control")
     team = get_team(db, current_user.team_id)
     leads = db.query(Lead).filter(Lead.team_id == team.id).all()

@@ -1,14 +1,16 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_current_user
 from app.core.database import get_db
 from app.db import (
     create_listing,
     get_all_listings,
+    get_listing_by_id,
     get_lead_by_id,
     get_pipeline_item_by_id,
     get_task_by_id,
@@ -45,7 +47,27 @@ from app.services.opportunities import build_opportunities
 from app.services.property_insights import compute_listing_insights
 
 
-router = APIRouter(prefix="/listings", tags=["listings"])
+router = APIRouter(
+    prefix="/listings",
+    tags=["listings"],
+    dependencies=[Depends(require_current_user)],
+)
+
+
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _normalize_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
+def _team_listings_query(db: Session, *, team_id: int):
+    return db.query(Listing).filter(Listing.team_id == team_id)
 
 
 def _serialize_listing_card(listing: Listing) -> ListingCardResponse:
@@ -151,10 +173,9 @@ def _serialize_pipeline(item: PipelineItem) -> PipelineItemResponse:
     stage_reference = item.stage_updated_at or item.updated_at or item.created_at
     if stage_reference is None:
         days_in_stage = 0
-    elif stage_reference.tzinfo is None:
-        days_in_stage = max((datetime.utcnow() - stage_reference).days, 0)
     else:
-        days_in_stage = max((datetime.now(stage_reference.tzinfo) - stage_reference).days, 0)
+        normalized_reference = _normalize_utc(stage_reference) or _utc_now()
+        days_in_stage = max((_utc_now() - normalized_reference).days, 0)
     probability = compute_probability(
         stage=item.stage,
         days_in_stage=days_in_stage,
@@ -182,9 +203,14 @@ def _serialize_pipeline(item: PipelineItem) -> PipelineItemResponse:
 
 
 @router.post("/generate", response_model=ListingGenerateResponse)
-def generate_listing(request: ListingGenerateRequest, db: Session = Depends(get_db)):
+def generate_listing(
+    request: ListingGenerateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
     mls_description, social_version, luxury_version, compliance_notes, verification_checklist = generate_listing_copy(request)
     listing_data = {
+        "team_id": current_user.team_id,
         "address": request.address,
         "price": request.price,
         "property_type": request.property_type,
@@ -226,9 +252,15 @@ def generate_listing(request: ListingGenerateRequest, db: Session = Depends(get_
 
 
 @router.post("/", response_model=ListingDetailResponse)
-def create_listing_route(request: ListingCreateRequest, db: Session = Depends(get_db)):
-    listing = create_listing(db, request.model_dump())
-    return get_listing_route(listing.id, db)
+def create_listing_route(
+    request: ListingCreateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    listing_payload = request.model_dump()
+    listing_payload["team_id"] = current_user.team_id
+    listing = create_listing(db, listing_payload)
+    return get_listing_route(listing.id, db, current_user=current_user)
 
 
 @router.post("/drafts/from-images", response_model=ListingDraftResponse)
@@ -241,7 +273,11 @@ def generate_listing_draft_from_images(request: ListingDraftRequest, http_reques
 
 
 @router.post("/drafts/commit", response_model=ListingGenerateResponse)
-def commit_listing_draft(request: ListingDraftCommitRequest, db: Session = Depends(get_db)):
+def commit_listing_draft(
+    request: ListingDraftCommitRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
     generate_request = ListingGenerateRequest(
         address=request.address,
         price=request.price,
@@ -261,7 +297,7 @@ def commit_listing_draft(request: ListingDraftCommitRequest, db: Session = Depen
         gallery_images=request.image_urls,
         lot_size_sqft=request.lot_size_sqft,
     )
-    return generate_listing(generate_request, db)
+    return generate_listing(generate_request, db, current_user=current_user)
 
 
 @router.get("/", response_model=list[ListingCardResponse])
@@ -274,8 +310,9 @@ def list_listings(
     min_beds: int | None = Query(default=None),
     min_baths: float | None = Query(default=None),
     city: str | None = Query(default=None),
+    current_user=Depends(require_current_user),
 ):
-    query = db.query(Listing)
+    query = _team_listings_query(db, team_id=current_user.team_id)
     if status:
         query = query.filter(Listing.status == status)
     if city:
@@ -304,16 +341,17 @@ def list_listings(
 
 
 @router.get("/{listing_id}", response_model=ListingDetailResponse)
-def get_listing_route(listing_id: str | int, db: Session = Depends(get_db)):
+def get_listing_route(listing_id: str | int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     listing_id_str = str(listing_id)
     if not listing_id_str.isdigit():
         raise HTTPException(status_code=404, detail="Listing not found (numeric ID required)")
     
     numeric_id = int(listing_id_str)
-    listing = db.query(Listing).filter(Listing.id == numeric_id).first()
+    listing = get_listing_by_id(db, numeric_id, team_id=current_user.team_id)
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")
-    insights, tags = compute_listing_insights(listing, db.query(Listing).all())
+    team_listings = get_all_listings(db, team_id=current_user.team_id)
+    insights, tags = compute_listing_insights(listing, team_listings)
     listing_payload = _serialize_listing_card(listing).model_dump()
     listing_payload["tags"] = tags
     listing_payload["insights"] = insights
@@ -335,25 +373,25 @@ def get_listing_route(listing_id: str | int, db: Session = Depends(get_db)):
 
 
 @router.get("/{listing_id}/insights", response_model=list[InsightResponse])
-def get_listing_insights_route(listing_id: str, db: Session = Depends(get_db)):
+def get_listing_insights_route(listing_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     if not listing_id.isdigit():
         raise HTTPException(status_code=404, detail="Listing insights unavailable for non-numeric ID")
         
     numeric_id = int(listing_id)
-    listing = db.query(Listing).filter(Listing.id == numeric_id).first()
+    listing = get_listing_by_id(db, numeric_id, team_id=current_user.team_id)
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")
-    insights, _tags = compute_listing_insights(listing, db.query(Listing).all())
+    insights, _tags = compute_listing_insights(listing, get_all_listings(db, team_id=current_user.team_id))
     return insights
 
 
 @router.post("/{listing_id}/generate-kit", response_model=list[GeneratedMessageResponse])
-def generate_listing_kit_route(listing_id: str, db: Session = Depends(get_db)):
+def generate_listing_kit_route(listing_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     if not listing_id.isdigit():
         raise HTTPException(status_code=400, detail="Cannot generate kit for non-numeric ID")
         
     numeric_id = int(listing_id)
-    listing = db.query(Listing).filter(Listing.id == numeric_id).first()
+    listing = get_listing_by_id(db, numeric_id, team_id=current_user.team_id)
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")
     assets = _build_generated_assets(listing)
@@ -364,35 +402,49 @@ def generate_listing_kit_route(listing_id: str, db: Session = Depends(get_db)):
 
 
 @router.get("/{listing_id}/generated-assets", response_model=list[GeneratedMessageResponse])
-def get_listing_generated_assets_route(listing_id: str, db: Session = Depends(get_db)):
+def get_listing_generated_assets_route(listing_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     if not listing_id.isdigit():
         return []
         
     numeric_id = int(listing_id)
-    listing = db.query(Listing).filter(Listing.id == numeric_id).first()
+    listing = get_listing_by_id(db, numeric_id, team_id=current_user.team_id)
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")
     return _build_generated_assets(listing)
 
 
 @router.get("/feed/opportunities", response_model=list[OpportunityResponse])
-def get_listing_opportunities_route(db: Session = Depends(get_db)):
-    listings = db.query(Listing).all()
-    leads = db.query(Lead).all()
+def get_listing_opportunities_route(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    listings = get_all_listings(db, team_id=current_user.team_id)
+    leads = db.query(Lead).filter(Lead.team_id == current_user.team_id).all()
     return build_opportunities(listings=listings, leads=leads)
 
 
 @router.get("/{listing_id}/relationships")
-def get_listing_relationships_route(listing_id: str, db: Session = Depends(get_db)):
+def get_listing_relationships_route(listing_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     if not listing_id.isdigit():
         return {"leads": [], "tasks": [], "pipeline_items": []}
         
     numeric_id = int(listing_id)
-    listing = db.query(Listing).filter(Listing.id == numeric_id).first()
+    listing = get_listing_by_id(db, numeric_id, team_id=current_user.team_id)
     if listing is None:
         raise HTTPException(status_code=404, detail="Listing not found")
-    leads = db.query(Lead).filter(Lead.property_address == listing.address).order_by(Lead.created_at.desc()).all()
-    tasks = db.query(Task).filter(Task.related_entity_type == "listing", Task.related_entity_id == listing.id).order_by(Task.due_date.asc()).all()
+    leads = (
+        db.query(Lead)
+        .filter(Lead.team_id == current_user.team_id, Lead.property_address == listing.address)
+        .order_by(Lead.created_at.desc())
+        .all()
+    )
+    tasks = (
+        db.query(Task)
+        .filter(
+            Task.team_id == current_user.team_id,
+            Task.related_entity_type == "listing",
+            Task.related_entity_id == listing.id,
+        )
+        .order_by(Task.due_date.asc())
+        .all()
+    )
     pipeline_items = db.query(PipelineItem).filter(PipelineItem.listing_id == listing.id).order_by(PipelineItem.updated_at.desc()).all()
     return {
         "leads": [_serialize_lead(lead).model_dump() for lead in leads],
@@ -402,12 +454,17 @@ def get_listing_relationships_route(listing_id: str, db: Session = Depends(get_d
 
 
 @router.put("/{listing_id}", response_model=ListingDetailResponse)
-def update_listing_route(listing_id: str, request: ListingUpdateRequest, db: Session = Depends(get_db)):
+def update_listing_route(
+    listing_id: str,
+    request: ListingUpdateRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
     if not listing_id.isdigit():
         raise HTTPException(status_code=400, detail="Cannot update non-numeric ID")
         
     numeric_id = int(listing_id)
-    result = update_listing(db, numeric_id, request.model_dump(exclude_none=True))
+    result = update_listing(db, numeric_id, request.model_dump(exclude_none=True), team_id=current_user.team_id)
     if result is None:
         raise HTTPException(status_code=404, detail="Listing not found")
-    return get_listing_route(listing_id, db)
+    return get_listing_route(listing_id, db, current_user=current_user)

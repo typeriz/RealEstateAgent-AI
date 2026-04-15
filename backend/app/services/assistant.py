@@ -15,6 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.db import get_lead_by_id, get_listing_by_id
 from app.db.models import User
 from app.models.assistant_action import AssistantAction
 from app.models.assistant_attachment import AssistantAttachment
@@ -756,7 +757,12 @@ def _create_action_row(
     return row
 
 
-def _build_context_summary(db: Session, context: AssistantContext | None) -> tuple[str | None, dict[str, Any]]:
+def _build_context_summary(
+    db: Session,
+    context: AssistantContext | None,
+    team_id: int | None = None,
+    user_id: int | None = None,
+) -> tuple[str | None, dict[str, Any]]:
     if context is None:
         return None, {"route": None, "entity_type": None, "entity_id": None}
     summary_parts: list[str] = []
@@ -766,29 +772,45 @@ def _build_context_summary(db: Session, context: AssistantContext | None) -> tup
     if context.route:
         summary_parts.append(f"Current route: {context.route}")
     if context.entity_type == "listing" and context.entity_id is not None:
-        listing = db.query(Listing).filter(Listing.id == context.entity_id).first()
+        listing = get_listing_by_id(db, context.entity_id, team_id=team_id)
         if listing:
             summary_parts.append(
                 f"Listing: {listing.address}, {listing.city}, {listing.neighborhood}. Price ${listing.price:,.0f}. Status {listing.status}."
             )
     if context.entity_type == "lead" and context.entity_id is not None:
-        lead = db.query(Lead).filter(Lead.id == context.entity_id).first()
+        lead = get_lead_by_id(db, context.entity_id, team_id=team_id)
         if lead:
             summary_parts.append(
                 f"Lead: {lead.lead_name}, stage {lead.status}, property {lead.property_address or 'not set'}, source {lead.source}."
             )
     if context.route == "/tasks":
-        open_tasks = db.query(Task).filter(Task.status != "completed").count()
+        task_query = db.query(Task).filter(Task.status != "completed")
+        if team_id is not None:
+            task_query = task_query.filter(Task.team_id == team_id)
+        open_tasks = task_query.count()
         summary_parts.append(f"Tasks view: {open_tasks} open tasks in the system.")
     if context.route == "/mail":
-        draft_count = db.query(AssistantEmailDraft).filter(AssistantEmailDraft.status == "draft").count()
+        draft_query = db.query(AssistantEmailDraft).filter(AssistantEmailDraft.status == "draft")
+        if team_id is not None:
+            draft_query = draft_query.filter(AssistantEmailDraft.team_id == team_id)
+        if user_id is not None:
+            draft_query = draft_query.filter(AssistantEmailDraft.user_id == user_id)
+        draft_count = draft_query.count()
         summary_parts.append(f"Mail view: {draft_count} saved email drafts are available.")
     if context.route == "/calendar":
-        calendar_count = db.query(AssistantCalendarEvent).count()
+        calendar_query = db.query(AssistantCalendarEvent)
+        if team_id is not None:
+            calendar_query = calendar_query.filter(AssistantCalendarEvent.team_id == team_id)
+        calendar_count = calendar_query.count()
         summary_parts.append(f"Calendar view: {calendar_count} assistant-managed events are available.")
     if context.route == "/workspace":
-        listing_count = db.query(Listing).count()
-        lead_count = db.query(Lead).count()
+        listing_query = db.query(Listing)
+        lead_query = db.query(Lead)
+        if team_id is not None:
+            listing_query = listing_query.filter(Listing.team_id == team_id)
+            lead_query = lead_query.filter(Lead.team_id == team_id)
+        listing_count = listing_query.count()
+        lead_count = lead_query.count()
         summary_parts.append(f"Workspace overview: {listing_count} listings and {lead_count} leads are loaded in the app.")
     if context.route == "/finance":
         summary_parts.append("Finance view: mortgage calculators, ARM comparisons, affordability, LTV, closing costs, and proposal sheet workflows are available.")
@@ -2889,7 +2911,12 @@ def _prepare_message_context(
 ) -> tuple[AssistantPreference, str | None, dict[str, Any], AssistantMessage]:
     preference = _get_or_create_preferences(db, session.team_id, session.user_id)
     effective_context = _effective_request_context(session, request.context)
-    context_summary, context_payload = _build_context_summary(db, effective_context)
+    context_summary, context_payload = _build_context_summary(
+        db,
+        effective_context,
+        team_id=session.team_id,
+        user_id=session.user_id,
+    )
     context_payload = _merge_session_context(session, request.context, context_payload)
     
     ops_context = get_global_assistant_context(
@@ -3164,7 +3191,7 @@ def _persist_assistant_plan(
 def _finalize_assistant_turn(db: Session, session: AssistantSession, assistant_message: AssistantMessage, context_payload: dict[str, Any]):
     """Trigger intelligence syncs and other finalization tasks for a turn."""
     if context_payload.get("entity_type") == "lead" and context_payload.get("entity_id"):
-        lead = db.query(Lead).filter(Lead.id == context_payload["entity_id"]).first()
+        lead = get_lead_by_id(db, int(context_payload["entity_id"]), team_id=session.team_id)
         if lead:
             history_rows = (
                 db.query(AssistantMessage)

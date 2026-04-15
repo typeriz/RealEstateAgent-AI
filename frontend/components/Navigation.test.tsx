@@ -5,6 +5,7 @@ import Navigation from './Navigation';
 
 let mockPathname = '/dashboard';
 let mockAgentMode = true;
+let mockSingleUserMode = true;
 
 jest.mock('next/navigation', () => ({
   usePathname: () => mockPathname,
@@ -12,12 +13,24 @@ jest.mock('next/navigation', () => ({
 
 jest.mock('@/lib/productMode', () => ({
   isAgentMode: () => mockAgentMode,
+  isSingleUserMode: () => mockSingleUserMode,
 }));
 
 describe('Navigation', () => {
   beforeEach(() => {
     mockPathname = '/dashboard';
     mockAgentMode = true;
+    mockSingleUserMode = true;
+  });
+
+  it('hides brokerage surfaces in single-user mode even if broker mode is enabled', () => {
+    mockAgentMode = false;
+    mockSingleUserMode = true;
+
+    render(<Navigation />);
+
+    expect(screen.queryByRole('link', { name: 'Rules' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Team' })).not.toBeInTheDocument();
   });
 
   it('hides automation from the primary navigation in agent mode', () => {
@@ -29,6 +42,7 @@ describe('Navigation', () => {
 
   it('keeps automation available outside agent mode', () => {
     mockAgentMode = false;
+    mockSingleUserMode = false;
 
     render(<Navigation />);
 

@@ -35,6 +35,18 @@ from app.services.task_automation import ensure_lead_sla_tasks
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
 
+def _utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _normalize_utc(value: datetime | None) -> datetime | None:
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _apply_notification_state(notifications: list[NotificationResponse]) -> list[NotificationResponse]:
     state = get_notification_state()
     enriched: list[NotificationResponse] = []
@@ -101,7 +113,7 @@ def _serialize_lead(lead: Lead, *, interaction_count: int, has_pipeline_item: bo
             next_follow_up_at=lead.next_follow_up_at,
             heat_score=heat_score,
         ),
-        created_at=lead.created_at.isoformat() if lead.created_at else datetime.utcnow().isoformat(),
+        created_at=lead.created_at.isoformat() if lead.created_at else _utc_now().isoformat(),
     )
 
 
@@ -121,17 +133,14 @@ def _serialize_task(task: Task) -> TaskResponse:
         origin_title=task.origin_title,
         origin_action_path=task.origin_action_path,
         notes=task.notes,
-        created_at=task.created_at.isoformat() if task.created_at else datetime.utcnow().isoformat(),
+        created_at=task.created_at.isoformat() if task.created_at else _utc_now().isoformat(),
         updated_at=task.updated_at.isoformat() if task.updated_at else None,
     )
 
 
 def _serialize_pipeline(item: PipelineItem, *, lead_heat_score: str | None = None) -> PipelineItemResponse:
-    stage_reference = item.stage_updated_at or item.updated_at or item.created_at or datetime.utcnow()
-    if stage_reference.tzinfo is None:
-        days_in_stage = max((datetime.utcnow() - stage_reference).days, 0)
-    else:
-        days_in_stage = max((datetime.now(stage_reference.tzinfo) - stage_reference).days, 0)
+    stage_reference = _normalize_utc(item.stage_updated_at or item.updated_at or item.created_at) or _utc_now()
+    days_in_stage = max((_utc_now() - stage_reference).days, 0)
     probability = compute_probability(
         stage=item.stage,
         days_in_stage=days_in_stage,
@@ -152,8 +161,8 @@ def _serialize_pipeline(item: PipelineItem, *, lead_heat_score: str | None = Non
         days_in_stage=days_in_stage,
         confidence_label=confidence_label(probability),
         at_risk=probability < 0.5,
-        stage_updated_at=item.stage_updated_at.isoformat() if item.stage_updated_at else datetime.utcnow().isoformat(),
-        created_at=item.created_at.isoformat() if item.created_at else datetime.utcnow().isoformat(),
+        stage_updated_at=item.stage_updated_at.isoformat() if item.stage_updated_at else _utc_now().isoformat(),
+        created_at=item.created_at.isoformat() if item.created_at else _utc_now().isoformat(),
         updated_at=item.updated_at.isoformat() if item.updated_at else None,
     )
 
@@ -189,12 +198,10 @@ def get_dashboard_recommendations(db: Session = Depends(get_db), current_user=De
         listing.computed_insights, listing.computed_tags = compute_listing_insights(listing, listings)
     for item in pipeline_items:
         lead_heat_score = lead_map[item.lead_id].computed_heat_score if item.lead_id in lead_map else None
-        stage_reference = item.stage_updated_at or item.updated_at or item.created_at or datetime.now(timezone.utc)
-        if stage_reference.tzinfo is None:
-            stage_reference = stage_reference.replace(tzinfo=timezone.utc)
+        stage_reference = _normalize_utc(item.stage_updated_at or item.updated_at or item.created_at) or _utc_now()
         item.computed_probability = compute_probability(
             stage=item.stage,
-            days_in_stage=max((datetime.now(timezone.utc) - stage_reference).days, 0),
+            days_in_stage=max((_utc_now() - stage_reference).days, 0),
             has_next_action=bool(item.next_action),
             lead_heat_score=lead_heat_score,
             current_probability=item.probability,
@@ -268,7 +275,7 @@ def get_dashboard_stats(db: Session = Depends(get_db), current_user=Depends(requ
     due_today_tasks = [
         _serialize_task(item)
         for item in tasks
-        if item.due_date and item.due_date.date() == datetime.utcnow().date() and item.status != "completed"
+        if item.due_date and (_normalize_utc(item.due_date) or _utc_now()).date() == _utc_now().date() and item.status != "completed"
     ][:6]
     pipeline_snapshots = serialized_pipeline[:6]
     at_risk_deals = [item for item in serialized_pipeline if item.at_risk][:4]
@@ -302,7 +309,7 @@ def get_dashboard_stats(db: Session = Depends(get_db), current_user=Depends(requ
                 type="listing",
                 title=f"Listing active: {listing.address}",
                 description=f"{listing.status.title()} inventory in {listing.neighborhood}",
-                created_at=listing.created_at.isoformat() if listing.created_at else datetime.utcnow().isoformat(),
+                created_at=listing.created_at.isoformat() if listing.created_at else _utc_now().isoformat(),
                 related_entity_type="listing",
                 related_entity_id=listing.id,
             )
@@ -314,7 +321,7 @@ def get_dashboard_stats(db: Session = Depends(get_db), current_user=Depends(requ
                 type="lead",
                 title=f"Lead stage: {lead.lead_name}",
                 description=f"{lead.status.title()} for {lead.property_address or 'unassigned property'}",
-                created_at=lead.created_at.isoformat() if lead.created_at else datetime.utcnow().isoformat(),
+                created_at=lead.created_at.isoformat() if lead.created_at else _utc_now().isoformat(),
                 related_entity_type="lead",
                 related_entity_id=lead.id,
             )
@@ -342,7 +349,7 @@ def get_dashboard_stats(db: Session = Depends(get_db), current_user=Depends(requ
     pending_deals = len([item for item in pipeline_items if item.stage == "pending"])
     pipeline_value = sum(item.deal_value or 0 for item in pipeline_items if item.stage != "closed")
 
-    fallback_days = [(datetime.utcnow() - timedelta(days=index)).strftime("%b %d") for index in range(5, -1, -1)]
+    fallback_days = [(_utc_now() - timedelta(days=index)).strftime("%b %d") for index in range(5, -1, -1)]
     day_counts = {day: 0 for day in fallback_days}
     for entry in recent_entries:
         try:

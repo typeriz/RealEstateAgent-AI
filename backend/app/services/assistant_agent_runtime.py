@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.db import get_lead_by_id
 from app.models.agent_run import AgentRun
 from app.models.agent_run_step import AgentRunStep
 from app.models.assistant_attachment import AssistantAttachment
@@ -710,7 +711,7 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
     result["session_attachments"] = [_serialize_attachment(item) for item in reversed(attachments)]
     lead: Lead | None = None
     if context_payload.get("entity_type") == "lead" and isinstance(context_payload.get("entity_id"), int):
-        lead = db.query(Lead).filter(Lead.id == int(context_payload["entity_id"])).first()
+        lead = get_lead_by_id(db, int(context_payload["entity_id"]), team_id=session.team_id)
     elif context_payload.get("entity_type") in {"pipeline", "deal"} and isinstance(context_payload.get("entity_id"), int):
         pipeline = db.query(PipelineItem).filter(PipelineItem.id == int(context_payload["entity_id"])).first()
         if pipeline is not None:
@@ -724,13 +725,13 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
                 "next_action": pipeline.next_action,
             }
             if pipeline.lead_id is not None:
-                lead = db.query(Lead).filter(Lead.id == pipeline.lead_id).first()
+                lead = get_lead_by_id(db, pipeline.lead_id, team_id=session.team_id)
     if lead is None and goal_type in {"handle_lead", "handle_deal", "prepare_showing", "create_follow_up_plan"} and session.entity_context:
         pipeline_entity_id = session.entity_context.get("entity_id")
         if session.entity_context.get("entity_type") == "pipeline" and isinstance(pipeline_entity_id, int):
             pipeline = db.query(PipelineItem).filter(PipelineItem.id == pipeline_entity_id).first()
             if pipeline is not None and pipeline.lead_id is not None:
-                lead = db.query(Lead).filter(Lead.id == pipeline.lead_id).first()
+                lead = get_lead_by_id(db, pipeline.lead_id, team_id=session.team_id)
     if lead is not None:
         result["lead"] = _serialize_context_lead(lead)
         notes = (

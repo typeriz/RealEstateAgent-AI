@@ -9,10 +9,11 @@ from app.models.lead import Lead
 from app.models.listing import Listing
 from app.models.pipeline import PipelineItem
 from app.models.task import Task
+from app.core.config import settings
 from app.core.auth import get_password_hash
 from app.db.models import User
-from app.services.billing import PLAN_TEAM_BROKER, initialize_team_billing
-from app.services.team_control import ensure_team_control_seed
+from app.services.billing import PLAN_POWER_AGENT, PLAN_TEAM_BROKER, initialize_team_billing
+from app.services.team_control import ensure_team_control_seed, list_team_agents
 
 LISTING_SEED = [
     {
@@ -220,32 +221,43 @@ INVESTMENT_SEED = [
 def seed_core_data(db: Session) -> None:
     team = ensure_team_control_seed(db)
     if db.query(User).count() == 0:
-        db.add_all([
+        seed_users = [
+            User(username="riz", full_name="Riz Broker", email="riz@northstarrealty.ai", team_id=team.id, role="broker", hashed_password=get_password_hash("Password123!"), is_active=True, is_superuser=True),
+        ] if settings.single_user_mode else [
             User(username="riz", full_name="Riz Broker", email="riz@northstarrealty.ai", team_id=team.id, role="broker", hashed_password=get_password_hash("Password123!"), is_active=True, is_superuser=True),
             User(username="sarah", full_name="Sarah Chen", email="sarah@northstarrealty.ai", team_id=team.id, role="team_lead", hashed_password=get_password_hash("Password123!"), is_active=True),
             User(username="marcus", full_name="Marcus Hill", email="marcus@northstarrealty.ai", team_id=team.id, role="agent", hashed_password=get_password_hash("Password123!"), is_active=True),
             User(username="ava", full_name="Ava Patel", email="ava@northstarrealty.ai", team_id=team.id, role="agent", hashed_password=get_password_hash("Password123!"), is_active=True),
-        ])
+        ]
+        db.add_all(seed_users)
         db.commit()
-    initialize_team_billing(db, team.id, plan_type=PLAN_TEAM_BROKER)
+    initialize_team_billing(
+        db,
+        team.id,
+        plan_type=PLAN_POWER_AGENT if settings.single_user_mode else PLAN_TEAM_BROKER,
+    )
 
 
 def seed_demo_data(db: Session) -> None:
     seed_core_data(db)
+    default_user = db.query(User).order_by(User.id.asc()).first()
     broker = db.query(User).filter(User.role == "broker").order_by(User.id.asc()).first()
-    team_id = broker.team_id if broker is not None else None
-    owner_user_id = broker.id if broker is not None else None
+    owner = broker or default_user
+    team_id = owner.team_id if owner is not None else None
+    owner_user_id = owner.id if owner is not None else None
 
     if db.query(Listing).count() == 0:
-        db.add_all(Listing(**listing) for listing in LISTING_SEED)
+        db.add_all(Listing(**listing, team_id=team_id) for listing in LISTING_SEED)
 
     if db.query(Lead).count() == 0:
-        db.add_all(Lead(**lead) for lead in LEAD_SEED)
+        db.add_all(Lead(**lead, team_id=team_id) for lead in LEAD_SEED)
 
     if db.query(Task).count() == 0:
         for task in TASK_SEED:
             task_data = {**task}
             task_data["due_date"] = datetime.fromisoformat(task_data["due_date"])
+            task_data["team_id"] = team_id
+            task_data["owner_user_id"] = owner_user_id
             db.add(Task(**task_data))
 
     if db.query(PipelineItem).count() == 0:
@@ -263,12 +275,36 @@ def seed_demo_data(db: Session) -> None:
 
     db.commit()
 
+    if team_id is not None:
+        for listing in db.query(Listing).filter(Listing.team_id.is_(None)).all():
+            listing.team_id = team_id
+
+    for investment in db.query(Investment).all():
+        if investment.team_id is None:
+            investment.team_id = team_id
+        if investment.owner_user_id is None:
+            investment.owner_user_id = owner_user_id
+
+    agents = list_team_agents(db, team_id) if team_id is not None else []
+    for task in db.query(Task).all():
+        if task.team_id is None:
+            task.team_id = team_id
+        if task.owner_user_id is None:
+            task.owner_user_id = owner_user_id
+
     status_map = {"follow_up": "contacted", "qualified": "touring"}
     for lead in db.query(Lead).all():
+        if lead.team_id is None:
+            lead.team_id = team_id
         if lead.status in status_map:
             lead.status = status_map[lead.status]
         if lead.notes is None:
             lead.notes = ""
         if lead.preferences is None:
             lead.preferences = ""
+        if agents and (settings.single_user_mode or lead.assigned_agent_id is None):
+            assigned_agent = agents[0] if settings.single_user_mode else agents[(max(lead.id, 1) - 1) % len(agents)]
+            lead.assigned_agent_id = assigned_agent.id
+            lead.assigned_agent_email = assigned_agent.email
+            lead.agent_name = assigned_agent.name
     db.commit()

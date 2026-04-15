@@ -10,6 +10,8 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.core.database import SessionLocal
 from app.models.agent_run import AgentRun
+from app.models.assistant_session import AssistantSession
+from app.models.lead import Lead
 from app.services import assistant as assistant_service
 from app.services import assistant_tools
 from app.services import assistant_agent_runtime
@@ -24,6 +26,41 @@ def _login(tc: TestClient, email: str, password: str) -> dict:
     response = tc.post("/api/auth/login", json={"email": email, "password": password})
     assert response.status_code == 200
     return response.json()
+
+
+def _register_broker(tc: TestClient, prefix: str) -> dict:
+    suffix = uuid4().hex[:8]
+    response = tc.post(
+        "/api/auth/register",
+        json={
+            "username": f"{prefix}_{suffix}",
+            "full_name": f"{prefix.title()} Broker",
+            "email": f"{prefix}.{suffix}@example.com",
+            "password": "Password123!",
+            "team_name": f"{prefix.title()} Realty",
+            "role": "admin",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _create_direct_lead(*, team_id: int, name: str) -> int:
+    with SessionLocal() as db:
+        lead = Lead(
+            lead_name=name,
+            lead_message="Runtime context scoping test",
+            property_address="123 Runtime Lane",
+            agent_name="Riz Broker",
+            email=f"{uuid4().hex[:8]}@example.com",
+            status="contacted",
+            source="website",
+            team_id=team_id,
+        )
+        db.add(lead)
+        db.commit()
+        db.refresh(lead)
+        return lead.id
 
 
 def _create_lead(tc: TestClient, token: str) -> int:
@@ -139,6 +176,41 @@ def test_agent_runtime_safe_only_decision_completes_run():
         active_run_response = tc.get(f"/api/assistant/sessions/{session_id}/runs/active", headers=_auth_headers(token))
         assert active_run_response.status_code == 200
         assert active_run_response.json() is None
+
+
+def test_build_goal_context_ignores_foreign_team_lead_entity():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        foreign_broker = _register_broker(tc, "runtime_scope")
+        foreign_lead_id = _create_direct_lead(
+            team_id=foreign_broker["user"]["team_id"],
+            name=f"Runtime Foreign Lead {uuid4().hex[:6]}",
+        )
+
+        with SessionLocal() as db:
+            session = AssistantSession(
+                id=uuid4().hex,
+                user_id=broker["user"]["id"],
+                team_id=broker["user"]["team_id"],
+                title="Runtime scope",
+                route=f"/leads/{foreign_lead_id}",
+                entity_context={"entity_type": "lead", "entity_id": foreign_lead_id},
+            )
+            db.add(session)
+            db.commit()
+
+            context = assistant_agent_runtime._build_goal_context(
+                db,
+                session,
+                "Handle this lead",
+                {"route": f"/leads/{foreign_lead_id}", "entity_type": "lead", "entity_id": foreign_lead_id},
+                "handle_lead",
+            )
+
+        assert "lead" not in context
+        assert "lead_notes" not in context
+        assert "recent_interactions" not in context
+        assert "lead_tasks" not in context
 
 
 def test_agent_runtime_natural_language_followup_controls_active_run():

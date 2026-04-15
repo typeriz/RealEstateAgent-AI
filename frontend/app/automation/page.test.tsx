@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import AutomationPage from './page';
 
 let mockAgentMode = false;
+let mockSingleUserMode = true;
 const fetchJson = jest.fn();
 const sendJson = jest.fn();
 const updateJson = jest.fn();
@@ -32,11 +33,13 @@ jest.mock('@/components/ui/ToastStack', () => function ToastStack() {
 
 jest.mock('@/lib/productMode', () => ({
   isAgentMode: () => mockAgentMode,
+  isSingleUserMode: () => mockSingleUserMode,
 }));
 
 describe('AutomationPage', () => {
   beforeEach(() => {
     mockAgentMode = false;
+    mockSingleUserMode = false;
     fetchJson.mockReset();
     sendJson.mockReset();
     updateJson.mockReset();
@@ -164,12 +167,24 @@ describe('AutomationPage', () => {
 
   it('renders an agent-mode placeholder instead of bootstrapping broker automation APIs', () => {
     mockAgentMode = true;
+    mockSingleUserMode = false;
 
     render(<AutomationPage />);
 
     expect(screen.getByText('Automation controls are on the way')).toBeInTheDocument();
     expect(screen.getByText(/Right now the product is focused on agent mode/i)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Go to Today' })).toHaveAttribute('href', '/dashboard');
+    expect(fetchJson).not.toHaveBeenCalled();
+  });
+
+  it('renders a single-user unavailable state before any automation APIs boot', () => {
+    mockAgentMode = false;
+    mockSingleUserMode = true;
+
+    render(<AutomationPage />);
+
+    expect(screen.getByRole('heading', { name: 'Automation workspace unavailable' })).toBeInTheDocument();
+    expect(screen.getByText(/single-user mode/i)).toBeInTheDocument();
     expect(fetchJson).not.toHaveBeenCalled();
   });
 });

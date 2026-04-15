@@ -38,6 +38,28 @@ def ensure_postgres_runtime_columns() -> None:
     with engine.begin() as connection:
         connection.execute(
             text(
+                "ALTER TABLE listings "
+                "ADD COLUMN IF NOT EXISTS team_id INTEGER"
+            )
+        )
+        connection.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_listings_team_id "
+                "ON listings (team_id)"
+            )
+        )
+        connection.execute(
+            text(
+                "UPDATE listings "
+                "SET team_id = COALESCE("
+                "    (SELECT team_id FROM users WHERE role = 'broker' AND team_id IS NOT NULL ORDER BY id ASC LIMIT 1), "
+                "    (SELECT id FROM teams ORDER BY id ASC LIMIT 1)"
+                ") "
+                "WHERE team_id IS NULL"
+            )
+        )
+        connection.execute(
+            text(
                 "ALTER TABLE assistant_calendar_events "
                 "ADD COLUMN IF NOT EXISTS external_event_id VARCHAR(255)"
             )

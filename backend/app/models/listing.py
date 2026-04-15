@@ -7,6 +7,7 @@ class Listing(Base):
     __tablename__ = "listings"
 
     id = Column(Integer, primary_key=True, index=True)
+    team_id = Column(Integer, nullable=True, index=True)
     address = Column(String(255), nullable=False, index=True)
     price = Column(Integer, nullable=False)
     property_type = Column(String(100), nullable=False)

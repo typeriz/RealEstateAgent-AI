@@ -7,6 +7,7 @@ from uuid import uuid4
 from sqlalchemy.orm import Session
 
 from app.core.auth import AuthenticatedUser
+from app.core.config import settings
 from app.models.agent_user import AgentUser
 from app.models.approval_queue_item import ApprovalQueueItem
 from app.models.audit_log_entry import AuditLogEntry
@@ -47,12 +48,15 @@ def ensure_team_control_seed(db: Session) -> Team:
         db.refresh(team)
 
     if not db.query(AgentUser).filter(AgentUser.team_id == team.id).count():
-        db.add_all([
+        seed_agents = [
+            AgentUser(team_id=team.id, name="Riz Broker", email="riz@northstarrealty.ai", role="admin", inherited_automation=False),
+        ] if settings.single_user_mode else [
             AgentUser(team_id=team.id, name="Riz Broker", email="riz@northstarrealty.ai", role="admin", inherited_automation=False),
             AgentUser(team_id=team.id, name="Sarah Chen", email="sarah@northstarrealty.ai", role="team_lead", inherited_automation=False, policy_override={"allowed_automation_mode": "safe_auto_send", "safe_auto_send_enabled": True}),
             AgentUser(team_id=team.id, name="Marcus Hill", email="marcus@northstarrealty.ai", role="agent"),
             AgentUser(team_id=team.id, name="Ava Patel", email="ava@northstarrealty.ai", role="agent"),
-        ])
+        ]
+        db.add_all(seed_agents)
         db.commit()
 
     if not db.query(AutomationPolicy).filter(AutomationPolicy.team_id == team.id, AutomationPolicy.scope_type == "team", AutomationPolicy.is_default.is_(True)).count():

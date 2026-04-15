@@ -5,6 +5,8 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.core.database import SessionLocal
+from app.models.listing import Listing
 
 
 client = TestClient(app)
@@ -167,6 +169,63 @@ def test_cross_team_lead_access_is_blocked():
     assert cross_team_response.status_code == 404
 
 
+def test_cross_team_listing_access_is_blocked_and_owned_listing_is_team_scoped():
+    team_one = _register_broker("listing_alpha")
+    team_two = _register_broker("listing_beta")
+
+    create_response = client.post(
+        "/api/listings/",
+        headers=_auth_headers(team_two["access_token"]),
+        json={
+            "address": f"88 Team Scoped Listing {uuid4().hex[:6]} Ave",
+            "price": 995000,
+            "property_type": "Condo",
+            "bedrooms": 2,
+            "bathrooms": 2,
+            "square_feet": 1450,
+            "city": "Newport Beach",
+            "neighborhood": "Balboa Peninsula",
+            "status": "available",
+            "gallery_images": ["https://example.com/team-two-listing.jpg"],
+            "notes": "Tenant scoped listing",
+            "hoa_information": "Managed building",
+        },
+    )
+    assert create_response.status_code == 200
+    listing = create_response.json()
+
+    with SessionLocal() as db:
+        stored = db.query(Listing).filter(Listing.id == listing["id"]).first()
+        assert stored is not None
+        assert stored.team_id == team_two["user"]["team_id"]
+
+    own_team_response = client.get("/api/listings", headers=_auth_headers(team_two["access_token"]))
+    assert own_team_response.status_code == 200
+    assert any(item["id"] == listing["id"] for item in own_team_response.json())
+
+    cross_team_list = client.get("/api/listings", headers=_auth_headers(team_one["access_token"]))
+    assert cross_team_list.status_code == 200
+    assert all(item["id"] != listing["id"] for item in cross_team_list.json())
+
+    cross_team_detail = client.get(f"/api/listings/{listing['id']}", headers=_auth_headers(team_one["access_token"]))
+    assert cross_team_detail.status_code == 404
+
+    cross_team_update = client.put(
+        f"/api/listings/{listing['id']}",
+        headers=_auth_headers(team_one["access_token"]),
+        json={"notes": "Should not be allowed"},
+    )
+    assert cross_team_update.status_code == 404
+
+    own_team_update = client.put(
+        f"/api/listings/{listing['id']}",
+        headers=_auth_headers(team_two["access_token"]),
+        json={"notes": "Updated by owner team"},
+    )
+    assert own_team_update.status_code == 200
+    assert own_team_update.json()["notes"] == "Updated by owner team"
+
+
 def test_sequence_templates_require_authenticated_team_lead_or_broker():
     unauthenticated = client.get("/api/leads/sequence-templates")
     assert unauthenticated.status_code == 401
@@ -178,3 +237,75 @@ def test_sequence_templates_require_authenticated_team_lead_or_broker():
     broker = _login("riz@northstarrealty.ai", "Password123!")
     allowed = client.get("/api/leads/sequence-templates", headers=_auth_headers(broker["access_token"]))
     assert allowed.status_code == 200
+
+
+def test_single_user_mode_disables_registration_invites_and_team_agent_creation(monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.single_user_mode", True)
+    broker = _login("riz@northstarrealty.ai", "Password123!")
+
+    register_response = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"solo_{uuid4().hex[:8]}",
+            "full_name": "Solo Operator",
+            "email": f"solo.{uuid4().hex[:8]}@example.com",
+            "password": "Password123!",
+            "team_name": "Solo Realty",
+            "role": "admin",
+        },
+    )
+    assert register_response.status_code == 404
+
+    create_invite_response = client.post(
+        "/api/auth/invites",
+        headers=_auth_headers(broker["access_token"]),
+        json={"email": f"invite.{uuid4().hex[:8]}@example.com", "role": "agent"},
+    )
+    assert create_invite_response.status_code == 404
+
+    fetch_invite_response = client.get(f"/api/auth/invites/{uuid4().hex}")
+    assert fetch_invite_response.status_code == 404
+
+    accept_invite_response = client.post(
+        f"/api/auth/invites/{uuid4().hex}/accept",
+        json={
+            "full_name": "Invited Agent",
+            "username": f"invite_agent_{uuid4().hex[:6]}",
+            "password": "Password123!",
+        },
+    )
+    assert accept_invite_response.status_code == 404
+
+    create_team_agent_response = client.post(
+        "/api/team/agents",
+        headers=_auth_headers(broker["access_token"]),
+        json={
+            "name": "Teammate",
+            "email": f"teammate.{uuid4().hex[:8]}@example.com",
+            "role": "agent",
+        },
+    )
+    assert create_team_agent_response.status_code == 404
+
+
+def test_single_user_mode_disables_direct_team_routes(monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.single_user_mode", True)
+    broker = _login("riz@northstarrealty.ai", "Password123!")
+
+    control_center_response = client.get(
+        "/api/team/control-center",
+        headers=_auth_headers(broker["access_token"]),
+    )
+    assert control_center_response.status_code == 404
+
+    agents_response = client.get(
+        "/api/team/agents",
+        headers=_auth_headers(broker["access_token"]),
+    )
+    assert agents_response.status_code == 404
+
+    policy_response = client.get(
+        "/api/team/policy",
+        headers=_auth_headers(broker["access_token"]),
+    )
+    assert policy_response.status_code == 404

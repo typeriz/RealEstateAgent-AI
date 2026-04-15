@@ -116,6 +116,7 @@ from app.middleware.security import rate_limits
 def _bootstrap_test_app_state() -> None:
     app_main.start_automation_worker = lambda: None
     app_main.stop_automation_worker = lambda: None
+    app_main.settings.single_user_mode = False
     app_main.initialize_schema()
     with app_main.SessionLocal() as db:
         if app_main.settings.seed_demo_data:

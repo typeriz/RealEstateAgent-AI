@@ -327,22 +327,16 @@ def list_leads(
     db: Session = Depends(get_db),
     current_user=Depends(require_current_user),
 ):
-    leads = [lead for lead in get_all_leads(db) if lead.team_id == current_user.team_id]
-    if current_user.role == "agent":
-        leads = [lead for lead in leads if lead.assigned_agent_id == current_user.id or (lead.assigned_agent_email or "").lower() == current_user.email.lower()]
-    filtered = []
-    for lead in leads:
-        if stage and lead.status != stage:
-            continue
-        if search:
-            needle = search.lower().strip()
-            haystack = " ".join(filter(None, [lead.lead_name, lead.email, lead.property_address, lead.preferences or ""])).lower()
-            if needle not in haystack:
-                continue
-        filtered.append(lead)
-
+    leads = get_all_leads(
+        db,
+        team_id=current_user.team_id,
+        stage=stage,
+        search=search,
+        assigned_agent_id=current_user.id if current_user.role == "agent" else None,
+        assigned_agent_email=current_user.email if current_user.role == "agent" else None,
+    )
     responses = []
-    for lead in filtered:
+    for lead in leads:
         interactions = get_interactions_for_lead(db, lead.id)
         snapshot = build_conversion_snapshot(lead, interactions)
         responses.append(
@@ -998,13 +992,18 @@ def update_follow_up_draft_route(
 
 
 @router.post("/reply", response_model=LeadReplyResponse)
-def reply_to_lead(request: LeadReplyRequest, db: Session = Depends(get_db)):
+def reply_to_lead(
+    request: LeadReplyRequest,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
     reply = generate_lead_reply(request)
     payload = {
         "lead_name": request.lead_name,
         "lead_message": request.lead_message,
         "property_address": request.property_address,
         "agent_name": request.agent_name,
+        "team_id": current_user.team_id,
         "email": request.email,
         "status": request.status,
         "source": request.source,
@@ -1016,6 +1015,10 @@ def reply_to_lead(request: LeadReplyRequest, db: Session = Depends(get_db)):
         "last_contacted_at": datetime.now(timezone.utc),
         "reply": reply,
     }
+    if current_user.role == "agent":
+        payload["assigned_agent_id"] = current_user.id
+        payload["assigned_agent_email"] = current_user.email
+        payload["agent_name"] = current_user.full_name or current_user.username or request.agent_name
     lead = create_lead(db, payload)
     create_lead_interaction(db, {"lead_id": lead.id, "interaction_type": "email", "content": reply})
     snapshot = build_conversion_snapshot(lead, get_interactions_for_lead(db, lead.id))
@@ -1023,4 +1026,3 @@ def reply_to_lead(request: LeadReplyRequest, db: Session = Depends(get_db)):
     db.commit()
     save_generation_history("lead", request.model_dump(), {"id": lead.id, "reply": reply})
     return LeadReplyResponse(id=lead.id, reply=reply)
-from app.core.auth import require_current_user

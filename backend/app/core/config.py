@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     downloads_dir: str | None = None
     app_timezone: str = "America/Los_Angeles"
     seed_demo_data: bool = True
+    single_user_mode: bool = True
 
     # LLM configuration
     ai_provider: str = "ollama"

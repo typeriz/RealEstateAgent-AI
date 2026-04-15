@@ -2,12 +2,18 @@ from sqlalchemy.orm import Session
 from app.models.listing import Listing
 
 
-def get_listing_by_id(db: Session, listing_id: int) -> Listing | None:
-    return db.query(Listing).filter(Listing.id == listing_id).first()
+def get_listing_by_id(db: Session, listing_id: int, team_id: int | None = None) -> Listing | None:
+    query = db.query(Listing).filter(Listing.id == listing_id)
+    if team_id is not None:
+        query = query.filter(Listing.team_id == team_id)
+    return query.first()
 
 
-def get_all_listings(db: Session) -> list[Listing]:
-    return db.query(Listing).order_by(Listing.created_at.desc()).all()
+def get_all_listings(db: Session, team_id: int | None = None) -> list[Listing]:
+    query = db.query(Listing)
+    if team_id is not None:
+        query = query.filter(Listing.team_id == team_id)
+    return query.order_by(Listing.created_at.desc()).all()
 
 
 def create_listing(db: Session, listing_data: dict) -> Listing:
@@ -18,8 +24,8 @@ def create_listing(db: Session, listing_data: dict) -> Listing:
     return listing
 
 
-def update_listing(db: Session, listing_id: int, update_data: dict) -> Listing | None:
-    listing = get_listing_by_id(db, listing_id)
+def update_listing(db: Session, listing_id: int, update_data: dict, team_id: int | None = None) -> Listing | None:
+    listing = get_listing_by_id(db, listing_id, team_id=team_id)
     if listing is None:
         return None
 
@@ -46,8 +52,8 @@ def update_listing(db: Session, listing_id: int, update_data: dict) -> Listing |
     return listing
 
 
-def delete_listing(db: Session, listing_id: int) -> bool:
-    listing = get_listing_by_id(db, listing_id)
+def delete_listing(db: Session, listing_id: int, team_id: int | None = None) -> bool:
+    listing = get_listing_by_id(db, listing_id, team_id=team_id)
     if listing is None:
         return False
 

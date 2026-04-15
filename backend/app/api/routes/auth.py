@@ -21,6 +21,7 @@ from app.core.auth import (
 )
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.product_mode import ensure_multi_user_enabled
 from app.db.models import User
 from app.models.team import Team
 from app.schemas.auth import (
@@ -52,6 +53,7 @@ def login(request: LoginRequest, http_request: Request, db: Session = Depends(ge
 
 @router.post("/register", response_model=LoginResponse)
 def register(request: UserCreate, db: Session = Depends(get_db)):
+    ensure_multi_user_enabled()
     existing_user = db.query(User).filter((User.username == request.username) | (User.email == request.email.lower().strip())).first()
     if existing_user:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username or email already exists")
@@ -98,6 +100,7 @@ def create_invite(
     db: Session = Depends(get_db),
     current_user=Depends(require_roles("broker", "team_lead")),
 ):
+    ensure_multi_user_enabled()
     invite, raw_token = create_invite_token(
         db,
         team_id=current_user.team_id,
@@ -121,6 +124,7 @@ def create_invite(
 
 @router.get("/invites/{token}", response_model=InviteResponse)
 def get_invite(token: str, db: Session = Depends(get_db)):
+    ensure_multi_user_enabled()
     invite = get_invite_by_raw_token(db, token)
     if invite is None:
         raise HTTPException(status_code=404, detail="Invite not found")
@@ -139,6 +143,7 @@ def get_invite(token: str, db: Session = Depends(get_db)):
 
 @router.post("/invites/{token}/accept", response_model=LoginResponse)
 def accept_invite(token: str, request: InviteAcceptRequest, db: Session = Depends(get_db)):
+    ensure_multi_user_enabled()
     invite = get_invite_by_raw_token(db, token)
     if invite is None or invite.status != "pending":
         raise HTTPException(status_code=404, detail="Invite not found")

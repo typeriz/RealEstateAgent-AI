@@ -1115,10 +1115,17 @@ def test_mail_proposal_download():
     assert draft_payload["proposal_sheets"]
     assert draft_payload["proposal_sheets"][0]["file_name"].endswith(".xls")
 
-    download_response = client.get(download_path)
+    download_response = client.get(download_path, headers=headers)
     assert download_response.status_code == 200
     assert "application/vnd.ms-excel" in download_response.headers["content-type"]
     assert "Fixed and ARM Comparison" in download_response.text
+
+    unauthorized_download = client.get(download_path)
+    assert unauthorized_download.status_code == 401
+
+    other_user = _login("marcus@northstarrealty.ai", "Password123!")
+    forbidden_download = client.get(download_path, headers=_auth_headers(other_user["access_token"]))
+    assert forbidden_download.status_code == 404
 
 
 def test_create_mail_proposal_route_returns_downloads_and_optional_draft():
@@ -1155,7 +1162,12 @@ def test_create_mail_proposal_route_returns_downloads_and_optional_draft():
     assert payload["download_url"].endswith("/download")
     assert payload["pdf_download_url"].endswith("format=pdf")
 
-    pdf_response = client.get(payload["pdf_download_url"])
+    with SessionLocal() as db:
+        proposal = db.query(AssistantProposalSheet).filter(AssistantProposalSheet.id == payload["proposal_id"]).first()
+        assert proposal is not None
+        assert proposal.user_id == auth["user"]["id"]
+
+    pdf_response = client.get(payload["pdf_download_url"], headers=headers)
     assert pdf_response.status_code == 200
     assert pdf_response.headers["content-type"].startswith("application/pdf")
     assert pdf_response.content.startswith(b"%PDF")

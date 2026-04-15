@@ -693,8 +693,11 @@ def list_proposal_sheets_for_draft(db: Session, draft_id: str) -> list[Assistant
     )
 
 
-def get_proposal_sheet(db: Session, proposal_id: str) -> AssistantProposalSheet | None:
-    return db.query(AssistantProposalSheet).filter(AssistantProposalSheet.id == proposal_id).first()
+def get_proposal_sheet(db: Session, proposal_id: str, *, user_id: int | None = None) -> AssistantProposalSheet | None:
+    query = db.query(AssistantProposalSheet).filter(AssistantProposalSheet.id == proposal_id)
+    if user_id is not None:
+        query = query.filter(AssistantProposalSheet.user_id == user_id)
+    return query.first()
 
 
 def link_proposal_sheet_to_draft(db: Session, proposal_id: str, draft_id: str) -> AssistantProposalSheet | None:
@@ -807,6 +810,7 @@ def create_proposal_sheet(
 
     row = AssistantProposalSheet(
         id=proposal_id,
+        user_id=user_id,
         draft_id=draft_id,
         title=title,
         client_name=client_name,

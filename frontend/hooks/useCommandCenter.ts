@@ -684,12 +684,10 @@ export function useCommandCenter() {
   async function confirmAction(action: AssistantActionCard) {
     if (!session) return;
     try {
-      const body = { updates: action.result_payload || {} };
-      const updated = await sendJson<AssistantActionCard>(`/assistant/sessions/${session.id}/actions/${action.id}/confirm`, {
-        method: 'POST',
-        body: JSON.stringify(body),
-        headers: { 'Content-Type': 'application/json' },
-      });
+      const updated = await sendJson<AssistantActionCard>(
+        `/assistant/sessions/${session.id}/actions/${action.id}/confirm`,
+        { updates: action.result_payload || {} },
+      );
       setMessages((current) =>
         current.map((message) =>
           message.actions.some((item) => item.id === action.id)

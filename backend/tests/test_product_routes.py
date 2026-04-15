@@ -4,6 +4,8 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.core.database import SessionLocal, initialize_database
+from app.models.listing import Listing
 
 
 client = TestClient(app)
@@ -65,6 +67,23 @@ def _create_listing() -> dict:
     return response.json()
 
 
+def _register_broker(prefix: str) -> dict:
+    slug = uuid4().hex[:8]
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"{prefix}_{slug}",
+            "full_name": f"{prefix.title()} Broker",
+            "email": f"{prefix}.{slug}@example.com",
+            "password": "Password123!",
+            "team_name": f"{prefix.title()} Realty",
+            "role": "admin",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
 def _create_task(*, lead_id: int, title: str, due_date: str | None = None, recurring_rule: str = "none") -> dict:
     response = client.post(
         "/api/tasks",
@@ -112,6 +131,200 @@ def test_listing_detail_route():
     payload = response.json()
     assert "gallery_images" in payload
     assert "notes" in payload
+
+
+def test_listing_routes_require_authentication():
+    listing = _create_listing()
+    unauthenticated = TestClient(app)
+
+    list_response = unauthenticated.get("/api/listings")
+    assert list_response.status_code == 401
+
+    detail_response = unauthenticated.get(f"/api/listings/{listing['id']}")
+    assert detail_response.status_code == 401
+
+    create_response = unauthenticated.post(
+        "/api/listings/",
+        json={
+            "address": _unique("401 Auth Required Lane"),
+            "price": 810000,
+            "property_type": "Condo",
+            "bedrooms": 2,
+            "bathrooms": 2,
+            "square_feet": 1180,
+            "city": "Long Beach",
+            "neighborhood": "Belmont Shore",
+            "status": "available",
+            "gallery_images": ["https://example.com/auth-required.jpg"],
+            "notes": "Should require authentication.",
+            "hoa_information": "HOA covers landscaping.",
+        },
+    )
+    assert create_response.status_code == 401
+
+
+def test_lead_reply_route_requires_authentication():
+    unauthenticated = TestClient(app)
+
+    response = unauthenticated.post(
+        "/api/leads/reply",
+        json={
+            "lead_name": "Unauthenticated Lead",
+            "lead_message": "Need a showing this week.",
+            "property_address": "77 Private Tour Ave",
+            "agent_name": "Public Agent",
+            "email": "public@example.com",
+        },
+    )
+
+    assert response.status_code == 401
+
+
+def test_authenticated_agent_reply_route_stamps_team_and_assignment():
+    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    response = client.post(
+        "/api/leads/reply",
+        headers=_auth_headers(agent["access_token"]),
+        json={
+            "lead_name": "Stamped Reply Lead",
+            "lead_message": "Can I see this property tomorrow evening?",
+            "property_address": "88 Showing Request Blvd",
+            "agent_name": "Ignored Agent Name",
+            "email": "reply.lead@example.com",
+            "phone": "555-0199",
+            "source": "website",
+            "notes": "Generated from reply route.",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["reply"]
+    assert payload["id"] is not None
+
+    lead_response = client.get(f"/api/leads/{payload['id']}", headers=_auth_headers(agent["access_token"]))
+    assert lead_response.status_code == 200
+    lead = lead_response.json()
+    assert lead["team_id"] == agent["user"]["team_id"]
+    assert lead["assigned_agent_id"] == agent["user"]["id"]
+    assert lead["assigned_agent_email"] == agent["user"]["email"]
+    assert lead["name"] == "Stamped Reply Lead"
+
+
+def test_lead_list_filters_stage_search_and_agent_scope():
+    broker = _login("riz@northstarrealty.ai", "Password123!")
+    broker_headers = _auth_headers(broker["access_token"])
+    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    agent_headers = _auth_headers(agent["access_token"])
+    other_team = _register_broker("leadscope")
+
+    own_matching = client.post(
+        "/api/leads",
+        headers=broker_headers,
+        json={
+            "name": _unique("Needle Lead"),
+            "lead_message": "Need the next showing slot.",
+            "property_address": "101 Filter Match St",
+            "agent_name": "Broker User",
+            "email": f"needle-{uuid4().hex[:6]}@example.com",
+            "stage": "new",
+            "source": "website",
+        },
+    )
+    assert own_matching.status_code == 200
+    matching_id = own_matching.json()["id"]
+
+    other_stage = client.post(
+        "/api/leads",
+        headers=broker_headers,
+        json={
+            "name": _unique("Needle Followup"),
+            "lead_message": "Already in follow-up.",
+            "property_address": "102 Filter Stage St",
+            "agent_name": "Broker User",
+            "email": f"followup-{uuid4().hex[:6]}@example.com",
+            "stage": "contacted",
+            "source": "website",
+        },
+    )
+    assert other_stage.status_code == 200
+
+    agent_owned = client.post(
+        "/api/leads",
+        headers=agent_headers,
+        json={
+            "name": _unique("Agent Needle"),
+            "lead_message": "Assigned to Marcus.",
+            "property_address": "103 Agent Scope St",
+            "agent_name": "Marcus Hill",
+            "email": f"agent-{uuid4().hex[:6]}@example.com",
+            "stage": "new",
+            "source": "website",
+        },
+    )
+    assert agent_owned.status_code == 200
+    agent_id = agent_owned.json()["id"]
+
+    other_team_create = client.post(
+        "/api/leads",
+        headers=_auth_headers(other_team["access_token"]),
+        json={
+            "name": _unique("Needle Other Team"),
+            "lead_message": "Different tenant.",
+            "property_address": "104 Tenant Scope St",
+            "agent_name": "Other Team",
+            "email": f"tenant-{uuid4().hex[:6]}@example.com",
+            "stage": "new",
+            "source": "website",
+        },
+    )
+    assert other_team_create.status_code == 200
+
+    filtered = client.get("/api/leads?stage=new&search=Needle", headers=broker_headers)
+    assert filtered.status_code == 200
+    filtered_ids = {item["id"] for item in filtered.json()}
+    assert matching_id in filtered_ids
+    assert agent_id in filtered_ids
+    assert other_stage.json()["id"] not in filtered_ids
+    assert other_team_create.json()["id"] not in filtered_ids
+
+    agent_view = client.get("/api/leads?search=Needle", headers=agent_headers)
+    assert agent_view.status_code == 200
+    agent_ids = {item["id"] for item in agent_view.json()}
+    assert agent_id in agent_ids
+    assert matching_id not in agent_ids
+
+
+def test_initialize_database_backfills_listing_team_ids_for_existing_rows():
+    broker = _login("riz@northstarrealty.ai", "Password123!")
+    default_team_id = broker["user"]["team_id"]
+
+    with SessionLocal() as db:
+        listing = Listing(
+            address=_unique("Null Team Listing"),
+            price=730000,
+            property_type="Townhome",
+            bedrooms=3,
+            bathrooms=2.5,
+            square_feet=1620,
+            city="Costa Mesa",
+            neighborhood="Eastside",
+            status="available",
+            image_url="https://example.com/null-team.jpg",
+            gallery_images=["https://example.com/null-team.jpg"],
+            hoa_information="Community managed",
+            team_id=None,
+        )
+        db.add(listing)
+        db.commit()
+        listing_id = listing.id
+
+    initialize_database()
+
+    with SessionLocal() as db:
+        refreshed = db.query(Listing).filter(Listing.id == listing_id).first()
+        assert refreshed is not None
+        assert refreshed.team_id == default_team_id
 
 
 def test_leads_tasks_and_pipeline_routes():
