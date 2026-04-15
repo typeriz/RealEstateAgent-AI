@@ -11,6 +11,7 @@ const sendJson = jest.fn();
 const updateJson = jest.fn();
 const sendFormData = jest.fn();
 const streamJsonEvents = jest.fn();
+let consoleLogSpy: jest.SpyInstance;
 
 jest.mock('@/lib/api', () => ({
   fetchJson: (...args: unknown[]) => fetchJson(...args),
@@ -158,6 +159,7 @@ function attachScrollMetrics(
 
 describe('useCommandCenter failure visibility', () => {
   beforeEach(() => {
+    consoleLogSpy = jest.spyOn(console, 'log').mockImplementation(() => {});
     fetchJson.mockReset();
     sendJson.mockReset();
     updateJson.mockReset();
@@ -203,6 +205,10 @@ describe('useCommandCenter failure visibility', () => {
       }
       throw new Error(`unexpected send ${path}`);
     });
+  });
+
+  afterEach(() => {
+    consoleLogSpy.mockRestore();
   });
 
   it('adds a durable transcript artifact when approval confirmation fails', async () => {

@@ -6,6 +6,7 @@ import IntelligenceDrawer from './IntelligenceDrawer';
 const preparePriorityAction = jest.fn();
 const prepareBulkActions = jest.fn();
 const refresh = jest.fn();
+let consoleErrorSpy: jest.SpyInstance;
 
 jest.mock('@/hooks/useDailyBrief', () => ({
   useDailyBrief: () => ({
@@ -58,6 +59,11 @@ describe('IntelligenceDrawer', () => {
     preparePriorityAction.mockReset();
     prepareBulkActions.mockReset();
     refresh.mockReset();
+    consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleErrorSpy.mockRestore();
   });
 
   it('explains that priority actions only stage review cards', () => {
@@ -100,7 +106,11 @@ describe('IntelligenceDrawer', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add to Chat' }));
 
-    expect(prepareBulkActions).toHaveBeenCalledWith(['priority-1', 'priority-2']);
+    await waitFor(() => {
+      expect(prepareBulkActions).toHaveBeenCalledWith(['priority-1', 'priority-2']);
+      expect(onBulkActionsPrepared).toHaveBeenCalledWith([{ id: 'bulk-1' }]);
+      expect(screen.queryByText('Queue urgent actions')).not.toBeInTheDocument();
+    });
   });
 
   it('prepares a single priority through the review flow', async () => {
@@ -143,5 +153,6 @@ describe('IntelligenceDrawer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Review task update' }));
 
     expect(await screen.findByText('Prepare failed')).toBeInTheDocument();
+    expect(consoleErrorSpy).toHaveBeenCalledWith('Failed to prepare priority:', expect.any(Error));
   });
 });

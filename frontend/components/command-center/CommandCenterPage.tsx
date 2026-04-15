@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import { loadPinnedThreads, loadThreadLabels, togglePinnedThread } from '@/lib/commandCenterThreads';
 import { formatDateValue } from '@/lib/dates';
+import { formatCurrencyValue, useClientLocale } from '@/lib/locale';
 import type { AssistantLearningInsights, AssistantPreferencePayload, Recommendation } from '@/types/dashboard';
 import { useCommandCenter } from '@/hooks/useCommandCenter';
 
@@ -33,13 +34,14 @@ function formatSessionTimestamp(value?: string | null) {
   return formatDateValue(value, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) || 'No activity yet';
 }
 
-function formatBudget(value?: number | null) {
+function formatBudget(value: number | null | undefined, locale: string) {
   if (!value) return 'Not captured';
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
+  return formatCurrencyValue(value, locale);
 }
 
 export default function CommandCenterPage() {
   const router = useRouter();
+  const locale = useClientLocale();
   const [threadsOpen, setThreadsOpen] = useState(false);
   const [contextDrawerOpen, setContextDrawerOpen] = useState(false);
   const [pinnedIds, setPinnedIds] = useState<string[]>([]);
@@ -93,10 +95,6 @@ export default function CommandCenterPage() {
     setSessionDraft(preferences);
   }, [preferences]);
 
-  useEffect(() => {
-    void refreshLearningInsights();
-  }, []);
-
   async function refreshLearningInsights() {
     try {
       setLearningLoading(true);
@@ -120,6 +118,10 @@ export default function CommandCenterPage() {
   function openContextTab(tab: CommandCenterContextTab) {
     setActiveContextTab(tab);
     setContextDrawerOpen(true);
+
+    if (tab === 'brief' && !learningLoading && !learningInsights) {
+      void refreshLearningInsights();
+    }
   }
 
   async function updateRecommendationState(recommendation: Recommendation, status: 'done' | 'snoozed' | 'not_relevant') {
@@ -371,7 +373,7 @@ export default function CommandCenterPage() {
                       <div className={styles.settingsInfoGrid}>
                         <div className={styles.settingsInfoCard}>
                           <span>Budget</span>
-                          <strong>{formatBudget(leadMemory.budget ?? leadMemory.qualification_summary.budget)}</strong>
+              <strong>{formatBudget(leadMemory.budget ?? leadMemory.qualification_summary.budget, locale)}</strong>
                         </div>
                         <div className={styles.settingsInfoCard}>
                           <span>Timeline</span>
@@ -518,7 +520,9 @@ export default function CommandCenterPage() {
                             disabled={!sessionDraftChanged}
                             onClick={() => {
                               if (!sessionDraft) return;
-                              void savePreferences(sessionDraft).then(() => refreshLearningInsights());
+                              void savePreferences(sessionDraft).then(() => {
+                                setLearningInsights(null);
+                              });
                             }}
                           >
                             Save settings

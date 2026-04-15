@@ -440,6 +440,9 @@
 
 .messagePane {
   min-width: 0;
+  max-height: calc(100vh - 240px);
+  overflow: auto;
+  padding-right: 4px;
 }
 
 .messageRow {

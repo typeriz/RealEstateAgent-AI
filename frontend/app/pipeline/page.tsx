@@ -9,6 +9,7 @@ import ScoreBadge from '@/components/ui/ScoreBadge';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import { formatCurrencyValue, getClientLocale } from '@/lib/locale';
 import type { PipelineItem, PipelineStage, Recommendation } from '@/types/dashboard';
 
 import styles from './page.module.css';
@@ -16,7 +17,9 @@ import styles from './page.module.css';
 const stages: PipelineStage[] = ['lead', 'showing', 'offer', 'pending', 'closed'];
 type PipelineTemplate = { title: string; notes: string; priority: 'low' | 'medium' | 'high' };
 
-const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+function formatCurrency(value: unknown) {
+  return formatCurrencyValue(value, getClientLocale());
+}
 
 export default function PipelinePage() {
   const router = useRouter();
@@ -212,7 +215,7 @@ export default function PipelinePage() {
                         </div>
                       </div>
                       <div className={styles.valueRow}>
-                        <strong className={styles.cardValue}>{currency.format(item.deal_value)}</strong>
+                        <strong className={styles.cardValue}>{formatCurrency(item.deal_value)}</strong>
                         <span className={styles.meta}>Days in stage: {item.days_in_stage}</span>
                       </div>
                       <div className={styles.badgeRow}>

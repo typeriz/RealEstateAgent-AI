@@ -1,16 +1,19 @@
 'use client';
 
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 
 import GeneratedMessageCard from '@/components/ui/GeneratedMessageCard';
 import ScoreBadge from '@/components/ui/ScoreBadge';
 import ToastStack from '@/components/ui/ToastStack';
+import VirtualList from '@/components/ui/VirtualList';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { registerAssistantPageContext } from '@/lib/assistantPageContext';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import { formatCurrencyValue, useClientLocale } from '@/lib/locale';
+import { buildQueryRoute } from '@/lib/queryState';
 import type {
   AssistantPageContext,
   DashboardStats,
@@ -30,12 +33,6 @@ import type {
 
 import styles from './page.module.css';
 
-const currency = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 0,
-});
-
 type FilterKey = 'all' | ListingStatus;
 type HistoryFilterKey = 'all' | 'listing' | 'lead' | 'investment';
 type OperationsQueue = 'inventory' | 'opportunities' | 'notifications' | 'task_radar' | 'at_risk' | 'history';
@@ -53,6 +50,9 @@ const operationsQueues: Array<{ id: OperationsQueue; label: string; hint: string
   { id: 'at_risk', label: 'At-Risk Deals', hint: 'Recovery work that needs intervention.' },
   { id: 'history', label: 'History', hint: 'Recently generated and saved outputs.' },
 ];
+const operationsQueueValues = operationsQueues.map((queue) => queue.id);
+const historyFilterValues: HistoryFilterKey[] = ['all', 'listing', 'lead', 'investment'];
+const listingFilterValues: FilterKey[] = ['all', 'available', 'pending', 'sold'];
 
 const WORKSPACE_BOOTSTRAP_TIMEOUT_MS = 15000;
 
@@ -81,24 +81,59 @@ async function fileToPayload(file: File): Promise<ListingStudioImagePayload> {
   };
 }
 
+function parseOperationsQueue(value: string | null): OperationsQueue {
+  return operationsQueueValues.includes(value as OperationsQueue) ? (value as OperationsQueue) : 'inventory';
+}
+
+function parseHistoryFilter(value: string | null): HistoryFilterKey {
+  return historyFilterValues.includes(value as HistoryFilterKey) ? (value as HistoryFilterKey) : 'all';
+}
+
+function parseListingFilter(value: string | null): FilterKey {
+  return listingFilterValues.includes(value as FilterKey) ? (value as FilterKey) : 'all';
+}
+
 export default function WorkspacePage() {
   const router = useRouter();
-  const [activeWorkspaceQueue, setActiveWorkspaceQueue] = useState<OperationsQueue>('inventory');
-  const [showMoreFilters, setShowMoreFilters] = useState(false);
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const locale = useClientLocale();
+  const queryState = useMemo(() => {
+    const search = searchParams.get('search') ?? '';
+    const city = searchParams.get('city') ?? '';
+    const minBeds = searchParams.get('beds') ?? '';
+    const minBaths = searchParams.get('baths') ?? '';
+    const minPrice = searchParams.get('price') ?? '';
+    const filter = parseListingFilter(searchParams.get('status'));
+    return {
+      activeWorkspaceQueue: parseOperationsQueue(searchParams.get('queue')),
+      search,
+      historySearch: searchParams.get('historySearch') ?? '',
+      historyFilter: parseHistoryFilter(searchParams.get('historyFilter')),
+      filter,
+      cityFilter: city,
+      minBeds,
+      minBaths,
+      minPrice,
+      showMoreFilters: Boolean(minBeds || minBaths || minPrice || filter !== 'all'),
+    };
+  }, [searchParams]);
+  const [activeWorkspaceQueue, setActiveWorkspaceQueue] = useState<OperationsQueue>(queryState.activeWorkspaceQueue);
+  const [showMoreFilters, setShowMoreFilters] = useState(queryState.showMoreFilters);
   const [listings, setListings] = useState<ListingCard[]>([]);
   const [leads, setLeads] = useState<LeadSummary[]>([]);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [opportunities, setOpportunities] = useState<Opportunity[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
-  const [search, setSearch] = useState('');
-  const [historySearch, setHistorySearch] = useState('');
-  const [historyFilter, setHistoryFilter] = useState<HistoryFilterKey>('all');
-  const [filter, setFilter] = useState<FilterKey>('all');
-  const [cityFilter, setCityFilter] = useState('');
-  const [minBeds, setMinBeds] = useState('');
-  const [minBaths, setMinBaths] = useState('');
-  const [minPrice, setMinPrice] = useState('');
+  const [search, setSearch] = useState(queryState.search);
+  const [historySearch, setHistorySearch] = useState(queryState.historySearch);
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilterKey>(queryState.historyFilter);
+  const [filter, setFilter] = useState<FilterKey>(queryState.filter);
+  const [cityFilter, setCityFilter] = useState(queryState.cityFilter);
+  const [minBeds, setMinBeds] = useState(queryState.minBeds);
+  const [minBaths, setMinBaths] = useState(queryState.minBaths);
+  const [minPrice, setMinPrice] = useState(queryState.minPrice);
   const [fatalError, setFatalError] = useState<string | null>(null);
   const [studioLoading, setStudioLoading] = useState(false);
   const [studioSaving, setStudioSaving] = useState(false);
@@ -133,6 +168,39 @@ export default function WorkspacePage() {
   const [savedViewName, setSavedViewName] = useState('');
   const [taskDrafts, setTaskDrafts] = useState<Record<number, { due_date: string; priority: TaskItem['priority'] }>>({});
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
+  const formatCurrency = (value: number | null | undefined) => formatCurrencyValue(value ?? 0, locale);
+
+  useEffect(() => {
+    setActiveWorkspaceQueue((current) => current === queryState.activeWorkspaceQueue ? current : queryState.activeWorkspaceQueue);
+    setSearch((current) => current === queryState.search ? current : queryState.search);
+    setHistorySearch((current) => current === queryState.historySearch ? current : queryState.historySearch);
+    setHistoryFilter((current) => current === queryState.historyFilter ? current : queryState.historyFilter);
+    setFilter((current) => current === queryState.filter ? current : queryState.filter);
+    setCityFilter((current) => current === queryState.cityFilter ? current : queryState.cityFilter);
+    setMinBeds((current) => current === queryState.minBeds ? current : queryState.minBeds);
+    setMinBaths((current) => current === queryState.minBaths ? current : queryState.minBaths);
+    setMinPrice((current) => current === queryState.minPrice ? current : queryState.minPrice);
+    setShowMoreFilters((current) => current === queryState.showMoreFilters ? current : queryState.showMoreFilters);
+  }, [queryState.activeWorkspaceQueue, queryState.cityFilter, queryState.filter, queryState.historyFilter, queryState.historySearch, queryState.minBaths, queryState.minBeds, queryState.minPrice, queryState.search, queryState.showMoreFilters]);
+
+  useEffect(() => {
+    const nextRoute = buildQueryRoute(pathname, searchParams, {
+      queue: activeWorkspaceQueue !== 'inventory' ? activeWorkspaceQueue : null,
+      search: search.trim() || null,
+      historySearch: historySearch.trim() || null,
+      historyFilter: historyFilter !== 'all' ? historyFilter : null,
+      status: filter !== 'all' ? filter : null,
+      city: cityFilter.trim() || null,
+      beds: minBeds || null,
+      baths: minBaths || null,
+      price: minPrice || null,
+    });
+    const currentQuery = searchParams.toString();
+    const currentRoute = currentQuery ? `${pathname}?${currentQuery}` : pathname;
+    if (nextRoute !== currentRoute) {
+      router.replace(nextRoute, { scroll: false });
+    }
+  }, [activeWorkspaceQueue, cityFilter, filter, historyFilter, historySearch, minBaths, minBeds, minPrice, pathname, router, search, searchParams]);
 
   function applyStudioWorkflow(workflow: ReturnType<typeof consumeAssistantWorkflow>) {
     if (!workflow || workflow.type !== 'workspace.studio') {
@@ -310,10 +378,10 @@ export default function WorkspacePage() {
     const searchNeedle = historySearch.trim().toLowerCase();
     return historyItems.filter((item) => {
       const matchesKind = historyFilter === 'all' || item.entry.kind === historyFilter;
-      const haystack = [historyPrimaryText(item.entry), historySecondaryText(item.entry), JSON.stringify(item.entry.input), JSON.stringify(item.entry.output ?? {})].join(' ').toLowerCase();
+      const haystack = [historyPrimaryText(item.entry, locale), historySecondaryText(item.entry), JSON.stringify(item.entry.input), JSON.stringify(item.entry.output ?? {})].join(' ').toLowerCase();
       return matchesKind && (!searchNeedle || haystack.includes(searchNeedle));
     });
-  }, [historyFilter, historyItems, historySearch]);
+  }, [historyFilter, historyItems, historySearch, locale]);
 
   const queueCounts = useMemo<Record<OperationsQueue, number>>(() => ({
     inventory: filteredListings.length,
@@ -412,7 +480,7 @@ export default function WorkspacePage() {
           ? [
               `${selectedListingDetail.property_type}`,
               `${selectedListingDetail.beds} bd · ${selectedListingDetail.baths} ba · ${selectedListingDetail.sqft.toLocaleString()} sqft`,
-              `${currency.format(selectedListingDetail.price)}`,
+              `${formatCurrency(selectedListingDetail.price)}`,
             ]
           : [`${filteredListings.length} listings loaded`, `${leads.length} leads loaded`],
       },
@@ -858,6 +926,7 @@ export default function WorkspacePage() {
                       key={value}
                       type="button"
                       className={filter === value ? styles.filterActive : styles.filterButton}
+                      aria-pressed={filter === value}
                       onClick={() => setFilter(value)}
                     >
                       {value === 'all' ? 'All' : value.charAt(0).toUpperCase() + value.slice(1)}
@@ -868,33 +937,13 @@ export default function WorkspacePage() {
             </div>
           ) : null}
 
-          <div className={styles.queueList}>
-            {filteredListings.length ? (
-              filteredListings.map((listing) => {
-                const isActive = (selectedListingDetail?.id ?? assistantListingId) === listing.id;
-                return (
-                  <article key={listing.id} className={`${styles.queueRow} ${isActive ? styles.queueRowActive : ''}`}>
-                    <button type="button" className={styles.rowShell} onClick={() => setAssistantListingId(listing.id)}>
-                      <div className={styles.rowHeader}>
-                        <div className={styles.rowTitleBlock}>
-                          <h3 className={styles.rowTitle}>{listing.address}</h3>
-                          <div className={styles.rowMeta}>{listing.city} · {listing.neighborhood} · {listing.property_type}</div>
-                        </div>
-                        <div className={styles.rowStatus}>
-                          <ScoreBadge value={listing.status} variant={listing.status === 'sold' ? 'hot' : listing.status === 'pending' ? 'warm' : 'medium'} />
-                        </div>
-                      </div>
-                      <div className={styles.rowFacts}>{currency.format(listing.price)} · {listing.beds} bd · {listing.baths} ba · {listing.sqft.toLocaleString()} sqft</div>
-                      <div className={styles.rowPreview}>{listing.description || 'No listing summary saved yet.'}</div>
-                    </button>
-                    <div className={styles.rowActions}>
-                      <Link href={`/listings/${listing.id}`} className={styles.inlineLink}>Open Listing</Link>
-                      <button type="button" className={styles.inlineGhostButton} onClick={() => openStudioForListing(listing.id)}>Open Studio</button>
-                    </div>
-                  </article>
-                );
-              })
-            ) : (
+          <VirtualList
+            items={filteredListings}
+            getKey={(listing) => listing.id}
+            estimateItemHeight={164}
+            gap={10}
+            className={styles.queueListViewport}
+            emptyState={(
               <div className={styles.emptyState}>
                 <div>
                   {listings.length
@@ -929,7 +978,31 @@ export default function WorkspacePage() {
                 </div>
               </div>
             )}
-          </div>
+            renderItem={(listing) => {
+                const isActive = (selectedListingDetail?.id ?? assistantListingId) === listing.id;
+                return (
+                  <article key={listing.id} className={`${styles.queueRow} ${isActive ? styles.queueRowActive : ''}`}>
+                    <button type="button" className={styles.rowShell} onClick={() => setAssistantListingId(listing.id)}>
+                      <div className={styles.rowHeader}>
+                        <div className={styles.rowTitleBlock}>
+                          <h3 className={styles.rowTitle}>{listing.address}</h3>
+                          <div className={styles.rowMeta}>{listing.city} · {listing.neighborhood} · {listing.property_type}</div>
+                        </div>
+                        <div className={styles.rowStatus}>
+                          <ScoreBadge value={listing.status} variant={listing.status === 'sold' ? 'hot' : listing.status === 'pending' ? 'warm' : 'medium'} />
+                        </div>
+                      </div>
+                      <div className={styles.rowFacts}>{formatCurrency(listing.price)} · {listing.beds} bd · {listing.baths} ba · {listing.sqft.toLocaleString()} sqft</div>
+                      <div className={styles.rowPreview}>{listing.description || 'No listing summary saved yet.'}</div>
+                    </button>
+                    <div className={styles.rowActions}>
+                      <Link href={`/listings/${listing.id}`} className={styles.inlineLink}>Open Listing</Link>
+                      <button type="button" className={styles.inlineGhostButton} onClick={() => openStudioForListing(listing.id)}>Open Studio</button>
+                    </div>
+                  </article>
+                );
+              }}
+          />
         </section>
       </>
     );
@@ -1120,7 +1193,7 @@ export default function WorkspacePage() {
                 <button type="button" className={styles.rowShell} onClick={() => setSelectedHistoryKey(item.key)}>
                   <div className={styles.rowHeader}>
                     <div className={styles.rowTitleBlock}>
-                      <h3 className={styles.rowTitle}>{historyPrimaryText(item.entry)}</h3>
+                  <h3 className={styles.rowTitle}>{historyPrimaryText(item.entry, locale)}</h3>
                       <div className={styles.rowMeta}>{formatShortDateTime(item.entry.created_at)}</div>
                     </div>
                     <span className={styles.historyKind}>{item.entry.kind}</span>
@@ -1144,7 +1217,7 @@ export default function WorkspacePage() {
                 <div className={styles.panelEyebrow}>Selected listing</div>
                 <h2 className={styles.panelTitle}>{selectedListingDetail?.address || 'Select a listing'}</h2>
               </div>
-              <div className={styles.panelDescription}>{selectedListingDetail ? currency.format(selectedListingDetail.price) : 'No listing selected'}</div>
+              <div className={styles.panelDescription}>{selectedListingDetail ? formatCurrency(selectedListingDetail.price) : 'No listing selected'}</div>
             </div>
             {selectedListingDetail ? (
               <>
@@ -1340,7 +1413,7 @@ export default function WorkspacePage() {
               <div className={styles.panelEyebrow}>Deal detail</div>
               <h2 className={styles.panelTitle}>{selectedDeal?.client_name || selectedDeal?.title || 'Select a deal'}</h2>
             </div>
-            <div className={styles.panelDescription}>{selectedDeal ? currency.format(selectedDeal.deal_value) : 'No selection'}</div>
+            <div className={styles.panelDescription}>{selectedDeal ? formatCurrency(selectedDeal.deal_value) : 'No selection'}</div>
           </div>
           {selectedDeal ? (
             <>
@@ -1348,7 +1421,7 @@ export default function WorkspacePage() {
                 <div className={styles.factCard}><span className={styles.factLabel}>Stage</span><strong>{sentenceCase(selectedDeal.stage)}</strong></div>
                 <div className={styles.factCard}><span className={styles.factLabel}>Confidence</span><strong>{selectedDeal.confidence_label || 'Watch'}</strong></div>
                 <div className={styles.factCard}><span className={styles.factLabel}>Days in stage</span><strong>{selectedDeal.days_in_stage}</strong></div>
-                <div className={styles.factCard}><span className={styles.factLabel}>Value</span><strong>{currency.format(selectedDeal.deal_value)}</strong></div>
+                <div className={styles.factCard}><span className={styles.factLabel}>Value</span><strong>{formatCurrency(selectedDeal.deal_value)}</strong></div>
               </div>
               <p className={styles.detailBody}>{selectedDeal.next_action || 'No next action logged yet.'}</p>
               <div className={styles.detailActions}>
@@ -1366,7 +1439,7 @@ export default function WorkspacePage() {
         <div className={styles.panelHeaderCompact}>
           <div>
             <div className={styles.panelEyebrow}>History detail</div>
-            <h2 className={styles.panelTitle}>{selectedHistory ? historyPrimaryText(selectedHistory.entry) : 'Select a history item'}</h2>
+        <h2 className={styles.panelTitle}>{selectedHistory ? historyPrimaryText(selectedHistory.entry, locale) : 'Select a history item'}</h2>
           </div>
           <div className={styles.panelDescription}>{selectedHistory ? formatShortDateTime(selectedHistory.entry.created_at) : 'No selection'}</div>
         </div>
@@ -1663,7 +1736,7 @@ function dealPath(deal: DashboardStats['at_risk_deals'][number]) {
   return '/pipeline';
 }
 
-function historyPrimaryText(entry: HistoryEntry) {
+function historyPrimaryText(entry: HistoryEntry, locale: string) {
   if (entry.kind === 'listing') {
     return stringValue(entry.input.address) || stringValue(entry.input.city) || 'Listing draft generated';
   }
@@ -1673,7 +1746,7 @@ function historyPrimaryText(entry: HistoryEntry) {
   if (entry.kind === 'investment') {
     const propertyPrice = numericValue(entry.input.property_price);
     if (propertyPrice != null) {
-      return currency.format(propertyPrice);
+      return formatCurrencyValue(propertyPrice, locale);
     }
     return stringValue(entry.input.address) || 'Investment analysis generated';
   }

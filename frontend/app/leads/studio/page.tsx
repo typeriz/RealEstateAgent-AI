@@ -9,6 +9,7 @@ import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import { persistPendingAssistantContext } from '@/lib/assistantContext';
 import { consumeAssistantWorkflow, persistAssistantWorkflow } from '@/lib/assistantWorkflow';
+import { formatDateTimeValue, useClientLocale } from '@/lib/locale';
 import type { GeneratedMessage, LeadDetail, LeadStudioPresetSuggestion, LeadSummary } from '@/types/dashboard';
 
 import baseStyles from '../../workspace/page.module.css';
@@ -115,11 +116,14 @@ function toDraftType(template?: string | null, subject?: string | null, metadata
   return 'new_lead_intro';
 }
 
-function formatDate(value?: string | null) {
+function formatDate(value: string | null | undefined, locale: string) {
   if (!value) return 'Just now';
-  const parsed = new Date(value);
-  if (Number.isNaN(parsed.getTime())) return 'Just now';
-  return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(parsed);
+  return formatDateTimeValue(value, locale, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  }) || 'Just now';
 }
 
 function buildLeadSnapshot(lead: LeadSummary | LeadDetail | null) {
@@ -207,6 +211,7 @@ function buildDraftTemplate(lead: LeadSummary | LeadDetail, draftType: StudioDra
 
 export default function LeadStudioPage() {
   const router = useRouter();
+  const locale = useClientLocale();
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
 
   const [leads, setLeads] = useState<LeadSummary[]>([]);
@@ -885,7 +890,7 @@ export default function LeadStudioPage() {
                     </div>
                     <div className={styles.factCard}>
                       <span className={styles.factLabel}>Follow-up due</span>
-                      <strong>{formatDate(selectedLead?.next_follow_up_at)}</strong>
+                    <strong>{formatDate(selectedLead?.next_follow_up_at, locale)}</strong>
                     </div>
                   </div>
                 </div>
@@ -911,7 +916,7 @@ export default function LeadStudioPage() {
                           <div className={styles.historyHeader}>
                             <div>
                               <strong>{draft.subject || 'Untitled draft'}</strong>
-                              <div className={styles.historyMeta}>{formatDate(draft.updatedAt)}</div>
+                              <div className={styles.historyMeta}>{formatDate(draft.updatedAt, locale)}</div>
                             </div>
                             <span className={styles.historyKind}>{draft.status}</span>
                           </div>

@@ -10,11 +10,15 @@ const updateJson = jest.fn();
 const notifyError = jest.fn();
 const notifySuccess = jest.fn();
 const push = jest.fn();
+const replace = jest.fn();
 const persistAssistantWorkflow = jest.fn();
 const persistPendingAssistantContext = jest.fn();
+let searchParams = new URLSearchParams();
 
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace }),
+  usePathname: () => '/leads',
+  useSearchParams: () => searchParams,
 }));
 
 jest.mock('@/lib/api', () => ({
@@ -170,8 +174,10 @@ describe('LeadsPage', () => {
     notifyError.mockReset();
     notifySuccess.mockReset();
     push.mockReset();
+    replace.mockReset();
     persistAssistantWorkflow.mockReset();
     persistPendingAssistantContext.mockReset();
+    searchParams = new URLSearchParams();
 
     fetchJson.mockImplementation((path: string) => {
       if (path === '/leads') {
@@ -253,6 +259,24 @@ describe('LeadsPage', () => {
     expect(screen.queryByText('Add a new inquiry without leaving the queue')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'More Filters' })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Open Lead Studio' }).length).toBeGreaterThan(0);
+  });
+
+  it('uses labeled, typed controls in the new lead form', async () => {
+    const user = userEvent.setup();
+    render(<LeadsPage />);
+
+    await screen.findByRole('heading', { name: 'Lead inbox' });
+    await user.click(screen.getByRole('button', { name: 'New Lead' }));
+
+    expect(screen.getByLabelText('Lead name')).toHaveAttribute('name', 'name');
+    expect(screen.getByLabelText('Email')).toHaveAttribute('type', 'email');
+    expect(screen.getByLabelText('Email')).toHaveAttribute('autocomplete', 'email');
+    expect(screen.getByLabelText('Phone')).toHaveAttribute('type', 'tel');
+    expect(screen.getByLabelText('Phone')).toHaveAttribute('autocomplete', 'tel');
+    expect(screen.getByLabelText('Budget')).toHaveAttribute('type', 'number');
+    expect(screen.getByLabelText('Lead source')).toHaveAttribute('name', 'source');
+    expect(screen.getByLabelText('Inbound message or inquiry')).toHaveAttribute('name', 'lead_message');
+    expect(screen.getByLabelText('Notes')).toHaveAttribute('name', 'notes');
   });
 
   it('shows first-run onboarding when no leads exist and can create a sample lead', async () => {
@@ -385,5 +409,38 @@ describe('LeadsPage', () => {
     await user.click(screen.getByText('Amber Farooqui'));
 
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Amber Farooqui' })).toBeInTheDocument());
+  });
+
+  it('renders lead queue rows as button controls', async () => {
+    const user = userEvent.setup();
+    render(<LeadsPage />);
+
+    const activeRow = await screen.findByRole('button', { name: 'Open lead Rzwan Aziz' });
+    expect(activeRow).toHaveAttribute('aria-pressed', 'true');
+
+    const amberRow = screen.getByRole('button', { name: 'Open lead Amber Farooqui' });
+    expect(amberRow).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(amberRow);
+
+    await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Amber Farooqui' })).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'Open lead Amber Farooqui' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('hydrates lead queue state from the URL and syncs lead selection back to the query string', async () => {
+    const user = userEvent.setup();
+    searchParams = new URLSearchParams('sort=a_z&lead=2');
+
+    render(<LeadsPage />);
+
+    expect(await screen.findByRole('heading', { level: 2, name: 'Amber Farooqui' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open lead Amber Farooqui' })).toHaveAttribute('aria-pressed', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Open lead Rzwan Aziz' }));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(
+      '/leads?sort=a_z&lead=1',
+      { scroll: false },
+    ));
   });
 });

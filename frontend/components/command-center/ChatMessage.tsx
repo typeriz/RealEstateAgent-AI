@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { dispatchAssistantWorkflow, persistAssistantWorkflow, type AssistantWorkflow } from '@/lib/assistantWorkflow';
 import { formatAttachmentSize } from '@/lib/commandCenter';
 import { formatTimeValue } from '@/lib/dates';
+import { formatCurrencyValue, useClientLocale } from '@/lib/locale';
 import type { AgentDecisionType, AssistantActionCard, AssistantAttachment, AssistantTranscriptMessage } from '@/types/dashboard';
 import AgentRunCard from '@/components/assistant-runtime/AgentRunCard';
 import styles from './CommandCenter.module.css';
@@ -436,9 +437,8 @@ type DealTimelineCardPayload = {
   milestones: Array<{ id: string; label: string; status: 'completed' | 'upcoming' | 'at_risk'; date?: string }>;
 };
 
-function formatCurrency(value: unknown) {
-  const amount = Number(value);
-  return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(Number.isFinite(amount) ? amount : 0);
+function formatCurrency(value: unknown, locale: string) {
+  return formatCurrencyValue(value, locale);
 }
 
 function formatPercent(value: unknown, digits = 1) {
@@ -486,7 +486,7 @@ function mortgageScenariosFromPayload(payload: Record<string, any>): MortgageSce
   return [];
 }
 
-function financeMetrics(action: AssistantActionCard) {
+function financeMetrics(action: AssistantActionCard, locale: string) {
   const payload = action.result_payload || {};
   if (action.tool_name === 'calculateAffordability') {
     return [
@@ -499,9 +499,9 @@ function financeMetrics(action: AssistantActionCard) {
   }
   if (action.tool_name === 'estimateClosingCosts') {
     return [
-      { label: 'Low', value: formatCurrency(payload.low as number) },
-      { label: 'Mid', value: formatCurrency(payload.mid as number) },
-      { label: 'High', value: formatCurrency(payload.high as number) },
+      { label: 'Low', value: formatCurrency(payload.low as number, locale) },
+      { label: 'Mid', value: formatCurrency(payload.mid as number, locale) },
+      { label: 'High', value: formatCurrency(payload.high as number, locale) },
     ];
   }
   return [];
@@ -701,6 +701,7 @@ function knowledgeBaseSearchPayload(payload: Record<string, any>): KnowledgeBase
 
 function ActionCard({ action, onConfirmAction, onUpdateAction, onCancelAction, onAttachmentPrompt }: { action: AssistantActionCard; onConfirmAction?: (action: AssistantActionCard) => Promise<void> | void; onUpdateAction?: (action: AssistantActionCard, updates: Record<string, unknown>) => Promise<void> | void; onCancelAction?: (action: AssistantActionCard) => Promise<void> | void; onAttachmentPrompt?: (prompt: string) => void }) {
   const router = useRouter();
+  const locale = useClientLocale();
   const [isConfirming, setIsConfirming] = useState(false);
   const payload = action.result_payload || {};
   const previewPayload = payload.preview && typeof payload.preview === 'object' ? payload.preview as Record<string, unknown> : payload;
@@ -954,12 +955,12 @@ function ActionCard({ action, onConfirmAction, onUpdateAction, onCancelAction, o
                 </div>
                 <div className={styles.mortgageScenarioGrid}>
                   <div><span>Rate</span><strong>{formatPercent(scenario.annual_rate_percent, 3)}</strong></div>
-                  <div><span>Loan Amount</span><strong>{formatCurrency(scenario.loan_amount)}</strong></div>
+                  <div><span>Loan Amount</span><strong>{formatCurrency(scenario.loan_amount, locale)}</strong></div>
                   <div><span>Down %</span><strong>{formatPercent(scenario.down_payment_percent)}</strong></div>
-                  <div><span>Total Monthly</span><strong>{formatCurrency(scenario.total_monthly_payment)}</strong></div>
-                  <div><span>P + I</span><strong>{formatCurrency(scenario.principal_and_interest)}</strong></div>
-                  <div><span>Taxes/Ins</span><strong>{formatCurrency(scenario.taxes_and_insurance)}</strong></div>
-                  <div><span>HOA</span><strong>{formatCurrency(scenario.monthly_hoa)}</strong></div>
+                  <div><span>Total Monthly</span><strong>{formatCurrency(scenario.total_monthly_payment, locale)}</strong></div>
+                  <div><span>P + I</span><strong>{formatCurrency(scenario.principal_and_interest, locale)}</strong></div>
+                  <div><span>Taxes/Ins</span><strong>{formatCurrency(scenario.taxes_and_insurance, locale)}</strong></div>
+                  <div><span>HOA</span><strong>{formatCurrency(scenario.monthly_hoa, locale)}</strong></div>
                 </div>
                 {scenario.scenario_type === 'arm' ? (
                   <div className={styles.mortgageScenarioNote}>{scenario.arm_note || 'Initial payment shown. Payment may adjust later.'}</div>
@@ -1329,7 +1330,7 @@ function ActionCard({ action, onConfirmAction, onUpdateAction, onCancelAction, o
   }
 
   // Fallback to generic card
-  const metrics = financeMetrics(action);
+  const metrics = financeMetrics(action, locale);
   const family = actionFamily(action);
   const summary = actionSummary(action);
   const metadata = actionMetadata(action);

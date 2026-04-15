@@ -8,10 +8,14 @@ const fetchJson = jest.fn();
 const sendJson = jest.fn();
 const updateJson = jest.fn();
 const push = jest.fn();
+const replace = jest.fn();
 const persistAssistantWorkflow = jest.fn();
+let searchParams = new URLSearchParams();
 
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace }),
+  usePathname: () => '/leads/1',
+  useSearchParams: () => searchParams,
 }));
 
 jest.mock('@/lib/api', () => ({
@@ -165,7 +169,9 @@ describe('LeadDetailPage workspace', () => {
     sendJson.mockReset();
     updateJson.mockReset();
     push.mockReset();
+    replace.mockReset();
     persistAssistantWorkflow.mockReset();
+    searchParams = new URLSearchParams();
 
     fetchJson.mockImplementation((path: string, options?: RequestInit) => {
       if (options?.method === 'DELETE' && path === '/leads/1/notes/10') {
@@ -250,6 +256,25 @@ describe('LeadDetailPage workspace', () => {
     expect(screen.getByText('No active recommendations are open for this lead right now.')).toBeInTheDocument();
   });
 
+  it('uses labeled message and task composer fields', async () => {
+    const user = userEvent.setup();
+    render(<LeadDetailPage params={{ id: '1' }} />);
+
+    expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Message' }));
+    const messageChannel = screen.getByLabelText('Message channel');
+    expect(messageChannel).toHaveAttribute('name', 'message_channel');
+    await user.selectOptions(messageChannel, 'email');
+    expect(screen.getByLabelText('Email subject')).toHaveAttribute('name', 'message_subject');
+    expect(screen.getByLabelText('Message body')).toHaveAttribute('name', 'message_body');
+
+    await user.click(screen.getByRole('tab', { name: 'Task' }));
+    expect(screen.getByLabelText('Task title')).toHaveAttribute('name', 'task_title');
+    expect(screen.getByLabelText('Task notes')).toHaveAttribute('name', 'task_notes');
+    expect(screen.getByLabelText('Task priority')).toHaveAttribute('name', 'task_priority');
+  });
+
   it('refetches deal timeline after adding an intelligence note from the context rail', async () => {
     const user = userEvent.setup();
     render(<LeadDetailPage params={{ id: '1' }} />);
@@ -296,5 +321,23 @@ describe('LeadDetailPage workspace', () => {
       related_entity_id: 1,
     })));
     await waitFor(() => expect(tcFetchCount()).toBe(2));
+  });
+
+  it('hydrates workspace and context tabs from the URL and syncs tab changes back to the query string', async () => {
+    const user = userEvent.setup();
+    searchParams = new URLSearchParams('workspace=message&context=recommendations');
+
+    render(<LeadDetailPage params={{ id: '1' }} />);
+
+    expect(await screen.findByText('Timeline Buyer')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Message' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: /Recommendations/ })).toHaveAttribute('aria-selected', 'true');
+
+    await user.click(screen.getByRole('tab', { name: 'Task' }));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(
+      '/leads/1?workspace=task&context=recommendations',
+      { scroll: false },
+    ));
   });
 });

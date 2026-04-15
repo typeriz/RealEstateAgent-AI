@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
+import VirtualList from '@/components/ui/VirtualList';
 import { setManyThreadLabels, setThreadLabel, type CommandCenterThreadLabel } from '@/lib/commandCenterThreads';
 import { dateSortValue, formatDateValue } from '@/lib/dates';
 import type { AssistantSessionSummary } from '@/types/dashboard';
@@ -181,10 +182,12 @@ export default function ThreadList({
 
       <div className={styles.threadSearchWrap}>
         <input
+          aria-label="Search threads"
+          name="thread_search"
           className={styles.threadSearch}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search threads"
+          placeholder="Search threads…"
         />
         <div className={styles.threadSearchMeta}>
           <span className={styles.threadHeaderMeta}>
@@ -242,9 +245,14 @@ export default function ThreadList({
         ) : null}
       </div>
 
-      <div className={styles.threadList}>
-        {filteredSessions.length ? (
-          filteredSessions.map((session) => {
+      <VirtualList
+        items={filteredSessions}
+        getKey={(session) => session.id}
+        estimateItemHeight={136}
+        gap={14}
+        className={styles.threadList}
+        emptyState={<div className={styles.threadEmptyState}>No conversations match this filter.</div>}
+        renderItem={(session) => {
             const active = activeSessionId === session.id;
             const label = threadLabels[session.id] || 'general';
             const summary = session.summary || session.route || 'Assistant conversation';
@@ -311,7 +319,7 @@ export default function ThreadList({
                         setMenuOpenId((current) => (current === session.id ? null : session.id));
                       }}
                     >
-                      ...
+                      …
                     </button>
                   ) : null}
                 </div>
@@ -321,7 +329,9 @@ export default function ThreadList({
                     {editingId === session.id ? (
                       <>
                         <input
+                          aria-label="Thread title"
                           className={styles.threadMenuInput}
+                          name="thread_title"
                           value={draftTitle}
                           autoFocus
                           onChange={(event) => setDraftTitle(event.target.value)}
@@ -392,11 +402,8 @@ export default function ThreadList({
                 ) : null}
               </div>
             );
-          })
-        ) : (
-          <div className={styles.threadEmptyState}>No conversations match this filter.</div>
-        )}
-      </div>
+          }}
+      />
     </aside>
   );
 }

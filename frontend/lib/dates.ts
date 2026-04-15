@@ -14,7 +14,7 @@ export function parseDateValue(value: unknown): Date | null {
 export function formatDateValue(
   value: unknown,
   options?: Intl.DateTimeFormatOptions,
-  locale: string | string[] = 'en-US',
+  locale: string | string[] | undefined = typeof navigator === 'undefined' ? undefined : navigator.language,
 ): string | null {
   const parsed = parseDateValue(value);
   if (!parsed) return null;
@@ -24,7 +24,7 @@ export function formatDateValue(
 export function formatDateOnlyValue(
   value: unknown,
   options?: Intl.DateTimeFormatOptions,
-  locale: string | string[] = 'en-US',
+  locale: string | string[] | undefined = typeof navigator === 'undefined' ? undefined : navigator.language,
 ): string | null {
   const parsed = parseDateValue(value);
   if (!parsed) return null;
@@ -34,7 +34,7 @@ export function formatDateOnlyValue(
 export function formatTimeValue(
   value: unknown,
   options?: Intl.DateTimeFormatOptions,
-  locale: string | string[] = 'en-US',
+  locale: string | string[] | undefined = typeof navigator === 'undefined' ? undefined : navigator.language,
 ): string | null {
   const parsed = parseDateValue(value);
   if (!parsed) return null;

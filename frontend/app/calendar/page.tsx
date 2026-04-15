@@ -6,6 +6,7 @@ import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import { formatDateOnlyValue, formatDateTimeValue, formatTimeValue, useClientLocale } from '@/lib/locale';
 import type { LeadSummary, TaskItem } from '@/types/dashboard';
 
 import styles from './page.module.css';
@@ -181,14 +182,14 @@ function sourceSummaryLabel(sourceFilter: SourceFilter) {
   }
 }
 
-function formatEventDate(date: Date) {
-  return date.toLocaleString('en-US', {
+function formatEventDate(date: Date, locale: string) {
+  return formatDateTimeValue(date, locale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
-  });
+  }) || '';
 }
 
 function matchesTimeWindow(eventDate: Date, window: TimeWindow, todayStart: Date, visibleMonth: Date) {
@@ -219,16 +220,16 @@ function openAssistantContext(prompt: string, context?: Record<string, unknown>)
   window.dispatchEvent(new CustomEvent('assistant:set-context', { detail: { open: true, prompt, context: context || { route: '/calendar' } } }));
 }
 
-function humanDetailHeading(selectedDate: Date | null, activeTimeWindow: TimeWindow) {
+function humanDetailHeading(selectedDate: Date | null, activeTimeWindow: TimeWindow, locale: string) {
   if (selectedDate) {
-    return selectedDate.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+    return formatDateOnlyValue(selectedDate, locale, { weekday: 'long', month: 'short', day: 'numeric' }) || '';
   }
   return formatWindowLabel(activeTimeWindow);
 }
 
-function getEmptyAgendaCopy(sourceFilter: SourceFilter, activeTimeWindow: TimeWindow, selectedDate: Date | null) {
+function getEmptyAgendaCopy(sourceFilter: SourceFilter, activeTimeWindow: TimeWindow, selectedDate: Date | null, locale: string) {
   if (selectedDate) {
-    return `Nothing is scheduled for ${selectedDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} in ${sourceSummaryLabel(sourceFilter)}.`;
+    return `Nothing is scheduled for ${formatDateOnlyValue(selectedDate, locale, { month: 'short', day: 'numeric' })} in ${sourceSummaryLabel(sourceFilter)}.`;
   }
 
   switch (activeTimeWindow) {
@@ -246,6 +247,7 @@ function getEmptyAgendaCopy(sourceFilter: SourceFilter, activeTimeWindow: TimeWi
 }
 
 export default function CalendarPage() {
+  const locale = useClientLocale();
   const [monthCursor, setMonthCursor] = useState(() => startOfMonth(new Date()));
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [leads, setLeads] = useState<LeadSummary[]>([]);
@@ -325,8 +327,8 @@ export default function CalendarPage() {
           source: 'calendar',
           sourceLabel: 'Calendar',
           sourceHint: 'Provider event',
-          timeLabel: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-          dateLabel: formatEventDate(date),
+          timeLabel: formatTimeValue(date, locale, { hour: 'numeric', minute: '2-digit' }) || '',
+          dateLabel: formatEventDate(date, locale),
           owner: externalCalendar?.provider || 'calendar',
           description: item.location || externalCalendar?.account_email || 'Connected calendar event',
           date,
@@ -348,8 +350,8 @@ export default function CalendarPage() {
           source: 'task',
           sourceLabel: 'Task',
           sourceHint: 'Task deadline',
-          timeLabel: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-          dateLabel: formatEventDate(date),
+          timeLabel: formatTimeValue(date, locale, { hour: 'numeric', minute: '2-digit' }) || '',
+          dateLabel: formatEventDate(date, locale),
           owner: task.related_entity_type || 'task',
           description: task.notes || `${task.priority} priority task`,
           date,
@@ -371,8 +373,8 @@ export default function CalendarPage() {
           source: 'followup',
           sourceLabel: 'Follow-up',
           sourceHint: 'Lead follow-up',
-          timeLabel: date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
-          dateLabel: formatEventDate(date),
+          timeLabel: formatTimeValue(date, locale, { hour: 'numeric', minute: '2-digit' }) || '',
+          dateLabel: formatEventDate(date, locale),
           owner: lead.stage,
           description: lead.next_best_action || lead.property_address || 'Lead follow-up',
           date,
@@ -386,9 +388,9 @@ export default function CalendarPage() {
     }, []);
 
     return [...providerEvents, ...taskEvents, ...followups].sort((a, b) => a.date.getTime() - b.date.getTime());
-  }, [externalCalendar, leads, tasks]);
+  }, [externalCalendar, leads, locale, tasks]);
 
-  const monthLabel = monthCursor.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const monthLabel = formatDateOnlyValue(monthCursor, locale, { month: 'long', year: 'numeric' }) || '';
   const monthStart = startOfMonth(monthCursor);
   const gridStart = new Date(monthStart);
   gridStart.setDate(monthStart.getDate() - monthStart.getDay());
@@ -584,7 +586,7 @@ export default function CalendarPage() {
         <div className={styles.summaryCards}>
           <div className={styles.summaryCard}>
             <span>Current view</span>
-            <strong>{selectedDate ? humanDetailHeading(selectedDate, activeTimeWindow) : formatWindowLabel(activeTimeWindow)}</strong>
+                <strong>{selectedDate ? humanDetailHeading(selectedDate, activeTimeWindow, locale) : formatWindowLabel(activeTimeWindow)}</strong>
           </div>
           <div className={styles.summaryCard}>
             <span>Connected calendar</span>
@@ -759,7 +761,7 @@ export default function CalendarPage() {
           <section className={styles.panel}>
             <div className={styles.agendaHeader}>
               <div className={styles.panelTitleGroup}>
-                <h2>{selectedDate ? humanDetailHeading(selectedDate, activeTimeWindow) : formatWindowLabel(activeTimeWindow)}</h2>
+              <h2>{selectedDate ? humanDetailHeading(selectedDate, activeTimeWindow, locale) : formatWindowLabel(activeTimeWindow)}</h2>
                 <span>{selectedDate ? 'Focused day agenda' : `Showing ${sourceSummaryLabel(activeSourceFilter)}`}</span>
               </div>
               <div className={styles.headerActions}>
@@ -809,7 +811,7 @@ export default function CalendarPage() {
                   >
                     <div className={styles.agendaTimeBlock}>
                       <div className={styles.agendaTime}>{item.timeLabel}</div>
-                      <div className={styles.agendaDate}>{item.date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</div>
+                      <div className={styles.agendaDate}>{formatDateOnlyValue(item.date, locale, { month: 'short', day: 'numeric' })}</div>
                     </div>
                     <div className={styles.agendaBody}>
                       <div className={styles.agendaTopRow}>
@@ -851,7 +853,7 @@ export default function CalendarPage() {
                   </article>
                 ))
               ) : (
-                <div className={styles.empty}>{getEmptyAgendaCopy(activeSourceFilter, activeTimeWindow, selectedDate)}</div>
+                <div className={styles.empty}>{getEmptyAgendaCopy(activeSourceFilter, activeTimeWindow, selectedDate, locale)}</div>
               )}
             </div>
           </section>
@@ -952,7 +954,7 @@ export default function CalendarPage() {
                     className={styles.ghostButton}
                     onClick={() =>
                       openAssistantContext(
-                        `Draft a follow-up email for this calendar item: ${selectedEvent.title}. Include the date/time ${selectedEvent.date.toLocaleString()} and keep it client-facing.`,
+                        `Draft a follow-up email for this calendar item: ${selectedEvent.title}. Include the date/time ${formatDateTimeValue(selectedEvent.date, locale, { dateStyle: 'medium', timeStyle: 'short' })} and keep it client-facing.`,
                         { route: '/mail', event_id: selectedEvent.id, title: selectedEvent.title, description: selectedEvent.description },
                       )
                     }

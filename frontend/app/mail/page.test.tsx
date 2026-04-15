@@ -187,6 +187,34 @@ describe('MailPage', () => {
     expect(screen.getByText('No follow-up threads are waiting on you right now.')).toBeInTheDocument();
   });
 
+  it('uses link semantics for Downloads and labeled composer fields', async () => {
+    const user = userEvent.setup();
+    render(<MailPage />);
+
+    await screen.findByText('Draft Queue');
+    expect(screen.getByRole('link', { name: 'Downloads' })).toHaveAttribute('href', '/downloads');
+
+    await user.click(screen.getByRole('button', { name: 'Compose' }));
+
+    expect(screen.getByLabelText('Recipient email')).toHaveAttribute('type', 'email');
+    expect(screen.getByLabelText('Recipient email')).toHaveAttribute('autocomplete', 'email');
+    expect(screen.getByLabelText('Recipient email')).toHaveAttribute('spellcheck', 'false');
+    expect(screen.getByLabelText('Email subject')).toHaveAttribute('name', 'subject');
+    expect(screen.getByLabelText('Email body')).toHaveAttribute('name', 'body');
+  });
+
+  it('uses named signature fields and a typed phone input', async () => {
+    render(<MailPage />);
+
+    await screen.findByText('Signature');
+
+    expect(screen.getByLabelText('Sign-off')).toHaveAttribute('name', 'sign_off');
+    expect(screen.getByLabelText('Signature name')).toHaveAttribute('name', 'name');
+    expect(screen.getByLabelText('Phone')).toHaveAttribute('type', 'tel');
+    expect(screen.getByLabelText('Phone')).toHaveAttribute('autocomplete', 'tel');
+    expect(screen.getByLabelText('Brokerage label')).toHaveAttribute('name', 'brokerage_label');
+  });
+
   it('shows sent mail as a first-class provider folder', async () => {
     integrationsResponse = {
       providers: [
@@ -283,7 +311,7 @@ describe('MailPage', () => {
     await waitFor(() =>
       expect(sendJson).toHaveBeenCalledWith('/integrations/mail/messages/msg-attachment/attachments/att-1/save', {}),
     );
-    expect(await screen.findByRole('button', { name: 'Open in Downloads' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Open in Downloads' })).toBeInTheDocument();
   });
 
   it('builds proposal download links from the active backend origin instead of a fixed loopback host', async () => {
@@ -452,7 +480,7 @@ describe('MailPage', () => {
     render(<MailPage />);
 
     await user.click(await screen.findByRole('button', { name: 'Compose' }));
-    const bodyField = screen.getByPlaceholderText('Write the email body...');
+    const bodyField = screen.getByLabelText('Email body');
     await user.type(bodyField, 'Original mail body');
 
     expect(await screen.findByDisplayValue('Best regards,')).toBeInTheDocument();
@@ -523,7 +551,7 @@ describe('MailPage', () => {
     const recipientInput = screen.getByPlaceholderText('recipient@example.com');
     await user.type(recipientInput, 'not-an-email');
     await user.type(screen.getByPlaceholderText('Subject'), 'Invalid recipient');
-    await user.type(screen.getByPlaceholderText('Write the email body...'), 'Still draftable.');
+    await user.type(screen.getByLabelText('Email body'), 'Still draftable.');
 
     await user.click(screen.getByRole('button', { name: 'Save Draft' }));
     await waitFor(() =>
@@ -822,7 +850,7 @@ describe('MailPage', () => {
       }),
     );
     expect(await screen.findByDisplayValue('Re: Need docs')).toBeInTheDocument();
-    expect(screen.getByPlaceholderText('Write the email body...')).toHaveValue('Hi Jamie,\n\nI can send those over today.\n\nBest,\nRiz');
+    expect(screen.getByLabelText('Email body')).toHaveValue('Hi Jamie,\n\nI can send those over today.\n\nBest,\nRiz');
     expect(await screen.findByText('Reply draft ready')).toBeInTheDocument();
     expect(screen.getByText('Thread context')).toBeInTheDocument();
     expect(screen.getByText('Lead context')).toBeInTheDocument();
@@ -878,7 +906,7 @@ describe('MailPage', () => {
     render(<MailPage />);
 
     await user.click(await screen.findByRole('button', { name: 'Draft Reply' }));
-    const bodyField = await screen.findByPlaceholderText('Write the email body...');
+    const bodyField = await screen.findByLabelText('Email body');
     await waitFor(() => expect(bodyField).toHaveValue('Hi Jamie,\n\nI can send those over today.\n\nBest,\nRiz'));
     await user.clear(bodyField);
     await user.type(bodyField, 'Manual edit that should stay.');
@@ -893,7 +921,7 @@ describe('MailPage', () => {
         include_app_context: true,
       }),
     );
-    expect(screen.getByPlaceholderText('Write the email body...')).toHaveValue('Manual edit that should stay.');
+    expect(screen.getByLabelText('Email body')).toHaveValue('Manual edit that should stay.');
     expect(await screen.findByText('Suggested revision')).toBeInTheDocument();
     expect(screen.getByText('Your current draft stays in place until you apply this version.')).toBeInTheDocument();
     expect(screen.getByText((content, node) => {

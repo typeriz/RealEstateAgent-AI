@@ -44,7 +44,7 @@ export const priorityLabels: Record<TaskPriority | string, string> = {
 };
 
 export function formatCurrency(value: number) {
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat(typeof navigator === 'undefined' ? undefined : navigator.language, {
     style: 'currency',
     currency: 'USD',
     maximumFractionDigits: 0,
@@ -55,14 +55,19 @@ export function formatShortDate(value?: string | null) {
   if (!value) return 'Today';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return date.toLocaleDateString(typeof navigator === 'undefined' ? undefined : navigator.language, { month: 'short', day: 'numeric' });
 }
 
 export function formatLongDate(value?: string | null) {
   if (!value) return 'Pending';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return date.toLocaleString(typeof navigator === 'undefined' ? undefined : navigator.language, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
 
 export function splitPreferences(preferences?: string[] | string | null) {

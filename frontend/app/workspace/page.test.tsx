@@ -1,5 +1,5 @@
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import WorkspacePage from './page';
@@ -9,9 +9,14 @@ const sendJson = jest.fn();
 const updateJson = jest.fn();
 const notifyError = jest.fn();
 const notifySuccess = jest.fn();
+const push = jest.fn();
+const replace = jest.fn();
+let searchParams = new URLSearchParams();
 
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push, replace }),
+  usePathname: () => '/workspace',
+  useSearchParams: () => searchParams,
 }));
 
 jest.mock('@/lib/api', () => ({
@@ -156,6 +161,9 @@ describe('WorkspacePage', () => {
     updateJson.mockReset();
     notifyError.mockReset();
     notifySuccess.mockReset();
+    push.mockReset();
+    replace.mockReset();
+    searchParams = new URLSearchParams();
 
     fetchJson.mockImplementation((path: string) => {
       if (path === '/listings') return Promise.resolve(listings);
@@ -254,5 +262,25 @@ describe('WorkspacePage', () => {
     expect(screen.getAllByText('123 Ocean View Ave').length).toBeGreaterThan(0);
     expect(await screen.findByText('No recommendations are tied to this listing right now.')).toBeInTheDocument();
     expect(notifyError).not.toHaveBeenCalledWith('Timed out loading opportunities');
+  });
+
+  it('hydrates inventory filters from the URL and syncs queue changes back to the query string', async () => {
+    const user = userEvent.setup();
+    searchParams = new URLSearchParams('search=Ocean&city=Los&beds=4');
+
+    render(<WorkspacePage />);
+
+    expect(await screen.findByRole('heading', { name: 'Search live stock' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search inventory' })).toHaveValue('Ocean');
+    expect(screen.getByRole('textbox', { name: 'City' })).toHaveValue('Los');
+    expect(screen.getByRole('button', { name: 'More Filters' })).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByDisplayValue('4')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Opportunities/i }));
+
+    await waitFor(() => expect(replace).toHaveBeenCalledWith(
+      '/workspace?search=Ocean&city=Los&beds=4&queue=opportunities',
+      { scroll: false },
+    ));
   });
 });

@@ -53,6 +53,34 @@ describe('ThreadList', () => {
     expect(screen.getByLabelText('Select Client follow-up draft')).toBeInTheDocument();
   });
 
+  it('uses labeled search and rename fields', async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ThreadList
+        open
+        sessions={sessions}
+        pinnedIds={[]}
+        threadLabels={{}}
+        onLabelsChange={jest.fn()}
+        onTogglePinned={jest.fn()}
+        activeSessionId="session-1"
+        onOpen={jest.fn()}
+        onNewChat={jest.fn()}
+        onRename={jest.fn().mockResolvedValue(undefined)}
+        onDelete={jest.fn().mockResolvedValue(undefined)}
+        onClose={jest.fn()}
+      />,
+    );
+
+    expect(screen.getByLabelText('Search threads')).toHaveAttribute('name', 'thread_search');
+
+    await user.click(screen.getByRole('button', { name: /Thread options for Mortgage options for Willow Lane/i }));
+    await user.click(screen.getByRole('button', { name: 'Rename' }));
+
+    expect(screen.getByLabelText('Thread title')).toHaveAttribute('name', 'thread_title');
+  });
+
   it('opens the active thread menu and supports rename', async () => {
     const user = userEvent.setup();
     const onRename = jest.fn().mockResolvedValue(undefined);

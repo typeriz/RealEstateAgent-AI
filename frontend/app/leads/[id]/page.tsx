@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import GeneratedMessageCard from '@/components/ui/GeneratedMessageCard';
 import RecommendationCard from '@/components/ui/RecommendationCard';
 import ScoreBadge from '@/components/ui/ScoreBadge';
@@ -12,6 +12,8 @@ import { useToastStack } from '@/hooks/useToastStack';
 import { persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import { LEAD_STAGE_OPTIONS, formatLeadStage } from '@/lib/leadStages';
+import { formatCurrencyValue, formatDateOnlyValue, formatDateTimeValue, useClientLocale } from '@/lib/locale';
+import { buildQueryRoute } from '@/lib/queryState';
 import type {
   GeneratedMessage,
   LeadDetail,
@@ -35,11 +37,27 @@ type LeadTemplate = { title: string; notes: string; priority: 'low' | 'medium' |
 type LeadWorkspaceTab = 'activity' | 'message' | 'task' | 'log' | 'drafts';
 type LeadContextTab = 'deal' | 'recommendations' | 'intelligence' | 'mls';
 
-const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const leadWorkspaceTabs: LeadWorkspaceTab[] = ['activity', 'message', 'task', 'log', 'drafts'];
+const leadContextTabs: LeadContextTab[] = ['deal', 'recommendations', 'intelligence', 'mls'];
+
+function parseLeadWorkspaceTab(value: string | null): LeadWorkspaceTab {
+  return leadWorkspaceTabs.includes(value as LeadWorkspaceTab) ? (value as LeadWorkspaceTab) : 'activity';
+}
+
+function parseLeadContextTab(value: string | null): LeadContextTab {
+  return leadContextTabs.includes(value as LeadContextTab) ? (value as LeadContextTab) : 'deal';
+}
 
 export default function LeadDetailPage({ params }: { params: Params }) {
   const leadId = Number(params.id);
   const router = useRouter();
+  const locale = useClientLocale();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const queryState = useMemo(() => ({
+    workspaceTab: parseLeadWorkspaceTab(searchParams.get('workspace')),
+    contextTab: parseLeadContextTab(searchParams.get('context')),
+  }), [searchParams]);
   const [lead, setLead] = useState<LeadDetail | null>(null);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
   const [pipelineItems, setPipelineItems] = useState<PipelineItem[]>([]);
@@ -59,8 +77,8 @@ export default function LeadDetailPage({ params }: { params: Params }) {
   const [messageSubject, setMessageSubject] = useState('');
   const [messageBody, setMessageBody] = useState('');
   const [tone, setTone] = useState<Tone>('warm');
-  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<LeadWorkspaceTab>('activity');
-  const [activeContextTab, setActiveContextTab] = useState<LeadContextTab>('deal');
+  const [activeWorkspaceTab, setActiveWorkspaceTab] = useState<LeadWorkspaceTab>(queryState.workspaceTab);
+  const [activeContextTab, setActiveContextTab] = useState<LeadContextTab>(queryState.contextTab);
   const [error, setError] = useState<string | null>(null);
   const [transactionCoordinatorError, setTransactionCoordinatorError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -207,6 +225,23 @@ export default function LeadDetailPage({ params }: { params: Params }) {
       .finally(() => setLoading(false));
   }, [leadId]);
 
+  useEffect(() => {
+    setActiveWorkspaceTab((current) => current === queryState.workspaceTab ? current : queryState.workspaceTab);
+    setActiveContextTab((current) => current === queryState.contextTab ? current : queryState.contextTab);
+  }, [queryState.contextTab, queryState.workspaceTab]);
+
+  useEffect(() => {
+    const nextRoute = buildQueryRoute(pathname, searchParams, {
+      workspace: activeWorkspaceTab !== 'activity' ? activeWorkspaceTab : null,
+      context: activeContextTab !== 'deal' ? activeContextTab : null,
+    });
+    const currentQuery = searchParams.toString();
+    const currentRoute = currentQuery ? `${pathname}?${currentQuery}` : pathname;
+    if (nextRoute !== currentRoute) {
+      router.replace(nextRoute, { scroll: false });
+    }
+  }, [activeContextTab, activeWorkspaceTab, pathname, router, searchParams]);
+
   const timelineItems = useMemo(() => {
     if (!lead) return [];
     const items = [
@@ -214,7 +249,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
         key: `interaction-${interaction.id}`,
         title: interaction.interaction_type.toUpperCase(),
         description: interaction.content,
-        meta: new Date(interaction.created_at).toLocaleString(),
+        meta: formatDateTimeValue(interaction.created_at, locale, { dateStyle: 'medium', timeStyle: 'short' }) || interaction.created_at,
         timestamp: new Date(interaction.created_at).getTime(),
       })),
       ...tasks.map((task) => ({
@@ -222,41 +257,41 @@ export default function LeadDetailPage({ params }: { params: Params }) {
         title: task.title,
         description: task.notes || `${task.priority} priority ${task.related_entity_type} task`,
         meta: task.status === 'completed'
-          ? `Completed ${new Date(task.updated_at || task.created_at).toLocaleString()}`
-          : `Due ${new Date(task.due_date).toLocaleString()}`,
+          ? `Completed ${formatDateTimeValue(task.updated_at || task.created_at, locale, { dateStyle: 'medium', timeStyle: 'short' }) || 'No date'}`
+          : `Due ${formatDateTimeValue(task.due_date, locale, { dateStyle: 'medium', timeStyle: 'short' }) || 'No date'}`,
         timestamp: new Date(task.updated_at || task.due_date || task.created_at).getTime(),
       })),
       ...pipelineItems.map((item) => ({
         key: `deal-${item.id}`,
         title: item.title,
         description: item.next_action || 'No next action logged.',
-        meta: `${formatStageLabel(item.stage)} | ${currency.format(item.deal_value)}`,
+        meta: `${formatStageLabel(item.stage)} | ${formatCurrencyValue(item.deal_value, locale)}`,
         timestamp: new Date(item.stage_updated_at || item.updated_at || item.created_at).getTime(),
       })),
       ...recommendationHistory.map((item) => ({
         key: `recommendation-${item.id}`,
         title: item.title || item.id,
         description: item.reason || 'Recommendation recorded.',
-        meta: `${item.last_action || item.status || 'open'}${item.updated_at ? ` | ${new Date(item.updated_at).toLocaleString()}` : ''}`,
+        meta: `${item.last_action || item.status || 'open'}${item.updated_at ? ` | ${formatDateTimeValue(item.updated_at, locale, { dateStyle: 'medium', timeStyle: 'short' }) || item.updated_at}` : ''}`,
         timestamp: new Date(item.updated_at || item.acknowledged_at || lead.created_at).getTime(),
       })),
       ...mlsActivity.map((event) => ({
         key: `mls-${event.id}`,
         title: event.title,
         description: event.summary,
-        meta: `${event.watch_name} | ${new Date(event.created_at).toLocaleString()}`,
+        meta: `${event.watch_name} | ${formatDateTimeValue(event.created_at, locale, { dateStyle: 'medium', timeStyle: 'short' }) || event.created_at}`,
         timestamp: new Date(event.created_at).getTime(),
       })),
       ...(lead.crm_notes || []).map((note) => ({
         key: `note-${note.id}`,
         title: 'INTELLIGENCE NOTE',
         description: note.content,
-        meta: `${note.source.toUpperCase()} | ${new Date(note.created_at).toLocaleString()}`,
+        meta: `${note.source.toUpperCase()} | ${formatDateTimeValue(note.created_at, locale, { dateStyle: 'medium', timeStyle: 'short' }) || note.created_at}`,
         timestamp: new Date(note.created_at).getTime(),
       })),
     ];
     return items.sort((left: { timestamp: number }, right: { timestamp: number }) => right.timestamp - left.timestamp);
-  }, [lead, mlsActivity, pipelineItems, recommendationHistory, tasks]);
+  }, [lead, locale, mlsActivity, pipelineItems, recommendationHistory, tasks]);
 
   const nextObligation = useMemo(
     () => transactionCoordinator?.obligations.find((item) => item.due_date) ?? null,
@@ -656,7 +691,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
               </article>
               <article className={styles.snapshotCard}>
                 <span>Budget</span>
-                <strong>{lead.budget ? currency.format(lead.budget) : 'Not set'}</strong>
+                <strong>{lead.budget ? formatCurrencyValue(lead.budget, locale) : 'Not set'}</strong>
               </article>
               <article className={styles.snapshotCard}>
                 <span>Pipeline</span>
@@ -664,7 +699,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
               </article>
               <article className={styles.snapshotCard}>
                 <span>Follow-up</span>
-                <strong>{lead.next_follow_up_at ? formatDateTime(lead.next_follow_up_at) : 'Not scheduled'}</strong>
+                <strong>{lead.next_follow_up_at ? formatDateTime(lead.next_follow_up_at, locale) : 'Not scheduled'}</strong>
               </article>
             </div>
           </section>
@@ -764,7 +799,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                   <div className={styles.linkedPropertyLabel}>Connected Listing</div>
                   <strong>{listingContext.address}</strong>
                   <div className={styles.linkedPropertyMeta}>
-                    {listingContext.city} | {listingContext.neighborhood} | {currency.format(listingContext.price)}
+                  {listingContext.city} | {listingContext.neighborhood} | {formatCurrencyValue(listingContext.price, locale)}
                   </div>
                 </div>
                 <div className={styles.actions}>
@@ -831,28 +866,32 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                 <span>{messageChannel === 'sms' ? 'SMS' : 'Email'}</span>
               </div>
               <div className={styles.cardList}>
-                <div className={styles.actions}>
-                  <select className={styles.select} value={messageChannel} onChange={(event) => setMessageChannel(event.target.value as 'sms' | 'email')}>
-                    <option value="sms">SMS</option>
-                    <option value="email">Email</option>
-                  </select>
+	                <div className={styles.actions}>
+	                  <select aria-label="Message channel" name="message_channel" className={styles.select} value={messageChannel} onChange={(event) => setMessageChannel(event.target.value as 'sms' | 'email')}>
+	                    <option value="sms">SMS</option>
+	                    <option value="email">Email</option>
+	                  </select>
                   <button type="button" className={styles.secondaryAction} onClick={() => openAssistant(`Send ${lead.name} a ${messageChannel === 'sms' ? 'text' : 'follow-up email'} about the next step.`)}>
                     Open in Assistant
                   </button>
                 </div>
                 {messageChannel === 'email' ? (
-                  <input
-                    className={styles.input}
-                    value={messageSubject}
-                    onChange={(event) => setMessageSubject(event.target.value)}
-                    placeholder="Email subject"
+	                  <input
+	                    aria-label="Email subject"
+	                    className={styles.input}
+	                    name="message_subject"
+	                    value={messageSubject}
+	                    onChange={(event) => setMessageSubject(event.target.value)}
+	                    placeholder="Email subject"
                   />
                 ) : null}
-                <textarea
-                  className={styles.textarea}
-                  value={messageBody}
-                  onChange={(event) => setMessageBody(event.target.value)}
-                  placeholder={messageChannel === 'sms' ? 'Type a text message to this lead.' : 'Type an email to this lead.'}
+	                <textarea
+	                  aria-label="Message body"
+	                  className={styles.textarea}
+	                  name="message_body"
+	                  value={messageBody}
+	                  onChange={(event) => setMessageBody(event.target.value)}
+	                  placeholder={messageChannel === 'sms' ? 'Type a text message to this lead.' : 'Type an email to this lead.'}
                 />
                 <div className={styles.actions}>
                   <button type="button" className={styles.primaryAction} onClick={sendLeadCommunication} disabled={saving || !messageBody.trim()}>
@@ -886,21 +925,25 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                     </button>
                   ))}
                 </div>
-                <input
-                  className={styles.input}
-                  value={leadTaskTitle}
-                  onChange={(event) => setLeadTaskTitle(event.target.value)}
-                  placeholder="Task title"
+	                <input
+	                  aria-label="Task title"
+	                  className={styles.input}
+	                  name="task_title"
+	                  value={leadTaskTitle}
+	                  onChange={(event) => setLeadTaskTitle(event.target.value)}
+	                  placeholder="Task title"
                 />
-                <textarea
-                  className={styles.textarea}
-                  value={leadTaskNotes}
-                  onChange={(event) => setLeadTaskNotes(event.target.value)}
-                  placeholder="Task notes"
+	                <textarea
+	                  aria-label="Task notes"
+	                  className={styles.textarea}
+	                  name="task_notes"
+	                  value={leadTaskNotes}
+	                  onChange={(event) => setLeadTaskNotes(event.target.value)}
+	                  placeholder="Task notes"
                 />
                 <div className={styles.actions}>
-                  <select className={styles.select} value={leadTaskPriority} onChange={(event) => setLeadTaskPriority(event.target.value as 'low' | 'medium' | 'high')}>
-                    <option value="low">Low priority</option>
+	                  <select aria-label="Task priority" name="task_priority" className={styles.select} value={leadTaskPriority} onChange={(event) => setLeadTaskPriority(event.target.value as 'low' | 'medium' | 'high')}>
+	                    <option value="low">Low priority</option>
                     <option value="medium">Medium priority</option>
                     <option value="high">High priority</option>
                   </select>
@@ -1059,7 +1102,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                         <article className={styles.snapshotCard}>
                           <span>Next deadline</span>
                           <strong>{nextObligation.title}</strong>
-                          <div className={styles.reasonText}>{nextObligation.due_date ? formatDateTime(nextObligation.due_date) : 'No date set'}</div>
+                  <div className={styles.reasonText}>{nextObligation.due_date ? formatDateTime(nextObligation.due_date, locale) : 'No date set'}</div>
                         </article>
                       ) : null}
                       {topRisk ? (
@@ -1091,7 +1134,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                       <span>Pipeline record</span>
                       <strong>{pipelineItems[0].title}</strong>
                       <div className={styles.reasonText}>{pipelineItems[0].next_action || 'No next action logged.'}</div>
-                      <div className={styles.interactionMeta}>{formatStageLabel(pipelineItems[0].stage)} | {currency.format(pipelineItems[0].deal_value)}</div>
+                    <div className={styles.interactionMeta}>{formatStageLabel(pipelineItems[0].stage)} | {formatCurrencyValue(pipelineItems[0].deal_value, locale)}</div>
                     </article>
                   ) : null}
                   {listingContext ? (
@@ -1100,7 +1143,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                         <div className={styles.linkedPropertyLabel}>Connected Listing</div>
                         <strong>{listingContext.address}</strong>
                         <div className={styles.linkedPropertyMeta}>
-                          {listingContext.city} | {listingContext.neighborhood} | {currency.format(listingContext.price)}
+                    {listingContext.city} | {listingContext.neighborhood} | {formatCurrencyValue(listingContext.price, locale)}
                         </div>
                       </div>
                       <div className={styles.actions}>
@@ -1157,7 +1200,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                         <strong>{item.title || item.id}</strong>
                         <div className={styles.reasonText}>{item.reason || 'No explanation stored.'}</div>
                         <div className={styles.interactionMeta}>
-                          {item.updated_at ? formatDateTime(item.updated_at) : 'No timestamp'}
+                    {item.updated_at ? formatDateTime(item.updated_at, locale) : 'No timestamp'}
                         </div>
                         {item.resolved_task_title ? (
                           <div className={styles.interactionMeta}>
@@ -1204,7 +1247,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                       <article key={note.id} className={styles.noteCard}>
                         <div className={styles.noteHeader}>
                           <span className={styles.noteSource}>{note.source}</span>
-                          <span className={styles.noteDate}>{formatCompactDate(note.created_at)}</span>
+                    <span className={styles.noteDate}>{formatCompactDate(note.created_at, locale)}</span>
                           <button
                             type="button"
                             className={styles.deleteButton}
@@ -1241,7 +1284,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                     mlsOpportunities.map((opportunity) => (
                       <article key={opportunity.id} className={styles.infoCard}>
                         <span>{opportunity.address}</span>
-                        <strong>{currency.format(opportunity.list_price || 0)} | {opportunity.score}/100</strong>
+                  <strong>{formatCurrencyValue(opportunity.list_price || 0, locale)} | {opportunity.score}/100</strong>
                         <div className={styles.actions}>
                           <ScoreBadge value={opportunity.score_label} variant={opportunity.priority} />
                           <Link href="/mls" className={styles.secondaryAction}>Open MLS</Link>
@@ -1266,7 +1309,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                           <div>
                             <div className={styles.leadName}>{match.address}</div>
                             <div className={styles.leadMeta}>
-                              {match.city || 'Market'} | {match.status || 'Unknown status'} | {currency.format(match.list_price || 0)}
+                    {match.city || 'Market'} | {match.status || 'Unknown status'} | {formatCurrencyValue(match.list_price || 0, locale)}
                             </div>
                           </div>
                           <div className={styles.leadRight}>
@@ -1300,7 +1343,7 @@ export default function LeadDetailPage({ params }: { params: Params }) {
                         <div className={styles.matchTop}>
                           <div>
                             <div className={styles.leadName}>{event.title}</div>
-                            <div className={styles.leadMeta}>{event.watch_name} | {formatDateTime(event.created_at)}</div>
+                <div className={styles.leadMeta}>{event.watch_name} | {formatDateTime(event.created_at, locale)}</div>
                           </div>
                           <ScoreBadge value={event.priority} variant={event.priority} />
                         </div>
@@ -1395,16 +1438,16 @@ function formatStageLabel(value?: string | null) {
   return formatLeadStage(value);
 }
 
-function formatDateTime(value?: string | null) {
+function formatDateTime(value: string | null | undefined, locale: string) {
   if (!value) return 'No date';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  return formatDateTimeValue(parsed, locale, { dateStyle: 'medium', timeStyle: 'short' }) || value;
 }
 
-function formatCompactDate(value?: string | null) {
+function formatCompactDate(value: string | null | undefined, locale: string) {
   if (!value) return 'No date';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return formatDateOnlyValue(parsed, locale, { month: 'short', day: 'numeric' }) || value;
 }

@@ -7,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import { formatCurrencyValue, getClientLocale } from '@/lib/locale';
 import type {
   DashboardStats,
   MlsWatchSummary,
@@ -92,11 +93,9 @@ type QueueItem =
       data: MlsWatchSummary;
     };
 
-const currency = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 0,
-});
+function formatCurrency(value: unknown) {
+  return formatCurrencyValue(value, getClientLocale());
+}
 
 const queueDefinitions: Array<{ id: DashboardQueue; label: string; hint: string }> = [
   { id: 'priorities', label: 'Priorities', hint: 'Live assistant recommendations.' },
@@ -207,7 +206,7 @@ export default function DashboardPage() {
       title: deal.client_name || deal.title,
       supporting: deal.client_name ? deal.title : sentenceCase(deal.stage),
       preview: deal.next_action || 'No next action logged yet.',
-      meta: currency.format(deal.deal_value),
+      meta: formatCurrency(deal.deal_value),
       chip: deal.at_risk ? 'At risk' : 'Watch',
       data: deal,
     }));
@@ -217,7 +216,7 @@ export default function DashboardPage() {
       kind: 'listing' as const,
       title: listing.address,
       supporting: [listing.city, listing.neighborhood, listing.property_type].filter(Boolean).join(' • '),
-      preview: `${currency.format(listing.price)} • ${listing.beds} bd • ${listing.baths} ba • ${listing.sqft.toLocaleString()} sqft`,
+      preview: `${formatCurrency(listing.price)} • ${listing.beds} bd • ${listing.baths} ba • ${listing.sqft.toLocaleString()} sqft`,
       meta: sentenceCase(listing.status),
       chip: listing.status,
       data: listing,
@@ -428,7 +427,7 @@ export default function DashboardPage() {
       detail: featuredRecommendation?.reason || 'Work the highest-signal recommendation first to keep the day moving.',
     },
     { label: 'Due today', value: String(queueCounts.due_today), detail: nextOpenTask ? nextOpenTask.title : 'No due-today tasks' },
-    { label: 'Pipeline watch', value: currency.format(stats.metrics.pipeline_value), detail: `${queueCounts.at_risk} deals need recovery` },
+    { label: 'Pipeline watch', value: formatCurrency(stats.metrics.pipeline_value), detail: `${queueCounts.at_risk} deals need recovery` },
   ];
 
   const activeQueue = queueDefinitions.find((queue) => queue.id === activeDashboardQueue) ?? queueDefinitions[0];
@@ -785,7 +784,7 @@ function renderDetailCard(
           </div>
         </div>
         <div className={styles.detailMetaStack}>
-          <div className={styles.metaLine}>Deal value: {currency.format(deal.deal_value)}</div>
+                    <div className={styles.metaLine}>Deal value: {formatCurrency(deal.deal_value)}</div>
           <div className={styles.metaLine}>Stage: {sentenceCase(deal.stage)}</div>
         </div>
         <div className={styles.detailActions}>
@@ -808,7 +807,7 @@ function renderDetailCard(
           </div>
         </div>
         <div className={styles.detailMetaStack}>
-          <div className={styles.metaLine}>Price: {currency.format(listing.price)}</div>
+                    <div className={styles.metaLine}>Price: {formatCurrency(listing.price)}</div>
           <div className={styles.metaLine}>{listing.beds} bd • {listing.baths} ba • {listing.sqft.toLocaleString()} sqft</div>
           <div className={styles.metaLine}>Status: {sentenceCase(listing.status)}</div>
         </div>

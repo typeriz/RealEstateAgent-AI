@@ -24,6 +24,7 @@ import {
 } from '@/lib/assistantProvider';
 import { dispatchAssistantWorkflow, persistAssistantWorkflow, type AssistantWorkflow } from '@/lib/assistantWorkflow';
 import { recordRecentAction } from '@/components/system/systemMemory';
+import { formatCurrencyValue, formatTimeValue, getClientLocale } from '@/lib/locale';
 import type {
   AgentDecisionType,
   AgentRun,
@@ -61,11 +62,7 @@ function providerDisplayLabel(providerStatus: AssistantProviderStatus | null) {
 
 function formatCurrency(value: unknown) {
   const amount = typeof value === 'number' ? value : Number(value);
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0,
-  }).format(Number.isFinite(amount) ? amount : 0);
+  return formatCurrencyValue(Number.isFinite(amount) ? amount : 0, getClientLocale());
 }
 
 function formatPercent(value: unknown, digits = 1) {
@@ -77,7 +74,7 @@ function formatMessageTime(value?: string | null) {
   if (!value) return null;
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  return formatTimeValue(parsed, getClientLocale(), { hour: 'numeric', minute: '2-digit' });
 }
 
 function isFinanceAction(action: AssistantActionCard) {

@@ -1,5 +1,6 @@
 import Link from 'next/link';
 
+import { formatDateTimeValue, getClientLocale } from '@/lib/locale';
 import type {
   LeadTransactionCoordinatorResponse,
   TCDocumentConceptStatus,
@@ -42,10 +43,10 @@ function formatDate(value?: string | null) {
   if (!value) return 'No date';
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) return value;
-  return parsed.toLocaleString('en-US', {
+  return formatDateTimeValue(parsed, getClientLocale(), {
     dateStyle: 'medium',
     timeStyle: value.includes('T') ? 'short' : undefined,
-  });
+  }) || value;
 }
 
 function relativeDate(value?: string | null) {

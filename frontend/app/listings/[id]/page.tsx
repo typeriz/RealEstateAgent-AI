@@ -14,6 +14,7 @@ import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import { formatCurrencyValue, formatDateTimeValue, formatNumberValue, useClientLocale } from '@/lib/locale';
 import { recordRecentAction } from '@/components/system/systemMemory';
 import type {
   GeneratedMessage,
@@ -28,8 +29,6 @@ import type {
 } from '@/types/dashboard';
 
 import styles from './page.module.css';
-
-const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 
 function propertyTaskTitle(listing: ListingDetail, reason: string) {
   return `${reason} for ${listing.address}`;
@@ -136,6 +135,7 @@ function workspaceStudioWorkflowFromListing(listing: ListingDetail) {
 export default function ListingDetailPage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const locale = useClientLocale();
   const [listing, setListing] = useState<ListingDetail | null>(null);
   const [relationships, setRelationships] = useState<ListingRelationships | null>(null);
   const [insights, setInsights] = useState<Insight[]>([]);
@@ -352,7 +352,7 @@ export default function ListingDetailPage() {
           <div className={styles.eyebrow}>Property workspace</div>
           <h1 className={styles.title}>{listing.address}</h1>
           <p className={styles.subtitle}>
-            {currency.format(listing.price)} | {listing.neighborhood}, {listing.city} | {listing.beds} bd | {listing.baths} ba | {listing.sqft.toLocaleString()} sqft
+            {formatCurrencyValue(listing.price, locale)} | {listing.neighborhood}, {listing.city} | {listing.beds} bd | {listing.baths} ba | {formatNumberValue(listing.sqft, locale)} sqft
           </p>
           <div className={styles.actionRow}>
             <Link href="/workspace" className={styles.secondaryAction}>Back to Workspace</Link>
@@ -522,7 +522,7 @@ export default function ListingDetailPage() {
               </div>
               <div className={styles.infoCard}>
                 <span>Lot size</span>
-                <strong>{listing.lot_size_sqft ? `${listing.lot_size_sqft.toLocaleString()} sqft` : 'Verify lot size'}</strong>
+                <strong>{listing.lot_size_sqft ? `${formatNumberValue(listing.lot_size_sqft, locale)} sqft` : 'Verify lot size'}</strong>
               </div>
               <div className={styles.infoCard}>
                 <span>Upgrades</span>
@@ -605,8 +605,8 @@ export default function ListingDetailPage() {
                 <strong>{item.title || item.id}</strong>
                 <div className={styles.copyText}>{item.reason || 'No explanation stored.'}</div>
                 <div className={styles.linkMeta}>
-                  {item.updated_at ? new Date(item.updated_at).toLocaleString() : 'No timestamp'}
-                  {item.suppressed_until ? ` | suppressed until ${new Date(item.suppressed_until).toLocaleString()}` : ''}
+                  {item.updated_at ? formatDateTimeValue(item.updated_at, locale, { dateStyle: 'medium', timeStyle: 'short' }) : 'No timestamp'}
+                  {item.suppressed_until ? ` | suppressed until ${formatDateTimeValue(item.suppressed_until, locale, { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
                 </div>
                 {item.resolved_task_title ? (
                   <div className={styles.linkMeta}>
@@ -651,7 +651,7 @@ export default function ListingDetailPage() {
                   <ScoreBadge value={item.confidence_label ?? 'watch'} variant={item.at_risk ? 'high' : 'medium'} />
                 </div>
                 <div className={styles.linkMeta}>
-                  {item.next_action || 'No next action recorded.'} | {currency.format(item.deal_value)}
+                  {item.next_action || 'No next action recorded.'} | {formatCurrencyValue(item.deal_value, locale)}
                 </div>
               </div>
             ))}
@@ -660,7 +660,7 @@ export default function ListingDetailPage() {
                 key={task.id}
                 title={task.title}
                 description={task.notes || `${task.priority} priority ${task.related_entity_type} task`}
-                meta={new Date(task.due_date).toLocaleString()}
+                meta={formatDateTimeValue(task.due_date, locale, { dateStyle: 'medium', timeStyle: 'short' }) || task.due_date}
               />
             ))}
           </div>

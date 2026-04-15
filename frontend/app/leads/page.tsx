@@ -1,16 +1,18 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 
 import ReplySuggestions from '@/components/leads/ReplySuggestions';
 import ScoreBadge from '@/components/ui/ScoreBadge';
 import ToastStack from '@/components/ui/ToastStack';
+import VirtualList from '@/components/ui/VirtualList';
 import { persistPendingAssistantContext } from '@/lib/assistantContext';
 import { useToastStack } from '@/hooks/useToastStack';
 import { dispatchAssistantWorkflow, persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { LEAD_STAGE_OPTIONS, formatLeadStage } from '@/lib/leadStages';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import { buildQueryRoute, parsePositiveInteger } from '@/lib/queryState';
 import type { GeneratedMessage, LeadAutomationRunSummary, LeadDetail, LeadIntakeSource, LeadSequenceTemplate, LeadStage, LeadSummary, Recommendation, ReplySuggestion, ReplySuggestionStrategy, ReplySuggestionTone, SmsProviderStatus } from '@/types/dashboard';
 
 import styles from './page.module.css';
@@ -36,6 +38,10 @@ type InteractionDirection = 'inbound' | 'outbound' | 'internal';
 type InteractionChannel = 'email' | 'text' | 'call' | 'note';
 type ThreadWorkspaceMode = 'conversation' | 'draft' | 'log';
 
+const leadQueueFilterValues: LeadQueueFilter[] = ['all', 'reply_needed', 'hot', 'appointments', 'new'];
+const heatFilterValues: HeatFilter[] = ['all', 'hot', 'warm', 'cold'];
+const sortModeValues: SortMode[] = ['newest', 'oldest', 'heat', 'a_z'];
+
 const emptyLeadForm = {
   name: '',
   phone: '',
@@ -58,18 +64,53 @@ const sampleLeadForm = {
   lead_message: 'Hi, I am relocating this summer and want to tour move-in ready homes in Fremont.',
 };
 
+function parseLeadQueueFilter(value: string | null): LeadQueueFilter {
+  return leadQueueFilterValues.includes(value as LeadQueueFilter) ? (value as LeadQueueFilter) : 'all';
+}
+
+function parseLeadStageFilter(value: string | null): LeadStage | 'all' {
+  if (!value || value === 'all') return 'all';
+  return LEAD_STAGE_OPTIONS.includes(value as LeadStage) ? (value as LeadStage) : 'all';
+}
+
+function parseHeatFilter(value: string | null): HeatFilter {
+  return heatFilterValues.includes(value as HeatFilter) ? (value as HeatFilter) : 'all';
+}
+
+function parseSortMode(value: string | null): SortMode {
+  return sortModeValues.includes(value as SortMode) ? (value as SortMode) : 'newest';
+}
+
+function parseDirectoryLetter(value: string | null) {
+  if (!value) return 'all';
+  const normalized = value.trim().toUpperCase();
+  if (normalized === 'ALL') return 'all';
+  return /^[A-Z]$/.test(normalized) ? normalized : 'all';
+}
+
 export default function LeadsPage() {
   const router = useRouter();
+  const pathname = usePathname();
+  const searchParams = useSearchParams();
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
+  const queryState = useMemo(() => ({
+    queueFilter: parseLeadQueueFilter(searchParams.get('queue')),
+    filter: parseLeadStageFilter(searchParams.get('stage')),
+    heatFilter: parseHeatFilter(searchParams.get('heat')),
+    sortMode: parseSortMode(searchParams.get('sort')),
+    directoryLetter: parseDirectoryLetter(searchParams.get('directory')),
+    search: searchParams.get('search') ?? '',
+    selectedLeadId: parsePositiveInteger(searchParams.get('lead')),
+  }), [searchParams]);
   const [leads, setLeads] = useState<LeadSummary[]>([]);
   const [selected, setSelected] = useState<LeadDetail | null>(null);
   const [selectedLeadIds, setSelectedLeadIds] = useState<number[]>([]);
-  const [queueFilter, setQueueFilter] = useState<LeadQueueFilter>('all');
-  const [filter, setFilter] = useState<LeadStage | 'all'>('all');
-  const [heatFilter, setHeatFilter] = useState<HeatFilter>('all');
-  const [sortMode, setSortMode] = useState<SortMode>('newest');
-  const [directoryLetter, setDirectoryLetter] = useState<string>('all');
-  const [search, setSearch] = useState('');
+  const [queueFilter, setQueueFilter] = useState<LeadQueueFilter>(queryState.queueFilter);
+  const [filter, setFilter] = useState<LeadStage | 'all'>(queryState.filter);
+  const [heatFilter, setHeatFilter] = useState<HeatFilter>(queryState.heatFilter);
+  const [sortMode, setSortMode] = useState<SortMode>(queryState.sortMode);
+  const [directoryLetter, setDirectoryLetter] = useState<string>(queryState.directoryLetter);
+  const [search, setSearch] = useState(queryState.search);
   const [showNewLeadForm, setShowNewLeadForm] = useState(false);
   const [showMoreFilters, setShowMoreFilters] = useState(false);
   const [threadWorkspaceMode, setThreadWorkspaceMode] = useState<ThreadWorkspaceMode>('conversation');
@@ -125,8 +166,8 @@ export default function LeadsPage() {
   }
 
   useEffect(() => {
-    loadLeads().catch((error: Error) => notifyError(error.message));
-  }, []);
+    loadLeads(queryState.selectedLeadId ?? undefined).catch((error: Error) => notifyError(error.message));
+  }, [queryState.selectedLeadId]);
 
   useEffect(() => {
     Promise.all([
@@ -145,6 +186,42 @@ export default function LeadsPage() {
       })
       .catch((error: Error) => notifyError(error.message));
   }, []);
+
+  useEffect(() => {
+    setQueueFilter((current) => current === queryState.queueFilter ? current : queryState.queueFilter);
+    setFilter((current) => current === queryState.filter ? current : queryState.filter);
+    setHeatFilter((current) => current === queryState.heatFilter ? current : queryState.heatFilter);
+    setSortMode((current) => current === queryState.sortMode ? current : queryState.sortMode);
+    setDirectoryLetter((current) => current === queryState.directoryLetter ? current : queryState.directoryLetter);
+    setSearch((current) => current === queryState.search ? current : queryState.search);
+  }, [queryState.directoryLetter, queryState.filter, queryState.heatFilter, queryState.queueFilter, queryState.search, queryState.sortMode]);
+
+  useEffect(() => {
+    if (!queryState.selectedLeadId || !leads.length || queryState.selectedLeadId === selected?.id) {
+      return;
+    }
+    if (!leads.some((lead) => lead.id === queryState.selectedLeadId)) {
+      return;
+    }
+    openLead(queryState.selectedLeadId).catch((error: Error) => notifyError(error.message));
+  }, [leads, queryState.selectedLeadId, selected?.id]);
+
+  useEffect(() => {
+    const nextRoute = buildQueryRoute(pathname, searchParams, {
+      queue: queueFilter !== 'all' ? queueFilter : null,
+      stage: filter !== 'all' ? filter : null,
+      heat: heatFilter !== 'all' ? heatFilter : null,
+      sort: sortMode !== 'newest' ? sortMode : null,
+      directory: directoryLetter !== 'all' ? directoryLetter : null,
+      search: search.trim() || null,
+      lead: selected?.id ? String(selected.id) : null,
+    });
+    const currentQuery = searchParams.toString();
+    const currentRoute = currentQuery ? `${pathname}?${currentQuery}` : pathname;
+    if (nextRoute !== currentRoute) {
+      router.replace(nextRoute, { scroll: false });
+    }
+  }, [directoryLetter, filter, heatFilter, pathname, queueFilter, router, search, searchParams, selected?.id, sortMode]);
 
   const visible = useMemo(() => {
     return [...leads]
@@ -775,24 +852,24 @@ export default function LeadsPage() {
             </button>
           </div>
           <div className={styles.formGrid}>
-            <input className={styles.input} placeholder="Lead name" value={leadForm.name} onChange={(event) => setLeadForm((current) => ({ ...current, name: event.target.value }))} />
-            <input className={styles.input} placeholder="Email" value={leadForm.email} onChange={(event) => setLeadForm((current) => ({ ...current, email: event.target.value }))} />
-            <input className={styles.input} placeholder="Phone" value={leadForm.phone} onChange={(event) => setLeadForm((current) => ({ ...current, phone: event.target.value }))} />
-            <input className={styles.input} placeholder="Budget" value={leadForm.budget} onChange={(event) => setLeadForm((current) => ({ ...current, budget: event.target.value }))} />
-            <select className={styles.select} value={leadForm.source} onChange={(event) => setLeadForm((current) => ({ ...current, source: event.target.value }))}>
+            <input aria-label="Lead name" name="name" className={styles.input} placeholder="Lead name" value={leadForm.name} onChange={(event) => setLeadForm((current) => ({ ...current, name: event.target.value }))} />
+            <input aria-label="Email" name="email" type="email" autoComplete="email" spellCheck={false} className={styles.input} placeholder="Email" value={leadForm.email} onChange={(event) => setLeadForm((current) => ({ ...current, email: event.target.value }))} />
+            <input aria-label="Phone" name="phone" type="tel" autoComplete="tel" className={styles.input} placeholder="Phone" value={leadForm.phone} onChange={(event) => setLeadForm((current) => ({ ...current, phone: event.target.value }))} />
+            <input aria-label="Budget" name="budget" type="number" inputMode="numeric" className={styles.input} placeholder="Budget" value={leadForm.budget} onChange={(event) => setLeadForm((current) => ({ ...current, budget: event.target.value }))} />
+            <select aria-label="Lead source" name="source" className={styles.select} value={leadForm.source} onChange={(event) => setLeadForm((current) => ({ ...current, source: event.target.value }))}>
               {(intakeSources.length ? intakeSources : [{ id: 'manual', label: 'Manual entry', description: '' }]).map((source) => (
                 <option key={source.id} value={source.id}>{source.label}</option>
               ))}
             </select>
-            <input className={styles.input} placeholder="Preferences, comma separated" value={leadForm.preferences} onChange={(event) => setLeadForm((current) => ({ ...current, preferences: event.target.value }))} />
+            <input aria-label="Preferences" name="preferences" className={styles.input} placeholder="Preferences, comma separated" value={leadForm.preferences} onChange={(event) => setLeadForm((current) => ({ ...current, preferences: event.target.value }))} />
           </div>
           <div className={styles.inlineRow}>
-            <select className={styles.select} value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
+            <select aria-label="Sequence template" name="sequence_template_id" className={styles.select} value={selectedTemplateId} onChange={(event) => setSelectedTemplateId(event.target.value)}>
               {sequenceTemplates.map((template) => <option key={template.id} value={template.id}>{template.name}</option>)}
             </select>
           </div>
-          <textarea className={styles.textareaCompact} placeholder="Inbound message or inquiry" value={leadForm.lead_message} onChange={(event) => setLeadForm((current) => ({ ...current, lead_message: event.target.value }))} />
-          <textarea className={styles.textareaCompact} placeholder="Notes" value={leadForm.notes} onChange={(event) => setLeadForm((current) => ({ ...current, notes: event.target.value }))} />
+          <textarea aria-label="Inbound message or inquiry" name="lead_message" className={styles.textareaCompact} placeholder="Inbound message or inquiry" value={leadForm.lead_message} onChange={(event) => setLeadForm((current) => ({ ...current, lead_message: event.target.value }))} />
+          <textarea aria-label="Notes" name="notes" className={styles.textareaCompact} placeholder="Notes" value={leadForm.notes} onChange={(event) => setLeadForm((current) => ({ ...current, notes: event.target.value }))} />
           <div className={styles.rowActions}>
             <button type="button" className={styles.buttonPrimary} onClick={() => void createLead()} disabled={creatingLead}>
               {creatingLead ? 'Saving Lead...' : 'Add Lead'}
@@ -902,7 +979,7 @@ export default function LeadsPage() {
                 </div>
                 <div className={styles.filterRow}>
                   {(['all', 'hot', 'warm', 'cold'] as HeatFilter[]).map((value) => (
-                    <button key={value} type="button" className={heatFilter === value ? styles.filterActive : styles.filter} onClick={() => setHeatFilter(value)}>
+                      <button key={value} type="button" className={heatFilter === value ? styles.filterActive : styles.filter} onClick={() => setHeatFilter(value)}>
                       {value === 'all' ? 'All heat' : capitalize(value)}
                     </button>
                   ))}
@@ -915,6 +992,7 @@ export default function LeadsPage() {
                         key={letter}
                         type="button"
                         className={directoryLetter === letter ? styles.directoryButtonActive : styles.directoryButton}
+                        aria-pressed={directoryLetter === letter}
                         onClick={() => setDirectoryLetter(letter)}
                       >
                         <span>{letter === 'all' ? 'All' : letter}</span>
@@ -955,44 +1033,13 @@ export default function LeadsPage() {
                 </button>
               </div>
             </div>
-            <div className={styles.leadList}>
-              {visible.length ? (
-                visible.map((lead) => (
-                  <article
-                    key={lead.id}
-                    className={`${styles.leadRow} ${selected?.id === lead.id ? styles.leadRowActive : ''}`}
-                    onClick={() => openLead(lead.id)}
-                  >
-                    <div className={styles.leadRowTop}>
-                      <label className={styles.checkRow} onClick={(event) => event.stopPropagation()}>
-                        <input
-                          type="checkbox"
-                          aria-label={`Select ${lead.name}`}
-                          checked={selectedLeadIds.includes(lead.id)}
-                          onChange={() => toggleLeadSelection(lead.id)}
-                        />
-                        <span />
-                      </label>
-                      <div className={styles.leadHeading}>
-                        <strong>{lead.name}</strong>
-                        <ScoreBadge value={lead.heat_score} variant={lead.heat_score} />
-                      </div>
-                    </div>
-                    <div className={styles.leadSubline}>
-                      <span>{lead.email || lead.phone || 'No contact info yet'}</span>
-                      <span>{capitalize(lead.source)}</span>
-                    </div>
-                    <p className={styles.leadPreview}>{lead.latest_message_preview || lead.ai_summary || 'No conversation summary yet.'}</p>
-                    <div className={styles.leadChipRow}>
-                      <span className={styles.metaPill}>{humanizeStage(lead.stage)}</span>
-                      {lead.reply_needed ? <span className={styles.replyBadge}>Reply needed</span> : null}
-                      {isRecentLead(lead.created_at) ? <span className={styles.newTag}>New</span> : null}
-                      {lead.unread_count ? <span className={styles.unreadTag}>{lead.unread_count} unread</span> : null}
-                      {lead.tags.slice(0, 2).map((tag) => <span key={tag} className={styles.tag}>{tag}</span>)}
-                    </div>
-                  </article>
-                ))
-              ) : (
+            <VirtualList
+              items={visible}
+              getKey={(lead) => lead.id}
+              estimateItemHeight={176}
+              gap={14}
+              className={styles.leadList}
+              emptyState={(
                 <div className={styles.emptyState}>
                   <div>{queueEmptyMessage}</div>
                   <div className={styles.rowActions}>
@@ -1018,7 +1065,49 @@ export default function LeadsPage() {
                   </div>
                 </div>
               )}
-            </div>
+              renderItem={(lead) => (
+                  <article
+                    key={lead.id}
+                    className={`${styles.leadRow} ${selected?.id === lead.id ? styles.leadRowActive : ''}`}
+                  >
+                    <div className={styles.leadRowInteractive}>
+                      <label className={styles.checkRow}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${lead.name}`}
+                          checked={selectedLeadIds.includes(lead.id)}
+                          onChange={() => toggleLeadSelection(lead.id)}
+                        />
+                        <span />
+                      </label>
+                      <button
+                        type="button"
+                        className={styles.leadRowButton}
+                        aria-label={`Open lead ${lead.name}`}
+                        aria-pressed={selected?.id === lead.id}
+                        onClick={() => openLead(lead.id)}
+                      >
+                        <div className={styles.leadHeading}>
+                          <strong>{lead.name}</strong>
+                          <ScoreBadge value={lead.heat_score} variant={lead.heat_score} />
+                        </div>
+                        <div className={styles.leadSubline}>
+                          <span>{lead.email || lead.phone || 'No contact info yet'}</span>
+                          <span>{capitalize(lead.source)}</span>
+                        </div>
+                        <p className={styles.leadPreview}>{lead.latest_message_preview || lead.ai_summary || 'No conversation summary yet.'}</p>
+                        <div className={styles.leadChipRow}>
+                          <span className={styles.metaPill}>{humanizeStage(lead.stage)}</span>
+                          {lead.reply_needed ? <span className={styles.replyBadge}>Reply needed</span> : null}
+                          {isRecentLead(lead.created_at) ? <span className={styles.newTag}>New</span> : null}
+                          {lead.unread_count ? <span className={styles.unreadTag}>{lead.unread_count} unread</span> : null}
+                          {lead.tags.slice(0, 2).map((tag) => <span key={tag} className={styles.tag}>{tag}</span>)}
+                        </div>
+                      </button>
+                    </div>
+                  </article>
+              )}
+            />
           </section>
         </aside>
 

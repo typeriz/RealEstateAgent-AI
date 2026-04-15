@@ -39,7 +39,10 @@ function relativeTime(timestamp: number) {
   if (diff < 90_000) return '1m ago';
   if (diff < 60 * 60_000) return `${Math.max(2, Math.round(diff / 60_000))}m ago`;
   if (diff < 24 * 60 * 60_000) return `${Math.max(1, Math.round(diff / 3_600_000))}h ago`;
-  return new Date(timestamp).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return new Date(timestamp).toLocaleDateString(typeof navigator === 'undefined' ? undefined : navigator.language, {
+    month: 'short',
+    day: 'numeric',
+  });
 }
 
 export function decorateMemoryItem(item: ShellMemoryItem): ShellMemoryItem {

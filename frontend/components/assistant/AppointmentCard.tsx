@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 
+import { getClientLocale } from '@/lib/locale';
 import type { AssistantActionCard } from '@/types/dashboard';
 
 import styles from './AppointmentCard.module.css';
@@ -53,12 +54,13 @@ function formatDateTime(value: string, dateOptions: Intl.DateTimeFormatOptions, 
   if (Number.isNaN(parsed.getTime())) {
     return null;
   }
+  const locale = getClientLocale();
 
-  const dateLabel = parsed.toLocaleDateString('en-US', dateOptions);
+  const dateLabel = parsed.toLocaleDateString(locale, dateOptions);
   if (!timeOptions) {
     return dateLabel;
   }
-  return `${dateLabel} at ${parsed.toLocaleTimeString('en-US', timeOptions)}`;
+  return `${dateLabel} at ${parsed.toLocaleTimeString(locale, timeOptions)}`;
 }
 
 function formatDuration(start: string, end: string) {

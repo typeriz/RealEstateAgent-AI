@@ -449,6 +449,12 @@
   gap: 10px;
 }
 
+.queueListViewport {
+  max-height: 480px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
 .queueRow,
 .miniCard,
 .factCard,

@@ -23,6 +23,7 @@ import {
 } from './system/systemMemory';
 import { dispatchAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { useDailyBrief, type DailyBrief, type IntelligenceItem } from '@/hooks/useDailyBrief';
+import { getClientLocale } from '@/lib/locale';
 import styles from './SystemChrome.module.css';
 import logoMark from '../public/logo-mark.png';
 import logoMarkOrangeAmber from '../public/logo-mark-orange-amber.png';
@@ -30,10 +31,11 @@ import logoMarkChrome from '../public/logo-mark-chrome.png';
 import logoMarkWine from '../public/logo-mark-wine.png';
 
 function formatDateParts(value: Date) {
+  const locale = getClientLocale();
   return {
-    day: value.toLocaleDateString('en-US', { weekday: 'short' }),
-    date: value.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }),
-    time: value.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }),
+    day: value.toLocaleDateString(locale, { weekday: 'short' }),
+    date: value.toLocaleDateString(locale, { month: 'short', day: 'numeric' }),
+    time: value.toLocaleTimeString(locale, { hour: 'numeric', minute: '2-digit' }),
   };
 }
 

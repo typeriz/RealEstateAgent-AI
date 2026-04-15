@@ -10,7 +10,7 @@ export type MortgageScenarioInput = {
 };
 
 export function formatCurrency(value: number) {
-  return new Intl.NumberFormat('en-US', {
+  return new Intl.NumberFormat(typeof navigator === 'undefined' ? undefined : navigator.language, {
     style: 'currency',
     currency: 'USD',
     maximumFractionDigits: 0,

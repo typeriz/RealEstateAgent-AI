@@ -1,14 +1,17 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 
 import InlineMailWriterPanel from '@/components/mail/InlineMailWriterPanel';
 import MailReplyActionCard from '@/components/mail/MailReplyActionCard';
 import ToastStack from '@/components/ui/ToastStack';
+import VirtualList from '@/components/ui/VirtualList';
 import { useToastStack } from '@/hooks/useToastStack';
 import { consumeAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { downloadBlobFile, fetchJson, openBlobFile, resolveApiUrl, sendFormData, sendJson, updateJson } from '@/lib/api';
 import { getEmailValidationMessage, normalizeEmailAddress } from '@/lib/email';
+import { formatDateOnlyValue, formatDateTimeValue, getClientLocale } from '@/lib/locale';
 import type { DashboardStats } from '@/types/dashboard';
 
 import styles from './page.module.css';
@@ -390,17 +393,18 @@ function formatMailTimestamp(value: string | null | undefined, mode: 'compact' |
   if (Number.isNaN(parsed.getTime())) {
     return value;
   }
+  const locale = getClientLocale();
   if (mode === 'compact') {
-    return parsed.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    return formatDateOnlyValue(parsed, locale, { month: 'short', day: 'numeric' }) || value;
   }
-  return parsed.toLocaleString('en-US', {
+  return formatDateTimeValue(parsed, locale, {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
     year: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
-  });
+  }) || value;
 }
 
 function openAssistantContext(prompt: string, context?: Record<string, unknown>) {
@@ -1403,9 +1407,9 @@ export default function MailPage() {
                 <span>Compact draft utility</span>
               </div>
               <div className={styles.actions}>
-                <button type="button" className={styles.secondaryButton} onClick={() => window.location.assign('/downloads')}>
+                <Link href="/downloads" className={styles.secondaryButton}>
                   Downloads
-                </button>
+                </Link>
                 <button type="button" className={styles.secondaryButton} onClick={() => startNewComposer()}>
                   Compose
                 </button>
@@ -1431,7 +1435,7 @@ export default function MailPage() {
                       onClick={() => deleteSavedDraft(draft.id, { closeComposer: composer.draft_id === draft.id })}
                       disabled={busy === 'delete'}
                     >
-                      {busy === 'delete' && composer.draft_id === draft.id ? 'Deleting...' : 'Delete'}
+                      {busy === 'delete' && composer.draft_id === draft.id ? 'Deleting…' : 'Delete'}
                     </button>
                   </div>
                 ))
@@ -1462,6 +1466,7 @@ export default function MailPage() {
                   <input
                     aria-label="Sign-off"
                     className={styles.input}
+                    name="sign_off"
                     value={signature.sign_off || ''}
                     onChange={(event) => setSignature((current) => ({ ...current, sign_off: event.target.value }))}
                     placeholder="Best regards,"
@@ -1472,6 +1477,7 @@ export default function MailPage() {
                   <input
                     aria-label="Signature name"
                     className={styles.input}
+                    name="name"
                     value={signature.name || ''}
                     onChange={(event) => setSignature((current) => ({ ...current, name: event.target.value }))}
                     placeholder="Agent name"
@@ -1482,6 +1488,7 @@ export default function MailPage() {
                   <input
                     aria-label="Title"
                     className={styles.input}
+                    name="title"
                     value={signature.title || ''}
                     onChange={(event) => setSignature((current) => ({ ...current, title: event.target.value }))}
                     placeholder="Realtor"
@@ -1492,6 +1499,8 @@ export default function MailPage() {
                   <input
                     aria-label="MLS ID"
                     className={styles.input}
+                    name="mls_id"
+                    spellCheck={false}
                     value={signature.mls_id || ''}
                     onChange={(event) => setSignature((current) => ({ ...current, mls_id: event.target.value }))}
                     placeholder="CA DRE 01234567"
@@ -1502,6 +1511,9 @@ export default function MailPage() {
                   <input
                     aria-label="Phone"
                     className={styles.input}
+                    name="phone"
+                    type="tel"
+                    autoComplete="tel"
                     value={signature.phone || ''}
                     onChange={(event) => setSignature((current) => ({ ...current, phone: event.target.value }))}
                     placeholder="555-111-2222"
@@ -1512,6 +1524,7 @@ export default function MailPage() {
                   <input
                     aria-label="Brokerage label"
                     className={styles.input}
+                    name="brokerage_label"
                     value={signature.brokerage_label || ''}
                     onChange={(event) => setSignature((current) => ({ ...current, brokerage_label: event.target.value }))}
                     placeholder="Northstar Realty"
@@ -1538,15 +1551,15 @@ export default function MailPage() {
                     onClick={() => signatureLogoInputRef.current?.click()}
                     disabled={signatureBusy !== null}
                   >
-                    {signatureBusy === 'upload' ? 'Uploading...' : 'Upload Logo'}
+                    {signatureBusy === 'upload' ? 'Uploading…' : 'Upload Logo'}
                   </button>
                   {signature.logo ? (
                     <button type="button" className={styles.secondaryButton} onClick={removeSignatureLogo} disabled={signatureBusy !== null}>
-                      {signatureBusy === 'remove' ? 'Removing...' : 'Remove Logo'}
+                      {signatureBusy === 'remove' ? 'Removing…' : 'Remove Logo'}
                     </button>
                   ) : null}
                   <button type="button" className={styles.primaryButton} onClick={saveSignature} disabled={signatureBusy !== null}>
-                    {signatureBusy === 'save' ? 'Saving...' : 'Save Signature'}
+                    {signatureBusy === 'save' ? 'Saving…' : 'Save Signature'}
                   </button>
                 </div>
               </div>
@@ -1581,10 +1594,15 @@ export default function MailPage() {
               <span className={styles.countPill}>{formatFolderCount(resolvedActiveFolder, listCount)}</span>
             </div>
           </div>
-          <div className={styles.messagePane}>
-            {resolvedActiveFolder === 'drafts' ? (
-              savedDrafts.length ? (
-                savedDrafts.map((draft) => {
+          {resolvedActiveFolder === 'drafts' ? (
+            <VirtualList
+              items={savedDrafts}
+              getKey={(draft) => draft.id}
+              estimateItemHeight={140}
+              gap={10}
+              className={styles.messagePane}
+              emptyState={<div className={styles.empty}>{getEmptyStateCopy('drafts', Boolean(connectedProvider))}</div>}
+              renderItem={(draft) => {
                   const attachmentSummary = summarizeDraftAttachments(draft);
                   const updatedLabel = formatMailTimestamp(draft.updated_at || draft.created_at || null, 'compact');
                   return (
@@ -1609,12 +1627,17 @@ export default function MailPage() {
                       <div className={styles.messagePreview}>{draft.body || 'No draft body yet.'}</div>
                     </button>
                   );
-                })
-              ) : (
-                <div className={styles.empty}>{getEmptyStateCopy('drafts', Boolean(connectedProvider))}</div>
-              )
-            ) : filteredMessages.length ? (
-              filteredMessages.map((message) => {
+                }}
+            />
+          ) : (
+            <VirtualList
+              items={filteredMessages}
+              getKey={(message) => message.id}
+              estimateItemHeight={124}
+              gap={10}
+              className={styles.messagePane}
+              emptyState={<div className={styles.empty}>{getEmptyStateCopy(resolvedActiveFolder, Boolean(connectedProvider))}</div>}
+              renderItem={(message) => {
                 const messageTags = [
                   <span key="source" className={styles.messageTag}>
                     {message.sourceLabel}
@@ -1660,11 +1683,9 @@ export default function MailPage() {
                     <div className={styles.messagePreview}>{message.preview}</div>
                   </button>
                 );
-              })
-            ) : (
-              <div className={styles.empty}>{getEmptyStateCopy(resolvedActiveFolder, Boolean(connectedProvider))}</div>
-            )}
-          </div>
+              }}
+            />
+          )}
         </section>
 
         <article className={styles.reader}>
@@ -1695,7 +1716,12 @@ export default function MailPage() {
                 <div className={styles.composerLabel}>Provider-backed draft</div>
                 <input
                   ref={recipientInputRef}
+                  aria-label="Recipient email"
                   className={`${styles.input} ${recipientValidationMessage ? styles.inputError : ''}`}
+                  name="to_email"
+                  type="email"
+                  autoComplete="email"
+                  spellCheck={false}
                   value={composer.to_email}
                   onChange={(event) => setComposer((current) => ({ ...current, to_email: event.target.value }))}
                   onBlur={() => setShowRecipientValidation(true)}
@@ -1709,7 +1735,9 @@ export default function MailPage() {
                   </div>
                 ) : null}
                 <input
+                  aria-label="Email subject"
                   className={styles.input}
+                  name="subject"
                   value={composer.subject}
                   onChange={(event) => setComposer((current) => ({ ...current, subject: event.target.value }))}
                   placeholder="Subject"
@@ -1735,10 +1763,12 @@ export default function MailPage() {
                   />
                 ) : null}
                 <textarea
+                  aria-label="Email body"
                   className={styles.textarea}
+                  name="body"
                   value={composer.body}
                   onChange={(event) => setComposer((current) => ({ ...current, body: event.target.value }))}
-                  placeholder="Write the email body..."
+                  placeholder="Write the email body…"
                 />
                 <input
                   ref={attachmentInputRef}
@@ -1809,18 +1839,18 @@ export default function MailPage() {
                 ) : null}
                 <div className={styles.actions}>
                   <button type="button" className={styles.secondaryButton} onClick={() => attachmentInputRef.current?.click()} disabled={busy !== null}>
-                    {busy === 'attach' ? 'Attaching...' : 'Attach Files'}
+                    {busy === 'attach' ? 'Attaching…' : 'Attach Files'}
                   </button>
                   <button type="button" className={styles.secondaryButton} onClick={saveDraft} disabled={busy !== null || !composer.subject.trim() || !composer.body.trim()}>
-                    {busy === 'save' ? 'Saving...' : 'Save Draft'}
+                    {busy === 'save' ? 'Saving…' : 'Save Draft'}
                   </button>
                   {composer.draft_id || composerHasContent ? (
                     <button type="button" className={styles.deleteButton} onClick={deleteDraft} disabled={busy !== null}>
-                      {busy === 'delete' ? 'Deleting...' : 'Delete Draft'}
+                      {busy === 'delete' ? 'Deleting…' : 'Delete Draft'}
                     </button>
                   ) : null}
                   <button type="button" className={styles.primaryButton} onClick={sendDraft} disabled={busy !== null || !composer.subject.trim() || !composer.body.trim() || !normalizedRecipient}>
-                    {busy === 'send' ? 'Sending...' : 'Send Email'}
+                    {busy === 'send' ? 'Sending…' : 'Send Email'}
                   </button>
                 </div>
               </div>
@@ -1851,13 +1881,12 @@ export default function MailPage() {
                           </div>
                           <div className={styles.attachmentActions}>
                             {attachment.saved_download_app_url ? (
-                              <button
-                                type="button"
+                              <Link
+                                href={attachment.saved_download_app_url || '/downloads'}
                                 className={styles.secondaryButton}
-                                onClick={() => window.location.assign(attachment.saved_download_app_url || '/downloads')}
                               >
                                 Open in Downloads
-                              </button>
+                              </Link>
                             ) : (
                               <button
                                 type="button"
@@ -1865,7 +1894,7 @@ export default function MailPage() {
                                 onClick={() => saveMessageAttachment(selected.id, attachment)}
                                 disabled={savingAttachmentId === attachment.id}
                               >
-                                {savingAttachmentId === attachment.id ? 'Saving...' : 'Save to Downloads'}
+                                {savingAttachmentId === attachment.id ? 'Saving…' : 'Save to Downloads'}
                               </button>
                             )}
                           </div>
