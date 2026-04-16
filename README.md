@@ -2,6 +2,10 @@
 
 RealEstateAgent AI is a single-user-first real estate operations workspace built with Next.js and FastAPI. It combines CRM, listings, finance tools, managed files, transaction monitoring, and a local-first AI assistant into one application.
 
+User-facing documentation:
+
+- [User Manual](docs/user-manual.md)
+
 ## What The App Can Do
 
 ### AI Assistant and Workflow Orchestration
