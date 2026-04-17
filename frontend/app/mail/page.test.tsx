@@ -187,6 +187,41 @@ describe('MailPage', () => {
     expect(screen.getByText('No follow-up threads are waiting on you right now.')).toBeInTheDocument();
   });
 
+  it('shows a connect-your-first-mailbox workbench when no provider is connected', async () => {
+    integrationsResponse = {
+      providers: [
+        {
+          provider: 'gmail',
+          label: 'Gmail',
+          connected: false,
+          configured: true,
+          authorize_path: '/integrations/mail/gmail/authorize',
+          scopes: ['openid', 'email', 'profile', 'https://www.googleapis.com/auth/gmail.readonly'],
+          account_email: null,
+        },
+        {
+          provider: 'outlook',
+          label: 'Outlook',
+          connected: false,
+          configured: true,
+          authorize_path: '/integrations/mail/outlook/authorize',
+          scopes: ['openid', 'email', 'profile', 'Mail.Read'],
+          account_email: null,
+        },
+      ],
+      callback_ready: true,
+      message: '',
+    };
+
+    render(<MailPage />);
+
+    expect(await screen.findByRole('heading', { name: 'Connect your first mailbox' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect Gmail' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Connect Outlook' })).toBeInTheDocument();
+    expect(screen.getByText('See live inbox and sent mail')).toBeInTheDocument();
+    expect(screen.getByText('Draft replies with thread context')).toBeInTheDocument();
+  });
+
   it('uses link semantics for Downloads and labeled composer fields', async () => {
     const user = userEvent.setup();
     render(<MailPage />);

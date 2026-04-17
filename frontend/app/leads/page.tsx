@@ -924,7 +924,7 @@ export default function LeadsPage() {
           </div>
         </section>
       ) : (
-      <section className={styles.shell}>
+      <section className={styles.shell} data-testid="leads-shell">
         <aside className={styles.leadRail}>
           <section className={styles.surfaceCard} aria-label="Lead queue filters">
             <div className={styles.panelHeader}>
@@ -1370,7 +1370,7 @@ export default function LeadsPage() {
           )}
         </section>
 
-        <aside className={styles.utilityRail}>
+        <aside className={styles.utilityRail} data-testid="leads-utility-rail">
           {selected ? (
             <>
               <section className={styles.utilityCard}>

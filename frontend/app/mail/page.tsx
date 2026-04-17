@@ -196,6 +196,21 @@ const INLINE_WRITER_QUICK_ACTIONS = [
   { label: 'Ask for timeline', instruction: 'Ask for a clear timeline in the reply' },
 ] as const;
 
+const MAIL_SETUP_BENEFITS = [
+  {
+    title: 'See live inbox and sent mail',
+    description: 'Connect one provider to keep inbound and outbound history in the same workflow surface.',
+  },
+  {
+    title: 'Draft replies with thread context',
+    description: 'Reply generation and follow-up drafting stay grounded in the real message thread.',
+  },
+  {
+    title: 'Save attachments straight to Downloads',
+    description: 'Pull provider attachments into the shared file shelf without leaving the mailbox.',
+  },
+] as const;
+
 const PRIORITY_KEYWORDS = [
   'urgent',
   'priority',
@@ -892,12 +907,15 @@ export default function MailPage() {
   }, []);
 
   const connectedProvider = integrations?.providers.find((provider) => provider.connected) || null;
+  const connectableProviders = integrations?.providers.filter((provider) => provider.configured) || [];
   const hasProviderMail = Boolean(externalMail?.messages?.length);
   const resolvedActiveFolder: MailFolder = activeFolder ?? (hasProviderMail || connectedProvider ? 'inbox' : 'priority');
   const normalizedRecipient = normalizeEmailAddress(composer.to_email);
   const recipientValidationMessage = showRecipientValidation ? getEmailValidationMessage(normalizedRecipient) : null;
   const composerHasContent = Boolean(normalizedRecipient || composer.subject.trim() || composer.body.trim());
   const hasUnsavedComposer = composerHasContent && !composer.draft_id;
+  const showMailboxSetupWorkbench =
+    !connectedProvider && !hasProviderMail && resolvedActiveFolder !== 'drafts' && connectableProviders.length > 0;
 
   const inboxMessages = useMemo<MailMessage[]>(() => {
     const hotLeadNames = (stats?.hot_leads || [])
@@ -1594,7 +1612,38 @@ export default function MailPage() {
               <span className={styles.countPill}>{formatFolderCount(resolvedActiveFolder, listCount)}</span>
             </div>
           </div>
-          {resolvedActiveFolder === 'drafts' ? (
+          {showMailboxSetupWorkbench ? (
+            <section className={styles.emptyWorkbench}>
+              <div className={styles.emptyWorkbenchCopy}>
+                <span className={styles.listEyebrow}>Setup</span>
+                <h2>Connect your first mailbox</h2>
+                <p>
+                  Choose Gmail or Outlook to turn this quiet center pane into a working inbox, keep sent history visible,
+                  and move directly into replies and drafts.
+                </p>
+              </div>
+              <div className={styles.actions}>
+                {connectableProviders.map((provider) => (
+                  <button
+                    key={provider.provider}
+                    type="button"
+                    className={styles.primaryButton}
+                    onClick={() => connectProvider(provider)}
+                  >
+                    Connect {provider.label}
+                  </button>
+                ))}
+              </div>
+              <div className={styles.setupChecklist}>
+                {MAIL_SETUP_BENEFITS.map((benefit) => (
+                  <article key={benefit.title} className={styles.setupBenefitCard}>
+                    <strong>{benefit.title}</strong>
+                    <p>{benefit.description}</p>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ) : resolvedActiveFolder === 'drafts' ? (
             <VirtualList
               items={savedDrafts}
               getKey={(draft) => draft.id}
@@ -1916,7 +1965,13 @@ export default function MailPage() {
               />
             </div>
           ) : (
-            <div className={styles.empty}>{resolvedActiveFolder === 'drafts' ? 'Choose a draft from the center list or start a new compose.' : 'Select a thread to read it here.'}</div>
+            <div className={styles.empty}>
+              {showMailboxSetupWorkbench
+                ? 'Connect a provider first, then open a thread here to read it and work from it.'
+                : resolvedActiveFolder === 'drafts'
+                  ? 'Choose a draft from the center list or start a new compose.'
+                  : 'Select a thread to read it here.'}
+            </div>
           )}
         </article>
       </section>

@@ -37,7 +37,6 @@
 .card {
   width: min(100%, 520px);
   display: grid;
-  gap: 16px;
   padding: clamp(28px, 3vw, 40px);
   border-radius: 32px;
   border: 1px solid var(--border-strong);
@@ -47,6 +46,11 @@
   box-shadow: var(--shadow-premium);
   position: relative;
   z-index: 1;
+}
+
+.form {
+  display: grid;
+  gap: 16px;
 }
 
 .eyebrow {
