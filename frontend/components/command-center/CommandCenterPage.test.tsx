@@ -193,6 +193,12 @@ describe('CommandCenterPage', () => {
     sendJson.mockReset();
     push.mockReset();
     fetchJson.mockImplementation((path: string) => {
+      if (path === '/assistant/providers/models') {
+        return Promise.resolve({
+          provider: 'ollama',
+          models: ['gemma4-26b-unsloth:latest', 'gemma4:31b-xl-q8_0', 'qwen3:14b'],
+        });
+      }
       if (path === '/assistant/learning/insights') {
         return Promise.resolve({
           learning_enabled: true,
@@ -260,8 +266,11 @@ describe('CommandCenterPage', () => {
     expect(screen.getByText('Send pricing recap')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    await waitFor(() => expect(fetchJson).toHaveBeenCalledWith('/assistant/providers/models'));
     expect(screen.getByLabelText('Learning loop enabled')).toBeInTheDocument();
+    expect(screen.getByLabelText('Model')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset learning' })).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: 'gemma4:31b-xl-q8_0' } });
     fireEvent.change(screen.getByDisplayValue('Ziza'), { target: { value: 'Intero Agent' } });
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
@@ -270,7 +279,7 @@ describe('CommandCenterPage', () => {
     });
 
     expect(savePreferences).toHaveBeenCalledWith(
-      expect.objectContaining({ assistant_name: 'Intero Agent' }),
+      expect.objectContaining({ assistant_name: 'Intero Agent', preferred_model: 'gemma4:31b-xl-q8_0' }),
     );
   });
 

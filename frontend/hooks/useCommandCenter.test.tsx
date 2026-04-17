@@ -652,7 +652,7 @@ describe('useCommandCenter failure visibility', () => {
         providerStatusCalls += 1;
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: providerStatusCalls === 1 ? 'gemma4:26b' : 'gemma4-26b-unsloth:latest',
+          selected_model: providerStatusCalls === 1 ? 'gemma4-26b-unsloth:latest' : 'gemma4:31b-xl-q8_0',
           providers: [],
         });
       }
@@ -681,13 +681,82 @@ describe('useCommandCenter failure visibility', () => {
 
     const { result } = renderHook(() => useCommandCenter());
 
-    await waitFor(() => expect(result.current.providerStatus?.selected_model).toBe('gemma4:26b'));
+    await waitFor(() => expect(result.current.providerStatus?.selected_model).toBe('gemma4-26b-unsloth:latest'));
 
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
     });
 
-    await waitFor(() => expect(result.current.providerStatus?.selected_model).toBe('gemma4-26b-unsloth:latest'));
+    await waitFor(() => expect(result.current.providerStatus?.selected_model).toBe('gemma4:31b-xl-q8_0'));
+  });
+
+  it('persists slash-named ollama model selections when saving settings', async () => {
+    const savedModel = 'hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M';
+    let preferredModel = 'gemma4-26b-unsloth:latest';
+
+    fetchJson.mockImplementation((path: string, init?: RequestInit) => {
+      if (path === '/assistant/providers/status') {
+        return Promise.resolve({
+          selected_provider: 'ollama',
+          selected_model: preferredModel,
+          providers: [],
+        });
+      }
+      if (path === '/assistant/sessions') {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/preferences' && init?.method === 'PUT') {
+        const body = JSON.parse(String(init.body || '{}'));
+        preferredModel = body.preferred_model;
+        return Promise.resolve({
+          preferred_provider: 'ollama',
+          preferred_model: preferredModel,
+          assistant_name: body.assistant_name || 'Ziza',
+          tone_style: body.tone_style || 'direct',
+          confirm_high_risk_actions: body.confirm_high_risk_actions ?? true,
+          assistant_auto_mode: body.assistant_auto_mode || 'assist',
+          learning_enabled: body.learning_enabled ?? true,
+        });
+      }
+      if (path === '/assistant/preferences') {
+        return Promise.resolve({
+          preferred_provider: 'ollama',
+          preferred_model: preferredModel,
+          assistant_name: 'Ziza',
+          tone_style: 'direct',
+          confirm_high_risk_actions: true,
+          assistant_auto_mode: 'assist',
+          learning_enabled: true,
+        });
+      }
+      if (path.startsWith('/proactive/recommendations?')) {
+        return Promise.resolve([]);
+      }
+      if (path === '/assistant/sessions/session-1') {
+        return Promise.resolve(buildSession());
+      }
+      throw new Error(`unexpected fetch ${path}`);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+
+    await waitFor(() => expect(result.current.preferences?.preferred_model).toBe('gemma4-26b-unsloth:latest'));
+
+    await act(async () => {
+      await result.current.savePreferences({
+        preferred_provider: 'ollama',
+        preferred_model: savedModel,
+        preferred_ollama_model: null,
+        assistant_name: 'Ziza',
+        tone_style: 'direct',
+        confirm_high_risk_actions: true,
+        assistant_auto_mode: 'assist',
+        learning_enabled: true,
+      });
+    });
+
+    await waitFor(() => expect(result.current.preferences?.preferred_model).toBe(savedModel));
+    await waitFor(() => expect(result.current.providerStatus?.selected_model).toBe(savedModel));
   });
 
   it('does not re-upload attachments that already succeeded when retrying a mixed upload batch', async () => {

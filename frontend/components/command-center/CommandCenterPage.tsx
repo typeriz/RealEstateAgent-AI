@@ -7,7 +7,12 @@ import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import { loadPinnedThreads, loadThreadLabels, togglePinnedThread } from '@/lib/commandCenterThreads';
 import { formatDateValue } from '@/lib/dates';
 import { formatCurrencyValue, useClientLocale } from '@/lib/locale';
-import type { AssistantLearningInsights, AssistantPreferencePayload, Recommendation } from '@/types/dashboard';
+import type {
+  AssistantLearningInsights,
+  AssistantPreferencePayload,
+  AssistantProviderModels,
+  Recommendation,
+} from '@/types/dashboard';
 import { useCommandCenter } from '@/hooks/useCommandCenter';
 
 import ChatComposer from './ChatComposer';
@@ -20,8 +25,6 @@ import styles from './CommandCenter.module.css';
 import ThreadList from './ThreadList';
 
 type CommandCenterContextTab = 'brief' | 'lead' | 'session';
-
-const OLLAMA_DEFAULT_MODEL = 'gemma4-26b-unsloth:latest';
 
 function formatModeLabel(mode?: string | null) {
   if (mode === 'manual') return 'Manual Mode';
@@ -48,6 +51,9 @@ export default function CommandCenterPage() {
   const [threadLabels, setThreadLabels] = useState<Record<string, 'general' | 'client' | 'listing' | 'transaction'>>({});
   const [activeContextTab, setActiveContextTab] = useState<CommandCenterContextTab>('brief');
   const [sessionDraft, setSessionDraft] = useState<AssistantPreferencePayload | null>(null);
+  const [availableModels, setAvailableModels] = useState<string[]>([]);
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsError, setModelsError] = useState<string | null>(null);
   const [learningInsights, setLearningInsights] = useState<AssistantLearningInsights | null>(null);
   const [learningLoading, setLearningLoading] = useState(false);
   const [recommendationActionError, setRecommendationActionError] = useState<string | null>(null);
@@ -112,6 +118,20 @@ export default function CommandCenterPage() {
     setLearningInsights(reset);
   }
 
+  async function refreshAvailableModels() {
+    try {
+      setModelsLoading(true);
+      const payload = await fetchJson<AssistantProviderModels>('/assistant/providers/models');
+      const nextModels = Array.from(new Set((payload.models || []).map((model) => model.trim()).filter(Boolean)));
+      setAvailableModels(nextModels);
+      setModelsError(null);
+    } catch (modelError) {
+      setModelsError(modelError instanceof Error ? modelError.message : 'Unable to load local Ollama models.');
+    } finally {
+      setModelsLoading(false);
+    }
+  }
+
   function toggleCurrentPin() {
     if (!session?.id) return;
     setPinnedIds(togglePinnedThread(session.id));
@@ -124,7 +144,16 @@ export default function CommandCenterPage() {
     if (tab === 'brief' && !learningLoading && !learningInsights) {
       void refreshLearningInsights();
     }
+    if (tab === 'session' && !modelsLoading && availableModels.length === 0) {
+      void refreshAvailableModels();
+    }
   }
+
+  useEffect(() => {
+    if (contextDrawerOpen && activeContextTab === 'session' && !modelsLoading && availableModels.length === 0) {
+      void refreshAvailableModels();
+    }
+  }, [activeContextTab, availableModels.length, contextDrawerOpen, modelsLoading]);
 
   async function updateRecommendationState(recommendation: Recommendation, status: 'done' | 'snoozed' | 'not_relevant') {
     try {
@@ -149,10 +178,14 @@ export default function CommandCenterPage() {
     }
   }
 
+  const activeBackendModel = providerStatus?.selected_model?.trim() || preferences?.preferred_model?.trim() || null;
+  const activeModel = activeBackendModel || 'Ollama';
+  const draftModel = sessionDraft?.preferred_model?.trim() || activeBackendModel || '';
+  const selectableModels = Array.from(new Set([draftModel, activeBackendModel || '', ...availableModels].filter(Boolean)));
   const contextPills = [
     ...(leadMemory ? [{ id: 'lead', label: 'Lead', value: leadMemory.name, type: 'lead' as const, active: true }] : []),
     { id: 'mode', label: 'Mode', value: 'Command Console', type: 'mode' as const, active: true },
-    { id: 'ollama', label: 'AI Status', value: `Local Ready (${providerStatus?.selected_model || 'Ollama'})`, type: 'status' as const, active: true },
+    { id: 'ollama', label: 'AI Status', value: `Local Ready (${activeModel})`, type: 'status' as const, active: true },
   ];
   const contextSummaryCards = [
     { label: 'Thread', value: session?.title || 'Untitled chat' },
@@ -161,7 +194,6 @@ export default function CommandCenterPage() {
   ];
   const availableContextTabs: CommandCenterContextTab[] = leadMemory ? ['brief', 'lead', 'session'] : ['brief', 'session'];
   const sessionDraftChanged = Boolean(sessionDraft && preferences && JSON.stringify(sessionDraft) !== JSON.stringify(preferences));
-  const activeModel = (sessionDraft?.preferred_model ?? providerStatus?.selected_model) || OLLAMA_DEFAULT_MODEL;
   const emptyState = sessions.length === 0 ? (
     <EmptyStatePrompts
       eyebrow="First Message"
@@ -459,10 +491,37 @@ export default function CommandCenterPage() {
                             <strong>Ollama</strong>
                           </div>
                           <div className={styles.settingsInfoCard}>
-                            <span>Model</span>
+                            <span>Active model</span>
                             <strong>{activeModel}</strong>
                           </div>
                         </div>
+
+                        <label className={styles.settingsField}>
+                          <span>Model</span>
+                          <select
+                            aria-label="Model"
+                            value={draftModel}
+                            onChange={(event) =>
+                              setSessionDraft((current) =>
+                                current ? { ...current, preferred_model: event.target.value } : current,
+                              )
+                            }
+                            disabled={modelsLoading || selectableModels.length === 0}
+                          >
+                            {selectableModels.map((modelName) => (
+                              <option key={modelName} value={modelName}>
+                                {modelName}
+                              </option>
+                            ))}
+                          </select>
+                          <div className={styles.settingsHelperText}>
+                            {modelsLoading
+                              ? 'Loading installed Ollama models...'
+                              : modelsError
+                                ? modelsError
+                                : 'Choose from the models installed on your local Ollama server. Changes apply when you save settings.'}
+                          </div>
+                        </label>
 
                         <label className={styles.settingsField}>
                           <span>Automation mode</span>

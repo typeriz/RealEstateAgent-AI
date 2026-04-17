@@ -6,12 +6,29 @@ export const ASSISTANT_DISPLAY_NAME = 'Ziza';
 
 function isRetiredOllamaModel(model?: string | null) {
   if (!model) return false;
-  return ['qwen3.5:9b', 'qwen3-coder:30b-a3b-q4_K_M', 'gemma4:26b', 'gemma4-xl:latest', 'gemma4:e4b'].includes(model.trim());
+  return [
+    'qwen3.5:9b',
+    'qwen3-coder:30b-a3b-q4_K_M',
+    'gemma4:26b',
+    'gemma4-xl:latest',
+    'gemma4:e4b',
+  ].includes(model.trim());
 }
 
-function isLegacyRemoteModel(model?: string | null) {
-  if (!model) return true;
-  return model.includes('/') || model.toLowerCase().includes('openrouter');
+function normalizeOllamaModel(provider?: string | null, model?: string | null) {
+  const normalizedProvider = provider?.trim().toLowerCase();
+  const normalizedModel = model?.trim();
+
+  if (normalizedProvider !== ASSISTANT_DEFAULT_PROVIDER) {
+    return ASSISTANT_DEFAULT_MODEL;
+  }
+  if (!normalizedModel || normalizedModel === 'deterministic-fallback') {
+    return ASSISTANT_DEFAULT_MODEL;
+  }
+  if (isRetiredOllamaModel(normalizedModel)) {
+    return ASSISTANT_DEFAULT_MODEL;
+  }
+  return normalizedModel;
 }
 
 export function normalizeAssistantPreferences(preferences: AssistantPreferencePayload | null): AssistantPreferencePayload | null {
@@ -19,10 +36,7 @@ export function normalizeAssistantPreferences(preferences: AssistantPreferencePa
   return {
     ...preferences,
     preferred_provider: ASSISTANT_DEFAULT_PROVIDER,
-    preferred_model:
-      isLegacyRemoteModel(preferences.preferred_model) || isRetiredOllamaModel(preferences.preferred_model)
-        ? ASSISTANT_DEFAULT_MODEL
-        : (preferences.preferred_model || ASSISTANT_DEFAULT_MODEL),
+    preferred_model: normalizeOllamaModel(preferences.preferred_provider, preferences.preferred_model),
     learning_enabled: preferences.learning_enabled ?? true,
   };
 }
@@ -34,19 +48,13 @@ export function normalizeAssistantProviderStatus(status: AssistantProviderStatus
   return {
     ...status,
     selected_provider: ASSISTANT_DEFAULT_PROVIDER,
-    selected_model:
-      isLegacyRemoteModel(status.selected_model) || isRetiredOllamaModel(status.selected_model)
-        ? ASSISTANT_DEFAULT_MODEL
-        : (status.selected_model || ASSISTANT_DEFAULT_MODEL),
+    selected_model: normalizeOllamaModel(status.selected_provider, status.selected_model),
     providers: [
       ollamaProvider ? {
         ...ollamaProvider,
         label: ASSISTANT_DISPLAY_NAME,
         selected: true,
-        model:
-          isLegacyRemoteModel(ollamaProvider.model) || isRetiredOllamaModel(ollamaProvider.model)
-            ? ASSISTANT_DEFAULT_MODEL
-            : (ollamaProvider.model || ASSISTANT_DEFAULT_MODEL),
+        model: normalizeOllamaModel(ollamaProvider.id, ollamaProvider.model),
       } : {
         id: ASSISTANT_DEFAULT_PROVIDER,
         label: ASSISTANT_DISPLAY_NAME,

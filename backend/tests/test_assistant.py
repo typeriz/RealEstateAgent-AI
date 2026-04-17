@@ -20,6 +20,7 @@ from app.models.assistant_message import AssistantMessage
 from app.models.task import Task
 from app.schemas.assistant import AssistantContext
 from app.services import assistant as assistant_service
+from app.services import assistant_llm
 from app.services import assistant_tools
 from app.services import intelligence_service
 from app.core.database import SessionLocal
@@ -721,6 +722,66 @@ def test_assistant_preferences_and_provider_status():
     assert status_payload["selected_provider"] == "ollama"
     assert status_payload["selected_model"]
     assert isinstance(status_payload["providers"], list)
+
+
+def test_assistant_provider_models_lists_installed_ollama_models(monkeypatch):
+    def fake_get(url, timeout):
+        assert url.endswith("/api/tags")
+
+        class FakeResponse:
+            def raise_for_status(self):
+                return None
+
+            def json(self):
+                return {
+                    "models": [
+                        {"name": "gemma4-26b-unsloth:latest"},
+                        {"name": "gemma4:31b-xl-q8_0"},
+                        {"name": "qwen3:14b"},
+                    ]
+                }
+
+        return FakeResponse()
+
+    monkeypatch.setattr(assistant_llm.httpx, "get", fake_get)
+
+    response = client.get("/api/assistant/providers/models")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["provider"] == "ollama"
+    assert payload["models"] == ["gemma4-26b-unsloth:latest", "gemma4:31b-xl-q8_0", "qwen3:14b"]
+
+
+def test_assistant_preferences_persist_selected_ollama_model():
+    update_response = client.put(
+        "/api/assistant/preferences",
+        json={
+            "preferred_provider": "ollama",
+            "preferred_model": "gemma4:31b-xl-q8_0",
+            "assistant_name": "Harbor",
+            "tone_style": "Concise and executive",
+            "confirm_high_risk_actions": True,
+        },
+    )
+
+    assert update_response.status_code == 200
+    updated = update_response.json()
+    assert updated["preferred_provider"] == "ollama"
+    assert updated["preferred_model"] == "gemma4:31b-xl-q8_0"
+
+    preferences_response = client.get("/api/assistant/preferences")
+    assert preferences_response.status_code == 200
+    assert preferences_response.json()["preferred_model"] == "gemma4:31b-xl-q8_0"
+
+    status_response = client.get("/api/assistant/providers/status")
+    assert status_response.status_code == 200
+    status_payload = status_response.json()
+    assert status_payload["selected_model"] == "gemma4:31b-xl-q8_0"
+    assert any(
+        item["id"] == "ollama" and item["model"] == "gemma4:31b-xl-q8_0"
+        for item in status_payload["providers"]
+    )
 
 
 def test_assistant_provider_status_normalizes_legacy_provider_to_ollama():

@@ -389,6 +389,11 @@ class AssistantProviderStatusResponse(BaseModel):
     providers: list[dict[str, Any]] = Field(default_factory=list)
 
 
+class AssistantProviderModelsResponse(BaseModel):
+    provider: str
+    models: list[str] = Field(default_factory=list)
+
+
 class AssistantCompatibilityMessage(BaseModel):
     role: AssistantRole
     content: str = Field(min_length=1, max_length=6000)

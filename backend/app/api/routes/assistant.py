@@ -30,6 +30,7 @@ from app.schemas.assistant import (
     AssistantSessionResponse,
     AssistantPreferenceResponse,
     AssistantPreferenceUpdateRequest,
+    AssistantProviderModelsResponse,
     AssistantProviderStatusResponse,
     BulkPriorityPrepareRequest,
     ConfirmAppointmentSlotRequest,
@@ -61,6 +62,7 @@ from app.services.assistant_attachments import create_attachment, list_session_a
 from app.services.intelligence_brief import generate_daily_intelligence_brief
 from app.schemas.assistant_intelligence import DailyIntelligenceBrief
 from app.services.billing import require_billing_feature
+from app.services.assistant_llm import list_ollama_models
 
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -464,6 +466,15 @@ def prepare_priority_action(
 def get_assistant_provider_status(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     require_billing_feature(db, current_user, "ai_assistant")
     return get_provider_status(db, current_user.team_id, current_user.id)
+
+
+@router.get("/providers/models", response_model=AssistantProviderModelsResponse)
+def get_assistant_provider_models(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    require_billing_feature(db, current_user, "ai_assistant")
+    try:
+        return AssistantProviderModelsResponse(provider="ollama", models=list_ollama_models())
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Unable to load local Ollama models.") from exc
 
 
 @router.get("/preferences", response_model=AssistantPreferenceResponse)

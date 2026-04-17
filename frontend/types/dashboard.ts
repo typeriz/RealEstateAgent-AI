@@ -1058,6 +1058,11 @@ export interface AssistantProviderStatus {
   }>;
 }
 
+export interface AssistantProviderModels {
+  provider: string;
+  models: string[];
+}
+
 export interface SmsProviderStatus {
   selected_provider: string;
   providers: Array<{

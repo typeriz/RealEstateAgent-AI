@@ -212,6 +212,18 @@ def ollama_health_check() -> bool:
         return False
 
 
+def list_ollama_models() -> list[str]:
+    response = httpx.get(f"{settings.ollama_base_url.rstrip('/')}/api/tags", timeout=8.0)
+    response.raise_for_status()
+    payload = response.json()
+    models: list[str] = []
+    for item in payload.get("models") or []:
+        name = str(item.get("name") or "").strip()
+        if name and name not in models:
+            models.append(name)
+    return models
+
+
 def provider_status_snapshot(selected_provider: str | None = None, selected_model: str | None = None) -> dict[str, Any]:
     selected = selected_provider or configured_provider_name()
     if selected not in PROVIDER_LABELS:
