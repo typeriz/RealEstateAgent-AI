@@ -1,9 +1,9 @@
 .body {
   --nav-left: 24px;
-  --nav-width: 168px;
-  --nav-gap: 18px;
+  --nav-width: 176px;
+  --nav-gap: 20px;
   --frame-padding: 24px;
-  --chrome-height: 76px;
+  --chrome-height: 80px;
   --frame-bottom-padding: calc(var(--frame-padding) + env(safe-area-inset-bottom, 0px));
   min-height: 100vh;
   overflow-x: hidden;
@@ -21,10 +21,10 @@
   display: grid;
   align-content: start;
   padding: var(--frame-padding);
-  padding-top: calc(var(--frame-padding) + var(--chrome-height) + 2px);
+  padding-top: calc(var(--frame-padding) + var(--chrome-height) + 6px);
   padding-left: calc(var(--nav-left) + var(--nav-width) + var(--nav-gap));
   padding-bottom: var(--frame-bottom-padding);
-  width: min(100%, 1720px);
+  width: min(100%, 1760px);
   margin: 0 auto;
 }
 

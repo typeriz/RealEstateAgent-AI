@@ -6,7 +6,7 @@
   display: grid;
   gap: 12px;
   box-shadow: var(--shadow-small);
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
   position: relative;
   overflow: hidden;
 }
@@ -80,7 +80,7 @@
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: border-color 0.2s ease, background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
   text-decoration: none;
 }
 
@@ -112,23 +112,27 @@
 /* Specific Card variants */
 
 .leadCard {
-  border-left: 4px solid var(--accent-solid);
+  border-color: color-mix(in srgb, var(--accent-solid) 22%, var(--border-1));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-solid) 6%, var(--surface-2)), var(--surface-2));
 }
 
 .taskCard {
-  border-left: 4px solid var(--accent-success);
+  border-color: color-mix(in srgb, var(--accent-success) 22%, var(--border-1));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-success) 6%, var(--surface-2)), var(--surface-2));
 }
 
 .eventCard {
-  border-left: 4px solid var(--accent-info);
+  border-color: color-mix(in srgb, var(--accent-info) 22%, var(--border-1));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-info) 6%, var(--surface-2)), var(--surface-2));
 }
 
 .draftCard {
-  border-left: 4px solid var(--accent-warning);
+  border-color: color-mix(in srgb, var(--accent-warning) 22%, var(--border-1));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-warning) 6%, var(--surface-2)), var(--surface-2));
 }
 
 .sentCard {
-  border-left: 4px solid var(--accent-success);
+  border-color: color-mix(in srgb, var(--accent-success) 22%, var(--border-1));
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent-success) 8%, var(--surface-2)), var(--surface-2));
 }
 
@@ -162,11 +166,13 @@
 }
 
 .downloadReviewCard {
-  border-left: 4px solid var(--accent-info);
+  border-color: color-mix(in srgb, var(--accent-info) 22%, var(--border-1));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-info) 6%, var(--surface-2)), var(--surface-2));
 }
 
 .downloadUnavailableCard {
-  border-left: 4px solid var(--accent-warning);
+  border-color: color-mix(in srgb, var(--accent-warning) 22%, var(--border-1));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-warning) 6%, var(--surface-2)), var(--surface-2));
 }
 
 .downloadSummary {
@@ -277,7 +283,8 @@
 }
 
 .pageReviewCard {
-  border-left: 4px solid var(--accent-solid);
+  border-color: color-mix(in srgb, var(--accent-solid) 22%, var(--border-1));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--accent-solid) 6%, var(--surface-2)), var(--surface-2));
 }
 
 .pageReviewSummary {

@@ -44,6 +44,7 @@ from app.services.assistant_operator_policy import format_operator_response
 from app.services.assistant_tools import execute_tool
 from app.services.autopilot_service import compute_operational_priorities
 from app.services.deal_timeline import compute_deal_timeline, serialize_deal_timeline
+from app.services.policy_lab import get_active_policy_runtime, rank_agent_plan_steps
 from app.services.team_control import append_audit_log
 
 
@@ -909,7 +910,7 @@ def _document_follow_up_body(document: dict[str, Any] | None) -> str:
     return f"I reviewed {filename} and flagged a few items that may need clarification. Reply here and I can walk you through each one."
 
 
-def _build_plan(goal_type: str, goal_text: str, context: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
+def _build_plan(db: Session, goal_type: str, goal_text: str, context: dict[str, Any]) -> tuple[dict[str, Any], list[dict[str, Any]], str]:
     lead = context.get("lead") if isinstance(context.get("lead"), dict) else {}
     lead_id = lead.get("id") if isinstance(lead.get("id"), int) else _primary_lead_id(context)
     lead_name = lead.get("name") or "this lead"
@@ -955,7 +956,12 @@ def _build_plan(goal_type: str, goal_text: str, context: dict[str, Any]) -> tupl
                 "Risky follow-up work staged for approval",
             ],
         }
-        static_steps = goal_pack.build_steps(goal_text, context)
+        runtime_policy = get_active_policy_runtime(db, context.get("team_id"))
+        static_steps = rank_agent_plan_steps(
+            goal_pack.build_steps(goal_text, context),
+            runtime=runtime_policy,
+            goal_type=goal_type,
+        )
         steps = [
             _make_step(
                 index,
@@ -1641,7 +1647,7 @@ def _create_run(db: Session, session: AssistantSession, goal_type: str, goal_tex
             continue
         return existing
 
-    plan_payload, steps, scope_summary = _build_plan(goal_type, goal_text, context)
+    plan_payload, steps, scope_summary = _build_plan(db, goal_type, goal_text, context)
     run = AgentRun(
         id=uuid4().hex,
         session_id=session.id,

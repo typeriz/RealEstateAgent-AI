@@ -4,11 +4,36 @@ import { useEffect, useState } from 'react';
 
 import { parseDateValue } from './dates';
 
-export function getClientLocale(fallback = 'en-US') {
-  if (typeof navigator === 'undefined') {
-    return fallback;
+function isSupportedLocale(value: unknown): value is string {
+  if (typeof value !== 'string') {
+    return false;
   }
-  return navigator.language || fallback;
+
+  const normalized = value.trim();
+  if (!normalized) {
+    return false;
+  }
+
+  const lowered = normalized.toLowerCase();
+  if (lowered === 'undefined' || lowered === 'null') {
+    return false;
+  }
+
+  try {
+    return Intl.DateTimeFormat.supportedLocalesOf([normalized]).length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export function getClientLocale(fallback = 'en-US') {
+  const normalizedFallback = isSupportedLocale(fallback) ? fallback.trim() : 'en-US';
+  if (typeof navigator === 'undefined') {
+    return normalizedFallback;
+  }
+
+  const candidate = typeof navigator.language === 'string' ? navigator.language.trim() : '';
+  return isSupportedLocale(candidate) ? candidate : normalizedFallback;
 }
 
 export function useClientLocale(fallback = 'en-US') {

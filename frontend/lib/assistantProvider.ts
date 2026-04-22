@@ -1,7 +1,7 @@
 import type { AssistantPreferencePayload, AssistantProviderStatus } from '@/types/dashboard';
 
 export const ASSISTANT_DEFAULT_PROVIDER = 'ollama';
-export const ASSISTANT_DEFAULT_MODEL = 'gemma4-26b-unsloth:latest';
+export const ASSISTANT_DEFAULT_MODEL = 'qwen3.6:latest';
 export const ASSISTANT_DISPLAY_NAME = 'Ziza';
 
 function isRetiredOllamaModel(model?: string | null) {
@@ -9,6 +9,7 @@ function isRetiredOllamaModel(model?: string | null) {
   return [
     'qwen3.5:9b',
     'qwen3-coder:30b-a3b-q4_K_M',
+    'gemma4-26b-unsloth:latest',
     'gemma4:26b',
     'gemma4-xl:latest',
     'gemma4:e4b',

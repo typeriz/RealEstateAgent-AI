@@ -7,7 +7,20 @@ import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import { isAgentMode, isSingleUserMode } from '@/lib/productMode';
-import type { AutomationAnalytics, AutomationEvent, AutomationMode, AutomationPreferences, AutomationProviderSetupStatus, AutomationReviewQueueItem, AutomationWorkerStatus, LeadAutomationPerformance, LeadSequenceTemplate } from '@/types/dashboard';
+import type {
+  AutomationAnalytics,
+  AutomationEvent,
+  AutomationMode,
+  AutomationPolicyActiveBundle,
+  AutomationPolicyCandidateList,
+  AutomationPreferences,
+  AutomationProviderSetupStatus,
+  AutomationReviewQueueItem,
+  AutomationWorkerStatus,
+  LeadAutomationPerformance,
+  LeadSequenceTemplate,
+  PolicyEvalRun,
+} from '@/types/dashboard';
 
 import styles from './page.module.css';
 
@@ -32,6 +45,8 @@ export default function AutomationPage() {
   const [events, setEvents] = useState<AutomationEvent[]>([]);
   const [workerStatus, setWorkerStatus] = useState<AutomationWorkerStatus | null>(null);
   const [providerStatus, setProviderStatus] = useState<AutomationProviderSetupStatus | null>(null);
+  const [activePolicy, setActivePolicy] = useState<AutomationPolicyActiveBundle | null>(null);
+  const [policyCandidates, setPolicyCandidates] = useState<AutomationPolicyCandidateList | null>(null);
   const [performance, setPerformance] = useState<LeadAutomationPerformance[]>([]);
   const [sequenceTemplates, setSequenceTemplates] = useState<LeadSequenceTemplate[]>([]);
   const [leadControlDrafts, setLeadControlDrafts] = useState<Record<number, LeadAutomationControlDraft>>({});
@@ -42,6 +57,9 @@ export default function AutomationPage() {
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
   const [savingWorker, setSavingWorker] = useState(false);
+  const [evaluatingBundleId, setEvaluatingBundleId] = useState<string | null>(null);
+  const [promotingBundleId, setPromotingBundleId] = useState<string | null>(null);
+  const [rollingBackBundleId, setRollingBackBundleId] = useState<string | null>(null);
   const { toasts, dismissToast, notifyError, notifySuccess } = useToastStack();
 
   async function loadPerformance(nextSearch = performanceSearch, nextStatus = performanceStatus) {
@@ -52,7 +70,7 @@ export default function AutomationPage() {
   }
 
   async function loadAutomation() {
-    const [prefs, metrics, logItems, worker, provider, performanceRows, reviewItems, templates] = await Promise.all([
+    const [prefs, metrics, logItems, worker, provider, performanceRows, reviewItems, templates, activeBundle, candidateBundles] = await Promise.all([
       fetchJson<AutomationPreferences>('/automation/preferences'),
       fetchJson<AutomationAnalytics>('/automation/analytics'),
       fetchJson<AutomationEvent[]>('/automation/logs?limit=18'),
@@ -61,12 +79,16 @@ export default function AutomationPage() {
       loadPerformance(),
       fetchJson<AutomationReviewQueueItem[]>('/automation/review-queue'),
       fetchJson<LeadSequenceTemplate[]>('/leads/sequence-templates'),
+      fetchJson<AutomationPolicyActiveBundle>('/automation/policy/active'),
+      fetchJson<AutomationPolicyCandidateList>('/automation/policy/candidates'),
     ]);
     setPreferences(prefs);
     setAnalytics(metrics);
     setEvents(logItems);
     setWorkerStatus(worker);
     setProviderStatus(provider);
+    setActivePolicy(activeBundle);
+    setPolicyCandidates(candidateBundles);
     setPerformance(performanceRows);
     setReviewQueue(reviewItems);
     setSequenceTemplates(templates);
@@ -197,6 +219,50 @@ export default function AutomationPage() {
     notifySuccess(`${label} copied.`);
   }
 
+  async function evaluatePolicyBundle(bundleId?: string) {
+    setEvaluatingBundleId(bundleId ?? '__active__');
+    try {
+      const result = await sendJson<PolicyEvalRun>('/automation/policy/evaluations/run', bundleId ? { bundle_id: bundleId } : {});
+      await loadAutomation();
+      notifySuccess(
+        result.passed_hard_gates
+          ? 'Policy evaluation passed the hard gates.'
+          : 'Policy evaluation finished with hard-gate failures.',
+      );
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to run the policy evaluation.');
+    } finally {
+      setEvaluatingBundleId(null);
+    }
+  }
+
+  async function promoteBundle(bundleId: string) {
+    setPromotingBundleId(bundleId);
+    try {
+      await sendJson<AutomationPolicyActiveBundle>(`/automation/policy/${bundleId}/promote`, {});
+      await loadAutomation();
+      notifySuccess('Policy bundle promoted.');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to promote the policy bundle.');
+    } finally {
+      setPromotingBundleId(null);
+    }
+  }
+
+  async function rollbackActiveBundle() {
+    if (!activePolicy) return;
+    setRollingBackBundleId(activePolicy.bundle.id);
+    try {
+      await sendJson<AutomationPolicyActiveBundle>(`/automation/policy/${activePolicy.bundle.id}/rollback`, {});
+      await loadAutomation();
+      notifySuccess('Rolled back to the previous active policy bundle.');
+    } catch (error) {
+      notifyError(error instanceof Error ? error.message : 'Unable to roll back the active policy bundle.');
+    } finally {
+      setRollingBackBundleId(null);
+    }
+  }
+
   if (singleUserMode) {
     return (
       <main style={{ padding: '40px 32px', display: 'grid', gap: 20 }}>
@@ -264,7 +330,7 @@ export default function AutomationPage() {
     );
   }
 
-  if (loading || !preferences || !analytics || !workerStatus || !providerStatus) {
+  if (loading || !preferences || !analytics || !workerStatus || !providerStatus || !activePolicy || !policyCandidates) {
     return <main className={styles.page}><section className={styles.panel}>Loading automation rules…</section></main>;
   }
 
@@ -283,6 +349,173 @@ export default function AutomationPage() {
         <div className={styles.metricCard}><strong>{reviewQueue.length}</strong><span>waiting for review</span></div>
         <div className={styles.metricCard}><strong>{analytics.holds}</strong><span>held by guardrails</span></div>
         <div className={styles.metricCard}><strong>{workerStatus.last_completed_at ? new Date(workerStatus.last_completed_at).toLocaleTimeString() : 'Not yet'}</strong><span>last worker run</span></div>
+      </section>
+
+      <section className={styles.grid}>
+        <section className={styles.panel}>
+          <div className={styles.sectionHeader}>
+            <h2>Policy lab</h2>
+            <span>{activePolicy.bundle.name}</span>
+          </div>
+          <div className={styles.performanceMetrics}>
+            <div><span>Status</span><strong>{humanizeStatus(activePolicy.bundle.status)}</strong></div>
+            <div><span>Eval score</span><strong>{formatScore(activePolicy.bundle.latest_eval_score)}</strong></div>
+            <div><span>Lessons</span><strong>{activePolicy.approved_lessons.length}</strong></div>
+          </div>
+          <div className={styles.performanceTop}>
+            <div>
+              <div className={styles.logTitle}>{activePolicy.bundle.key}</div>
+              <div className={styles.logTime}>
+                Version {activePolicy.bundle.version}
+                {activePolicy.bundle.last_promoted_at ? ` · Promoted ${formatTimestamp(activePolicy.bundle.last_promoted_at)}` : ''}
+              </div>
+            </div>
+            <span className={policyBundleClassName(activePolicy.bundle.status, styles)}>{humanizeStatus(activePolicy.bundle.status)}</span>
+          </div>
+          <p className={styles.logSummary}>{activePolicy.bundle.description || 'The currently approved policy bundle for assistant, automation, and TC ranking.'}</p>
+          <div className={styles.performanceFlags}>
+            <span className={styles.flag}>Prompt overlay: {activePolicy.bundle.bundle.operator_prompt_overlay ? 'Active' : 'None'}</span>
+            <span className={styles.flag}>Blocked tools: {activePolicy.bundle.bundle.tool_constraints.blocked_tools.length}</span>
+            <span className={styles.flag}>Force confirmations: {activePolicy.bundle.bundle.tool_constraints.force_confirmation_tools.length}</span>
+          </div>
+          {activePolicy.last_eval_run ? (
+            <div className={styles.logItem}>
+              <div className={styles.logTop}>
+                <div>
+                  <div className={styles.logTitle}>Last evaluation</div>
+                  <div className={styles.logTime}>{activePolicy.last_eval_run.created_at ? formatTimestamp(activePolicy.last_eval_run.created_at) : 'Just now'}</div>
+                </div>
+                <div className={activePolicy.last_eval_run.passed_hard_gates ? styles.statusActive : styles.statusWarn}>
+                  {activePolicy.last_eval_run.passed_hard_gates ? 'Hard gates passed' : 'Hard gates failed'}
+                </div>
+              </div>
+              <p className={styles.logSummary}>{activePolicy.last_eval_run.result_summary || 'No evaluation summary yet.'}</p>
+            </div>
+          ) : null}
+          <div className={styles.toolbar}>
+            <button
+              type="button"
+              className={styles.buttonSecondary}
+              onClick={() => evaluatePolicyBundle(activePolicy.bundle.id)}
+              disabled={evaluatingBundleId === activePolicy.bundle.id}
+            >
+              {evaluatingBundleId === activePolicy.bundle.id ? 'Evaluating…' : 'Re-run Active Evaluation'}
+            </button>
+            <button
+              type="button"
+              className={styles.buttonSecondary}
+              onClick={rollbackActiveBundle}
+              disabled={rollingBackBundleId === activePolicy.bundle.id || activePolicy.activation_history.length < 2}
+            >
+              {rollingBackBundleId === activePolicy.bundle.id ? 'Rolling back…' : 'Rollback'}
+            </button>
+          </div>
+          <div className={styles.logList}>
+            <article className={styles.logItem}>
+              <div className={styles.logTop}>
+                <div>
+                  <div className={styles.logTitle}>Approved lessons</div>
+                  <div className={styles.logTime}>What the live engine is allowed to reuse</div>
+                </div>
+              </div>
+              {activePolicy.approved_lessons.length ? (
+                <div className={styles.performanceFlags}>
+                  {activePolicy.approved_lessons.map((lesson) => (
+                    <span key={lesson.id} className={styles.flag}>{lesson.title}</span>
+                  ))}
+                </div>
+              ) : (
+                <p className={styles.logSummary}>No approved lessons are active yet.</p>
+              )}
+            </article>
+            <article className={styles.logItem}>
+              <div className={styles.logTop}>
+                <div>
+                  <div className={styles.logTitle}>Promotion history</div>
+                  <div className={styles.logTime}>Most recent activations</div>
+                </div>
+              </div>
+              {activePolicy.activation_history.length ? activePolicy.activation_history.slice(0, 4).map((item) => (
+                <div key={item.id} className={styles.logSummary}>
+                  {item.bundle_name} · {item.activated_at ? formatTimestamp(item.activated_at) : 'Just now'}
+                </div>
+              )) : <p className={styles.logSummary}>No prior activations recorded.</p>}
+            </article>
+          </div>
+        </section>
+
+        <section className={styles.panel}>
+          <div className={styles.sectionHeader}>
+            <h2>Candidate leaderboard</h2>
+            <span>{policyCandidates.last_eval_run ? 'Latest evaluation available' : 'No evaluations yet'}</span>
+          </div>
+          <div className={styles.toolbar}>
+            <button
+              type="button"
+              className={styles.buttonSecondary}
+              onClick={() => evaluatePolicyBundle()}
+              disabled={evaluatingBundleId === '__active__'}
+            >
+              {evaluatingBundleId === '__active__' ? 'Sampling…' : 'Evaluate Next Candidate'}
+            </button>
+          </div>
+          <div className={styles.performanceList}>
+            {policyCandidates.bundles.map((bundle) => (
+              <article key={bundle.id} className={styles.performanceCard}>
+                <div className={styles.performanceTop}>
+                  <div>
+                    <div className={styles.logTitle}>{bundle.name}</div>
+                    <div className={styles.logTime}>{bundle.key} · Version {bundle.version}</div>
+                  </div>
+                  <span className={policyBundleClassName(bundle.status, styles)}>{humanizeStatus(bundle.status)}</span>
+                </div>
+                <p className={styles.logSummary}>{bundle.description || 'Structured policy bundle for assistant, automation, and TC behavior.'}</p>
+                <div className={styles.performanceMetrics}>
+                  <div><span>Eval score</span><strong>{formatScore(bundle.latest_eval_score)}</strong></div>
+                  <div><span>Visits</span><strong>{bundle.visit_count}</strong></div>
+                  <div><span>Hard gates</span><strong>{bundle.passed_hard_gates ? 'Passed' : 'Pending'}</strong></div>
+                </div>
+                <div className={styles.performanceFlags}>
+                  <span className={styles.flag}>Reply weight {bundle.bundle.priority_weights.reply.toFixed(2)}</span>
+                  <span className={styles.flag}>Task weight {bundle.bundle.priority_weights.task.toFixed(2)}</span>
+                  <span className={styles.flag}>PA weight {bundle.bundle.tc_weights.missing_purchase_agreement.toFixed(2)}</span>
+                </div>
+                <div className={styles.toolbar}>
+                  <button
+                    type="button"
+                    className={styles.buttonSecondary}
+                    onClick={() => evaluatePolicyBundle(bundle.id)}
+                    disabled={evaluatingBundleId === bundle.id}
+                  >
+                    {evaluatingBundleId === bundle.id ? 'Evaluating…' : 'Evaluate'}
+                  </button>
+                  <button
+                    type="button"
+                    className={styles.buttonPrimary}
+                    onClick={() => promoteBundle(bundle.id)}
+                    disabled={!bundle.can_promote || promotingBundleId === bundle.id}
+                  >
+                    {promotingBundleId === bundle.id ? 'Promoting…' : bundle.status === 'active' ? 'Active' : 'Promote'}
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+          {policyCandidates.last_eval_run ? (
+            <div className={styles.logItem}>
+              <div className={styles.logTop}>
+                <div>
+                  <div className={styles.logTitle}>Last run summary</div>
+                  <div className={styles.logTime}>{policyCandidates.last_eval_run.created_at ? formatTimestamp(policyCandidates.last_eval_run.created_at) : 'Just now'}</div>
+                </div>
+                <div className={policyCandidates.last_eval_run.passed_hard_gates ? styles.statusActive : styles.statusWarn}>
+                  {policyCandidates.last_eval_run.overall_score.toFixed(1)}
+                </div>
+              </div>
+              <p className={styles.logSummary}>{policyCandidates.last_eval_run.result_summary || 'No result summary available.'}</p>
+            </div>
+          ) : null}
+        </section>
       </section>
 
       <section className={styles.grid}>
@@ -665,8 +898,20 @@ function reviewDecisionClassName(status: string, stylesMap: Record<string, strin
   return stylesMap.flag;
 }
 
+function policyBundleClassName(status: string, stylesMap: Record<string, string>) {
+  if (status === 'active') return stylesMap.statusActive;
+  if (status === 'candidate') return stylesMap.statusWaiting;
+  if (status === 'rejected') return stylesMap.statusWarn;
+  return stylesMap.flag;
+}
+
 function humanizeStatus(value: string) {
   return value.replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+}
+
+function formatScore(value?: number | null) {
+  if (typeof value !== 'number' || Number.isNaN(value)) return 'Not run';
+  return `${value.toFixed(1)} / 100`;
 }
 
 function formatTimestamp(value: string) {

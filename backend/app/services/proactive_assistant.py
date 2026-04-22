@@ -16,6 +16,7 @@ from app.models.task import Task
 from app.schemas.recommendations import RecommendationResponse
 from app.services.assistant_learning import apply_learning_to_recommendation
 from app.services.lead_conversion import build_conversion_snapshot
+from app.services.policy_lab import get_active_policy_runtime, score_priority_with_policy
 from app.services.pipeline_scoring import compute_probability
 
 
@@ -46,6 +47,7 @@ def build_proactive_recommendations(
     limit: int = 12,
 ) -> list[RecommendationResponse]:
     now = datetime.now(timezone.utc)
+    runtime_policy = get_active_policy_runtime(db, team_id)
     lead_query = db.query(Lead)
     if team_id is not None:
         lead_query = lead_query.filter(Lead.team_id == team_id)
@@ -474,6 +476,10 @@ def build_proactive_recommendations(
         entity_id=entity_id,
     )
     filtered = [
+        _apply_policy_to_recommendation(item, runtime=runtime_policy)
+        for item in filtered
+    ]
+    filtered = [
         apply_learning_to_recommendation(
             db,
             item,
@@ -592,3 +598,17 @@ def _recommendation(
         tool_arguments=tool_arguments,
         priority_score=priority_score,
     )
+
+
+def _apply_policy_to_recommendation(
+    recommendation: RecommendationResponse,
+    *,
+    runtime,
+) -> RecommendationResponse:
+    adjusted_score = score_priority_with_policy(
+        base_score=recommendation.priority_score or recommendation.score or 0.0,
+        priority_kind=recommendation.recommendation_type or recommendation.tool_name,
+        supporting_signals=recommendation.source_signals,
+        runtime=runtime,
+    )
+    return recommendation.model_copy(update={"priority_score": adjusted_score, "score": adjusted_score or recommendation.score})

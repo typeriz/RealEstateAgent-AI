@@ -15,6 +15,7 @@ from app.models.task import Task
 from app.services.deal_timeline import DealTimelineBundle, compute_deal_timeline, serialize_deal_timeline
 from app.services.document_intelligence import analyze_document_intelligence
 from app.services.document_kb_comparison import analyze_document_against_ca_real_estate_kb
+from app.services.policy_lab import get_active_policy_runtime, tc_sort_score
 
 
 TCHealthStatus = Literal["green", "yellow", "red"]
@@ -891,6 +892,165 @@ def _activation_reasons(*, stage: str, bundle: DealTimelineBundle, document_reco
     return tuple(dict.fromkeys(reasons))
 
 
+def _missing_item_signals(item: TCMissingItem) -> list[str]:
+    signals: list[str] = []
+    if item.category == "document_coverage":
+        normalized_title = _normalize_text(item.title)
+        if "purchase agreement" in normalized_title:
+            signals.append("missing_purchase_agreement")
+        if "verify" in normalized_title:
+            signals.append("document_coverage_unclear" if item.status == "should_verify" else "document_coverage_not_found")
+    if item.category == "coordination_task":
+        signals.append("stale_activity")
+    if item.category == "follow_up":
+        normalized_title = _normalize_text(item.title)
+        if "purchase agreement" in normalized_title:
+            signals.append("missing_purchase_agreement")
+        if "disclosure" in normalized_title or "tds" in normalized_title or "spq" in normalized_title or "nhd" in normalized_title:
+            signals.append("document_coverage_unclear")
+    return list(dict.fromkeys(signals))
+
+
+def _next_action_signals(action: TCRecommendation) -> list[str]:
+    signals: list[str] = []
+    normalized_title = _normalize_text(action.title)
+    normalized_description = _normalize_text(action.description)
+    if "purchase agreement" in normalized_title or "purchase agreement" in normalized_description:
+        signals.append("missing_purchase_agreement")
+    if any(term in normalized_title for term in ["disclosure", "tds", "spq", "nhd"]) or any(
+        term in normalized_description for term in ["disclosure", "tds", "spq", "nhd", "not clearly confirmed"]
+    ):
+        signals.append("document_coverage_unclear")
+    if "deadline" in normalized_title or "deadline" in normalized_description:
+        signals.append("obligation_due_soon")
+    return list(dict.fromkeys(signals))
+
+
+def _quick_action_signals(action: TCQuickAction) -> list[str]:
+    normalized_id = _normalize_text(action.id)
+    normalized_label = _normalize_text(action.label)
+    if "review missing items" in normalized_label:
+        return ["document_coverage_unclear"]
+    if "create task" in normalized_label or "task" in normalized_id or action.kind == "task_review":
+        return ["stale_activity"]
+    if "draft" in normalized_id or "follow up" in normalized_label:
+        return ["document_coverage_unclear"]
+    return []
+
+
+def _sort_missing_items(
+    items: tuple[TCMissingItem, ...],
+    *,
+    runtime,
+) -> tuple[TCMissingItem, ...]:
+    indexed = list(enumerate(items))
+    ordered = sorted(
+        indexed,
+        key=lambda item: (
+            -tc_sort_score(
+                priority_label=item[1].severity,
+                action_kind=item[1].preferred_action_kind,
+                related_signals=_missing_item_signals(item[1]),
+                requires_approval=item[1].preferred_action_kind == "message",
+                runtime=runtime,
+            ),
+            item[0],
+        ),
+    )
+    return tuple(value for _, value in ordered)
+
+
+def _sort_next_actions(
+    actions: tuple[TCRecommendation, ...],
+    *,
+    runtime,
+) -> tuple[TCRecommendation, ...]:
+    indexed = list(enumerate(actions))
+    ordered = sorted(
+        indexed,
+        key=lambda item: (
+            -tc_sort_score(
+                priority_label=item[1].priority,
+                action_kind=item[1].action_kind,
+                related_signals=_next_action_signals(item[1]),
+                requires_approval=item[1].external_requires_approval,
+                runtime=runtime,
+            ),
+            item[0],
+        ),
+    )
+    return tuple(value for _, value in ordered)
+
+
+def _quick_action_priority_label(action: TCQuickAction) -> str:
+    normalized_id = _normalize_text(action.id)
+    normalized_label = _normalize_text(action.label)
+    if action.kind == "task_review" or "create task" in normalized_label or "review" in normalized_label:
+        return "high"
+    if "draft" in normalized_id or "follow up" in normalized_label or "schedule" in normalized_label:
+        return "medium"
+    return "low"
+
+
+def _quick_action_action_kind(action: TCQuickAction) -> str:
+    normalized_id = _normalize_text(action.id)
+    normalized_label = _normalize_text(action.label)
+    if action.kind == "task_review" or "create task" in normalized_label or "review" in normalized_label:
+        return "task"
+    if "draft" in normalized_id or "follow up" in normalized_label:
+        return "message"
+    if "schedule" in normalized_label:
+        return "calendar"
+    return "route"
+
+
+def _sort_quick_actions(
+    actions: tuple[TCQuickAction, ...],
+    *,
+    runtime,
+) -> tuple[TCQuickAction, ...]:
+    indexed = list(enumerate(actions))
+    ordered = sorted(
+        indexed,
+        key=lambda item: (
+            -tc_sort_score(
+                priority_label=_quick_action_priority_label(item[1]),
+                action_kind=_quick_action_action_kind(item[1]),
+                related_signals=_quick_action_signals(item[1]),
+                requires_approval="draft" in _normalize_text(item[1].id),
+                runtime=runtime,
+            ),
+            item[0],
+        ),
+    )
+    return tuple(value for _, value in ordered)
+
+
+def _dashboard_row_signals(row: TCDashboardRow) -> list[str]:
+    signals: list[str] = []
+    if row.deadline_status == "overdue":
+        signals.append("obligation_overdue")
+    elif row.deadline_status == "due_soon":
+        signals.append("obligation_due_soon")
+    if row.coverage_status == "not_found":
+        signals.append("document_coverage_not_found")
+    elif row.coverage_status == "unclear":
+        signals.append("document_coverage_unclear")
+    if row.stale_activity:
+        signals.append("stale_activity")
+    return signals
+
+
+def _dashboard_row_priority(row: TCDashboardRow) -> str:
+    if row.health_status == "red":
+        return "critical"
+    if row.deadline_status in {"overdue", "due_soon"} or row.coverage_status in {"unclear", "not_found"}:
+        return "high"
+    if row.stale_activity:
+        return "medium"
+    return "low"
+
+
 def compute_transaction_coordinator_snapshot(db: Session, *, lead_id: int, team_id: int | None = None) -> TransactionCoordinatorSnapshot:
     lead_query = db.query(Lead).filter(Lead.id == lead_id)
     if team_id is not None:
@@ -898,6 +1058,7 @@ def compute_transaction_coordinator_snapshot(db: Session, *, lead_id: int, team_
     lead = lead_query.first()
     if lead is None:
         raise ValueError("Lead not found.")
+    runtime_policy = get_active_policy_runtime(db, lead.team_id or team_id)
     bundle = compute_deal_timeline(db, lead_id=lead_id, team_id=team_id)
     document_records = db.query(Document).filter(Document.lead_id == lead.id).order_by(Document.created_at.desc()).all()
     pipeline_ids = [item.id for item in db.query(PipelineItem).filter(PipelineItem.lead_id == lead.id).all()]
@@ -915,11 +1076,20 @@ def compute_transaction_coordinator_snapshot(db: Session, *, lead_id: int, team_
     obligations = _build_obligations(bundle)
     now = _utcnow()
     overdue_tasks = [task for task in tasks if task.status != "completed" and task.due_date and (_ensure_datetime(task.due_date.isoformat()) or now) < now]
-    missing_items = _build_missing_items(lead_name=lead.lead_name, coverage=coverage, bundle=bundle, overdue_tasks=overdue_tasks)
+    missing_items = _sort_missing_items(
+        _build_missing_items(lead_name=lead.lead_name, coverage=coverage, bundle=bundle, overdue_tasks=overdue_tasks),
+        runtime=runtime_policy,
+    )
     risks = _build_risks(coverage=coverage, bundle=bundle, analyses=analyses)
-    next_actions = _build_next_actions(lead_name=lead.lead_name, bundle=bundle, coverage=coverage, obligations=obligations)
+    next_actions = _sort_next_actions(
+        _build_next_actions(lead_name=lead.lead_name, bundle=bundle, coverage=coverage, obligations=obligations),
+        runtime=runtime_policy,
+    )
     communication_draft_needs = _build_communication_drafts(lead=lead, coverage=coverage, obligations=obligations)
-    quick_actions = _build_quick_actions(lead=lead, bundle=bundle, coverage=coverage, tasks=tasks)
+    quick_actions = _sort_quick_actions(
+        _build_quick_actions(lead=lead, bundle=bundle, coverage=coverage, tasks=tasks),
+        runtime=runtime_policy,
+    )
     health = _build_health(stage=bundle.summary.stage, coverage=coverage, obligations=obligations, risks=risks, missing_items=missing_items, tasks=tasks)
     activation_reasons = _activation_reasons(stage=bundle.summary.stage, bundle=bundle, document_records=document_records)
     serialized_bundle = serialize_deal_timeline(bundle)
@@ -959,6 +1129,7 @@ def compute_transactions_dashboard_summary(
     user_email: str | None = None,
     user_role: str | None = None,
 ) -> TransactionsDashboardSnapshot:
+    runtime_policy = get_active_policy_runtime(db, team_id)
     leads_query = db.query(Lead).filter(Lead.team_id == team_id).order_by(Lead.updated_at.desc())
     if str(user_role or "") == "agent":
         leads_query = leads_query.filter(or_(Lead.assigned_agent_id == user_id, Lead.assigned_agent_email == user_email))
@@ -1005,7 +1176,20 @@ def compute_transactions_dashboard_summary(
         row_stage = lead.status
         rows.append(TCDashboardRow(lead_id=lead.id, lead_name=lead.lead_name, stage=row_stage, health_status=snapshot.health.status, health_label=snapshot.health.label, top_risk=snapshot.health.top_risks[0] if snapshot.health.top_risks else None, missing_item_count=len(snapshot.missing_items), next_deadline=next_deadline.due_date if next_deadline else None, deadline_status=next_deadline.status if next_deadline else None, coverage_status=_coverage_status_for_row(snapshot.document_coverage), stale_activity=snapshot.health.stale_activity, quick_actions=snapshot.quick_actions))
 
-    rows.sort(key=lambda row: ({"red": 0, "yellow": 1, "green": 2}.get(row.health_status, 3), _ensure_datetime(row.next_deadline) or datetime.max.replace(tzinfo=timezone.utc), row.lead_name.lower()))
+    rows.sort(
+        key=lambda row: (
+            -tc_sort_score(
+                priority_label=_dashboard_row_priority(row),
+                action_kind="task",
+                related_signals=_dashboard_row_signals(row),
+                requires_approval=False,
+                runtime=runtime_policy,
+            ),
+            {"red": 0, "yellow": 1, "green": 2}.get(row.health_status, 3),
+            _ensure_datetime(row.next_deadline) or datetime.max.replace(tzinfo=timezone.utc),
+            row.lead_name.lower(),
+        )
+    )
     upcoming_obligations.sort(key=lambda item: (_ensure_datetime(str(item.get("due_date"))) or datetime.max.replace(tzinfo=timezone.utc), str(item.get("lead_name") or "").lower()))
     recent_updates.sort(key=lambda item: _ensure_datetime(item.timestamp) or datetime.min.replace(tzinfo=timezone.utc), reverse=True)
     filters = (

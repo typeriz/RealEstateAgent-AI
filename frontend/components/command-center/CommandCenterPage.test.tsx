@@ -92,7 +92,7 @@ function buildCommandCenterValue(): ReturnType<typeof useCommandCenter> {
     messages: [{ id: 'assistant-1' } as any],
     providerStatus: {
       selected_provider: 'ollama',
-      selected_model: 'gemma4-26b-unsloth:latest',
+      selected_model: 'qwen3.6:latest',
       fallback_provider: 'ollama',
       providers: [
         {
@@ -101,7 +101,7 @@ function buildCommandCenterValue(): ReturnType<typeof useCommandCenter> {
           configured: true,
           healthy: true,
           selected: true,
-          model: 'gemma4-26b-unsloth:latest',
+          model: 'qwen3.6:latest',
           capabilities: {
             supports_streaming: true,
             supports_json_mode: true,
@@ -112,7 +112,7 @@ function buildCommandCenterValue(): ReturnType<typeof useCommandCenter> {
     },
     preferences: {
       preferred_provider: 'ollama',
-      preferred_model: 'gemma4-26b-unsloth:latest',
+      preferred_model: 'qwen3.6:latest',
       assistant_name: 'Ziza',
       tone_style: 'warm',
       confirm_high_risk_actions: true,
@@ -196,7 +196,7 @@ describe('CommandCenterPage', () => {
       if (path === '/assistant/providers/models') {
         return Promise.resolve({
           provider: 'ollama',
-          models: ['gemma4-26b-unsloth:latest', 'gemma4:31b-xl-q8_0', 'qwen3:14b'],
+          models: ['qwen3.6:latest', 'gemma4:31b-xl-q8_0', 'qwen3:14b'],
         });
       }
       if (path === '/assistant/learning/insights') {

@@ -14,6 +14,7 @@ from app.schemas.generated_messages import GeneratedMessageResponse
 from app.services.billing import METRIC_AUTO_MESSAGES, track_usage_and_enforce_limit
 from app.services.lead_conversion import build_conversion_snapshot, generate_conversion_draft, persist_conversion_snapshot
 from app.services.lead_autosend import append_automation_audit, evaluate_auto_send_guardrails
+from app.services.policy_lab import get_active_policy_runtime
 from app.services.lead_sequences import get_sequence_template
 from app.services.sms_integrations import sync_sms_timeline
 from app.services.team_control import append_audit_log, get_team, resolve_automation_preferences_for_lead, upsert_approval_queue_item
@@ -97,6 +98,7 @@ def run_sequence_automation(db: Session, *, limit: int = 50, team_id: int | None
             sequence=sequence,
             draft=draft,
             preferences=preferences,
+            runtime_policy=get_active_policy_runtime(db, lead.team_id),
         )
         sequence["mode"] = decision["mode"]
         sequence["last_guardrail_decision"] = decision["decision"]

@@ -18,12 +18,31 @@ from app.schemas.assistant_intelligence import (
 from app.services.proactive_assistant import _parse_datetime
 from app.services.assistant_learning import apply_learning_to_priority
 from app.services.lead_conversion import build_conversion_snapshot
+from app.services.policy_lab import get_active_policy_runtime, score_priority_with_policy
 from app.services.transaction_coordinator import compute_transaction_coordinator_snapshot
 
 logger = logging.getLogger(__name__)
 
 from app.models.assistant_calendar_event import AssistantCalendarEvent
 from app.models.assistant_attachment import AssistantAttachment
+
+
+_URGENCY_PRIORITY_SCORES = {
+    "critical": 96.0,
+    "high": 84.0,
+    "medium": 68.0,
+    "low": 52.0,
+}
+
+
+def _apply_policy_to_priority(priority: OperationalPriority, *, runtime) -> OperationalPriority:
+    adjusted_score = score_priority_with_policy(
+        base_score=priority.priority_score or _URGENCY_PRIORITY_SCORES.get(priority.urgency, 52.0),
+        priority_kind=priority.type,
+        supporting_signals=priority.supporting_signals,
+        runtime=runtime,
+    )
+    return priority.model_copy(update={"priority_score": adjusted_score})
 
 def compute_operational_priorities(db: Session, user_id: int | None = None) -> List[OperationalPriority]:
     """
@@ -34,6 +53,7 @@ def compute_operational_priorities(db: Session, user_id: int | None = None) -> L
     if user_id is not None:
         actor = db.query(User).filter(User.id == user_id).first()
         team_id = actor.team_id if actor is not None else None
+    runtime_policy = get_active_policy_runtime(db, team_id)
     priorities = []
 
     # 1. SCAN LEADS
@@ -239,10 +259,25 @@ def compute_operational_priorities(db: Session, user_id: int | None = None) -> L
             supporting_signals=["new_pdf_upload"]
         ))
 
-    return [
-        apply_learning_to_priority(db, item, team_id=team_id, user_id=user_id)
+    adjusted = [
+        apply_learning_to_priority(
+            db,
+            _apply_policy_to_priority(item, runtime=runtime_policy),
+            team_id=team_id,
+            user_id=user_id,
+        )
         for item in priorities
     ]
+    urgency_map = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+    adjusted.sort(
+        key=lambda item: (
+            -(item.priority_score or _URGENCY_PRIORITY_SCORES.get(item.urgency, 52.0)),
+            -float(item.confidence_score or 0.0),
+            -urgency_map.get(item.urgency, 0),
+            item.title.lower(),
+        )
+    )
+    return adjusted
 
 def build_daily_intelligence_brief(db: Session, user_id: int | None = None) -> DailyIntelligenceBrief:
     """
@@ -253,7 +288,14 @@ def build_daily_intelligence_brief(db: Session, user_id: int | None = None) -> D
     
     # Ranking
     urgency_map = {"critical": 4, "high": 3, "medium": 2, "low": 1}
-    priorities.sort(key=lambda p: urgency_map.get(p.urgency, 0), reverse=True)
+    priorities.sort(
+        key=lambda p: (
+            -(p.priority_score or _URGENCY_PRIORITY_SCORES.get(p.urgency, 52.0)),
+            -urgency_map.get(p.urgency, 0),
+            -float(p.confidence_score or 0.0),
+            p.title.lower(),
+        )
+    )
     
     # Grouping
     groups = defaultdict(list)

@@ -172,7 +172,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-26b-unsloth:latest',
+          selected_model: 'qwen3.6:latest',
           providers: [],
         });
       }
@@ -182,7 +182,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-26b-unsloth:latest',
+          preferred_model: 'qwen3.6:latest',
           assistant_name: 'Ziza',
           tone_style: 'direct',
           confirm_high_risk_actions: true,
@@ -325,7 +325,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-26b-unsloth:latest',
+          selected_model: 'qwen3.6:latest',
           providers: [],
         });
       }
@@ -335,7 +335,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-26b-unsloth:latest',
+          preferred_model: 'qwen3.6:latest',
           assistant_name: 'Ziza',
           tone_style: 'direct',
           confirm_high_risk_actions: true,
@@ -392,7 +392,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-26b-unsloth:latest',
+          selected_model: 'qwen3.6:latest',
           providers: [],
         });
       }
@@ -402,7 +402,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-26b-unsloth:latest',
+          preferred_model: 'qwen3.6:latest',
           assistant_name: 'Ziza',
           tone_style: 'direct',
           confirm_high_risk_actions: true,
@@ -594,7 +594,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-26b-unsloth:latest',
+          selected_model: 'qwen3.6:latest',
           providers: [],
         });
       }
@@ -604,7 +604,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-26b-unsloth:latest',
+          preferred_model: 'qwen3.6:latest',
           assistant_name: 'Ziza',
           tone_style: 'direct',
           confirm_high_risk_actions: true,
@@ -652,7 +652,7 @@ describe('useCommandCenter failure visibility', () => {
         providerStatusCalls += 1;
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: providerStatusCalls === 1 ? 'gemma4-26b-unsloth:latest' : 'gemma4:31b-xl-q8_0',
+          selected_model: providerStatusCalls === 1 ? 'qwen3.6:latest' : 'gemma4:31b-xl-q8_0',
           providers: [],
         });
       }
@@ -662,7 +662,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-26b-unsloth:latest',
+          preferred_model: 'qwen3.6:latest',
           assistant_name: 'Ziza',
           tone_style: 'direct',
           confirm_high_risk_actions: true,
@@ -681,7 +681,7 @@ describe('useCommandCenter failure visibility', () => {
 
     const { result } = renderHook(() => useCommandCenter());
 
-    await waitFor(() => expect(result.current.providerStatus?.selected_model).toBe('gemma4-26b-unsloth:latest'));
+    await waitFor(() => expect(result.current.providerStatus?.selected_model).toBe('qwen3.6:latest'));
 
     await act(async () => {
       window.dispatchEvent(new Event('focus'));
@@ -692,7 +692,7 @@ describe('useCommandCenter failure visibility', () => {
 
   it('persists slash-named ollama model selections when saving settings', async () => {
     const savedModel = 'hf.co/unsloth/gemma-4-E4B-it-GGUF:Q4_K_M';
-    let preferredModel = 'gemma4-26b-unsloth:latest';
+    let preferredModel = 'qwen3.6:latest';
 
     fetchJson.mockImplementation((path: string, init?: RequestInit) => {
       if (path === '/assistant/providers/status') {
@@ -740,7 +740,7 @@ describe('useCommandCenter failure visibility', () => {
 
     const { result } = renderHook(() => useCommandCenter());
 
-    await waitFor(() => expect(result.current.preferences?.preferred_model).toBe('gemma4-26b-unsloth:latest'));
+    await waitFor(() => expect(result.current.preferences?.preferred_model).toBe('qwen3.6:latest'));
 
     await act(async () => {
       await result.current.savePreferences({
@@ -875,7 +875,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-26b-unsloth:latest',
+          selected_model: 'qwen3.6:latest',
           providers: [],
         });
       }
@@ -885,7 +885,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-26b-unsloth:latest',
+          preferred_model: 'qwen3.6:latest',
           assistant_name: 'Ziza',
           tone_style: 'direct',
           confirm_high_risk_actions: true,
@@ -961,7 +961,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'gemma4-26b-unsloth:latest',
+          selected_model: 'qwen3.6:latest',
           providers: [],
         });
       }
@@ -971,7 +971,7 @@ describe('useCommandCenter failure visibility', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'gemma4-26b-unsloth:latest',
+          preferred_model: 'qwen3.6:latest',
           assistant_name: 'Ziza',
           tone_style: 'direct',
           confirm_high_risk_actions: true,

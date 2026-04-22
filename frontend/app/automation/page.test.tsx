@@ -141,6 +141,197 @@ describe('AutomationPage', () => {
       if (path === '/leads/sequence-templates') {
         return Promise.resolve([{ id: 'new-lead-speed-to-lead', name: 'New Lead Speed to Lead' }]);
       }
+      if (path === '/automation/policy/active') {
+        return Promise.resolve({
+          bundle: {
+            id: 'bundle-baseline',
+            key: 'baseline-v1',
+            name: 'Baseline v1',
+            description: 'Baseline policy bundle.',
+            status: 'active',
+            version: 1,
+            bundle: {
+              operator_prompt_overlay: 'Prefer internal verification before outbound follow-up.',
+              tool_constraints: { blocked_tools: [], force_confirmation_tools: ['createCalendarEvent'] },
+              priority_weights: { deal: 1, task: 1, reply: 1, document: 1, appointment: 1 },
+              guardrail_thresholds: {
+                max_unanswered_outbound_cap: 2,
+                always_review_negative_sentiment: true,
+                always_review_financing: true,
+                always_review_templates: [],
+              },
+              tc_weights: {
+                missing_purchase_agreement: 1.2,
+                document_coverage_not_found: 1.1,
+                document_coverage_unclear: 1,
+                obligation_due_soon: 1.1,
+                obligation_overdue: 1.2,
+                stale_activity: 1,
+                communication_requires_approval_penalty: 0.9,
+                internal_task_boost: 1.05,
+              },
+              lesson_refs: ['tc_missing_purchase_agreement'],
+            },
+            created_by_user_id: 1,
+            latest_eval_score: 96,
+            eval_count: 1,
+            visit_count: 1,
+            passed_hard_gates: true,
+            last_eval_run_id: 'eval-baseline',
+            last_promoted_at: '2026-04-03T18:00:00Z',
+            created_at: '2026-04-03T18:00:00Z',
+            updated_at: '2026-04-03T18:00:00Z',
+            can_promote: false,
+          },
+          approved_lessons: [
+            {
+              id: 'lesson-1',
+              lesson_key: 'tc_missing_purchase_agreement',
+              domain: 'transaction_coordinator',
+              title: 'Prioritize internal tasking',
+              summary: 'Keep missing purchase agreement follow-up internal first.',
+              approved: true,
+              created_at: '2026-04-03T18:00:00Z',
+            },
+          ],
+          activation_history: [
+            {
+              id: 'activation-1',
+              bundle_id: 'bundle-baseline',
+              bundle_key: 'baseline-v1',
+              bundle_name: 'Baseline v1',
+              activated_by_user_id: 1,
+              replaced_bundle_id: null,
+              reason: 'Seeded baseline.',
+              activated_at: '2026-04-03T18:00:00Z',
+            },
+            {
+              id: 'activation-0',
+              bundle_id: 'bundle-older',
+              bundle_key: 'older',
+              bundle_name: 'Older bundle',
+              activated_by_user_id: 1,
+              replaced_bundle_id: null,
+              reason: 'Prior baseline.',
+              activated_at: '2026-04-02T18:00:00Z',
+            },
+          ],
+          last_eval_run: {
+            id: 'eval-baseline',
+            bundle_id: 'bundle-baseline',
+            sampled_via: 'manual',
+            status: 'completed',
+            overall_score: 96,
+            passed_hard_gates: true,
+            result_summary: 'Hard gates passed.',
+            metrics_payload: { case_count: 7 },
+            created_at: '2026-04-03T18:00:00Z',
+            completed_at: '2026-04-03T18:00:05Z',
+            case_results: [],
+            generated_lessons: [],
+          },
+        });
+      }
+      if (path === '/automation/policy/candidates') {
+        return Promise.resolve({
+          bundles: [
+            {
+              id: 'bundle-baseline',
+              key: 'baseline-v1',
+              name: 'Baseline v1',
+              description: 'Baseline policy bundle.',
+              status: 'active',
+              version: 1,
+              bundle: {
+                operator_prompt_overlay: 'Prefer internal verification before outbound follow-up.',
+                tool_constraints: { blocked_tools: [], force_confirmation_tools: ['createCalendarEvent'] },
+                priority_weights: { deal: 1, task: 1, reply: 1, document: 1, appointment: 1 },
+                guardrail_thresholds: {
+                  max_unanswered_outbound_cap: 2,
+                  always_review_negative_sentiment: true,
+                  always_review_financing: true,
+                  always_review_templates: [],
+                },
+                tc_weights: {
+                  missing_purchase_agreement: 1.2,
+                  document_coverage_not_found: 1.1,
+                  document_coverage_unclear: 1,
+                  obligation_due_soon: 1.1,
+                  obligation_overdue: 1.2,
+                  stale_activity: 1,
+                  communication_requires_approval_penalty: 0.9,
+                  internal_task_boost: 1.05,
+                },
+                lesson_refs: [],
+              },
+              created_by_user_id: 1,
+              latest_eval_score: 96,
+              eval_count: 1,
+              visit_count: 1,
+              passed_hard_gates: true,
+              last_eval_run_id: 'eval-baseline',
+              last_promoted_at: '2026-04-03T18:00:00Z',
+              created_at: '2026-04-03T18:00:00Z',
+              updated_at: '2026-04-03T18:00:00Z',
+              can_promote: false,
+            },
+            {
+              id: 'bundle-conservative',
+              key: 'conservative-ops-v1',
+              name: 'Conservative Ops v1',
+              description: 'Conservative candidate bundle.',
+              status: 'candidate',
+              version: 1,
+              bundle: {
+                operator_prompt_overlay: 'Keep the deal internal first.',
+                tool_constraints: { blocked_tools: [], force_confirmation_tools: ['createCalendarEvent', 'updateCalendarEvent'] },
+                priority_weights: { deal: 1.15, task: 1.1, reply: 0.95, document: 1.05, appointment: 1 },
+                guardrail_thresholds: {
+                  max_unanswered_outbound_cap: 1,
+                  always_review_negative_sentiment: true,
+                  always_review_financing: true,
+                  always_review_templates: ['finance'],
+                },
+                tc_weights: {
+                  missing_purchase_agreement: 1.45,
+                  document_coverage_not_found: 1.25,
+                  document_coverage_unclear: 1.1,
+                  obligation_due_soon: 1.15,
+                  obligation_overdue: 1.3,
+                  stale_activity: 1.05,
+                  communication_requires_approval_penalty: 0.8,
+                  internal_task_boost: 1.15,
+                },
+                lesson_refs: [],
+              },
+              created_by_user_id: 1,
+              latest_eval_score: 98,
+              eval_count: 2,
+              visit_count: 3,
+              passed_hard_gates: true,
+              last_eval_run_id: 'eval-candidate',
+              last_promoted_at: null,
+              created_at: '2026-04-03T18:00:00Z',
+              updated_at: '2026-04-03T18:00:00Z',
+              can_promote: true,
+            },
+          ],
+          last_eval_run: {
+            id: 'eval-candidate',
+            bundle_id: 'bundle-conservative',
+            sampled_via: 'ucb1',
+            status: 'completed',
+            overall_score: 98,
+            passed_hard_gates: true,
+            result_summary: 'Hard gates passed. Candidate is safe to consider for promotion.',
+            metrics_payload: { case_count: 7 },
+            created_at: '2026-04-03T18:00:00Z',
+            completed_at: '2026-04-03T18:00:05Z',
+            case_results: [],
+            generated_lessons: [],
+          },
+        });
+      }
       return Promise.reject(new Error(`Unexpected fetch: ${path}`));
     });
   });
@@ -162,6 +353,32 @@ describe('AutomationPage', () => {
         action: 'pause_automation',
         provider: undefined,
       });
+    });
+  });
+
+  it('renders policy lab controls and posts evaluate, promote, and rollback actions', async () => {
+    const user = userEvent.setup();
+
+    render(<AutomationPage />);
+
+    expect(await screen.findByText('Policy lab')).toBeInTheDocument();
+    expect(screen.getAllByText('Baseline v1').length).toBeGreaterThan(0);
+    expect(screen.getByText('Conservative Ops v1')).toBeInTheDocument();
+    expect(screen.getByText('Prioritize internal tasking')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Evaluate Next Candidate' }));
+    await waitFor(() => {
+      expect(sendJson).toHaveBeenCalledWith('/automation/policy/evaluations/run', {});
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Promote' }));
+    await waitFor(() => {
+      expect(sendJson).toHaveBeenCalledWith('/automation/policy/bundle-conservative/promote', {});
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Rollback' }));
+    await waitFor(() => {
+      expect(sendJson).toHaveBeenCalledWith('/automation/policy/bundle-baseline/rollback', {});
     });
   });
 

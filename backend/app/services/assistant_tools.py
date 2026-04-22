@@ -78,6 +78,11 @@ from app.services.generator import generate_lead_reply
 from app.services.lead_scoring import normalize_preferences
 from app.services.lead_communications import resolve_lead_for_message, send_lead_message
 from app.services.mail_integrations import create_calendar_event, fetch_calendar_events, fetch_messages, save_email_draft, send_email_draft
+from app.services.policy_lab import (
+    get_active_policy_runtime,
+    policy_blocks_tool,
+    policy_requires_confirmation,
+)
 from app.services.transaction_coordinator import (
     build_transaction_coordinator_answer,
     compute_transaction_coordinator_snapshot,
@@ -2647,6 +2652,19 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
     definition = TOOLS.get(tool_name)
     if definition is None:
         return ToolExecutionResult(tool_name=tool_name, title="Unknown action", description=f"Tool {tool_name} is not registered.", status="failed")
+    runtime_policy = get_active_policy_runtime(db, context.get("team_id"))
+    if policy_blocks_tool(runtime_policy, tool_name):
+        return ToolExecutionResult(
+            tool_name=tool_name,
+            title=f"{tool_name} blocked by policy",
+            description="The active policy bundle blocked this tool for safety. Use a safer internal step or a reviewed path instead.",
+            status="failed",
+            result_payload={
+                "policy_blocked": True,
+                "tool_name": tool_name,
+                "bundle_id": runtime_policy.bundle.id if runtime_policy.bundle is not None else None,
+            },
+        )
     try:
         payload = definition.input_model(**raw_input)
     except ValidationError as exc:
@@ -2667,7 +2685,8 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
         and bool(raw_input.get("source_finding_type"))
         and bool(raw_input.get("source_finding_key"))
     )
-    base_auto_allowed = should_auto_execute(tool_name, raw_input, auto_mode=auto_mode) or document_internal_task
+    forced_confirmation = policy_requires_confirmation(runtime_policy, tool_name)
+    base_auto_allowed = (should_auto_execute(tool_name, raw_input, auto_mode=auto_mode) and not forced_confirmation) or document_internal_task
     learning_decision = can_auto_execute_with_learning(
         db,
         team_id=context.get("team_id"),
@@ -2724,6 +2743,7 @@ def execute_tool(db: Session, tool_name: str, raw_input: dict[str, Any], context
             "learning_applied": learning_decision.explanation is not None,
             "learning_explanation": learning_decision.explanation,
             "learning_confidence": learning_decision.confidence,
+            "policy_forced_confirmation": forced_confirmation,
         }
         preview_title = str(raw_input.get("title") or raw_input.get("subject") or tool_name)
         return ToolExecutionResult(

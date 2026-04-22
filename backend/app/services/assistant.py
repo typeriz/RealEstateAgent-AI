@@ -118,6 +118,7 @@ from app.services.document_kb_comparison import (
     build_document_kb_comparison_answer,
 )
 from app.services.deal_timeline import build_deal_timeline_answer, compute_deal_timeline
+from app.services.policy_lab import get_active_policy_runtime, policy_prompt_overlay
 
 
 logger = logging.getLogger(__name__)
@@ -130,6 +131,7 @@ except ZoneInfoNotFoundError:
 RETIRED_OLLAMA_MODELS = {
     "qwen3.5:9b",
     "qwen3-coder:30b-a3b-q4_K_M",
+    "gemma4-26b-unsloth:latest",
     "gemma4:26b",
     "gemma4-xl:latest",
     "gemma4:e4b",
@@ -2760,6 +2762,7 @@ def _llm_prompt(
     message: str,
     tool_result_context: str | None = None,
     pending_actions: list[AssistantAction] | None = None,
+    policy_overlay: str | None = None,
 ) -> tuple[str, str]:
     from datetime import datetime
     today_str = datetime.now().strftime("%A, %B %d, %Y")
@@ -2822,6 +2825,8 @@ def _llm_prompt(
         today_str=today_str,
         tool_manifest_text=tool_manifest(),
     )
+    if policy_overlay:
+        system_prompt += f"\n\nACTIVE POLICY OVERLAY:\n{policy_overlay}"
     if pending_actions:
         pending_str = "\n".join([f"- PENDING_ACTION[{a.id}]: {a.tool_name} ({a.title}). Payload: {a.input_payload}" for a in pending_actions])
         system_prompt += f"\n\nCURRENTLY PENDING ACTIONS (Drafts waiting for user confirmation):\n{pending_str}\n"
@@ -3265,7 +3270,15 @@ def _plan_assistant_turn(db: Session, *, message: str, context_summary: str | No
     # Query pending actions for context
     pending_actions = _list_pending_confirmation_actions(db, history[0].session_id if history else "")[:3] if history else []
     
-    system_prompt, user_prompt = _llm_prompt(preference, context_summary, history, message, pending_actions=pending_actions)
+    runtime_policy = get_active_policy_runtime(db, context_payload.get("team_id"))
+    system_prompt, user_prompt = _llm_prompt(
+        preference,
+        context_summary,
+        history,
+        message,
+        pending_actions=pending_actions,
+        policy_overlay=policy_prompt_overlay(runtime_policy),
+    )
     plan = None
     used_provider = provider
     used_model = model
@@ -3614,6 +3627,7 @@ async def stream_session_message(
                 current_history,
                 request.content,
                 tool_result_context=tool_result_ctx,
+                policy_overlay=policy_prompt_overlay(get_active_policy_runtime(db, context_payload.get("team_id"))),
             )
 
             plan: dict[str, Any] | None = None

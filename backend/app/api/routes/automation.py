@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from app.core.auth import require_current_user, require_roles
 from app.core.config import settings
@@ -14,12 +14,25 @@ from app.schemas.automation import (
     AutomationWorkerUpdateRequest,
     LeadAutomationPerformanceResponse,
 )
+from app.schemas.policy_lab import (
+    ActivePolicyBundleResponse,
+    PolicyCandidateListResponse,
+    PolicyEvalRunResponse,
+    RunPolicyEvaluationRequest,
+)
 from app.db.automation_log import build_automation_analytics, list_automation_events
 from app.schemas.automation_events import AutomationAnalyticsResponse, AutomationEventResponse, AutomationWorkerStatusResponse
 from app.services.automation_reporting import build_lead_automation_performance
 from app.services.billing import require_billing_feature
 from app.services.lead_autosend import build_review_queue
 from app.services.automation_worker import get_worker_status, run_automation_cycle, update_worker_status
+from app.services.policy_lab import (
+    get_active_policy_bundle_view,
+    list_candidate_bundles,
+    promote_policy_bundle,
+    rollback_policy_bundle,
+    run_policy_evaluation,
+)
 from app.core.database import get_db
 from sqlalchemy.orm import Session
 
@@ -158,3 +171,56 @@ def get_automation_performance_route(
 def get_review_queue_route(db: Session = Depends(get_db), current_user=Depends(require_roles("broker", "team_lead"))):
     require_billing_feature(db, current_user, "approvals")
     return [AutomationReviewQueueItemResponse(**item) for item in build_review_queue(db, team_id=current_user.team_id)]
+
+
+@router.get("/policy/active", response_model=ActivePolicyBundleResponse)
+def get_active_policy_bundle_route(db: Session = Depends(get_db), current_user=Depends(require_roles("broker", "team_lead"))):
+    require_billing_feature(db, current_user, "automation_center")
+    return get_active_policy_bundle_view(db, current_user.team_id)
+
+
+@router.get("/policy/candidates", response_model=PolicyCandidateListResponse)
+def list_policy_candidates_route(db: Session = Depends(get_db), current_user=Depends(require_roles("broker", "team_lead"))):
+    require_billing_feature(db, current_user, "automation_center")
+    return list_candidate_bundles(db, current_user.team_id)
+
+
+@router.post("/policy/evaluations/run", response_model=PolicyEvalRunResponse)
+def run_policy_evaluation_route(
+    request: RunPolicyEvaluationRequest | None = Body(default=None),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_roles("broker", "team_lead")),
+):
+    require_billing_feature(db, current_user, "automation_center")
+    try:
+        return run_policy_evaluation(
+            db,
+            team_id=current_user.team_id,
+            initiated_by_user_id=current_user.id,
+            bundle_id=request.bundle_id if request is not None else None,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/policy/{bundle_id}/promote", response_model=ActivePolicyBundleResponse)
+def promote_policy_bundle_route(bundle_id: str, db: Session = Depends(get_db), current_user=Depends(require_roles("broker", "team_lead"))):
+    require_billing_feature(db, current_user, "automation_center")
+    try:
+        return promote_policy_bundle(db, team_id=current_user.team_id, bundle_id=bundle_id, activated_by_user_id=current_user.id)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@router.post("/policy/{bundle_id}/rollback", response_model=ActivePolicyBundleResponse)
+def rollback_policy_bundle_route(bundle_id: str, db: Session = Depends(get_db), current_user=Depends(require_roles("broker", "team_lead"))):
+    require_billing_feature(db, current_user, "automation_center")
+    try:
+        return rollback_policy_bundle(
+            db,
+            team_id=current_user.team_id,
+            activated_by_user_id=current_user.id,
+            expected_current_bundle_id=bundle_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc

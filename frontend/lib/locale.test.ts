@@ -28,6 +28,16 @@ describe('locale utilities', () => {
     expect(getClientLocale('en-US')).toBe('fr-CA');
   });
 
+  it('falls back when the browser locale is not a valid language tag', () => {
+    Object.defineProperty(window.navigator, 'language', {
+      configurable: true,
+      value: 'undefined',
+    });
+
+    expect(getClientLocale()).toBe('en-US');
+    expect(getClientLocale('en-GB')).toBe('en-GB');
+  });
+
   it('passes the selected locale into currency formatting', () => {
     const format = jest.fn(() => '$1,250');
     const numberFormatSpy = jest.spyOn(Intl, 'NumberFormat').mockImplementation(

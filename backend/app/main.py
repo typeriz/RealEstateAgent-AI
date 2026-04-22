@@ -50,6 +50,11 @@ from app.models import (
     Task,
     Document,
     ManagedDownload,
+    PolicyBundle,
+    PolicyBundleActivation,
+    PolicyEvalRun,
+    PolicyEvalCaseResult,
+    PolicyLesson,
 )
 from app.db.models import User
 from app.db.models import AuthSession, InviteToken

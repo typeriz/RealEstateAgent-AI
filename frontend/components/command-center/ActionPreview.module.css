@@ -1,23 +1,23 @@
 .actionPreview {
   border: 1px solid var(--border-1);
   border-radius: 20px;
-  background: var(--surface-2);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-card) 96%, transparent), color-mix(in srgb, var(--surface-2) 94%, transparent));
   padding: 16px;
   display: grid;
   gap: 16px;
   box-shadow: var(--shadow-premium);
   position: relative;
   overflow: hidden;
-  border-left: 6px solid var(--accent-solid);
+  border-color: color-mix(in srgb, var(--accent-solid) 20%, var(--border-1));
 }
 
 .actionPreviewHigh {
-  border-left-color: var(--accent-danger);
+  border-color: color-mix(in srgb, var(--accent-danger) 24%, var(--border-1));
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent-danger) 5%, var(--surface-2)), var(--surface-2));
 }
 
 .actionPreviewMedium {
-  border-left-color: var(--accent-warning);
+  border-color: color-mix(in srgb, var(--accent-warning) 24%, var(--border-1));
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent-warning) 5%, var(--surface-2)), var(--surface-2));
 }
 

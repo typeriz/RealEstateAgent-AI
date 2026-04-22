@@ -14,6 +14,7 @@ from app.schemas.generated_messages import GeneratedMessageResponse
 from app.services.billing import METRIC_AUTO_MESSAGES, track_usage_and_enforce_limit
 from app.services.lead_conversion import LeadConversionSnapshot, persist_conversion_snapshot
 from app.services.lead_sequences import build_sequence_state, get_sequence_template
+from app.services.policy_lab import ResolvedPolicyRuntime
 from app.services.sms_integrations import sms_provider_status, sync_sms_timeline
 from app.services.team_control import append_audit_log, get_team, resolve_automation_preferences_for_lead, resolve_approval_queue_item, upsert_approval_queue_item
 
@@ -85,25 +86,45 @@ def evaluate_auto_send_guardrails(
     sequence: dict[str, Any],
     draft: GeneratedMessageResponse,
     preferences: dict[str, Any] | None = None,
+    runtime_policy: ResolvedPolicyRuntime | None = None,
 ) -> dict[str, Any]:
     prefs = preferences or get_automation_preferences(DEFAULT_AGENT_KEY)
     mode = str(sequence.get("mode_override") or prefs.get("automation_mode") or "review_before_send")
     provider_ready = any(item.get("can_send") for item in sms_provider_status()["providers"] if item["id"] != "local")
     latest_inbound = _latest_inbound_text(snapshot)
     unanswered = count_unanswered_outbound_messages(snapshot)
+    policy_thresholds = runtime_policy.bundle_payload.guardrail_thresholds if runtime_policy is not None else None
+    unanswered_cap = int(prefs.get("max_unanswered_outbound", 2))
+    if policy_thresholds is not None and policy_thresholds.max_unanswered_outbound_cap is not None:
+        unanswered_cap = min(unanswered_cap, int(policy_thresholds.max_unanswered_outbound_cap))
+    review_negative_sentiment = bool(prefs.get("human_review_on_negative_sentiment", True)) or bool(
+        policy_thresholds.always_review_negative_sentiment if policy_thresholds is not None else False
+    )
+    review_financing = bool(prefs.get("human_review_on_financing", True)) or bool(
+        policy_thresholds.always_review_financing if policy_thresholds is not None else False
+    )
+    always_review_templates = {
+        str(item).strip().lower()
+        for item in (
+            policy_thresholds.always_review_templates
+            if policy_thresholds is not None
+            else []
+        )
+        if str(item).strip()
+    }
     reasons: list[str] = []
     decision = "review_required"
     explanation = "Prepared for review."
 
     if detect_opt_out(latest_inbound):
         reasons.append("opt_out_detected")
-    if _contains_any(latest_inbound, NEGATIVE_TERMS) and bool(prefs.get("human_review_on_negative_sentiment", True)):
+    if _contains_any(latest_inbound, NEGATIVE_TERMS) and review_negative_sentiment:
         reasons.append("negative_sentiment")
-    if _contains_any(latest_inbound, FINANCING_TERMS) and bool(prefs.get("human_review_on_financing", True)):
+    if _contains_any(latest_inbound, FINANCING_TERMS) and review_financing:
         reasons.append("financing_sensitive")
     if _contains_any(latest_inbound, COMPLEX_TERMS):
         reasons.append("complex_question")
-    if unanswered >= int(prefs.get("max_unanswered_outbound", 2)):
+    if unanswered >= unanswered_cap:
         reasons.append("too_many_unanswered")
     if not bool(sequence.get("enabled", True)):
         reasons.append("sequence_disabled")
@@ -126,6 +147,8 @@ def evaluate_auto_send_guardrails(
     allowed_types = {str(item) for item in prefs.get("allowed_auto_send_message_types", [])}
     if draft.template and allowed_types and draft.template not in allowed_types:
         reasons.append("unsupported_strategy")
+    if draft.template and draft.template.lower() in always_review_templates:
+        reasons.append("template_requires_review")
 
     if "opt_out_detected" in reasons:
         decision = "blocked"

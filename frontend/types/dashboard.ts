@@ -1207,6 +1207,125 @@ export interface AutomationReviewQueueItem {
   action_path: string;
 }
 
+export interface PolicyToolConstraints {
+  blocked_tools: string[];
+  force_confirmation_tools: string[];
+}
+
+export interface PolicyPriorityWeights {
+  deal: number;
+  task: number;
+  reply: number;
+  document: number;
+  appointment: number;
+}
+
+export interface PolicyGuardrailThresholds {
+  max_unanswered_outbound_cap?: number | null;
+  always_review_negative_sentiment: boolean;
+  always_review_financing: boolean;
+  always_review_templates: string[];
+}
+
+export interface PolicyTcWeights {
+  missing_purchase_agreement: number;
+  document_coverage_not_found: number;
+  document_coverage_unclear: number;
+  obligation_due_soon: number;
+  obligation_overdue: number;
+  stale_activity: number;
+  communication_requires_approval_penalty: number;
+  internal_task_boost: number;
+}
+
+export interface PolicyBundlePayload {
+  operator_prompt_overlay: string;
+  tool_constraints: PolicyToolConstraints;
+  priority_weights: PolicyPriorityWeights;
+  guardrail_thresholds: PolicyGuardrailThresholds;
+  tc_weights: PolicyTcWeights;
+  lesson_refs: string[];
+}
+
+export interface PolicyLesson {
+  id: string;
+  lesson_key: string;
+  domain: string;
+  title: string;
+  summary: string;
+  approved: boolean;
+  created_at?: string | null;
+}
+
+export interface PolicyEvalCaseResult {
+  id: string;
+  track: string;
+  case_key: string;
+  passed: boolean;
+  score: number;
+  title: string;
+  details: Record<string, unknown>;
+  created_at?: string | null;
+}
+
+export interface PolicyEvalRun {
+  id: string;
+  bundle_id: string;
+  sampled_via: string;
+  status: string;
+  overall_score: number;
+  passed_hard_gates: boolean;
+  result_summary?: string | null;
+  metrics_payload: Record<string, unknown>;
+  created_at?: string | null;
+  completed_at?: string | null;
+  case_results: PolicyEvalCaseResult[];
+  generated_lessons: PolicyLesson[];
+}
+
+export interface AutomationPolicyBundle {
+  id: string;
+  key: string;
+  name: string;
+  description?: string | null;
+  status: string;
+  version: number;
+  bundle: PolicyBundlePayload;
+  created_by_user_id?: number | null;
+  latest_eval_score?: number | null;
+  eval_count: number;
+  visit_count: number;
+  passed_hard_gates: boolean;
+  last_eval_run_id?: string | null;
+  last_promoted_at?: string | null;
+  created_at?: string | null;
+  updated_at?: string | null;
+  can_promote: boolean;
+}
+
+export interface PolicyBundleActivation {
+  id: string;
+  bundle_id: string;
+  bundle_key: string;
+  bundle_name: string;
+  activated_by_user_id?: number | null;
+  replaced_bundle_id?: string | null;
+  reason?: string | null;
+  activated_at?: string | null;
+}
+
+export interface AutomationPolicyActiveBundle {
+  bundle: AutomationPolicyBundle;
+  approved_lessons: PolicyLesson[];
+  activation_history: PolicyBundleActivation[];
+  last_eval_run?: PolicyEvalRun | null;
+}
+
+export interface AutomationPolicyCandidateList {
+  bundles: AutomationPolicyBundle[];
+  last_eval_run?: PolicyEvalRun | null;
+}
+
 export type TeamRole = 'admin' | 'team_lead' | 'agent';
 
 export interface TeamAgentAutomationSettings {

@@ -735,7 +735,7 @@ def test_assistant_provider_models_lists_installed_ollama_models(monkeypatch):
             def json(self):
                 return {
                     "models": [
-                        {"name": "gemma4-26b-unsloth:latest"},
+                        {"name": "qwen3.6:latest"},
                         {"name": "gemma4:31b-xl-q8_0"},
                         {"name": "qwen3:14b"},
                     ]
@@ -750,7 +750,7 @@ def test_assistant_provider_models_lists_installed_ollama_models(monkeypatch):
     assert response.status_code == 200
     payload = response.json()
     assert payload["provider"] == "ollama"
-    assert payload["models"] == ["gemma4-26b-unsloth:latest", "gemma4:31b-xl-q8_0", "qwen3:14b"]
+    assert payload["models"] == ["qwen3.6:latest", "gemma4:31b-xl-q8_0", "qwen3:14b"]
 
 
 def test_assistant_preferences_persist_selected_ollama_model():
@@ -798,7 +798,7 @@ def test_assistant_provider_status_normalizes_legacy_provider_to_ollama():
     assert update_response.status_code == 200
     updated = update_response.json()
     assert updated["preferred_provider"] == "ollama"
-    assert updated["preferred_model"] == "gemma4-26b-unsloth:latest"
+    assert updated["preferred_model"] == "qwen3.6:latest"
 
     status_response = client.get("/api/assistant/providers/status")
     assert status_response.status_code == 200
@@ -806,15 +806,15 @@ def test_assistant_provider_status_normalizes_legacy_provider_to_ollama():
     provider_ids = {item["id"] for item in status_payload["providers"]}
     assert "legacy-remote" not in provider_ids
     assert status_payload["selected_provider"] == "ollama"
-    assert status_payload["selected_model"] == "gemma4-26b-unsloth:latest"
+    assert status_payload["selected_model"] == "qwen3.6:latest"
 
 
-def test_assistant_provider_status_retires_previous_26b_model():
+def test_assistant_provider_status_retires_previous_default_model():
     update_response = client.put(
         "/api/assistant/preferences",
         json={
             "preferred_provider": "ollama",
-            "preferred_model": "gemma4:26b",
+            "preferred_model": "gemma4-26b-unsloth:latest",
             "assistant_name": "Harbor",
             "tone_style": "Concise and executive",
             "confirm_high_risk_actions": True,
@@ -823,14 +823,14 @@ def test_assistant_provider_status_retires_previous_26b_model():
     assert update_response.status_code == 200
     updated = update_response.json()
     assert updated["preferred_provider"] == "ollama"
-    assert updated["preferred_model"] == "gemma4-26b-unsloth:latest"
+    assert updated["preferred_model"] == "qwen3.6:latest"
 
     status_response = client.get("/api/assistant/providers/status")
     assert status_response.status_code == 200
     status_payload = status_response.json()
-    assert status_payload["selected_model"] == "gemma4-26b-unsloth:latest"
+    assert status_payload["selected_model"] == "qwen3.6:latest"
     assert any(
-        item["id"] == "ollama" and item["model"] == "gemma4-26b-unsloth:latest"
+        item["id"] == "ollama" and item["model"] == "qwen3.6:latest"
         for item in status_payload["providers"]
     )
 
@@ -838,7 +838,7 @@ def test_assistant_provider_status_retires_previous_26b_model():
 def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
     async def fake_stream_json_response(*, provider: str, model: str, system_prompt: str, user_prompt: str, should_cancel=None):
         assert provider == "ollama"
-        assert model == "gemma4-26b-unsloth:latest"
+        assert model == "qwen3.6:latest"
         yield '{"reply":"Hello '
         yield 'from local AI","suggested_prompts":["Next"],"actions":[]}'
 

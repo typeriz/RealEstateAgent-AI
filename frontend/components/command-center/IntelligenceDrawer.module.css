@@ -86,7 +86,7 @@
   display: grid;
   place-items: center;
   cursor: pointer;
-  transition: all 160ms ease;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
 }
 
 .refreshBtn:hover {
@@ -181,7 +181,7 @@
   font-size: 0.75rem;
   font-weight: 700;
   cursor: pointer;
-  transition: all 150ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, opacity 150ms ease;
 }
 
 .bulkPreviewCancel {
@@ -212,7 +212,7 @@
   padding: 10px 12px;
   border-radius: 12px;
   background: color-mix(in srgb, var(--accent-solid) 5%, var(--surface-2));
-  border-left: 3px solid var(--accent-solid);
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 18%, var(--border-1));
   margin: 0;
 }
 
@@ -231,7 +231,7 @@
   border-radius: 12px;
   background: var(--surface-2);
   border: 1px solid var(--border-1);
-  transition: all 160ms ease;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
   text-align: center;
 }
 
@@ -298,8 +298,7 @@
   border-radius: 12px;
   background: var(--surface-2);
   border: 1px solid var(--border-1);
-  border-left-width: 3px;
-  transition: all 160ms ease;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
 }
 
 .priorityItem:hover {
@@ -307,19 +306,23 @@
 }
 
 .urgency_border_critical {
-  border-left-color: var(--accent-danger, #ef4444);
+  border-color: color-mix(in srgb, var(--accent-danger, #ef4444) 24%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-danger, #ef4444) 6%, var(--surface-2));
 }
 
 .urgency_border_high {
-  border-left-color: var(--accent-warning, #f59e0b);
+  border-color: color-mix(in srgb, var(--accent-warning, #f59e0b) 24%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-warning, #f59e0b) 6%, var(--surface-2));
 }
 
 .urgency_border_medium {
-  border-left-color: var(--accent-info, #3b82f6);
+  border-color: color-mix(in srgb, var(--accent-info, #3b82f6) 24%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-info, #3b82f6) 6%, var(--surface-2));
 }
 
 .urgency_border_low {
-  border-left-color: var(--accent-success, #22c55e);
+  border-color: color-mix(in srgb, var(--accent-success, #22c55e) 24%, var(--border-1));
+  background: color-mix(in srgb, var(--accent-success, #22c55e) 6%, var(--surface-2));
 }
 
 .priorityHeading {
@@ -431,7 +434,7 @@
   color: var(--text-2);
   border: 1px solid var(--border-1);
   cursor: pointer;
-  transition: all 150ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
   flex: 1;
 }
 
@@ -513,7 +516,7 @@
   background: color-mix(in srgb, var(--accent-solid) 5%, var(--surface-2));
   padding: 12px;
   border-radius: 12px;
-  border-left: 3px solid var(--accent-solid);
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 18%, var(--border-1));
 }
 
 .recommendationsList {
@@ -528,7 +531,7 @@
   border: 1px solid var(--border-1);
   display: grid;
   gap: 6px;
-  transition: all 160ms ease;
+  transition: border-color 160ms ease, background-color 160ms ease, color 160ms ease, box-shadow 160ms ease;
 }
 
 .recommendationCard:hover {
@@ -561,7 +564,7 @@
   border: 1px solid var(--border-1);
   background: var(--surface-1);
   color: var(--text-1);
-  transition: all 150ms ease;
+  transition: border-color 150ms ease, background-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
 }
 
 .recButton:hover {

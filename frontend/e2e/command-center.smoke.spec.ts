@@ -15,7 +15,7 @@ test('command center keeps document review affordances and staged attachments vi
     'GET /assistant/providers/status': () =>
       json({
         selected_provider: 'ollama',
-        selected_model: 'gemma4-26b-unsloth:latest',
+        selected_model: 'qwen3.6:latest',
         fallback_provider: 'ollama',
         providers: [
           {
@@ -24,7 +24,7 @@ test('command center keeps document review affordances and staged attachments vi
             configured: true,
             healthy: true,
             selected: true,
-            model: 'gemma4-26b-unsloth:latest',
+            model: 'qwen3.6:latest',
             capabilities: {
               supports_streaming: true,
               supports_json_mode: true,
@@ -36,7 +36,7 @@ test('command center keeps document review affordances and staged attachments vi
     'GET /assistant/preferences': () =>
       json({
         preferred_provider: 'ollama',
-        preferred_model: 'gemma4-26b-unsloth:latest',
+        preferred_model: 'qwen3.6:latest',
         assistant_name: 'Ziza',
         tone_style: 'warm',
         confirm_high_risk_actions: true,

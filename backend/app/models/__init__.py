@@ -40,6 +40,13 @@ from .subscription import Subscription
 from .usage_record import UsageRecord
 from .document import Document
 from .managed_download import ManagedDownload
+from .policy_lab import (
+    PolicyBundle,
+    PolicyBundleActivation,
+    PolicyEvalRun,
+    PolicyEvalCaseResult,
+    PolicyLesson,
+)
 
 __all__ = [
     "Base",
@@ -82,4 +89,9 @@ __all__ = [
     "UsageRecord",
     "Document",
     "ManagedDownload",
+    "PolicyBundle",
+    "PolicyBundleActivation",
+    "PolicyEvalRun",
+    "PolicyEvalCaseResult",
+    "PolicyLesson",
 ]
