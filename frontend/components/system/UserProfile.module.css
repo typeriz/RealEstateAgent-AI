@@ -6,16 +6,14 @@
 }
 
 .profileButton {
-  width: 42px;
-  height: 42px;
-  border-radius: 14px;
+  width: var(--control-height-md);
+  height: var(--control-height-md);
+  border-radius: var(--radius-control-md);
   border: 1px solid var(--nav-border);
   background:
-    linear-gradient(135deg, color-mix(in srgb, var(--surface-1) 54%, transparent), color-mix(in srgb, var(--surface-2) 32%, transparent)),
+    linear-gradient(135deg, color-mix(in srgb, var(--surface-card) 92%, transparent), color-mix(in srgb, var(--surface-inset) 86%, transparent)),
     color-mix(in srgb, var(--nav-brand-bg) 46%, transparent);
-  backdrop-filter: blur(14px) saturate(118%);
-  -webkit-backdrop-filter: blur(14px) saturate(118%);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--elevation-control);
   color: var(--nav-text-strong);
   display: grid;
   place-items: center;
@@ -26,14 +24,14 @@
 
 .profileButton:hover {
   transform: translateY(-1px);
-  border-color: var(--nav-button-active-border);
-  background: var(--nav-button-hover-bg);
+  border-color: color-mix(in srgb, var(--accent-solid) 18%, var(--nav-border));
+  background: color-mix(in srgb, var(--accent-solid) 8%, var(--surface-inset));
 }
 
 .profileButtonActive {
-  border-color: var(--nav-button-active-border);
-  background: var(--nav-button-active-bg);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2);
+  border-color: color-mix(in srgb, var(--accent-solid) 22%, var(--nav-border));
+  background: color-mix(in srgb, var(--surface-card) 96%, transparent);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.18);
 }
 
 .profileAvatar {
@@ -90,10 +88,9 @@
   padding: 16px;
   border-radius: 20px;
   border: 1px solid var(--nav-border);
-  background: var(--nav-flyout-bg);
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  box-shadow: var(--elevation-panel);
   opacity: 0;
   transform: translateY(-10px);
   pointer-events: none;
@@ -150,6 +147,12 @@
   justify-content: space-between;
 }
 
+.profileMetaLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .logoutButton {
   width: 100%;
   margin-top: 16px;
@@ -163,6 +166,10 @@
   font-size: 0.86rem;
   cursor: pointer;
   transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
 .logoutButton:hover {

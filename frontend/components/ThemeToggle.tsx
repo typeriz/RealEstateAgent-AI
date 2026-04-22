@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
+import { CaretDown, Palette } from '@phosphor-icons/react/dist/ssr';
 
 import { useThemeMode, type ThemeMode } from './ThemeProvider';
 import styles from './ThemeToggle.module.css';
@@ -74,40 +76,50 @@ export default function ThemeToggle({ compact = false }: { compact?: boolean }) 
     const menu =
       menuOpen && menuPosition && typeof document !== 'undefined'
         ? createPortal(
-            <div
-              ref={menuRef}
-              className={styles.compactMenu}
-              style={{ top: `${menuPosition.top}px`, left: `${menuPosition.left}px` }}
-              role="menu"
-              aria-label="Theme options"
-            >
-              {themeOptions.map((option) => {
-                const active = option.value === theme;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={active}
-                    className={`${styles.compactMenuItem} ${active ? styles.compactMenuItemActive : ''}`}
-                    onClick={() => {
-                      setTheme(option.value);
-                      setMenuOpen(false);
-                    }}
-                  >
-                    <span className={styles.modeDot} aria-hidden="true" />
-                    <span>{option.label}</span>
-                  </button>
-                );
-              })}
-            </div>,
+            <AnimatePresence>
+              <motion.div
+                ref={menuRef}
+                className={styles.compactMenu}
+                style={{ top: `${menuPosition.top}px`, left: `${menuPosition.left}px` }}
+                role="menu"
+                aria-label="Theme options"
+                initial={{ opacity: 0, y: 10, scale: 0.98 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: 8, scale: 0.98 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.82 }}
+              >
+                {themeOptions.map((option, index) => {
+                  const active = option.value === theme;
+                  return (
+                    <motion.button
+                      key={option.value}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={active}
+                      className={`${styles.compactMenuItem} ${active ? styles.compactMenuItemActive : ''}`}
+                      onClick={() => {
+                        setTheme(option.value);
+                        setMenuOpen(false);
+                      }}
+                      initial={{ opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: 8 }}
+                      transition={{ type: 'spring', stiffness: 320, damping: 28, delay: index * 0.018 }}
+                    >
+                      <span className={styles.modeDot} aria-hidden="true" />
+                      <span>{option.label}</span>
+                    </motion.button>
+                  );
+                })}
+              </motion.div>
+            </AnimatePresence>,
             document.body,
           )
         : null;
 
     return (
       <div className={styles.compactWrap}>
-        <button
+        <motion.button
           ref={buttonRef}
           type="button"
           className={styles.compactButton}
@@ -115,22 +127,24 @@ export default function ThemeToggle({ compact = false }: { compact?: boolean }) 
           aria-expanded={menuOpen}
           aria-label={`Theme menu, current theme ${activeTheme.shortLabel}`}
           onClick={() => setMenuOpen((current) => !current)}
+          whileTap={{ scale: 0.985 }}
         >
-          <span className={styles.compactMeta}>Theme</span>
-          <span className={styles.compactValue}>{activeTheme.shortLabel}</span>
-          <span className={styles.compactChevron} aria-hidden="true">
-            <svg viewBox="0 0 12 12" className={styles.compactChevronIcon}>
-              <path
-                d="M2.25 4.5 6 8.25 9.75 4.5"
-                fill="none"
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="1.4"
-              />
-            </svg>
+          <span className={styles.compactButtonMeta}>
+            <span className={styles.compactThemeIcon} aria-hidden="true">
+              <Palette size={14} weight="duotone" />
+            </span>
+            <span className={styles.compactMeta}>Theme</span>
           </span>
-        </button>
+          <span className={styles.compactValue}>{activeTheme.shortLabel}</span>
+          <motion.span
+            className={styles.compactChevron}
+            aria-hidden="true"
+            animate={{ rotate: menuOpen ? 180 : 0 }}
+            transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+          >
+            <CaretDown size={12} weight="bold" className={styles.compactChevronIcon} />
+          </motion.span>
+        </motion.button>
 
         {menu}
       </div>
@@ -138,23 +152,34 @@ export default function ThemeToggle({ compact = false }: { compact?: boolean }) 
   }
 
   return (
-    <div className={styles.toggle} role="group" aria-label="Theme mode">
-      {themeOptions.map((option) => {
-        const active = option.value === theme;
-        return (
-          <button
-            key={option.value}
-            type="button"
-            className={`${styles.modeButton} ${active ? styles.modeButtonActive : ''} ${active ? styles[`modeButton_${option.value}`] : ''}`}
-            aria-pressed={active}
-            onClick={() => setTheme(option.value)}
-            title={`Switch to ${option.label} theme`}
-          >
-            <span className={styles.modeDot} aria-hidden="true" />
-            <span className={styles.modeLabel}>{option.shortLabel}</span>
-          </button>
-        );
-      })}
-    </div>
+    <LayoutGroup id="theme-toggle">
+      <div className={styles.toggle} role="group" aria-label="Theme mode">
+        {themeOptions.map((option) => {
+          const active = option.value === theme;
+          return (
+            <button
+              key={option.value}
+              type="button"
+              className={`${styles.modeButton} ${active ? styles.modeButtonActive : ''} ${active ? styles[`modeButton_${option.value}`] : ''}`}
+              aria-pressed={active}
+              onClick={() => setTheme(option.value)}
+              title={`Switch to ${option.label} theme`}
+            >
+              {active ? (
+                <motion.span
+                  layoutId="theme-toggle-active"
+                  className={styles.modeButtonChrome}
+                  transition={{ type: 'spring', stiffness: 320, damping: 30, mass: 0.82 }}
+                />
+              ) : null}
+              <span className={styles.modeButtonContent}>
+                <span className={styles.modeDot} aria-hidden="true" />
+                <span className={styles.modeLabel}>{option.shortLabel}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </LayoutGroup>
   );
 }

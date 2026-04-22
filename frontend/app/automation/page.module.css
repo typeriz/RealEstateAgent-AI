@@ -620,4 +620,52 @@
   }
 }
 
+/* Taste refresh overrides */
+
+.page {
+  gap: 18px;
+}
+
+.hero {
+  padding: 24px 26px;
+  border-color: var(--border-strong);
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 10%, transparent), transparent 34%),
+    linear-gradient(145deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 42%),
+    var(--surface-premium);
+  box-shadow: var(--elevation-panel);
+}
+
+.panel {
+  border-color: var(--border-subtle);
+  background: var(--surface-raised);
+  box-shadow: var(--elevation-card);
+}
+
+.metricCard {
+  border-color: var(--border-subtle);
+  background: var(--surface-raised);
+}
+
+.metricCard:first-child {
+  border-color: var(--border-strong);
+  background:
+    linear-gradient(150deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 42%),
+    var(--surface-premium);
+  box-shadow: var(--elevation-panel);
+}
+
+.panelInset,
+.draftBody,
+.emptyState {
+  border-color: var(--border-subtle);
+  background: var(--surface-inset);
+}
+
+.logItem,
+.draftCard {
+  border-color: var(--border-subtle);
+  background: var(--surface-raised);
+}
+
 

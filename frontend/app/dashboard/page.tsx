@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
+import { LayoutGroup, motion } from 'framer-motion';
 
 import ToastStack from '@/components/ui/ToastStack';
 import { useToastStack } from '@/hooks/useToastStack';
@@ -115,6 +116,14 @@ const sampleLeadPayload = {
   notes: 'Created from dashboard onboarding to explore the first-run workflow.',
   lead_message: 'Hi, I am relocating this summer and want to tour move-in ready homes in Fremont.',
 };
+
+const dashboardSpring = {
+  type: 'spring',
+  stiffness: 320,
+  damping: 28,
+  mass: 0.82,
+} as const;
+const shouldAnimateDashboard = process.env.NODE_ENV !== 'test';
 
 export default function DashboardPage() {
   const router = useRouter();
@@ -489,12 +498,18 @@ export default function DashboardPage() {
       ) : (
         <>
       <section className={styles.summaryRow} aria-label="Daily summary">
-        {summaryCards.map((card) => (
-          <article key={card.label} className={`${styles.summaryCard} ${card.label === 'Priorities' ? styles.summaryHero : ''}`}>
+        {summaryCards.map((card, index) => (
+          <motion.article
+            key={card.label}
+            className={`${styles.summaryCard} ${card.label === 'Priorities' ? styles.summaryHero : ''}`}
+            initial={shouldAnimateDashboard ? { opacity: 0, y: 12 } : false}
+            animate={{ opacity: 1, y: 0 }}
+            transition={shouldAnimateDashboard ? { ...dashboardSpring, delay: index * 0.03 } : { duration: 0 }}
+          >
             <span className={styles.summaryLabel}>{card.label}</span>
             <strong className={styles.summaryValue}>{card.value}</strong>
             <span className={styles.summaryDetail}>{card.detail}</span>
-          </article>
+          </motion.article>
         ))}
       </section>
 
@@ -508,21 +523,36 @@ export default function DashboardPage() {
               </div>
             </div>
             <div className={styles.queueList}>
-              {queueDefinitions.map((queue) => (
-                <button
-                  key={queue.id}
-                  type="button"
-                  className={activeDashboardQueue === queue.id ? styles.queueButtonActive : styles.queueButton}
-                  aria-pressed={activeDashboardQueue === queue.id}
-                  onClick={() => setActiveDashboardQueue(queue.id)}
-                >
-                  <div className={styles.queueButtonCopy}>
-                    <span className={styles.queueLabel}>{queue.label}</span>
-                    <span className={styles.queueHint}>{queue.hint}</span>
-                  </div>
-                  <span className={styles.queueCount}>{queueCounts[queue.id]}</span>
-                </button>
-              ))}
+              <LayoutGroup id="dashboard-queues">
+                {queueDefinitions.map((queue) => {
+                  const active = activeDashboardQueue === queue.id;
+
+                  return (
+                    <button
+                      key={queue.id}
+                      type="button"
+                      className={active ? styles.queueButtonActive : styles.queueButton}
+                      aria-pressed={active}
+                      onClick={() => setActiveDashboardQueue(queue.id)}
+                    >
+                      {active ? (
+                        <motion.span
+                          layoutId="dashboard-queue-active"
+                          className={styles.queueButtonChrome}
+                          transition={dashboardSpring}
+                        />
+                      ) : null}
+                      <span className={styles.queueButtonContent}>
+                        <div className={styles.queueButtonCopy}>
+                          <span className={styles.queueLabel}>{queue.label}</span>
+                          <span className={styles.queueHint}>{queue.hint}</span>
+                        </div>
+                        <span className={styles.queueCount}>{queueCounts[queue.id]}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </LayoutGroup>
             </div>
           </section>
         </aside>
@@ -551,6 +581,13 @@ export default function DashboardPage() {
                     aria-pressed={selectedItem?.key === item.key}
                     onClick={() => setSelectedDashboardItem(item.key)}
                   >
+                    {selectedItem?.key === item.key ? (
+                      <motion.span
+                        layoutId="dashboard-item-active"
+                        className={styles.queueRowChrome}
+                        transition={dashboardSpring}
+                      />
+                    ) : null}
                     <div className={styles.queueRowHeader}>
                       <div className={styles.queueHeadline}>
                         <h3 className={styles.queueTitle}>{item.title}</h3>
@@ -571,22 +608,29 @@ export default function DashboardPage() {
 
         <aside className={styles.detailRail}>
           <section className={`${styles.surfaceCard} ${styles.detailCard}`}>
-            {selectedItem ? renderDetailCard(selectedItem, {
-              busyId,
-              taskDrafts,
-              setTaskDrafts,
-              saveTask,
-              completeTask,
-              updateRecommendationState,
-              createRecoveryTaskForDeal,
-              refreshWatch,
-            }) : (
-              <div className={styles.emptyDetailState}>
-                <div className={styles.panelEyebrow}>Context</div>
-                <h2 className={styles.panelTitle}>Select a queue item</h2>
-                <p className={styles.panelDescription}>Details stay here while the queue remains the primary work surface.</p>
-              </div>
-            )}
+            <motion.div
+              key={selectedItem?.key ?? 'empty-detail'}
+              initial={false}
+              animate={shouldAnimateDashboard ? { opacity: [0.92, 1], y: [8, 0] } : { opacity: 1, y: 0 }}
+              transition={shouldAnimateDashboard ? dashboardSpring : { duration: 0 }}
+            >
+              {selectedItem ? renderDetailCard(selectedItem, {
+                busyId,
+                taskDrafts,
+                setTaskDrafts,
+                saveTask,
+                completeTask,
+                updateRecommendationState,
+                createRecoveryTaskForDeal,
+                refreshWatch,
+              }) : (
+                <div className={styles.emptyDetailState}>
+                  <div className={styles.panelEyebrow}>Context</div>
+                  <h2 className={styles.panelTitle}>Select a queue item</h2>
+                  <p className={styles.panelDescription}>Details stay here while the queue remains the primary work surface.</p>
+                </div>
+              )}
+            </motion.div>
           </section>
         </aside>
       </section>

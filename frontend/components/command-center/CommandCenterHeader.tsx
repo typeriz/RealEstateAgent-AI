@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { AnimatePresence, motion } from 'framer-motion';
+import { DotsThree, Plus } from '@phosphor-icons/react/dist/ssr';
 
 import type { AssistantPreferencePayload, AssistantProviderStatus, AssistantSession } from '@/types/dashboard';
 import { formatDateValue } from '@/lib/dates';
@@ -97,59 +99,65 @@ export default function CommandCenterHeader({
   const menu =
     menuOpen && menuPosition && typeof document !== 'undefined'
       ? createPortal(
-          <div
-            ref={menuRef}
-            className={styles.commandHeaderMenu}
-            style={{ top: `${menuPosition.top}px`, left: `${menuPosition.left}px` }}
-            role="dialog"
-            aria-label="Thread options"
-          >
-            <div className={styles.commandHeaderMenuSection}>
-              <div className={styles.commandHeaderMenuLabel}>Thread actions</div>
-              <button
-                type="button"
-                className={`${styles.secondaryButton} ${styles.commandHeaderMenuAction}`}
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenThreads();
-                }}
-              >
-                <span>Threads</span>
-                <span className={styles.commandHeaderMenuValue}>{threadCount}</span>
-              </button>
-              <button
-                type="button"
-                className={`${styles.secondaryButton} ${styles.commandHeaderMenuAction}`}
-                onClick={() => {
-                  setMenuOpen(false);
-                  onOpenBrief();
-                }}
-              >
-                <span>Overview</span>
-              </button>
-              <button
-                type="button"
-                className={`${styles.secondaryButton} ${styles.commandHeaderMenuAction}`}
-                onClick={() => {
-                  setMenuOpen(false);
-                  onTogglePinCurrent();
-                }}
-              >
-                <span>{activePinned ? 'Pinned' : 'Pin'}</span>
-              </button>
-            </div>
-
-            <div className={styles.commandHeaderMenuSection}>
-              <div className={styles.commandHeaderMenuLabel}>Session</div>
-              <div className={styles.commandHeaderMenuMeta}>
-                <AssistantStatusBadge status={status} />
-                <span className={styles.commandHeaderMetaPill}>{autoModeLabel(preferences?.assistant_auto_mode)}</span>
-                {sessionTimestamp ? (
-                  <span className={styles.commandHeaderMetaPill}>Updated {sessionTimestamp}</span>
-                ) : null}
+          <AnimatePresence>
+            <motion.div
+              ref={menuRef}
+              className={styles.commandHeaderMenu}
+              style={{ top: `${menuPosition.top}px`, left: `${menuPosition.left}px` }}
+              role="dialog"
+              aria-label="Thread options"
+              initial={{ opacity: 0, y: 12, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.98 }}
+              transition={{ type: 'spring', stiffness: 320, damping: 28, mass: 0.82 }}
+            >
+              <div className={styles.commandHeaderMenuSection}>
+                <div className={styles.commandHeaderMenuLabel}>Thread actions</div>
+                <button
+                  type="button"
+                  className={`${styles.secondaryButton} ${styles.commandHeaderMenuAction}`}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenThreads();
+                  }}
+                >
+                  <span>Threads</span>
+                  <span className={styles.commandHeaderMenuValue}>{threadCount}</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.secondaryButton} ${styles.commandHeaderMenuAction}`}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onOpenBrief();
+                  }}
+                >
+                  <span>Overview</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.secondaryButton} ${styles.commandHeaderMenuAction}`}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onTogglePinCurrent();
+                  }}
+                >
+                  <span>{activePinned ? 'Pinned' : 'Pin'}</span>
+                </button>
               </div>
-            </div>
-          </div>,
+
+              <div className={styles.commandHeaderMenuSection}>
+                <div className={styles.commandHeaderMenuLabel}>Session</div>
+                <div className={styles.commandHeaderMenuMeta}>
+                  <AssistantStatusBadge status={status} />
+                  <span className={styles.commandHeaderMetaPill}>{autoModeLabel(preferences?.assistant_auto_mode)}</span>
+                  {sessionTimestamp ? (
+                    <span className={styles.commandHeaderMetaPill}>Updated {sessionTimestamp}</span>
+                  ) : null}
+                </div>
+              </div>
+            </motion.div>
+          </AnimatePresence>,
           document.body,
         )
       : null;
@@ -161,9 +169,10 @@ export default function CommandCenterHeader({
           <div className={styles.commandHeaderTitle}>{sessionTitle}</div>
         </div>
         <div className={styles.commandHeaderActions} aria-label="Thread actions">
-          <button type="button" className={styles.primaryButton} onClick={onNewChat}>
-            New Chat
-          </button>
+          <motion.button type="button" className={styles.primaryButton} onClick={onNewChat} whileTap={{ scale: 0.985 }}>
+            <Plus size={16} weight="bold" aria-hidden="true" />
+            <span>New Chat</span>
+          </motion.button>
           <button
             ref={buttonRef}
             type="button"
@@ -175,12 +184,7 @@ export default function CommandCenterHeader({
           >
             <span>More</span>
             <span className={styles.commandHeaderMenuIcon} aria-hidden="true">
-              <svg viewBox="0 0 12 12" className={styles.commandHeaderMenuIconSvg}>
-                <path
-                  d="M3 6a.9.9 0 1 1 0-1.8A.9.9 0 0 1 3 6Zm3 0a.9.9 0 1 1 0-1.8A.9.9 0 0 1 6 6Zm3 0a.9.9 0 1 1 0-1.8A.9.9 0 0 1 9 6Z"
-                  fill="currentColor"
-                />
-              </svg>
+              <DotsThree size={16} weight="bold" className={styles.commandHeaderMenuIconSvg} />
             </span>
           </button>
         </div>

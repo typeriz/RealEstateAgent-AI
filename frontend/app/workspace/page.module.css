@@ -831,3 +831,82 @@
     align-items: flex-start;
   }
 }
+
+/* Taste refresh overrides */
+
+.page {
+  gap: 20px;
+}
+
+.topBar {
+  padding: 20px 22px;
+  border-color: var(--border-strong);
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 10%, transparent), transparent 34%),
+    linear-gradient(145deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 42%),
+    var(--surface-premium);
+  box-shadow: var(--elevation-panel);
+}
+
+.summaryCard,
+.surfaceCard {
+  border-color: var(--border-subtle);
+  background: var(--surface-raised);
+  box-shadow: var(--elevation-card);
+}
+
+.summaryCard:first-child {
+  border-color: var(--border-strong);
+  background:
+    linear-gradient(150deg, color-mix(in srgb, var(--accent-solid) 14%, transparent), transparent 42%),
+    var(--surface-premium);
+  box-shadow: var(--elevation-panel);
+}
+
+.operationsLayout {
+  grid-template-columns: 252px minmax(0, 1.78fr) minmax(280px, 0.72fr);
+  gap: 18px;
+}
+
+.studioLayout {
+  grid-template-columns: 292px minmax(0, 1.18fr) minmax(332px, 0.92fr);
+  gap: 18px;
+}
+
+.navButton {
+  border-color: var(--border-subtle);
+  background: var(--surface-inset);
+}
+
+.navButtonActive {
+  border-color: var(--border-strong);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 14%, transparent), color-mix(in srgb, var(--surface-inset) 92%, transparent));
+  box-shadow: none;
+}
+
+.navCount {
+  background: color-mix(in srgb, var(--surface-card) 92%, transparent);
+}
+
+.queueRow,
+.miniCard,
+.factCard,
+.copyBlock {
+  border-color: var(--border-subtle);
+  background: var(--surface-raised);
+}
+
+.queueRowActive {
+  border-color: var(--border-strong);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+  box-shadow: var(--shadow-card);
+}
+
+.utilityStack .surfaceCard:first-child,
+.contextRail .surfaceCard:first-child,
+.studioPreviewRail .surfaceCard:first-child {
+  background:
+    linear-gradient(150deg, color-mix(in srgb, var(--accent-solid) 8%, transparent), transparent 42%),
+    var(--surface-premium);
+  box-shadow: var(--elevation-panel);
+}

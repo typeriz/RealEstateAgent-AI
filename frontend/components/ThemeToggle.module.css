@@ -5,22 +5,43 @@
 }
 
 .compactButton {
-  min-height: 38px;
+  min-height: var(--control-height-sm);
   min-width: 126px;
   max-width: 100%;
   padding: 0 12px;
-  border-radius: 14px;
+  border-radius: var(--radius-control-md);
   border: 1px solid var(--nav-border);
   background:
-    linear-gradient(135deg, color-mix(in srgb, var(--surface-1) 56%, transparent), color-mix(in srgb, var(--surface-2) 38%, transparent)),
-    color-mix(in srgb, var(--nav-button-bg) 42%, transparent);
+    linear-gradient(135deg, color-mix(in srgb, var(--surface-card) 92%, transparent), color-mix(in srgb, var(--surface-inset) 86%, transparent)),
+    color-mix(in srgb, var(--nav-button-bg) 36%, transparent);
   color: var(--nav-text-strong);
   display: inline-flex;
   align-items: center;
   gap: 8px;
   justify-content: space-between;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--elevation-control);
   white-space: nowrap;
+  position: relative;
+  overflow: hidden;
+}
+
+.compactButtonMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.compactThemeIcon {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--accent-solid) 12%, var(--surface-inset));
+  color: color-mix(in srgb, var(--accent-solid) 82%, white 10%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
 .compactMeta {
@@ -92,22 +113,21 @@
 
 .toggle {
   width: min(100%, 360px);
-  min-height: 40px;
+  min-height: var(--control-height-md);
   padding: 4px;
-  border-radius: 14px;
+  border-radius: 18px;
   border: 1px solid var(--nav-border);
   background:
-    linear-gradient(135deg, color-mix(in srgb, var(--surface-1) 52%, transparent), color-mix(in srgb, var(--surface-2) 34%, transparent)),
+    linear-gradient(135deg, color-mix(in srgb, var(--surface-card) 94%, transparent), color-mix(in srgb, var(--surface-inset) 86%, transparent)),
     color-mix(in srgb, var(--nav-button-bg) 42%, transparent);
-  backdrop-filter: blur(12px) saturate(112%);
-  -webkit-backdrop-filter: blur(12px) saturate(112%);
   color: var(--nav-text);
   display: flex;
   align-items: center;
   gap: 6px;
-  box-shadow: var(--shadow-card);
+  box-shadow: var(--elevation-control);
   overflow-x: auto;
   scrollbar-width: none;
+  position: relative;
 }
 
 .toggle::-webkit-scrollbar {
@@ -115,11 +135,11 @@
 }
 
 .modeButton {
-  min-height: 30px;
+  min-height: 32px;
   min-width: 54px;
   padding: 0 8px;
   flex: 0 0 auto;
-  border-radius: 12px;
+  border-radius: 14px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--nav-text);
@@ -129,6 +149,9 @@
   gap: 8px;
   cursor: pointer;
   transition: transform 120ms ease, background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
 }
 
 .modeButton:first-child {
@@ -156,9 +179,31 @@
 
 .modeButtonActive {
   color: var(--nav-text-strong);
-  background: color-mix(in srgb, var(--surface-2) 88%, transparent);
-  border-color: color-mix(in srgb, var(--accent-solid) 20%, var(--border-1));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  background: color-mix(in srgb, var(--surface-card) 94%, transparent);
+  border-color: color-mix(in srgb, var(--accent-solid) 16%, var(--border-1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.modeButtonChrome {
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 14%, transparent), color-mix(in srgb, var(--surface-inset) 92%, transparent));
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 26%, var(--border-subtle));
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 10px 22px rgba(0, 0, 0, 0.12);
+  pointer-events: none;
+}
+
+.modeButtonContent {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
 }
 
 .modeButton_dark {

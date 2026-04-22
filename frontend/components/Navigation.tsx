@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { isAgentMode, isSingleUserMode } from '@/lib/productMode';
@@ -33,6 +34,13 @@ const agentHiddenHrefs = new Set(['/automation', '/team']);
 function isActivePath(currentPath: string, href: string) {
   return currentPath === href || (href !== '/' && currentPath.startsWith(href));
 }
+
+const navSpring = {
+  type: 'spring',
+  stiffness: 320,
+  damping: 28,
+  mass: 0.82,
+} as const;
 
 export default function Navigation() {
   const pathname = usePathname();
@@ -82,43 +90,76 @@ export default function Navigation() {
   return (
     <aside ref={shellRef} className={styles.shell}>
       <div className={styles.rail}>
+        <LayoutGroup id="desktop-nav">
+          {visibleNavItems.map((item) => {
+            const active = isActivePath(pathname, item.href);
 
-        {visibleNavItems.map((item) => (
-          <div key={item.href} className={styles.itemWrap}>
-            <Link
-              href={item.href}
-              aria-label={item.label}
-              title={item.label}
-              className={`${styles.button} ${pathname === item.href || (item.href !== '/' && pathname.startsWith(item.href)) ? styles.buttonActive : ''}`}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                {item.icon}
-              </svg>
-              <span className={styles.buttonLabel}>{item.label}</span>
-            </Link>
-            <div className={styles.flyout} aria-hidden="true">
-              <div className={styles.flyoutTitle}>{item.label}</div>
-              <div className={styles.flyoutText}>{item.description}</div>
-            </div>
-          </div>
-        ))}
+            return (
+              <div key={item.href} className={styles.itemWrap}>
+                <Link
+                  href={item.href}
+                  aria-label={item.label}
+                  title={item.label}
+                  className={`${styles.button} ${active ? styles.buttonActive : ''}`}
+                  data-active={active ? 'true' : 'false'}
+                >
+                  {active ? (
+                    <motion.span
+                      layoutId="desktop-nav-active"
+                      className={styles.buttonActiveChrome}
+                      transition={navSpring}
+                    />
+                  ) : null}
+                  <span className={styles.buttonInner}>
+                    <span className={styles.navIcon} aria-hidden="true">
+                      <svg viewBox="0 0 24 24">
+                        {item.icon}
+                      </svg>
+                    </span>
+                    <span className={styles.buttonLabel}>{item.label}</span>
+                  </span>
+                </Link>
+                <div className={styles.flyout} aria-hidden="true">
+                  <div className={styles.flyoutTitle}>{item.label}</div>
+                  <div className={styles.flyoutText}>{item.description}</div>
+                </div>
+              </div>
+            );
+          })}
+        </LayoutGroup>
 
       </div>
 
       <div className={styles.mobileRail} role="navigation" aria-label="Primary navigation">
-        {mobilePrimaryItems.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            aria-label={item.label}
-            title={item.label}
-            className={`${styles.mobileButton} ${isActivePath(pathname, item.href) ? styles.mobileButtonActive : ''}`}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              {item.icon}
-            </svg>
-          </Link>
-        ))}
+        <LayoutGroup id="mobile-nav">
+          {mobilePrimaryItems.map((item) => {
+            const active = isActivePath(pathname, item.href);
+
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-label={item.label}
+                title={item.label}
+                className={`${styles.mobileButton} ${active ? styles.mobileButtonActive : ''}`}
+                data-active={active ? 'true' : 'false'}
+              >
+                {active ? (
+                  <motion.span
+                    layoutId="mobile-nav-active"
+                    className={styles.mobileButtonActiveChrome}
+                    transition={navSpring}
+                  />
+                ) : null}
+                <span className={styles.mobileButtonInner}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    {item.icon}
+                  </svg>
+                </span>
+              </Link>
+            );
+          })}
+        </LayoutGroup>
 
         <button
           type="button"
@@ -127,48 +168,76 @@ export default function Navigation() {
           className={`${styles.mobileButton} ${mobileMenuOpen || activeOverflowItem ? styles.mobileButtonActive : ''}`}
           onClick={() => setMobileMenuOpen((current) => !current)}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M5 12h.01M12 12h.01M19 12h.01" />
-          </svg>
+          {mobileMenuOpen || activeOverflowItem ? (
+            <motion.span
+              layoutId="mobile-nav-active"
+              className={styles.mobileButtonActiveChrome}
+              transition={navSpring}
+            />
+          ) : null}
+          <span className={styles.mobileButtonInner}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M5 12h.01M12 12h.01M19 12h.01" />
+            </svg>
+          </span>
         </button>
       </div>
 
-      {mobileMenuOpen ? (
-        <div className={styles.mobileMenu}>
-          <div className={styles.mobileMenuHeader}>
-            <div>
-              <div className={styles.mobileMenuEyebrow}>More</div>
-              <div className={styles.mobileMenuTitle}>All destinations</div>
-            </div>
-            <button
-              type="button"
-              className={styles.mobileMenuClose}
-              aria-label="Close more navigation"
-              onClick={() => setMobileMenuOpen(false)}
-            >
-              Close
-            </button>
-          </div>
-
-          <div className={styles.mobileMenuGrid}>
-            {overflowItems.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`${styles.mobileMenuItem} ${isActivePath(pathname, item.href) ? styles.mobileMenuItemActive : ''}`}
+      <AnimatePresence>
+        {mobileMenuOpen ? (
+          <motion.div
+            className={styles.mobileMenu}
+            initial={{ opacity: 0, y: 14, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={navSpring}
+          >
+            <div className={styles.mobileMenuHeader}>
+              <div>
+                <div className={styles.mobileMenuEyebrow}>More</div>
+                <div className={styles.mobileMenuTitle}>All destinations</div>
+              </div>
+              <button
+                type="button"
+                className={styles.mobileMenuClose}
+                aria-label="Close more navigation"
+                onClick={() => setMobileMenuOpen(false)}
               >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  {item.icon}
-                </svg>
-                <span>
-                  <strong>{item.label}</strong>
-                  <small>{item.description}</small>
-                </span>
-              </Link>
-            ))}
-          </div>
-        </div>
-      ) : null}
+                Close
+              </button>
+            </div>
+
+            <div className={styles.mobileMenuGrid}>
+              {overflowItems.map((item, index) => {
+                const active = isActivePath(pathname, item.href);
+
+                return (
+                  <motion.div
+                    key={item.href}
+                    initial={{ opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: 8 }}
+                    transition={{ ...navSpring, delay: index * 0.018 }}
+                  >
+                    <Link
+                      href={item.href}
+                      className={`${styles.mobileMenuItem} ${active ? styles.mobileMenuItemActive : ''}`}
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        {item.icon}
+                      </svg>
+                      <span>
+                        <strong>{item.label}</strong>
+                        <small>{item.description}</small>
+                      </span>
+                    </Link>
+                  </motion.div>
+                );
+              })}
+            </div>
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
     </aside>
   );
 }

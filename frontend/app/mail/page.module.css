@@ -766,3 +766,63 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Taste refresh overrides */
+
+.page {
+  gap: 18px;
+}
+
+.hero {
+  padding: 20px 22px;
+  border-color: var(--border-strong);
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 10%, transparent), transparent 32%),
+    linear-gradient(145deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 44%),
+    var(--surface-premium);
+  box-shadow: var(--elevation-panel);
+}
+
+.shell {
+  grid-template-columns: 206px minmax(340px, 0.9fr) minmax(500px, 1.12fr);
+  gap: 18px;
+}
+
+.panel,
+.messageList,
+.reader {
+  border-color: var(--border-subtle);
+  background: var(--surface-raised);
+  box-shadow: var(--elevation-card);
+}
+
+.sidebar .panel:first-child,
+.reader {
+  background:
+    linear-gradient(150deg, color-mix(in srgb, var(--accent-solid) 6%, transparent), transparent 42%),
+    var(--surface-premium);
+  box-shadow: var(--elevation-panel);
+}
+
+.folderButton,
+.providerStatusCard,
+.messageRow,
+.readerMeta,
+.composer,
+.attachmentPanel,
+.draftQueueCard,
+.signaturePreviewCard {
+  border-color: var(--border-subtle);
+  background: var(--surface-inset);
+}
+
+.folderButtonActive,
+.messageRowActive {
+  border-color: var(--border-strong);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), color-mix(in srgb, var(--surface-inset) 92%, transparent));
+}
+
+.emptyWorkbench {
+  border-color: var(--border-strong);
+  box-shadow: var(--elevation-panel);
+}

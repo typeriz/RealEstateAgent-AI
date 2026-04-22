@@ -942,6 +942,15 @@
   background:
     linear-gradient(145deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 44%),
     linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 96%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+  box-shadow: var(--elevation-panel);
+}
+
+.threadPanel .surfaceCard:first-child,
+.newLeadPanel {
+  background:
+    linear-gradient(150deg, color-mix(in srgb, var(--accent-solid) 8%, transparent), transparent 42%),
+    var(--surface-premium);
+  box-shadow: var(--elevation-panel);
 }
 
 @media (max-width: 1480px) {

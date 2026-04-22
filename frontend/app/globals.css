@@ -483,12 +483,17 @@
 }
 
 [data-theme] {
+  --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
+  --space-5: 20px;
   --space-6: 24px;
+  --space-7: 28px;
   --space-8: 32px;
+  --space-10: 40px;
   --space-12: 48px;
+  --space-16: 64px;
 
   --radius-sm: 14px;
   --radius-md: 20px;
@@ -496,21 +501,53 @@
   --radius-xl: 28px;
   --radius-panel: 28px;
   --radius-card: 20px;
+  --radius-control-sm: 12px;
+  --radius-control-md: 16px;
+  --radius-control-lg: 20px;
+  --radius-pill: 999px;
+
+  --control-height-xs: 30px;
+  --control-height-sm: 36px;
+  --control-height-md: 42px;
+  --control-height-lg: 48px;
+  --control-height-xl: 54px;
+
+  --text-eyebrow-size: 0.72rem;
+  --text-label-size: 0.78rem;
+  --text-body-sm: 0.84rem;
+  --text-body-md: 0.92rem;
+  --text-title-sm: 1.02rem;
+  --text-title-md: 1.24rem;
+  --text-title-lg: 1.8rem;
+  --text-display-sm: clamp(1.7rem, 2.8vw, 2.35rem);
 
   --surface-shell: color-mix(in srgb, var(--surface-1) 94%, black 6%);
   --surface-panel-strong: color-mix(in srgb, var(--surface-panel) 96%, var(--surface-1));
   --surface-inset: color-mix(in srgb, var(--surface-2) 88%, transparent);
   --surface-interactive: color-mix(in srgb, var(--surface-3) 78%, transparent);
+  --surface-muted: color-mix(in srgb, var(--surface-card) 72%, var(--surface-inset));
+  --surface-raised: linear-gradient(180deg, color-mix(in srgb, var(--surface-card) 98%, transparent), color-mix(in srgb, var(--surface-inset) 92%, transparent));
+  --surface-premium: linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  --surface-hero: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface-panel-strong) 98%, transparent),
+    color-mix(in srgb, var(--surface-shell) 96%, transparent)
+  );
   --text-strong: var(--text-1);
   --text-muted: var(--text-3);
-  --border-subtle: color-mix(in srgb, var(--border-1) 72%, transparent);
-  --border-strong: color-mix(in srgb, var(--accent-solid) 28%, var(--border-1));
+  --border-quiet: color-mix(in srgb, var(--border-1) 46%, transparent);
+  --border-subtle: color-mix(in srgb, var(--border-1) 62%, transparent);
+  --border-strong: color-mix(in srgb, var(--accent-solid) 22%, var(--border-1));
 
   --shadow-soft: inset 0 1px 0 rgba(255, 255, 255, 0.05);
-  --shadow-medium: 0 18px 42px rgba(0, 0, 0, 0.30);
-  --shadow-panel: 0 30px 92px rgba(0, 0, 0, 0.44), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --shadow-card: 0 18px 36px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  --shadow-premium: 0 48px 124px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --shadow-medium: 0 16px 34px rgba(0, 0, 0, 0.28);
+  --shadow-panel: 0 26px 72px rgba(0, 0, 0, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-card: 0 14px 28px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-premium: 0 38px 104px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --elevation-shell: var(--shadow-premium);
+  --elevation-panel: var(--shadow-panel);
+  --elevation-card: var(--shadow-card);
+  --elevation-control: 0 10px 24px rgba(0, 0, 0, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 
   --button-secondary-bg: var(--surface-inset);
   --button-secondary-border: var(--border-subtle);
@@ -550,6 +587,13 @@
 :root {
   --font-body: 'Manrope', 'SF Pro Text', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-display: 'Sora', 'Manrope', 'SF Pro Display', 'Segoe UI Variable', 'Segoe UI', system-ui, sans-serif;
+  --motion-fast: 140ms;
+  --motion-base: 180ms;
+  --motion-slow: 260ms;
+  --ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-fluid: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-snappy: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --press-scale: 0.985;
 }
 
 * {
@@ -565,7 +609,7 @@ body {
 body {
   background: var(--bg-base);
   color: var(--text-strong);
-  transition: background 180ms ease, color 180ms ease;
+  transition: background var(--motion-slow) ease, color var(--motion-base) ease;
   font-family: var(--font-body);
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
   line-height: 1.5;
@@ -678,23 +722,11 @@ input,
 textarea,
 select {
   transition:
-    border-color 140ms ease,
-    background-color 140ms ease,
-    color 140ms ease,
-    box-shadow 140ms ease,
-    transform 140ms ease;
-}
-
-:where(
-  button,
-  [role='button'],
-  summary,
-  a[href][class]
-):not(:disabled):not([aria-disabled='true']):hover {
-  border-color: color-mix(in srgb, var(--accent-solid) 48%, var(--border-1));
-  box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--accent-solid) 10%, transparent),
-    0 10px 22px rgba(0, 0, 0, 0.14);
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    transform var(--motion-fast) var(--ease-emphasized);
 }
 
 :where(
@@ -709,16 +741,42 @@ select {
     0 12px 26px rgba(0, 0, 0, 0.16);
 }
 
+@media (hover: hover) and (pointer: fine) {
+  :where(
+    button,
+    [role='button'],
+    summary,
+    a[href][class]
+  ):not(:disabled):not([aria-disabled='true']):hover {
+    border-color: color-mix(in srgb, var(--accent-solid) 42%, var(--border-1));
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--accent-solid) 8%, transparent),
+      0 6px 14px rgba(0, 0, 0, 0.10);
+  }
+
+  :where(
+    input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='submit']):not([type='button']):not([type='reset']),
+    textarea,
+    select
+  ):not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--accent-solid) 42%, var(--border-1));
+    background: color-mix(in srgb, var(--accent-solid) 6%, var(--field-bg, var(--surface-2)));
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--accent-solid) 8%, transparent),
+      0 8px 18px rgba(0, 0, 0, 0.12);
+  }
+}
+
 :where(
-  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='submit']):not([type='button']):not([type='reset']),
-  textarea,
-  select
-):not(:disabled):hover {
-  border-color: color-mix(in srgb, var(--accent-solid) 42%, var(--border-1));
-  background: color-mix(in srgb, var(--accent-solid) 6%, var(--field-bg, var(--surface-2)));
+  button,
+  [role='button'],
+  summary,
+  a[href][class]
+):not(:disabled):not([aria-disabled='true']):active {
+  transform: translateY(0) scale(var(--press-scale));
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--accent-solid) 8%, transparent),
-    0 8px 18px rgba(0, 0, 0, 0.12);
+    0 0 0 1px color-mix(in srgb, var(--accent-solid) 10%, transparent),
+    0 6px 12px rgba(0, 0, 0, 0.10);
 }
 
 :where(
@@ -738,6 +796,31 @@ select {
     0 10px 24px rgba(0, 0, 0, 0.16);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  button,
+  a,
+  input,
+  textarea,
+  select {
+    transition-duration: 0ms !important;
+  }
+
+  :where(
+    button,
+    [role='button'],
+    summary,
+    a[href][class]
+  ):not(:disabled):not([aria-disabled='true']):hover,
+  :where(
+    button,
+    [role='button'],
+    summary,
+    a[href][class]
+  ):not(:disabled):not([aria-disabled='true']):active {
+    transform: none;
+  }
+}
+
 :where(
   [class*='summaryCard'],
   [class*='surfaceCard'],
@@ -754,4 +837,29 @@ select {
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   border-color: var(--border-subtle);
+}
+
+:where(
+  [class*='buttonPrimary'],
+  [class*='primaryButton'],
+  [class*='primaryAction'],
+  [class*='sendButton']
+) {
+  box-shadow:
+    0 14px 28px rgba(0, 0, 0, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+:where(
+  [class*='buttonSecondary'],
+  [class*='secondaryButton'],
+  [class*='secondaryAction'],
+  [class*='ghostButton'],
+  [class*='inlineGhostButton'],
+  [class*='quickLink']
+) {
+  background: var(--button-secondary-bg);
+  border-color: var(--button-secondary-border);
+  color: var(--button-secondary-text, var(--text-1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
 }

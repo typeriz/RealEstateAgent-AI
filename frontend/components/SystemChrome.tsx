@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { usePathname, useRouter } from 'next/navigation';
+import { ArrowSquareOut, ChatCircleDots, Lightning, MicrophoneStage, X } from '@phosphor-icons/react/dist/ssr';
 
 import UserProfile from './system/UserProfile';
 import CommandPalette from './system/CommandPalette';
@@ -113,6 +115,13 @@ function compactStatusLabel(label: string, liveSignal: 'green' | 'yellow' | 'red
   if (liveSignal === 'yellow') return 'Watch list';
   return 'All clear';
 }
+
+const shellSpring = {
+  type: 'spring',
+  stiffness: 320,
+  damping: 28,
+  mass: 0.82,
+} as const;
 
 export default function SystemChrome({ inline = false }: { inline?: boolean }) {
   const pathname = usePathname();
@@ -492,12 +501,14 @@ export default function SystemChrome({ inline = false }: { inline?: boolean }) {
 
   return (
     <div className={`${styles.chrome} ${inline ? styles.chromeInline : ''}`}>
-      <button
+      <motion.button
         type="button"
         className={`${styles.pill} ${pillThemeClass} ${styles.logoButton} ${styles.brandButton}`}
         onClick={openCommandCenterHome}
         aria-label="Open Assistant"
         title="Open Assistant"
+        whileHover={{ y: -1 }}
+        whileTap={{ scale: 0.985 }}
       >
         <span className={`${styles.logoLockup} ${logoThemeClass}`}>
           <img src={themeLogoSrc} alt="" aria-hidden="true" className={`${styles.logoMark} ${styles.logoMarkTheme}`} />
@@ -506,109 +517,133 @@ export default function SystemChrome({ inline = false }: { inline?: boolean }) {
             <span className={styles.logoWordmarkSub}>REAL ESTATE AI</span>
           </span>
         </span>
-      </button>
+      </motion.button>
 
       <div ref={statusPanelRef} className={styles.statusDock}>
-        <button
+        <motion.button
           type="button"
           className={`${styles.statusSummary} ${styles[`statusTone_${primaryStatus.tone}`] ?? ''}`}
           aria-expanded={statusExpanded}
           aria-label={`Live status ${liveSignal}`}
           onClick={() => setStatusExpanded((current) => !current)}
           title={primaryStatus.label}
+          whileTap={{ scale: 0.99 }}
         >
           <span className={styles.statusSummaryMeta}>
             <span className={styles.statusSignal} aria-hidden="true">
-              <span className={`${styles.statusLight} ${liveSignal === 'green' ? styles.statusLightActive : ''} ${styles.statusLightGreen}`} />
-              <span className={`${styles.statusLight} ${liveSignal === 'yellow' ? styles.statusLightActive : ''} ${styles.statusLightYellow}`} />
-              <span className={`${styles.statusLight} ${liveSignal === 'red' ? styles.statusLightActive : ''} ${styles.statusLightRed}`} />
+              <motion.span
+                className={`${styles.statusLight} ${liveSignal === 'green' ? styles.statusLightActive : ''} ${styles.statusLightGreen}`}
+                animate={liveSignal === 'green' ? { scale: [1, 1.08, 1], opacity: [0.82, 1, 0.82] } : { scale: 1, opacity: 0.28 }}
+                transition={{ duration: 1.8, repeat: liveSignal === 'green' ? Infinity : 0, ease: 'easeInOut' }}
+              />
+              <motion.span
+                className={`${styles.statusLight} ${liveSignal === 'yellow' ? styles.statusLightActive : ''} ${styles.statusLightYellow}`}
+                animate={liveSignal === 'yellow' ? { scale: [1, 1.08, 1], opacity: [0.82, 1, 0.82] } : { scale: 1, opacity: 0.28 }}
+                transition={{ duration: 1.8, repeat: liveSignal === 'yellow' ? Infinity : 0, ease: 'easeInOut' }}
+              />
+              <motion.span
+                className={`${styles.statusLight} ${liveSignal === 'red' ? styles.statusLightActive : ''} ${styles.statusLightRed}`}
+                animate={liveSignal === 'red' ? { scale: [1, 1.08, 1], opacity: [0.82, 1, 0.82] } : { scale: 1, opacity: 0.28 }}
+                transition={{ duration: 1.8, repeat: liveSignal === 'red' ? Infinity : 0, ease: 'easeInOut' }}
+              />
             </span>
-            <span className={styles.statusPrimaryLabel}>Live status</span>
+            <span className={styles.statusPrimaryLabel}>
+              <Lightning size={12} weight="fill" aria-hidden="true" />
+              <span>Live status</span>
+            </span>
           </span>
           <strong>{statusSummary}</strong>
-        </button>
+        </motion.button>
 
-        {statusExpanded ? (
-          <div className={styles.statusPanel}>
-            <div className={styles.statusPanelHeader}>
-              <div>
-                <div className={styles.label}>Live status</div>
-                <div className={styles.statusPanelTitle}>{primaryStatus.label}</div>
+        <AnimatePresence>
+          {statusExpanded ? (
+            <motion.div
+              className={styles.statusPanel}
+              initial={{ opacity: 0, y: 10, scale: 0.985 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 8, scale: 0.985 }}
+              transition={shellSpring}
+            >
+              <div className={styles.statusPanelHeader}>
+                <div>
+                  <div className={styles.label}>Live status</div>
+                  <div className={styles.statusPanelTitle}>{primaryStatus.label}</div>
+                </div>
+                <button
+                  type="button"
+                  className={styles.statusPanelClose}
+                  aria-label="Close live status details"
+                  onClick={() => setStatusExpanded(false)}
+                >
+                  <X size={14} weight="bold" aria-hidden="true" />
+                  <span>Close</span>
+                </button>
               </div>
-              <button
-                type="button"
-                className={styles.statusPanelClose}
-                aria-label="Close live status details"
-                onClick={() => setStatusExpanded(false)}
-              >
-                Close
-              </button>
-            </div>
 
-            <div className={styles.statusPanelActions}>
-              <button
-                type="button"
-                className={`${styles.statusMetric} ${styles.statusPanelAction} ${styles[`statusTone_${primaryStatus.tone}`] ?? ''}`}
-                onClick={() => {
-                  setStatusExpanded(false);
-                  openStatusRoute(primaryStatus.route, primaryStatus.label, 'Open primary live status');
-                }}
-              >
-                Open status
-              </button>
-              <button
-                type="button"
-                className={`${styles.statusMetric} ${styles.statusMicButton}`}
-                onClick={() => {
-                  setStatusExpanded(false);
-                  openCommandCenterMic();
-                }}
-                aria-label="Open Assistant voice input"
-                title="Open Assistant voice input"
-              >
-                <svg className={styles.statusMicIcon} viewBox="0 0 24 24" fill="none" aria-hidden="true">
-                  <path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M18 11a6 6 0 0 1-12 0" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M12 17v4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                  <path d="M9 21h6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-                <span>Voice</span>
-              </button>
-            </div>
-
-            {metricItems.length > 0 ? (
-              <div className={styles.statusMetricList}>
-                {metricItems.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    className={`${styles.statusMetric} ${styles.statusPanelMetric} ${styles[`statusTone_${item.tone}`] ?? ''}`}
-                    onClick={() => {
-                      setStatusExpanded(false);
-                      openStatusRoute(item.route, item.label, 'Open related live alert');
-                    }}
-                  >
-                    {item.label}
-                  </button>
-                ))}
+              <div className={styles.statusPanelActions}>
+                <button
+                  type="button"
+                  className={`${styles.statusMetric} ${styles.statusPanelAction} ${styles[`statusTone_${primaryStatus.tone}`] ?? ''}`}
+                  onClick={() => {
+                    setStatusExpanded(false);
+                    openStatusRoute(primaryStatus.route, primaryStatus.label, 'Open primary live status');
+                  }}
+                >
+                  <ArrowSquareOut size={16} weight="bold" aria-hidden="true" />
+                  <span>Open status</span>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.statusMetric} ${styles.statusMicButton}`}
+                  onClick={() => {
+                    setStatusExpanded(false);
+                    openCommandCenterMic();
+                  }}
+                  aria-label="Open Assistant voice input"
+                  title="Open Assistant voice input"
+                >
+                  <MicrophoneStage size={16} weight="fill" className={styles.statusMicIcon} aria-hidden="true" />
+                  <span>Voice</span>
+                </button>
               </div>
-            ) : (
-              <div className={styles.subtle}>No urgent watch items right now.</div>
-            )}
-          </div>
-        ) : null}
+
+              {metricItems.length > 0 ? (
+                <div className={styles.statusMetricList}>
+                  {metricItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`${styles.statusMetric} ${styles.statusPanelMetric} ${styles[`statusTone_${item.tone}`] ?? ''}`}
+                      onClick={() => {
+                        setStatusExpanded(false);
+                        openStatusRoute(item.route, item.label, 'Open related live alert');
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <div className={styles.subtle}>No urgent watch items right now.</div>
+              )}
+            </motion.div>
+          ) : null}
+        </AnimatePresence>
       </div>
 
       <div className={styles.clockControls}>
-        <button
+        <motion.button
           type="button"
           className={styles.assistantButton}
           onClick={openAssistant}
           aria-label={assistantOpen ? 'Close assistant' : 'Open assistant'}
           aria-pressed={assistantOpen}
+          whileHover={{ y: -1, scale: 1.01 }}
+          whileTap={{ scale: 0.985 }}
         >
-          Ask Ziza
-        </button>
+          <ChatCircleDots size={16} weight="fill" aria-hidden="true" />
+          <span>Ask Ziza</span>
+        </motion.button>
         <div className={styles.themeCompact}>
           <ThemeToggle compact />
         </div>

@@ -291,6 +291,9 @@
   padding: 10px 12px;
   text-align: left;
   align-items: center;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
 }
 
 .queueButtonActive {
@@ -301,6 +304,25 @@
 .queueButtonCopy {
   display: grid;
   gap: 2px;
+}
+
+.queueButtonChrome {
+  position: absolute;
+  inset: 2px;
+  border-radius: inherit;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 16%, transparent), color-mix(in srgb, var(--surface-inset) 92%, transparent));
+  border: 1px solid var(--border-strong);
+  pointer-events: none;
+}
+
+.queueButtonContent {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: center;
 }
 
 .queueLabel {
@@ -327,11 +349,23 @@
   padding: 12px;
   cursor: pointer;
   text-align: left;
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
 }
 
 .queueRowActive {
   border-color: color-mix(in srgb, white 12%, transparent);
   background: color-mix(in srgb, white 5%, transparent);
+}
+
+.queueRowChrome {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 12%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
+  border: 1px solid var(--border-strong);
+  pointer-events: none;
 }
 
 .queueRow:focus-visible,
@@ -351,6 +385,8 @@
   display: flex;
   gap: 10px;
   flex-wrap: wrap;
+  position: relative;
+  z-index: 1;
 }
 
 .queueRowHeader {
@@ -376,6 +412,8 @@
 
 .queueSupporting {
   font-size: 0.86rem;
+  position: relative;
+  z-index: 1;
 }
 
 .queuePreview {
@@ -385,6 +423,8 @@
   overflow: hidden;
   margin: 0;
   font-size: 0.9rem;
+  position: relative;
+  z-index: 1;
 }
 
 .historyList,
@@ -569,13 +609,13 @@
 .workspaceBar {
   grid-template-columns: minmax(0, 1.2fr) auto;
   gap: 14px;
-  padding: 18px 20px;
+  padding: 20px 22px;
   border-radius: 30px;
   border-color: var(--border-strong);
   background:
     linear-gradient(140deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 42%),
     linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--elevation-panel);
 }
 
 .title {
@@ -590,16 +630,23 @@
 }
 
 .contextLabel {
-  min-height: 36px;
+  min-height: var(--control-height-sm);
   padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
-  background: var(--surface-inset);
+  background: var(--surface-muted);
   color: var(--text-2);
 }
 
 .workspaceActions {
   gap: 8px;
+}
+
+.workspaceActions .buttonPrimary,
+.workspaceActions .buttonSecondary {
+  min-height: var(--control-height-md);
+  border-radius: 16px;
+  padding-inline: 16px;
 }
 
 .summaryRow {
@@ -612,8 +659,8 @@
 .onboardingPanel,
 .onboardingCard {
   border-color: var(--border-subtle);
-  background: var(--surface-card);
-  box-shadow: var(--shadow-card);
+  background: color-mix(in srgb, var(--surface-card) 96%, transparent);
+  box-shadow: var(--elevation-card);
 }
 
 .summaryCard {
@@ -657,7 +704,7 @@
 
 .workspaceLayout {
   grid-template-columns: minmax(220px, 0.54fr) minmax(0, 1.82fr) minmax(250px, 0.7fr);
-  gap: 16px;
+  gap: 18px;
 }
 
 .navigationRail,
@@ -674,11 +721,11 @@
 
 .queueButton,
 .queueButtonActive {
-  min-height: 48px;
+  min-height: var(--control-height-lg);
   padding: 12px 14px;
   border-radius: 18px;
-  background: var(--surface-inset);
-  border-color: transparent;
+  background: var(--surface-muted);
+  border-color: var(--border-subtle);
 }
 
 .queueButtonActive {
@@ -698,7 +745,7 @@
 .queueRowActive {
   border-color: var(--border-strong);
   background: linear-gradient(180deg, color-mix(in srgb, var(--accent-solid) 12%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
-  box-shadow: 0 22px 40px rgba(0, 0, 0, 0.18);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.16);
 }
 
 .queueTitle,
@@ -712,6 +759,36 @@
 .recapCard {
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--surface-card) 98%, transparent), color-mix(in srgb, var(--surface-inset) 90%, transparent));
+}
+
+.navigationRail .surfaceCard {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-card) 98%, transparent), color-mix(in srgb, var(--surface-muted) 94%, transparent));
+}
+
+.queuePanel .surfaceCard {
+  background:
+    linear-gradient(155deg, color-mix(in srgb, var(--accent-solid) 6%, transparent), transparent 46%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
+  box-shadow: var(--elevation-panel);
+}
+
+.detailRail .surfaceCard {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-card) 98%, transparent), color-mix(in srgb, var(--surface-muted) 94%, transparent));
+}
+
+.chip {
+  min-height: 30px;
+  padding: 0 11px;
+  border-color: var(--border-subtle);
+  background: var(--surface-muted);
+  color: var(--text-2);
+}
+
+.historyRow {
+  padding: 12px 0;
+  border-top-color: var(--border-subtle);
 }
 
 @media (max-width: 1280px) {

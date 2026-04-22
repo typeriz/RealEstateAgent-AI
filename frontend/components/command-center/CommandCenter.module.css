@@ -13,7 +13,11 @@
   backdrop-filter: blur(24px);
   -webkit-backdrop-filter: blur(24px);
   box-shadow: var(--shadow-premium);
-  transition: all 220ms cubic-bezier(0.4, 0, 0.2, 1);
+  transition:
+    border-color var(--motion-base) ease,
+    background-color var(--motion-base) ease,
+    box-shadow var(--motion-base) ease,
+    transform var(--motion-base) var(--ease-emphasized);
 }
 
 .hero,
@@ -181,6 +185,12 @@
   border-radius: 14px;
   font-weight: 700;
   font-size: 0.84rem;
+  transition:
+    transform var(--motion-fast) var(--ease-emphasized),
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    color var(--motion-fast) ease;
 }
 
 .primaryAction,
@@ -189,6 +199,9 @@
   border: none;
   background: var(--accent-gradient);
   color: #fff;
+  box-shadow:
+    0 10px 22px rgba(0, 0, 0, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .secondaryAction,
@@ -201,6 +214,48 @@
   border: 1px solid var(--border-1);
   background: var(--surface-2);
   color: var(--text-1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .primaryAction:hover,
+  .primaryButton:hover,
+  .sendButton:hover {
+    transform: translateY(-1px);
+    box-shadow:
+      0 14px 28px rgba(0, 0, 0, 0.24),
+      inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .secondaryAction:hover,
+  .ghostButton:hover,
+  .secondaryButton:hover,
+  .quickLink:hover,
+  .inlineButton:hover,
+  .promptButton:hover,
+  .inlinePromptButton:hover,
+  .attachmentRemove:hover {
+    transform: translateY(-1px);
+    background: color-mix(in srgb, var(--surface-elevated) 88%, var(--surface-2));
+    border-color: color-mix(in srgb, var(--accent-solid) 18%, var(--border-1));
+    box-shadow:
+      0 10px 20px rgba(0, 0, 0, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  }
+}
+
+.primaryAction:active,
+.primaryButton:active,
+.sendButton:active,
+.secondaryAction:active,
+.ghostButton:active,
+.secondaryButton:active,
+.quickLink:active,
+.inlineButton:active,
+.promptButton:active,
+.inlinePromptButton:active,
+.attachmentRemove:active {
+  transform: translateY(0) scale(var(--press-scale));
 }
 
 .layout {
@@ -454,22 +509,22 @@
 
 .actionFinance {
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent-solid) 12%, var(--surface-elevated)), var(--surface-elevated));
-  border-left: 4px solid var(--accent-solid);
+  border-color: color-mix(in srgb, var(--accent-solid) 22%, var(--border-1));
 }
 
 .actionCalendar {
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent-info) 10%, var(--surface-elevated)), var(--surface-elevated));
-  border-left: 4px solid var(--accent-info);
+  border-color: color-mix(in srgb, var(--accent-info) 20%, var(--border-1));
 }
 
 .actionMail {
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent-warning) 10%, var(--surface-elevated)), var(--surface-elevated));
-  border-left: 4px solid var(--accent-warning);
+  border-color: color-mix(in srgb, var(--accent-warning) 20%, var(--border-1));
 }
 
 .actionTask {
   background: linear-gradient(135deg, color-mix(in srgb, var(--accent-success) 10%, var(--surface-elevated)), var(--surface-elevated));
-  border-left: 4px solid var(--accent-success);
+  border-color: color-mix(in srgb, var(--accent-success) 20%, var(--border-1));
 }
 
 .actionTop {
@@ -1238,7 +1293,11 @@
   background: var(--surface-2);
   cursor: pointer;
   position: relative;
-  transition: all 120ms ease;
+  transition:
+    transform var(--motion-fast) var(--ease-emphasized),
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease;
   flex-shrink: 0;
 }
 
@@ -1270,12 +1329,12 @@
   font-size: 0.74rem;
   letter-spacing: 0.02em;
   cursor: pointer;
-  transition: all 160ms ease;
-}
-
-.threadLabelSelect:hover {
-  background-color: var(--surface-elevated);
-  border-color: var(--border-strong);
+  transition:
+    transform var(--motion-fast) var(--ease-emphasized),
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    color var(--motion-fast) ease;
 }
 
 .threadCheck {
@@ -1464,12 +1523,12 @@
   background: transparent;
   color: var(--text-2);
   cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.compactIconButton:hover:not(:disabled) {
-  background: var(--surface-2);
-  color: var(--text-1);
+  transition:
+    transform var(--motion-fast) var(--ease-emphasized),
+    border-color var(--motion-fast) ease,
+    background-color var(--motion-fast) ease,
+    box-shadow var(--motion-fast) ease,
+    color var(--motion-fast) ease;
 }
 
 .compactIconButton:disabled {
@@ -1483,22 +1542,10 @@
   color: var(--text-1);
 }
 
-.compactSendButton:hover:not(:disabled) {
-  background: var(--accent-solid);
-  border-color: var(--accent-solid);
-  color: white;
-}
-
 .compactStopButton {
   background: color-mix(in srgb, var(--danger) 12%, var(--surface-2));
   border: 1px solid color-mix(in srgb, var(--danger) 50%, var(--border-1));
   color: color-mix(in srgb, var(--danger) 88%, white);
-}
-
-.compactStopButton:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 18%, var(--surface-2));
-  border-color: color-mix(in srgb, var(--danger) 72%, var(--border-1));
-  color: white;
 }
 
 .compactChip {
@@ -2693,6 +2740,138 @@
   outline: none;
 }
 
+@media (hover: hover) and (pointer: fine) {
+  .threadCheckbox:hover {
+    border-color: color-mix(in srgb, var(--accent-solid) 30%, var(--border-1));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-solid) 12%, transparent);
+    transform: translateY(-1px);
+  }
+
+  .threadLabelSelect:hover {
+    background-color: var(--surface-elevated);
+    border-color: color-mix(in srgb, var(--accent-solid) 18%, var(--border-1));
+    box-shadow:
+      0 10px 18px rgba(0, 0, 0, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    transform: translateY(-1px);
+  }
+
+  .compactIconButton:hover:not(:disabled) {
+    background: var(--surface-2);
+    border-color: color-mix(in srgb, var(--accent-solid) 14%, var(--border-1));
+    color: var(--text-1);
+    box-shadow:
+      0 10px 16px rgba(0, 0, 0, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    transform: translateY(-1px);
+  }
+
+  .compactSendButton:hover:not(:disabled) {
+    background: var(--accent-solid);
+    border-color: var(--accent-solid);
+    color: white;
+    box-shadow:
+      0 14px 22px rgba(0, 0, 0, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    transform: translateY(-1px);
+  }
+
+  .compactStopButton:hover:not(:disabled) {
+    background: color-mix(in srgb, var(--danger) 18%, var(--surface-2));
+    border-color: color-mix(in srgb, var(--danger) 72%, var(--border-1));
+    color: white;
+    box-shadow:
+      0 14px 22px rgba(0, 0, 0, 0.20),
+      inset 0 1px 0 rgba(255, 255, 255, 0.08);
+    transform: translateY(-1px);
+  }
+
+  .threadAction:hover,
+  .threadActionDanger:hover {
+    transform: translateY(-1px);
+    box-shadow:
+      0 12px 18px rgba(0, 0, 0, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  }
+}
+
+.threadCheckbox:active,
+.threadLabelSelect:active,
+.compactIconButton:active:not(:disabled),
+.compactSendButton:active:not(:disabled),
+.compactStopButton:active:not(:disabled),
+.threadUtilityButton:active,
+.threadAction:active,
+.threadActionDanger:active {
+  transform: translateY(0) scale(var(--press-scale));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero,
+  .header,
+  .transcriptPanel,
+  .sidebarCard,
+  .primaryAction,
+  .secondaryAction,
+  .ghostButton,
+  .primaryButton,
+  .sendButton,
+  .inlineButton,
+  .promptButton,
+  .inlinePromptButton,
+  .quickLink,
+  .secondaryButton,
+  .attachmentRemove,
+  .threadCheckbox,
+  .threadLabelSelect,
+  .compactIconButton,
+  .threadUtilityButton,
+  .threadAction,
+  .threadActionDanger {
+    transition: none !important;
+  }
+
+  .primaryAction:hover,
+  .primaryButton:hover,
+  .sendButton:hover,
+  .secondaryAction:hover,
+  .ghostButton:hover,
+  .secondaryButton:hover,
+  .quickLink:hover,
+  .inlineButton:hover,
+  .promptButton:hover,
+  .inlinePromptButton:hover,
+  .attachmentRemove:hover,
+  .threadCheckbox:hover,
+  .threadLabelSelect:hover,
+  .compactIconButton:hover:not(:disabled),
+  .compactSendButton:hover:not(:disabled),
+  .compactStopButton:hover:not(:disabled),
+  .threadAction:hover,
+  .threadActionDanger:hover,
+  .primaryAction:active,
+  .primaryButton:active,
+  .sendButton:active,
+  .secondaryAction:active,
+  .ghostButton:active,
+  .secondaryButton:active,
+  .quickLink:active,
+  .inlineButton:active,
+  .promptButton:active,
+  .inlinePromptButton:active,
+  .attachmentRemove:active,
+  .threadCheckbox:active,
+  .threadLabelSelect:active,
+  .compactIconButton:active:not(:disabled),
+  .compactSendButton:active:not(:disabled),
+  .compactStopButton:active:not(:disabled),
+  .threadUtilityButton:active,
+  .threadAction:active,
+  .threadActionDanger:active {
+    transform: none !important;
+  }
+}
+
 .threadEmptyState {
   padding: 16px;
   border-radius: 16px;
@@ -3411,7 +3590,7 @@
   padding: 10px 12px;
   border-radius: 14px;
   background: color-mix(in srgb, var(--accent-solid) 5%, var(--surface-2));
-  border-left: 3px solid var(--accent-solid);
+  border: 1px solid color-mix(in srgb, var(--accent-solid) 18%, var(--border-1));
 }
 
 @media (max-width: 760px) {
@@ -3470,7 +3649,7 @@
   padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--border-subtle);
-  background: var(--surface-inset);
+  background: var(--surface-muted);
   color: var(--text-2);
 }
 
@@ -3481,20 +3660,26 @@
 
 .commandHeaderActions .secondaryButton,
 .commandHeaderActions .primaryButton {
-  box-shadow: 0 12px 24px color-mix(in srgb, var(--accent-solid) 14%, transparent);
+  min-height: var(--control-height-sm);
+  border-radius: 16px;
+  box-shadow: var(--elevation-control);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .chatPanel {
-  border-radius: 32px;
+  border-radius: 34px;
   border-color: var(--border-subtle);
   background:
+    linear-gradient(150deg, color-mix(in srgb, var(--accent-solid) 6%, transparent), transparent 44%),
     linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--elevation-panel);
 }
 
 .chatSurfaceHeader {
-  padding: 16px 20px 8px;
-  gap: 8px;
+  padding: 18px 22px 10px;
+  gap: 10px;
   border-bottom: 1px solid var(--border-subtle);
 }
 
@@ -3518,12 +3703,12 @@
 .messageBubble {
   border-radius: 24px;
   border-color: var(--border-subtle);
-  background: var(--surface-card);
-  box-shadow: var(--shadow-card);
+  background: color-mix(in srgb, var(--surface-card) 96%, transparent);
+  box-shadow: var(--elevation-card);
 }
 
 .assistantBubble {
-  background: color-mix(in srgb, var(--surface-card) 94%, transparent);
+  background: color-mix(in srgb, var(--surface-muted) 90%, transparent);
 }
 
 .userBubble {
@@ -3537,18 +3722,53 @@
 }
 
 .templateChip {
-  min-height: 38px;
+  min-height: var(--control-height-sm);
   padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+}
+
+.emptyShell {
+  padding: 22px;
+  border-radius: 24px;
+  border: 1px solid var(--border-subtle);
+  background:
+    radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 10%, transparent), transparent 32%),
+    linear-gradient(155deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 42%),
+    linear-gradient(180deg, color-mix(in srgb, var(--surface-card) 98%, transparent), color-mix(in srgb, var(--surface-muted) 96%, transparent));
+  box-shadow: var(--elevation-card);
+}
+
+.emptyIntro {
+  gap: 10px;
+}
+
+.emptyHeading {
+  max-width: 18ch;
+  line-height: 0.98;
+}
+
+.emptyBody {
+  max-width: 56ch;
+}
+
+.emptyHelperInline {
+  padding: 10px 12px;
   border-radius: 16px;
   border: 1px solid var(--border-subtle);
-  background: var(--surface-card);
+  background: color-mix(in srgb, var(--surface-card) 94%, transparent);
+}
+
+.emptyActionRowCompact {
+  gap: 10px;
 }
 
 .composerDock {
-  padding: 8px 18px 10px;
+  padding: 10px 20px 14px;
   border-top: 1px solid var(--border-subtle);
   border-bottom: none;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-shell) 84%, transparent), color-mix(in srgb, var(--surface-panel-strong) 98%, transparent));
+  background: linear-gradient(180deg, color-mix(in srgb, var(--surface-shell) 82%, transparent), color-mix(in srgb, var(--surface-panel-strong) 98%, transparent));
 }
 
 .composerShell {
@@ -3557,27 +3777,27 @@
 }
 
 .compactComposer {
-  border-radius: 28px;
-  border-color: var(--border-strong);
-  padding: 8px 10px 6px;
-  gap: 6px;
+  border-radius: 30px;
+  border-color: var(--border-subtle);
+  padding: 10px 12px 8px;
+  gap: 8px;
   background:
     radial-gradient(circle at top right, color-mix(in srgb, var(--accent-info) 10%, transparent), transparent 34%),
-    linear-gradient(160deg, color-mix(in srgb, var(--accent-solid) 10%, transparent), transparent 48%),
+    linear-gradient(160deg, color-mix(in srgb, var(--accent-solid) 12%, transparent), transparent 48%),
     linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-card) 96%, transparent));
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--elevation-panel);
 }
 
 .compactTextarea {
-  min-height: 44px;
+  min-height: 46px;
   max-height: 180px;
   padding: 10px 12px 8px;
-  line-height: 1.35;
+  line-height: 1.42;
   font-size: 0.98rem;
 }
 
 .compactFooter {
-  padding-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--border-subtle);
 }
 
@@ -3587,28 +3807,47 @@
 }
 
 .compactIconButton {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
+  border-radius: 12px;
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-card) 92%, transparent);
 }
 
 .compactChip {
-  height: 24px;
-  padding: 0 7px;
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--surface-card) 88%, transparent);
   font-size: 0.72rem;
 }
 
 .contextRail {
-  border-radius: 32px;
+  border-radius: 30px;
   border-color: var(--border-subtle);
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--surface-panel-strong) 98%, transparent), color-mix(in srgb, var(--surface-shell) 96%, transparent));
-  box-shadow: var(--shadow-panel);
+  box-shadow: var(--elevation-panel);
+}
+
+.contextTab {
+  min-height: var(--control-height-xs);
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-muted);
+}
+
+.contextTabActive {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--accent-solid) 10%, var(--surface-card));
 }
 
 .sidebarCard {
   border-color: var(--border-subtle);
-  background: var(--surface-card);
-  box-shadow: var(--shadow-card);
+  background: color-mix(in srgb, var(--surface-card) 96%, transparent);
+  box-shadow: var(--elevation-card);
 }
 
 .threadPanelTitle {
