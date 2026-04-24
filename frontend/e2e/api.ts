@@ -102,7 +102,7 @@ function buildAuthenticatedHandlers(user: SmokeAuthUser): Record<string, ApiHand
     'GET /assistant/providers/status': () =>
       json({
         selected_provider: 'ollama',
-        selected_model: 'qwen3.6:latest',
+        selected_model: 'glm-4.7-flash:latest',
         fallback_provider: 'ollama',
         providers: [
           {
@@ -111,7 +111,7 @@ function buildAuthenticatedHandlers(user: SmokeAuthUser): Record<string, ApiHand
             configured: true,
             healthy: true,
             selected: true,
-            model: 'qwen3.6:latest',
+            model: 'glm-4.7-flash:latest',
             capabilities: {
               supports_streaming: true,
               supports_json_mode: true,
@@ -123,7 +123,7 @@ function buildAuthenticatedHandlers(user: SmokeAuthUser): Record<string, ApiHand
     'GET /assistant/preferences': () =>
       json({
         preferred_provider: 'ollama',
-        preferred_model: 'qwen3.6:latest',
+        preferred_model: 'glm-4.7-flash:latest',
         assistant_name: 'Ziza',
         tone_style: 'warm',
         confirm_high_risk_actions: true,

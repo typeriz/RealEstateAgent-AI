@@ -1,12 +1,15 @@
 import type { AssistantPreferencePayload, AssistantProviderStatus } from '@/types/dashboard';
 
 export const ASSISTANT_DEFAULT_PROVIDER = 'ollama';
-export const ASSISTANT_DEFAULT_MODEL = 'qwen3.6:latest';
+export const ASSISTANT_DEFAULT_MODEL = 'glm-4.7-flash:latest';
 export const ASSISTANT_DISPLAY_NAME = 'Ziza';
 
 function isRetiredOllamaModel(model?: string | null) {
   if (!model) return false;
   return [
+    'qwen3.6:27b-q4_K_M',
+    'qwen36-27b-gpu:latest',
+    'qwen3.6:latest',
     'qwen3.5:9b',
     'qwen3-coder:30b-a3b-q4_K_M',
     'gemma4-26b-unsloth:latest',
@@ -38,6 +41,9 @@ export function normalizeAssistantPreferences(preferences: AssistantPreferencePa
     ...preferences,
     preferred_provider: ASSISTANT_DEFAULT_PROVIDER,
     preferred_model: normalizeOllamaModel(preferences.preferred_provider, preferences.preferred_model),
+    preferred_ollama_model: preferences.preferred_ollama_model
+      ? normalizeOllamaModel(ASSISTANT_DEFAULT_PROVIDER, preferences.preferred_ollama_model)
+      : preferences.preferred_ollama_model,
     learning_enabled: preferences.learning_enabled ?? true,
   };
 }

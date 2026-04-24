@@ -129,6 +129,9 @@ except ZoneInfoNotFoundError:
     ASSISTANT_LOCAL_TZ = datetime.now().astimezone().tzinfo or timezone.utc
 
 RETIRED_OLLAMA_MODELS = {
+    "qwen3.6:27b-q4_K_M",
+    "qwen36-27b-gpu:latest",
+    "qwen3.6:latest",
     "qwen3.5:9b",
     "qwen3-coder:30b-a3b-q4_K_M",
     "gemma4-26b-unsloth:latest",
@@ -332,14 +335,21 @@ def _get_or_create_preferences(
     else:
         preferred_provider = _normalize_preferred_provider(preference.preferred_provider) or configured_provider_name()
         preferred_model = _normalize_preferred_model(preferred_provider, preference.preferred_model) or model_for_provider(preferred_provider)
+        preferred_ollama_model = (
+            _normalize_preferred_model("ollama", preference.preferred_ollama_model)
+            if preference.preferred_ollama_model
+            else None
+        )
         normalized_auto_mode = normalize_auto_mode(preference.assistant_auto_mode)
         if (
             preference.preferred_provider != preferred_provider
             or preference.preferred_model != preferred_model
+            or preference.preferred_ollama_model != preferred_ollama_model
             or preference.assistant_auto_mode != normalized_auto_mode
         ):
             preference.preferred_provider = preferred_provider
             preference.preferred_model = preferred_model
+            preference.preferred_ollama_model = preferred_ollama_model
             preference.assistant_auto_mode = normalized_auto_mode
             db.commit()
             db.refresh(preference)
@@ -619,7 +629,11 @@ def get_preferences(db: Session, team_id: int | None = None, user_id: int | None
     return AssistantPreferenceResponse(
         preferred_provider=preferred_provider,
         preferred_model=preferred_model,
-        preferred_ollama_model=preference.preferred_ollama_model,
+        preferred_ollama_model=(
+            _normalize_preferred_model("ollama", preference.preferred_ollama_model)
+            if preference.preferred_ollama_model
+            else None
+        ),
         assistant_name=preference.assistant_name,
         tone_style=preference.tone_style,
         confirm_high_risk_actions=preference.confirm_high_risk_actions,
@@ -644,6 +658,8 @@ def update_preferences(
             pending_provider = value
         if key == "preferred_model":
             value = model_for_provider(pending_provider or configured_provider_name()) if provider_was_normalized else _normalize_preferred_model(pending_provider, value)
+        if key == "preferred_ollama_model":
+            value = _normalize_preferred_model("ollama", value)
         if key == "assistant_auto_mode":
             value = normalize_auto_mode(str(value))
         setattr(preference, key, value)

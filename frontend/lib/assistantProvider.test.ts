@@ -24,7 +24,7 @@ describe('assistantProvider normalization', () => {
     });
 
     expect(normalized?.selected_provider).toBe('ollama');
-    expect(normalized?.selected_model).toBe('qwen3.6:latest');
+    expect(normalized?.selected_model).toBe('glm-4.7-flash:latest');
     expect(normalized?.providers[0].label).toBe('Ziza');
   });
 
@@ -41,13 +41,13 @@ describe('assistantProvider normalization', () => {
     });
 
     expect(normalized?.preferred_provider).toBe('ollama');
-    expect(normalized?.preferred_model).toBe('qwen3.6:latest');
+    expect(normalized?.preferred_model).toBe('glm-4.7-flash:latest');
   });
 
   it('replaces retired local model selections with the new default model', () => {
     const normalizedStatus = normalizeAssistantProviderStatus({
       selected_provider: 'ollama',
-      selected_model: 'gemma4-26b-unsloth:latest',
+      selected_model: 'qwen3.6:27b-q4_K_M',
       fallback_provider: 'fallback',
       providers: [
         {
@@ -56,7 +56,7 @@ describe('assistantProvider normalization', () => {
           configured: true,
           healthy: true,
           selected: true,
-          model: 'gemma4-26b-unsloth:latest',
+          model: 'qwen3.6:27b-q4_K_M',
           capabilities: {
             supports_streaming: true,
             supports_json_mode: true,
@@ -67,8 +67,8 @@ describe('assistantProvider normalization', () => {
     });
     const normalizedPreferences = normalizeAssistantPreferences({
       preferred_provider: 'ollama',
-      preferred_model: 'gemma4-26b-unsloth:latest',
-      preferred_ollama_model: 'gemma4-26b-unsloth:latest',
+      preferred_model: 'qwen3.6:27b-q4_K_M',
+      preferred_ollama_model: 'qwen3.6:27b-q4_K_M',
       assistant_name: 'Harbor',
       tone_style: 'warm',
       confirm_high_risk_actions: true,
@@ -76,15 +76,16 @@ describe('assistantProvider normalization', () => {
       learning_enabled: true,
     });
 
-    expect(normalizedStatus?.selected_model).toBe('qwen3.6:latest');
-    expect(normalizedStatus?.providers[0].model).toBe('qwen3.6:latest');
-    expect(normalizedPreferences?.preferred_model).toBe('qwen3.6:latest');
+    expect(normalizedStatus?.selected_model).toBe('glm-4.7-flash:latest');
+    expect(normalizedStatus?.providers[0].model).toBe('glm-4.7-flash:latest');
+    expect(normalizedPreferences?.preferred_model).toBe('glm-4.7-flash:latest');
+    expect(normalizedPreferences?.preferred_ollama_model).toBe('glm-4.7-flash:latest');
   });
 
   it('preserves a valid backend-selected ollama model instead of forcing a frontend fallback', () => {
     const normalized = normalizeAssistantProviderStatus({
       selected_provider: 'ollama',
-      selected_model: 'qwen3.6:latest',
+      selected_model: 'glm-4.7-flash:latest',
       fallback_provider: 'fallback',
       providers: [
         {
@@ -93,7 +94,7 @@ describe('assistantProvider normalization', () => {
           configured: true,
           healthy: true,
           selected: true,
-          model: 'qwen3.6:latest',
+          model: 'glm-4.7-flash:latest',
           capabilities: {
             supports_streaming: true,
             supports_json_mode: true,
@@ -103,8 +104,8 @@ describe('assistantProvider normalization', () => {
       ],
     });
 
-    expect(normalized?.selected_model).toBe('qwen3.6:latest');
-    expect(normalized?.providers[0].model).toBe('qwen3.6:latest');
+    expect(normalized?.selected_model).toBe('glm-4.7-flash:latest');
+    expect(normalized?.providers[0].model).toBe('glm-4.7-flash:latest');
   });
 
   it('preserves slash-named ollama models that come from the backend model list', () => {

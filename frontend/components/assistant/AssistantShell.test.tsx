@@ -141,7 +141,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'qwen3.6:latest',
+          selected_model: 'glm-4.7-flash:latest',
           fallback_provider: 'fallback',
           providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
@@ -149,7 +149,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'qwen3.6:latest',
+          preferred_model: 'glm-4.7-flash:latest',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
@@ -431,7 +431,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'qwen3.6:latest',
+          selected_model: 'glm-4.7-flash:latest',
           fallback_provider: 'fallback',
           providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
@@ -439,7 +439,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'qwen3.6:latest',
+          preferred_model: 'glm-4.7-flash:latest',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
@@ -510,7 +510,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'qwen3.6:latest',
+          selected_model: 'glm-4.7-flash:latest',
           fallback_provider: 'fallback',
           providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
@@ -518,7 +518,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'qwen3.6:latest',
+          preferred_model: 'glm-4.7-flash:latest',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
@@ -613,7 +613,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'qwen3.6:latest',
+          selected_model: 'glm-4.7-flash:latest',
           fallback_provider: 'fallback',
           providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
@@ -621,7 +621,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'qwen3.6:latest',
+          preferred_model: 'glm-4.7-flash:latest',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
@@ -716,7 +716,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/providers/status') {
         return Promise.resolve({
           selected_provider: 'ollama',
-          selected_model: 'qwen3.6:latest',
+          selected_model: 'glm-4.7-flash:latest',
           fallback_provider: 'fallback',
           providers: [{ id: 'ollama', label: 'Ziza', configured: true, selected: true }],
         });
@@ -724,7 +724,7 @@ describe('AssistantShell', () => {
       if (path === '/assistant/preferences') {
         return Promise.resolve({
           preferred_provider: 'ollama',
-          preferred_model: 'qwen3.6:latest',
+          preferred_model: 'glm-4.7-flash:latest',
           preferred_ollama_model: null,
           assistant_name: 'Avery',
           tone_style: 'executive',
