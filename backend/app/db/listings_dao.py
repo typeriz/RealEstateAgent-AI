@@ -1,11 +1,21 @@
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 from app.models.listing import Listing
 
 
-def get_listing_by_id(db: Session, listing_id: int, team_id: int | None = None) -> Listing | None:
+def get_listing_by_id(
+    db: Session,
+    listing_id: int,
+    team_id: int | None = None,
+    *,
+    include_unscoped: bool = False,
+) -> Listing | None:
     query = db.query(Listing).filter(Listing.id == listing_id)
     if team_id is not None:
-        query = query.filter(Listing.team_id == team_id)
+        if include_unscoped:
+            query = query.filter(or_(Listing.team_id == team_id, Listing.team_id.is_(None)))
+        else:
+            query = query.filter(Listing.team_id == team_id)
     return query.first()
 
 

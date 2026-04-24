@@ -513,7 +513,6 @@ export function useCommandCenter() {
   async function sendMessage(override?: string) {
     if (sendInFlightRef.current) return;
     const trimmed = (override ?? composerValue).trim();
-    console.log('Composer: sendMessage triggered', { trimmed, attachments: attachments.length });
     if (!trimmed && !attachments.length) return;
     sendInFlightRef.current = true;
     setLoading(true);
@@ -577,15 +576,6 @@ export function useCommandCenter() {
       });
       setStreamingMessageId(placeholderId);
 
-      console.log('Composer: Starting streamJsonEvents', { 
-        url: `/assistant/sessions/${activeSession.id}/messages/stream`,
-        payload: {
-          content: trimmed || defaultAttachmentPrompt,
-          context: buildCommandCenterContext((activeSession.entity_context || {}) as AssistantContext),
-          attachment_ids: attachmentIds,
-        }
-      });
-
       const messageContext = buildCommandCenterContext((activeSession.entity_context || {}) as AssistantContext);
       const streamAbortController = new AbortController();
       activeStreamAbortRef.current = streamAbortController;
@@ -598,7 +588,6 @@ export function useCommandCenter() {
         selected_model: preferences?.preferred_model ?? providerStatus?.selected_model ?? undefined,
       }, {
         onStatus: (payload) => {
-          console.log('Composer: Received status event', payload);
           if (payload.text) {
             setMessages((current) => current.map((msg) => (
               msg.id === placeholderId ? { ...msg, status_text: payload.text } : msg
@@ -606,7 +595,6 @@ export function useCommandCenter() {
           }
         },
         onDelta: (payload) => {
-          console.log('Composer: Received delta event', payload);
           setMessages((current) => current.map((message) => (
             message.id === placeholderId ? { ...message, content: `${message.content}${payload.content || ''}` } : message
           )));
@@ -616,7 +604,6 @@ export function useCommandCenter() {
           setMessages((current) => updateRunOnTranscriptMessage(current, placeholderId!, run));
         },
         onComplete: (payload) => {
-          console.log('Composer: Received complete event', payload);
           const finalMessage = payload as AssistantTranscriptMessage;
           setMessages((current) => replaceTranscriptMessage(current, placeholderId!, finalMessage));
         },

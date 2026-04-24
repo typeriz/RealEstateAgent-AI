@@ -395,7 +395,8 @@
   --card-soft-border: rgba(255, 255, 255, 0.06);
 }
 
-[data-theme='light'] {
+[data-theme='light'],
+[data-theme='black'] {
   --frame-glow-left: rgba(222, 106, 31, 0.09);
   --frame-glow-right: rgba(128, 140, 156, 0.08);
   /* ── Page background — 20% darker slate-blue for better widget pop ── */
@@ -480,6 +481,12 @@
   --field-text:   #172033;
   --card-soft-bg:     #f2ebe1;
   --card-soft-border: rgba(71, 85, 105, 0.08);
+}
+
+[data-theme='black'] {
+  --frame-glow-left: transparent;
+  --frame-glow-right: transparent;
+  --bg-base: #000000;
 }
 
 [data-theme] {
@@ -568,7 +575,8 @@
   --nav-button-active-border: color-mix(in srgb, var(--accent-solid) 34%, var(--border-subtle));
 }
 
-[data-theme='light'] {
+[data-theme='light'],
+[data-theme='black'] {
   color-scheme: light;
   --surface-shell: color-mix(in srgb, var(--surface-1) 96%, white 4%);
   --surface-panel-strong: color-mix(in srgb, var(--surface-panel) 98%, white 2%);
@@ -579,7 +587,7 @@
 }
 
 :root,
-[data-theme]:not([data-theme='light']) {
+[data-theme]:not([data-theme='light']):not([data-theme='black']) {
   color-scheme: dark;
 }
 
@@ -617,6 +625,11 @@ body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
+}
+
+[data-theme='black'] body {
+  background: #000000;
+  transition: color var(--motion-base) ease;
 }
 
 h1,
@@ -664,44 +677,73 @@ h3 { font-weight: 600; letter-spacing: -0.025em; }
 }
 
 [data-theme='light'] [class*='secondaryAction'],
+[data-theme='black'] [class*='secondaryAction'],
 [data-theme='light'] [class*='buttonSecondary'],
+[data-theme='black'] [class*='buttonSecondary'],
 [data-theme='light'] [class*='secondaryButton'],
+[data-theme='black'] [class*='secondaryButton'],
 [data-theme='light'] [class*='buttonLink'],
+[data-theme='black'] [class*='buttonLink'],
 [data-theme='light'] [class*='linkButton'],
+[data-theme='black'] [class*='linkButton'],
 [data-theme='light'] [class*='inlineAction'],
+[data-theme='black'] [class*='inlineAction'],
 [data-theme='light'] [class*='inlineGhostButton'],
+[data-theme='black'] [class*='inlineGhostButton'],
 [data-theme='light'] [class*='filter'],
+[data-theme='black'] [class*='filter'],
 [data-theme='light'] [class*='filterButton'],
+[data-theme='black'] [class*='filterButton'],
 [data-theme='light'] [class*='toneButton'],
+[data-theme='black'] [class*='toneButton'],
 [data-theme='light'] [class*='subtleAction'],
+[data-theme='black'] [class*='subtleAction'],
 [data-theme='light'] [class*='closeButton'],
-[data-theme='light'] [class*='photoThumb'] {
+[data-theme='black'] [class*='closeButton'],
+[data-theme='light'] [class*='photoThumb'],
+[data-theme='black'] [class*='photoThumb'] {
   background: var(--button-secondary-bg) !important;
   border-color: var(--button-secondary-border) !important;
   color: var(--button-secondary-text) !important;
 }
 
 [data-theme='light'] [class*='input'],
+[data-theme='black'] [class*='input'],
 [data-theme='light'] [class*='select'],
+[data-theme='black'] [class*='select'],
 [data-theme='light'] [class*='textarea'],
-[data-theme='light'] [class*='search'] {
+[data-theme='black'] [class*='textarea'],
+[data-theme='light'] [class*='search'],
+[data-theme='black'] [class*='search'] {
   background: var(--field-bg) !important;
   border-color: var(--field-border) !important;
   color: var(--field-text) !important;
 }
 
 [data-theme='light'] [class*='subtitle'],
+[data-theme='black'] [class*='subtitle'],
 [data-theme='light'] [class*='meta'],
+[data-theme='black'] [class*='meta'],
 [data-theme='light'] [class*='reason'],
+[data-theme='black'] [class*='reason'],
 [data-theme='light'] [class*='watchMeta'],
+[data-theme='black'] [class*='watchMeta'],
 [data-theme='light'] [class*='trackedMeta'],
+[data-theme='black'] [class*='trackedMeta'],
 [data-theme='light'] [class*='leadMeta'],
+[data-theme='black'] [class*='leadMeta'],
 [data-theme='light'] [class*='summaryDetail'],
+[data-theme='black'] [class*='summaryDetail'],
 [data-theme='light'] [class*='signalBody'],
+[data-theme='black'] [class*='signalBody'],
 [data-theme='light'] [class*='description'],
+[data-theme='black'] [class*='description'],
 [data-theme='light'] [class*='hint'],
+[data-theme='black'] [class*='hint'],
 [data-theme='light'] [class*='emptyState'],
-[data-theme='light'] [class*='copyText'] {
+[data-theme='black'] [class*='emptyState'],
+[data-theme='light'] [class*='copyText'],
+[data-theme='black'] [class*='copyText'] {
   color: var(--text-2) !important;
 }
 

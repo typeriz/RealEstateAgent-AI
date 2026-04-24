@@ -266,7 +266,7 @@ export default function SystemChrome({ inline = false }: { inline?: boolean }) {
       ? logoMarkOrangeAmber.src
     : theme === 'intero'
       ? logoMarkWine.src
-      : theme === 'light'
+      : theme === 'light' || theme === 'black'
         ? logoMark.src
         : logoMarkOrangeAmber.src;
   const logoThemeClass = theme === 'chrome'
@@ -277,7 +277,7 @@ export default function SystemChrome({ inline = false }: { inline?: boolean }) {
       ? styles.logoLockupSlate
     : theme === 'intero'
       ? styles.logoLockupIntero
-      : theme === 'light'
+      : theme === 'light' || theme === 'black'
         ? styles.logoLockupLight
         : styles.logoLockupDark;
   const pillThemeClass = theme === 'chrome'
@@ -288,7 +288,7 @@ export default function SystemChrome({ inline = false }: { inline?: boolean }) {
       ? styles.pillSlate
     : theme === 'intero'
       ? styles.pillIntero
-      : theme === 'light'
+      : theme === 'light' || theme === 'black'
         ? styles.pillLight
         : styles.pillDark;
   const liveSignal = useMemo(

@@ -247,7 +247,8 @@
     0 0 0 1px rgba(138, 20, 38, 0.10);
 }
 
-.modeButton_light {
+.modeButton_light,
+.modeButton_black {
   background: linear-gradient(135deg, rgba(228, 213, 194, 0.88), rgba(253, 248, 240, 0.98));
   border-color: rgba(71, 85, 105, 0.10);
   box-shadow:
@@ -255,7 +256,7 @@
     0 6px 14px rgba(74, 85, 104, 0.06);
 }
 
-[data-theme='light'] .toggle {
+:is([data-theme='light'], [data-theme='black']) .toggle {
   border-color: rgba(71, 85, 105, 0.12);
   background:
     radial-gradient(circle at 18% 50%, rgba(222, 106, 31, 0.05), transparent 36%),
@@ -266,17 +267,17 @@
     0 10px 24px rgba(74, 85, 104, 0.08);
 }
 
-[data-theme='light'] .modeButton {
+:is([data-theme='light'], [data-theme='black']) .modeButton {
   color: #5c6675;
 }
 
-[data-theme='light'] .modeButton:hover {
+:is([data-theme='light'], [data-theme='black']) .modeButton:hover {
   color: #172033;
   background: rgba(255, 250, 243, 0.76);
   border-color: rgba(222, 106, 31, 0.12);
 }
 
-[data-theme='light'] .modeButtonActive {
+:is([data-theme='light'], [data-theme='black']) .modeButtonActive {
   color: #172033;
   background: linear-gradient(135deg, rgba(255, 252, 247, 0.92), rgba(246, 239, 229, 0.88));
   border-color: rgba(222, 106, 31, 0.22);
@@ -285,7 +286,7 @@
     0 8px 20px rgba(74, 85, 104, 0.08);
 }
 
-[data-theme='light'] .modeButton .modeDot {
+:is([data-theme='light'], [data-theme='black']) .modeButton .modeDot {
   opacity: 0.78;
   box-shadow: 0 0 0 1px rgba(23, 32, 51, 0.10);
 }

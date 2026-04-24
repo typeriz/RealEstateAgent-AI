@@ -895,9 +895,12 @@ def run_policy_evaluation(
             )
         )
     generated_lessons = _lessons_from_cases(cases)
-    db.query(PolicyLesson).filter(PolicyLesson.team_id == team_id, PolicyLesson.bundle_id == bundle.id).delete(
-        synchronize_session=False
-    )
+    db.query(PolicyLesson).filter(
+        PolicyLesson.team_id == team_id,
+        PolicyLesson.bundle_id == bundle.id,
+        PolicyLesson.eval_run_id.isnot(None),
+        PolicyLesson.approved.is_(False),
+    ).delete(synchronize_session=False)
     for lesson in generated_lessons:
         db.add(
             PolicyLesson(

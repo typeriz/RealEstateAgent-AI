@@ -31,7 +31,6 @@ export default function ContextBar({
       <span className={styles.label}>Active Context:</span>
       {pills.map((pill, index) => {
         const sharedProps = {
-          key: pill.id,
           className: `${styles.pill} ${pill.active ? styles.pillActive : ''}`,
           initial: { opacity: 0, y: 8 },
           animate: { opacity: 1, y: 0 },
@@ -48,6 +47,7 @@ export default function ContextBar({
 
         return onPillClick ? (
           <motion.button
+            key={pill.id}
             {...sharedProps}
             type="button"
             onClick={() => onPillClick(pill.id)}
@@ -56,7 +56,7 @@ export default function ContextBar({
             {content}
           </motion.button>
         ) : (
-          <motion.div {...sharedProps}>
+          <motion.div key={pill.id} {...sharedProps}>
             {content}
           </motion.div>
         );

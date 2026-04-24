@@ -40,6 +40,13 @@ frontend/test-results/
 backend/downloads/
 backend/venv_win/
 
+# Local agent, browser, and evaluation artifacts
+.agents/
+.playwright-cli/
+logs/
+backend/tests/.tmp/
+evaluate/
+
 # Local/Temp
 *.db*
 *.json

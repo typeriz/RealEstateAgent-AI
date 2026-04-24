@@ -39,6 +39,9 @@ describe('ThemeToggle', () => {
     await user.click(screen.getByRole('button', { name: /light/i }));
     expect(document.documentElement.dataset.theme).toBe('light');
 
+    await user.click(screen.getByRole('button', { name: /^black$/i }));
+    expect(document.documentElement.dataset.theme).toBe('black');
+
     await user.click(screen.getByRole('button', { name: /dark/i }));
     expect(document.documentElement.dataset.theme).toBe('dark');
 
@@ -97,6 +100,20 @@ describe('ThemeToggle', () => {
     });
   });
 
+  it('accepts black from localStorage during bootstrap', async () => {
+    window.localStorage.setItem('realestateagent-theme', 'black');
+
+    render(
+      <ThemeProvider>
+        <ThemeToggle />
+      </ThemeProvider>,
+    );
+
+    await waitFor(() => {
+      expect(document.documentElement.dataset.theme).toBe('black');
+    });
+  });
+
   it('renders the compact dropdown and switches theme from the menu', async () => {
     const user = userEvent.setup();
 
@@ -111,8 +128,8 @@ describe('ThemeToggle', () => {
     });
 
     await user.click(screen.getByRole('button', { name: /theme menu, current theme chrome/i }));
-    await user.click(screen.getByRole('menuitemradio', { name: /wine/i }));
+    await user.click(screen.getByRole('menuitemradio', { name: /^black$/i }));
 
-    expect(document.documentElement.dataset.theme).toBe('intero');
+    expect(document.documentElement.dataset.theme).toBe('black');
   });
 });

@@ -186,6 +186,18 @@ describe('SystemChrome', () => {
     expect(container.querySelector('.pillSlate')).not.toBeNull();
   });
 
+  it('uses the light lockup when the Black theme is active', () => {
+    mockTheme = 'black';
+
+    const { container } = render(<SystemChrome />);
+
+    expect(screen.getByText('ziza')).toBeInTheDocument();
+    expect(screen.getByText('REAL ESTATE AI')).toBeInTheDocument();
+    expect(container.querySelector('img[src="/logo-mark.png"]')).not.toBeNull();
+    expect(container.querySelector('.logoLockupLight')).not.toBeNull();
+    expect(container.querySelector('.pillLight')).not.toBeNull();
+  });
+
   it('has no obvious accessibility violations', async () => {
     const { container } = render(<SystemChrome />);
 

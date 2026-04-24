@@ -413,32 +413,32 @@
   color: var(--accent-danger);
 }
 
-[data-theme='light'] .card {
+:is([data-theme='light'], [data-theme='black']) .card {
   background:
     radial-gradient(circle at 18% 0%, rgba(222, 106, 31, 0.08), transparent 34%),
     linear-gradient(180deg, rgba(255, 251, 245, 0.96), rgba(243, 236, 227, 0.94));
   border-color: rgba(71, 85, 105, 0.12);
 }
 
-[data-theme='light'] .summary {
+:is([data-theme='light'], [data-theme='black']) .summary {
   background:
     linear-gradient(180deg, rgba(247, 242, 233, 0.94), rgba(239, 233, 224, 0.92));
   border-color: rgba(71, 85, 105, 0.08);
 }
 
-[data-theme='light'] .step {
+:is([data-theme='light'], [data-theme='black']) .step {
   background:
     linear-gradient(180deg, rgba(255, 252, 247, 0.96), rgba(244, 236, 226, 0.92));
   border-color: rgba(71, 85, 105, 0.10);
 }
 
-[data-theme='light'] .approval {
+:is([data-theme='light'], [data-theme='black']) .approval {
   background:
     linear-gradient(180deg, rgba(252, 241, 228, 0.96), rgba(244, 236, 226, 0.94));
   border-color: rgba(201, 130, 33, 0.24);
 }
 
-[data-theme='light'] .failure {
+:is([data-theme='light'], [data-theme='black']) .failure {
   background:
     linear-gradient(180deg, rgba(255, 240, 239, 0.96), rgba(246, 231, 228, 0.94));
   border-color: rgba(190, 55, 35, 0.2);

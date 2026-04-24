@@ -19,6 +19,7 @@ const themeOptions: Array<{
   { value: 'chrome', label: 'Black Chrome', shortLabel: 'Chrome' },
   { value: 'intero', label: 'Wine', shortLabel: 'Wine' },
   { value: 'light', label: 'Light', shortLabel: 'Light' },
+  { value: 'black', label: 'Black', shortLabel: 'Black' },
 ];
 
 export default function ThemeToggle({ compact = false }: { compact?: boolean }) {

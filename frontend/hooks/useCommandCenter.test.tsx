@@ -523,6 +523,37 @@ describe('useCommandCenter failure visibility', () => {
     expect(failedMessage?.content).toContain('Assistant run failed: Stream connection dropped');
   });
 
+  it('does not log chat payloads or streamed content to the browser console', async () => {
+    streamJsonEvents.mockImplementation(async (_path: string, _body: unknown, handlers: {
+      onStatus?: (payload: { text?: string }) => void;
+      onDelta?: (payload: { content?: string }) => void;
+      onComplete?: (payload: AssistantTranscriptMessage) => void;
+    }) => {
+      handlers.onStatus?.({ text: 'Reviewing private client details...' });
+      handlers.onDelta?.({ content: 'Confidential client strategy.' });
+      handlers.onComplete?.({
+        id: 'assistant-final',
+        role: 'assistant',
+        content: 'Confidential client strategy.',
+        suggested_prompts: [],
+        actions: [],
+        attachments: [],
+        created_at: new Date().toISOString(),
+      } as AssistantTranscriptMessage);
+    });
+
+    const { result } = renderHook(() => useCommandCenter());
+
+    await waitFor(() => expect(result.current.session?.id).toBe('session-1'));
+
+    await act(async () => {
+      await result.current.sendMessage('Review the private lead strategy.');
+    });
+
+    expect(streamJsonEvents).toHaveBeenCalledTimes(1);
+    expect(consoleLogSpy).not.toHaveBeenCalled();
+  });
+
   it('cancels the active stream cleanly when stopMessage is triggered', async () => {
     streamJsonEvents.mockImplementation(
       async (

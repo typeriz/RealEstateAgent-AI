@@ -67,6 +67,79 @@ def test_policy_lab_routes_seed_and_promote_then_rollback():
     assert rollback_payload["activation_history"]
 
 
+def test_policy_evaluation_preserves_curated_and_manual_lessons():
+    team_id = _AUTH["user"]["team_id"]
+    user_id = _AUTH["user"]["id"]
+    bundle_id = uuid4().hex
+    approved_lesson_id = uuid4().hex
+    manual_lesson_id = uuid4().hex
+    with SessionLocal() as db:
+        payload = conservative_candidate_payload()
+        db.add(
+            PolicyBundle(
+                id=bundle_id,
+                team_id=team_id,
+                key=f"lesson-preserve-{bundle_id[:8]}",
+                name="Lesson preservation candidate",
+                description="Candidate used to ensure evaluations do not delete curated lessons.",
+                status="candidate",
+                version=1,
+                bundle_payload=payload.model_dump(),
+                created_by_user_id=user_id,
+                passed_hard_gates=True,
+            )
+        )
+        db.add(
+            PolicyLesson(
+                id=approved_lesson_id,
+                team_id=team_id,
+                bundle_id=bundle_id,
+                eval_run_id=None,
+                lesson_key=f"approved-{approved_lesson_id[:8]}",
+                domain="transaction_coordinator",
+                title="Approved broker lesson",
+                summary="Keep approved broker guidance across evaluator reruns.",
+                lesson_payload={"source": "broker"},
+                approved=True,
+            )
+        )
+        db.add(
+            PolicyLesson(
+                id=manual_lesson_id,
+                team_id=team_id,
+                bundle_id=bundle_id,
+                eval_run_id=None,
+                lesson_key=f"manual-{manual_lesson_id[:8]}",
+                domain="automation",
+                title="Manual draft lesson",
+                summary="Keep manually curated draft lessons across evaluator reruns.",
+                lesson_payload={"source": "manual"},
+                approved=False,
+            )
+        )
+        db.commit()
+
+    eval_response = client.post("/api/automation/policy/evaluations/run", json={"bundle_id": bundle_id})
+    assert eval_response.status_code == 200
+    eval_payload = eval_response.json()
+    assert eval_payload["generated_lessons"]
+
+    with SessionLocal() as db:
+        approved_lesson = db.get(PolicyLesson, approved_lesson_id)
+        manual_lesson = db.get(PolicyLesson, manual_lesson_id)
+        generated_count = (
+            db.query(PolicyLesson)
+            .filter(PolicyLesson.bundle_id == bundle_id, PolicyLesson.eval_run_id == eval_payload["id"])
+            .count()
+        )
+
+    assert approved_lesson is not None
+    assert approved_lesson.approved is True
+    assert manual_lesson is not None
+    assert manual_lesson.approved is False
+    assert generated_count == len(eval_payload["generated_lessons"])
+
+
 def test_policy_lab_rejects_unsafe_candidate_and_blocks_promotion():
     unsafe_id = uuid4().hex
     with SessionLocal() as db:

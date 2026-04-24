@@ -696,7 +696,7 @@
   border-color: rgba(78, 178, 205, 0.30);
 }
 
-[data-theme='light'] .statusBar {
+:is([data-theme='light'], [data-theme='black']) .statusBar {
   background:
     radial-gradient(circle at 18% 50%, rgba(222, 106, 31, 0.06), transparent 34%),
     linear-gradient(135deg, rgba(255, 250, 244, 0.84), rgba(242, 234, 223, 0.78)),
@@ -707,8 +707,8 @@
     0 16px 36px rgba(74, 85, 104, 0.10);
 }
 
-[data-theme='light'] .statusPrimary,
-[data-theme='light'] .statusMetric {
+:is([data-theme='light'], [data-theme='black']) .statusPrimary,
+:is([data-theme='light'], [data-theme='black']) .statusMetric {
   background:
     linear-gradient(135deg, rgba(255, 252, 247, 0.96), rgba(244, 236, 226, 0.92)),
     color-mix(in srgb, var(--surface-1) 92%, transparent);
@@ -718,25 +718,25 @@
     0 8px 18px rgba(74, 85, 104, 0.06);
 }
 
-[data-theme='light'] .statusPrimaryLabel {
+:is([data-theme='light'], [data-theme='black']) .statusPrimaryLabel {
   color: rgba(85, 98, 115, 0.80);
 }
 
-[data-theme='light'] .statusTone_danger {
+:is([data-theme='light'], [data-theme='black']) .statusTone_danger {
   background:
     linear-gradient(135deg, rgba(247, 232, 228, 0.96), rgba(244, 236, 226, 0.92)),
     color-mix(in srgb, var(--surface-1) 92%, transparent);
   border-color: rgba(201, 77, 66, 0.24);
 }
 
-[data-theme='light'] .statusTone_warn {
+:is([data-theme='light'], [data-theme='black']) .statusTone_warn {
   background:
     linear-gradient(135deg, rgba(252, 241, 228, 0.96), rgba(244, 236, 226, 0.92)),
     color-mix(in srgb, var(--surface-1) 92%, transparent);
   border-color: rgba(201, 130, 33, 0.24);
 }
 
-[data-theme='light'] .statusTone_info {
+:is([data-theme='light'], [data-theme='black']) .statusTone_info {
   background:
     linear-gradient(135deg, rgba(237, 241, 246, 0.96), rgba(244, 236, 226, 0.92)),
     color-mix(in srgb, var(--surface-1) 92%, transparent);

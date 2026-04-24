@@ -790,7 +790,7 @@ def _build_context_summary(
     if context.route:
         summary_parts.append(f"Current route: {context.route}")
     if context.entity_type == "listing" and context.entity_id is not None:
-        listing = get_listing_by_id(db, context.entity_id, team_id=team_id)
+        listing = get_listing_by_id(db, context.entity_id, team_id=team_id, include_unscoped=True)
         if listing:
             summary_parts.append(
                 f"Listing: {listing.address}, {listing.city}, {listing.neighborhood}. Price ${listing.price:,.0f}. Status {listing.status}."
