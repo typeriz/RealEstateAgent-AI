@@ -445,7 +445,12 @@ def get_listing_relationships_route(listing_id: str, db: Session = Depends(get_d
         .order_by(Task.due_date.asc())
         .all()
     )
-    pipeline_items = db.query(PipelineItem).filter(PipelineItem.listing_id == listing.id).order_by(PipelineItem.updated_at.desc()).all()
+    pipeline_items = (
+        db.query(PipelineItem)
+        .filter(PipelineItem.team_id == current_user.team_id, PipelineItem.listing_id == listing.id)
+        .order_by(PipelineItem.updated_at.desc())
+        .all()
+    )
     return {
         "leads": [_serialize_lead(lead).model_dump() for lead in leads],
         "tasks": [_serialize_task(task).model_dump() for task in tasks],

@@ -17,6 +17,8 @@ if config.config_file_name is not None:
 
 # add your model's MetaData object here
 # for 'autogenerate' support
+import app.db.models  # noqa: F401
+import app.models  # noqa: F401
 from app.models.base import Base  # noqa
 target_metadata = Base.metadata
 
@@ -29,6 +31,10 @@ target_metadata = Base.metadata
 def get_url():
     """Get database URL from environment or use the local Postgres default."""
     import os
+
+    configured_url = config.attributes.get("database_url") or config.get_main_option("sqlalchemy.url")
+    if configured_url:
+        return configured_url
     return os.getenv("DATABASE_URL") or DEFAULT_DATABASE_URL
 
 

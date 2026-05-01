@@ -2,12 +2,17 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from sqlalchemy import create_engine, text
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import declarative_base, sessionmaker
 
 from app.core.config import settings
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+MIGRATIONS_DIR = BASE_DIR / "migrations"
+ALEMBIC_INI_PATH = MIGRATIONS_DIR / "alembic.ini"
+LEGACY_SCHEMA_BASELINE_REVISION = "4"
 
 database_url = settings.database_url
 
@@ -31,70 +36,32 @@ def ensure_postgres_extensions() -> None:
         connection.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
 
 
-def ensure_postgres_runtime_columns() -> None:
-    if engine.dialect.name != "postgresql":
-        return
+def _alembic_config() -> Config:
+    config = Config(str(ALEMBIC_INI_PATH))
+    config.set_main_option("script_location", str(MIGRATIONS_DIR))
+    config.attributes["database_url"] = database_url
+    return config
 
-    with engine.begin() as connection:
-        connection.execute(
-            text(
-                "ALTER TABLE listings "
-                "ADD COLUMN IF NOT EXISTS team_id INTEGER"
-            )
-        )
-        connection.execute(
-            text(
-                "CREATE INDEX IF NOT EXISTS ix_listings_team_id "
-                "ON listings (team_id)"
-            )
-        )
-        connection.execute(
-            text(
-                "UPDATE listings "
-                "SET team_id = COALESCE("
-                "    (SELECT team_id FROM users WHERE role = 'broker' AND team_id IS NOT NULL ORDER BY id ASC LIMIT 1), "
-                "    (SELECT id FROM teams ORDER BY id ASC LIMIT 1)"
-                ") "
-                "WHERE team_id IS NULL"
-            )
-        )
-        connection.execute(
-            text(
-                "ALTER TABLE assistant_calendar_events "
-                "ADD COLUMN IF NOT EXISTS external_event_id VARCHAR(255)"
-            )
-        )
-        connection.execute(
-            text(
-                "ALTER TABLE assistant_preferences "
-                "ADD COLUMN IF NOT EXISTS learning_enabled BOOLEAN DEFAULT TRUE"
-            )
-        )
-        connection.execute(
-            text(
-                "ALTER TABLE managed_downloads "
-                "ADD COLUMN IF NOT EXISTS document_id VARCHAR(64)"
-            )
-        )
-        connection.execute(
-            text(
-                "ALTER TABLE managed_downloads "
-                "ADD COLUMN IF NOT EXISTS tc_ingest_status VARCHAR(32) DEFAULT 'not_requested'"
-            )
-        )
-        connection.execute(
-            text(
-                "UPDATE managed_downloads "
-                "SET tc_ingest_status = 'not_requested' "
-                "WHERE tc_ingest_status IS NULL OR btrim(tc_ingest_status) = ''"
-            )
-        )
+
+def _database_has_migration_version() -> bool:
+    return "alembic_version" in inspect(engine).get_table_names()
+
+
+def _database_has_existing_application_tables() -> bool:
+    table_names = set(inspect(engine).get_table_names())
+    return bool(table_names - {"alembic_version"})
+
+
+def run_database_migrations() -> None:
+    config = _alembic_config()
+    if _database_has_existing_application_tables() and not _database_has_migration_version():
+        command.stamp(config, LEGACY_SCHEMA_BASELINE_REVISION)
+    command.upgrade(config, "head")
 
 
 def initialize_database() -> None:
     ensure_postgres_extensions()
-    Base.metadata.create_all(bind=engine)
-    ensure_postgres_runtime_columns()
+    run_database_migrations()
 
 
 def get_db():

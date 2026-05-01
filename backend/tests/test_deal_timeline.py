@@ -50,6 +50,7 @@ def _seed_deal_records(*, lead_id: int, team_id: int) -> None:
     try:
         db.add(
             PipelineItem(
+                team_id=team_id,
                 title="Elm Street Purchase",
                 stage="offer",
                 deal_value=925000,
@@ -112,6 +113,7 @@ def _seed_pending_pipeline_without_contract(*, lead_id: int, team_id: int) -> No
     try:
         db.add(
             PipelineItem(
+                team_id=team_id,
                 title="Elm Street Pending",
                 stage="pending",
                 deal_value=925000,
@@ -133,6 +135,7 @@ def _seed_purchase_agreement_without_contingencies(*, lead_id: int, team_id: int
     try:
         db.add(
             PipelineItem(
+                team_id=team_id,
                 title="Elm Street Contract",
                 stage="offer",
                 deal_value=925000,

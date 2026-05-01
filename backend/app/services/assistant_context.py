@@ -118,7 +118,10 @@ def get_global_assistant_context(
         })
 
     # 5. Gather Deal / Pipeline State
-    deals = db.query(PipelineItem).filter(PipelineItem.stage.in_(["pending", "offer"])).limit(3).all()
+    deal_query = db.query(PipelineItem).filter(PipelineItem.stage.in_(["pending", "offer"]))
+    if team_id is not None:
+        deal_query = deal_query.filter(PipelineItem.team_id == team_id)
+    deals = deal_query.limit(3).all()
     active_deals = [{"id": d.id, "title": d.title, "stage": d.stage, "amount": getattr(d, 'deal_value', 0), "probability": d.probability} for d in deals]
 
     # Combine into operational context

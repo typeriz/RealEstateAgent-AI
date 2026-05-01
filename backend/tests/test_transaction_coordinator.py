@@ -42,7 +42,7 @@ def _create_lead(client: TestClient, token: str, name: str, *, stage: str = "off
     return response.json()
 
 
-def _seed_transaction_documents(*, lead_id: int) -> None:
+def _seed_transaction_documents(*, lead_id: int, team_id: int) -> None:
     now = datetime.now(timezone.utc)
     inspection_date = (now + timedelta(days=3)).date().isoformat()
     closing_date = (now + timedelta(days=9)).date().isoformat()
@@ -50,6 +50,7 @@ def _seed_transaction_documents(*, lead_id: int) -> None:
     try:
         db.add(
             PipelineItem(
+                team_id=team_id,
                 title="Closing Way Purchase",
                 stage="pending",
                 deal_value=980000,
@@ -95,12 +96,13 @@ def _seed_transaction_documents(*, lead_id: int) -> None:
         db.close()
 
 
-def _seed_pending_without_contract(*, lead_id: int) -> None:
+def _seed_pending_without_contract(*, lead_id: int, team_id: int) -> None:
     now = datetime.now(timezone.utc)
     db = SessionLocal()
     try:
         db.add(
             PipelineItem(
+                team_id=team_id,
                 title="Pending Without Contract",
                 stage="pending",
                 deal_value=910000,
@@ -119,7 +121,7 @@ def test_lead_transaction_coordinator_route_returns_snapshot():
     with TestClient(app) as client:
         broker = _login(client)
         lead = _create_lead(client, broker["access_token"], f"TC Snapshot {uuid4().hex[:4]}")
-        _seed_transaction_documents(lead_id=lead["id"])
+        _seed_transaction_documents(lead_id=lead["id"], team_id=broker["user"]["team_id"])
 
         response = client.get(
             f"/api/leads/{lead['id']}/transaction-coordinator",
@@ -141,7 +143,7 @@ def test_transactions_summary_route_returns_portfolio_rows():
     with TestClient(app) as client:
         broker = _login(client)
         lead = _create_lead(client, broker["access_token"], f"TC Summary {uuid4().hex[:4]}")
-        _seed_transaction_documents(lead_id=lead["id"])
+        _seed_transaction_documents(lead_id=lead["id"], team_id=broker["user"]["team_id"])
 
         response = client.get("/api/transactions/summary", headers=_auth_headers(broker["access_token"]))
 
@@ -185,7 +187,7 @@ def test_compute_operational_priorities_includes_tc_alert_for_missing_contract_p
     with TestClient(app) as client:
         broker = _login(client)
         lead = _create_lead(client, broker["access_token"], f"TC Priority {uuid4().hex[:4]}", stage="contacted")
-        _seed_pending_without_contract(lead_id=lead["id"])
+        _seed_pending_without_contract(lead_id=lead["id"], team_id=broker["user"]["team_id"])
 
         db = SessionLocal()
         try:

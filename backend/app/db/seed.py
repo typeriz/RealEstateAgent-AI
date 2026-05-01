@@ -261,7 +261,7 @@ def seed_demo_data(db: Session) -> None:
             db.add(Task(**task_data))
 
     if db.query(PipelineItem).count() == 0:
-        db.add_all(PipelineItem(**item) for item in PIPELINE_SEED)
+        db.add_all(PipelineItem(**item, team_id=team_id) for item in PIPELINE_SEED)
 
     if db.query(Investment).count() == 0:
         db.add_all(
@@ -284,6 +284,10 @@ def seed_demo_data(db: Session) -> None:
             investment.team_id = team_id
         if investment.owner_user_id is None:
             investment.owner_user_id = owner_user_id
+
+    for item in db.query(PipelineItem).all():
+        if item.team_id is None:
+            item.team_id = team_id
 
     agents = list_team_agents(db, team_id) if team_id is not None else []
     for task in db.query(Task).all():

@@ -714,7 +714,11 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
     if context_payload.get("entity_type") == "lead" and isinstance(context_payload.get("entity_id"), int):
         lead = get_lead_by_id(db, int(context_payload["entity_id"]), team_id=session.team_id)
     elif context_payload.get("entity_type") in {"pipeline", "deal"} and isinstance(context_payload.get("entity_id"), int):
-        pipeline = db.query(PipelineItem).filter(PipelineItem.id == int(context_payload["entity_id"])).first()
+        pipeline = (
+            db.query(PipelineItem)
+            .filter(PipelineItem.id == int(context_payload["entity_id"]), PipelineItem.team_id == session.team_id)
+            .first()
+        )
         if pipeline is not None:
             result["pipeline"] = {
                 "id": pipeline.id,
@@ -730,7 +734,11 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
     if lead is None and goal_type in {"handle_lead", "handle_deal", "prepare_showing", "create_follow_up_plan"} and session.entity_context:
         pipeline_entity_id = session.entity_context.get("entity_id")
         if session.entity_context.get("entity_type") == "pipeline" and isinstance(pipeline_entity_id, int):
-            pipeline = db.query(PipelineItem).filter(PipelineItem.id == pipeline_entity_id).first()
+            pipeline = (
+                db.query(PipelineItem)
+                .filter(PipelineItem.id == pipeline_entity_id, PipelineItem.team_id == session.team_id)
+                .first()
+            )
             if pipeline is not None and pipeline.lead_id is not None:
                 lead = get_lead_by_id(db, pipeline.lead_id, team_id=session.team_id)
     if lead is not None:
@@ -808,12 +816,16 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
                 if not isinstance(item, dict):
                     continue
                 if item.get("related_entity_type") == "lead" and isinstance(item.get("related_entity_id"), int):
-                    lead = db.query(Lead).filter(Lead.id == int(item["related_entity_id"])).first()
+                    lead = db.query(Lead).filter(Lead.id == int(item["related_entity_id"]), Lead.team_id == session.team_id).first()
                     if lead is not None:
                         result["lead"] = _serialize_context_lead(lead)
                         break
                 if item.get("related_entity_type") in {"pipeline", "deal"} and isinstance(item.get("related_entity_id"), int):
-                    pipeline = db.query(PipelineItem).filter(PipelineItem.id == int(item["related_entity_id"])).first()
+                    pipeline = (
+                        db.query(PipelineItem)
+                        .filter(PipelineItem.id == int(item["related_entity_id"]), PipelineItem.team_id == session.team_id)
+                        .first()
+                    )
                     if pipeline is not None:
                         result["pipeline"] = {
                             "id": pipeline.id,
@@ -825,7 +837,7 @@ def _build_goal_context(db: Session, session: AssistantSession, message: str, co
                             "next_action": pipeline.next_action,
                         }
                         if pipeline.lead_id is not None:
-                            lead = db.query(Lead).filter(Lead.id == pipeline.lead_id).first()
+                            lead = db.query(Lead).filter(Lead.id == pipeline.lead_id, Lead.team_id == session.team_id).first()
                             if lead is not None:
                                 result["lead"] = _serialize_context_lead(lead)
                                 break

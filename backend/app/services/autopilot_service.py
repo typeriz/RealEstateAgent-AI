@@ -167,11 +167,14 @@ def compute_operational_priorities(db: Session, user_id: int | None = None) -> L
                 ))
                 
     # 2. SCAN APPOINTMENTS (Unconfirmed)
-    appointments = db.query(AssistantCalendarEvent).filter(
+    appointments_query = db.query(AssistantCalendarEvent).filter(
         AssistantCalendarEvent.starts_at > now,
         AssistantCalendarEvent.starts_at < now + timedelta(hours=24),
         AssistantCalendarEvent.status != "confirmed"
-    ).all()
+    )
+    if team_id is not None:
+        appointments_query = appointments_query.filter(AssistantCalendarEvent.team_id == team_id)
+    appointments = appointments_query.all()
     for appt in appointments:
         priorities.append(OperationalPriority(
             id=f"unconfirmed-appt-{appt.id}",
@@ -193,7 +196,10 @@ def compute_operational_priorities(db: Session, user_id: int | None = None) -> L
         ))
 
     # 3. SCAN TASKS (Overdue)
-    tasks = db.query(Task).filter(Task.status != "completed").all()
+    tasks_query = db.query(Task).filter(Task.status != "completed")
+    if team_id is not None:
+        tasks_query = tasks_query.filter(Task.team_id == team_id)
+    tasks = tasks_query.all()
     for task in tasks:
         due = task.due_date if task.due_date.tzinfo else task.due_date.replace(tzinfo=timezone.utc)
         if due < now:
@@ -213,7 +219,10 @@ def compute_operational_priorities(db: Session, user_id: int | None = None) -> L
             ))
 
     # 4. SCAN PIPELINE (Stalled)
-    pipeline_items = db.query(PipelineItem).all()
+    pipeline_query = db.query(PipelineItem)
+    if team_id is not None:
+        pipeline_query = pipeline_query.filter(PipelineItem.team_id == team_id)
+    pipeline_items = pipeline_query.all()
     for item in pipeline_items:
         last_updated = item.updated_at or item.created_at
         if last_updated and (now - last_updated.replace(tzinfo=timezone.utc)) > timedelta(days=5):

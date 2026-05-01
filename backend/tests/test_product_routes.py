@@ -4,8 +4,6 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.core.database import SessionLocal, initialize_database
-from app.models.listing import Listing
 
 
 client = TestClient(app)
@@ -293,38 +291,6 @@ def test_lead_list_filters_stage_search_and_agent_scope():
     agent_ids = {item["id"] for item in agent_view.json()}
     assert agent_id in agent_ids
     assert matching_id not in agent_ids
-
-
-def test_initialize_database_backfills_listing_team_ids_for_existing_rows():
-    broker = _login("riz@northstarrealty.ai", "Password123!")
-    default_team_id = broker["user"]["team_id"]
-
-    with SessionLocal() as db:
-        listing = Listing(
-            address=_unique("Null Team Listing"),
-            price=730000,
-            property_type="Townhome",
-            bedrooms=3,
-            bathrooms=2.5,
-            square_feet=1620,
-            city="Costa Mesa",
-            neighborhood="Eastside",
-            status="available",
-            image_url="https://example.com/null-team.jpg",
-            gallery_images=["https://example.com/null-team.jpg"],
-            hoa_information="Community managed",
-            team_id=None,
-        )
-        db.add(listing)
-        db.commit()
-        listing_id = listing.id
-
-    initialize_database()
-
-    with SessionLocal() as db:
-        refreshed = db.query(Listing).filter(Listing.id == listing_id).first()
-        assert refreshed is not None
-        assert refreshed.team_id == default_team_id
 
 
 def test_leads_tasks_and_pipeline_routes():

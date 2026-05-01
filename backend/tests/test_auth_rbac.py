@@ -39,6 +39,47 @@ def _register_broker(prefix: str) -> dict:
     return response.json()
 
 
+def _create_lead(headers: dict[str, str], *, name: str = "Tenant Scoped Lead") -> dict:
+    response = client.post(
+        "/api/leads",
+        headers=headers,
+        json={
+            "name": name,
+            "lead_message": "Need a private tour this week.",
+            "property_address": f"{uuid4().hex[:8]} Tenant Lane",
+            "agent_name": "Tenant Broker",
+            "email": f"tenant.{uuid4().hex[:8]}@example.com",
+            "stage": "new",
+            "source": "website",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _create_listing(headers: dict[str, str]) -> dict:
+    response = client.post(
+        "/api/listings/",
+        headers=headers,
+        json={
+            "address": f"88 Team Scoped Listing {uuid4().hex[:6]} Ave",
+            "price": 995000,
+            "property_type": "Condo",
+            "bedrooms": 2,
+            "bathrooms": 2,
+            "square_feet": 1450,
+            "city": "Newport Beach",
+            "neighborhood": "Balboa Peninsula",
+            "status": "available",
+            "gallery_images": ["https://example.com/team-listing.jpg"],
+            "notes": "Tenant scoped listing",
+            "hoa_information": "Managed building",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
 def test_login_me_logout_revokes_session():
     login = _login("riz@northstarrealty.ai", "Password123!")
     token = login["access_token"]
@@ -173,26 +214,7 @@ def test_cross_team_listing_access_is_blocked_and_owned_listing_is_team_scoped()
     team_one = _register_broker("listing_alpha")
     team_two = _register_broker("listing_beta")
 
-    create_response = client.post(
-        "/api/listings/",
-        headers=_auth_headers(team_two["access_token"]),
-        json={
-            "address": f"88 Team Scoped Listing {uuid4().hex[:6]} Ave",
-            "price": 995000,
-            "property_type": "Condo",
-            "bedrooms": 2,
-            "bathrooms": 2,
-            "square_feet": 1450,
-            "city": "Newport Beach",
-            "neighborhood": "Balboa Peninsula",
-            "status": "available",
-            "gallery_images": ["https://example.com/team-two-listing.jpg"],
-            "notes": "Tenant scoped listing",
-            "hoa_information": "Managed building",
-        },
-    )
-    assert create_response.status_code == 200
-    listing = create_response.json()
+    listing = _create_listing(_auth_headers(team_two["access_token"]))
 
     with SessionLocal() as db:
         stored = db.query(Listing).filter(Listing.id == listing["id"]).first()
@@ -224,6 +246,133 @@ def test_cross_team_listing_access_is_blocked_and_owned_listing_is_team_scoped()
     )
     assert own_team_update.status_code == 200
     assert own_team_update.json()["notes"] == "Updated by owner team"
+
+
+def test_cross_team_pipeline_access_and_links_are_blocked():
+    team_one = _register_broker("pipeline_alpha")
+    team_two = _register_broker("pipeline_beta")
+    team_one_headers = _auth_headers(team_one["access_token"])
+    team_two_headers = _auth_headers(team_two["access_token"])
+    team_one_lead = _create_lead(team_one_headers, name="Alpha Pipeline Lead")
+    team_two_lead = _create_lead(team_two_headers, name="Beta Pipeline Lead")
+    team_two_listing = _create_listing(team_two_headers)
+
+    create_response = client.post(
+        "/api/pipeline",
+        headers=team_two_headers,
+        json={
+            "title": "Beta private deal",
+            "stage": "lead",
+            "deal_value": 700000,
+            "lead_id": team_two_lead["id"],
+            "listing_id": team_two_listing["id"],
+            "next_action": "Call beta buyer",
+        },
+    )
+    assert create_response.status_code == 200
+    pipeline_item = create_response.json()
+
+    owner_list = client.get("/api/pipeline", headers=team_two_headers)
+    assert owner_list.status_code == 200
+    assert any(item["id"] == pipeline_item["id"] for item in owner_list.json())
+
+    cross_team_list = client.get("/api/pipeline", headers=team_one_headers)
+    assert cross_team_list.status_code == 200
+    assert all(item["id"] != pipeline_item["id"] for item in cross_team_list.json())
+
+    cross_team_detail = client.get(f"/api/pipeline/{pipeline_item['id']}", headers=team_one_headers)
+    assert cross_team_detail.status_code == 404
+
+    cross_team_update = client.put(
+        f"/api/pipeline/{pipeline_item['id']}",
+        headers=team_one_headers,
+        json={"title": "Should not cross tenants"},
+    )
+    assert cross_team_update.status_code == 404
+
+    cross_team_delete = client.delete(f"/api/pipeline/{pipeline_item['id']}", headers=team_one_headers)
+    assert cross_team_delete.status_code == 404
+
+    cross_team_link = client.post(
+        "/api/pipeline",
+        headers=team_one_headers,
+        json={
+            "title": "Invalid cross-team link",
+            "stage": "lead",
+            "deal_value": 100000,
+            "lead_id": team_two_lead["id"],
+            "listing_id": None,
+        },
+    )
+    assert cross_team_link.status_code == 404
+
+    own_team_relink_to_other_team = client.put(
+        f"/api/pipeline/{pipeline_item['id']}",
+        headers=team_two_headers,
+        json={"lead_id": team_one_lead["id"]},
+    )
+    assert own_team_relink_to_other_team.status_code == 404
+
+
+def test_cross_team_mls_opportunities_and_lead_actions_are_blocked():
+    team_one = _register_broker("mls_alpha")
+    team_two = _register_broker("mls_beta")
+    team_one_headers = _auth_headers(team_one["access_token"])
+    team_two_headers = _auth_headers(team_two["access_token"])
+    team_one_lead = _create_lead(team_one_headers, name="Alpha MLS Lead")
+    team_two_lead = _create_lead(team_two_headers, name="Beta MLS Lead")
+
+    track_response = client.post(
+        "/api/mls/opportunities/track",
+        headers=team_two_headers,
+        json={
+            "mls_id": f"sandbox-{uuid4().hex[:8]}",
+            "address": "1001 Tenant MLS Avenue",
+            "city": "Houston",
+            "state": "Texas",
+            "status": "Active",
+            "property_type": "Residential",
+            "list_price": 725000,
+            "bedrooms": 3,
+            "bathrooms": 2,
+            "sqft": 1840,
+            "photo": "https://example.com/photo.jpg",
+            "source_url": "https://example.com/mls",
+            "source_payload": {"provider": "test"},
+            "lead_ids": [team_two_lead["id"]],
+        },
+    )
+    assert track_response.status_code == 200
+    opportunity = track_response.json()
+
+    owner_list = client.get("/api/mls/opportunities", headers=team_two_headers)
+    assert owner_list.status_code == 200
+    assert any(item["id"] == opportunity["id"] for item in owner_list.json())
+
+    cross_team_list = client.get("/api/mls/opportunities", headers=team_one_headers)
+    assert cross_team_list.status_code == 200
+    assert all(item["id"] != opportunity["id"] for item in cross_team_list.json())
+
+    cross_team_attach = client.post(
+        f"/api/mls/opportunities/{opportunity['id']}/attach-lead",
+        headers=team_one_headers,
+        json={"lead_id": team_one_lead["id"]},
+    )
+    assert cross_team_attach.status_code == 404
+
+    owner_attach_cross_team_lead = client.post(
+        f"/api/mls/opportunities/{opportunity['id']}/attach-lead",
+        headers=team_two_headers,
+        json={"lead_id": team_one_lead["id"]},
+    )
+    assert owner_attach_cross_team_lead.status_code == 404
+
+    owner_promote_cross_team_lead = client.post(
+        f"/api/mls/opportunities/{opportunity['id']}/promote",
+        headers=team_two_headers,
+        json={"lead_id": team_one_lead["id"], "stage": "lead"},
+    )
+    assert owner_promote_cross_team_lead.status_code == 404
 
 
 def test_sequence_templates_require_authenticated_team_lead_or_broker():

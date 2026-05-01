@@ -67,6 +67,8 @@ def build_proactive_recommendations(
     tasks = task_query.order_by(Task.due_date.asc(), Task.created_at.desc()).all()
 
     pipeline_query = db.query(PipelineItem)
+    if team_id is not None:
+        pipeline_query = pipeline_query.filter(PipelineItem.team_id == team_id)
     if lead_ids:
         pipeline_query = pipeline_query.filter(PipelineItem.lead_id.in_(lead_ids))
     else:

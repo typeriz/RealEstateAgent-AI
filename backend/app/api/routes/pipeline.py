@@ -5,10 +5,13 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_current_user
 from app.core.database import get_db
 from app.db import (
     create_pipeline_item,
     delete_pipeline_item,
+    get_lead_by_id,
+    get_listing_by_id,
     get_all_pipeline_items,
     get_pipeline_item_by_id,
     update_pipeline_item,
@@ -19,6 +22,16 @@ from app.services.pipeline_scoring import compute_probability, confidence_label
 
 
 router = APIRouter(prefix="/pipeline", tags=["pipeline"])
+
+
+def _ensure_team_links(db: Session, payload: dict, *, team_id: int) -> None:
+    lead_id = payload.get("lead_id")
+    if lead_id is not None and get_lead_by_id(db, int(lead_id), team_id=team_id) is None:
+        raise HTTPException(status_code=404, detail="Lead not found")
+
+    listing_id = payload.get("listing_id")
+    if listing_id is not None and get_listing_by_id(db, int(listing_id), team_id=team_id) is None:
+        raise HTTPException(status_code=404, detail="Listing not found")
 
 
 def _serialize_item(item) -> PipelineItemResponse:
@@ -66,8 +79,9 @@ def list_pipeline_items(
     lead_id: int | None = Query(default=None),
     listing_id: int | None = Query(default=None),
     db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
 ):
-    items = get_all_pipeline_items(db)
+    items = get_all_pipeline_items(db, team_id=current_user.team_id)
     filtered = []
     for item in items:
         if lead_id is not None and item.lead_id != lead_id:
@@ -79,34 +93,37 @@ def list_pipeline_items(
 
 
 @router.post("/", response_model=PipelineItemResponse)
-def create_pipeline_item_route(request: PipelineItemCreateRequest, db: Session = Depends(get_db)):
+def create_pipeline_item_route(request: PipelineItemCreateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     payload = request.model_dump()
+    payload["team_id"] = current_user.team_id
+    _ensure_team_links(db, payload, team_id=current_user.team_id)
     payload["stage_updated_at"] = datetime.now(timezone.utc)
     item = create_pipeline_item(db, payload)
     return _serialize_item(item)
 
 
 @router.get("/{item_id}", response_model=PipelineItemResponse)
-def get_pipeline_item_route(item_id: int, db: Session = Depends(get_db)):
-    item = get_pipeline_item_by_id(db, item_id)
+def get_pipeline_item_route(item_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    item = get_pipeline_item_by_id(db, item_id, team_id=current_user.team_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Pipeline item not found")
     return _serialize_item(item)
 
 
 @router.put("/{item_id}", response_model=PipelineItemResponse)
-def update_pipeline_item_route(item_id: int, request: PipelineItemUpdateRequest, db: Session = Depends(get_db)):
+def update_pipeline_item_route(item_id: int, request: PipelineItemUpdateRequest, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
     payload = request.model_dump(exclude_none=True)
+    _ensure_team_links(db, payload, team_id=current_user.team_id)
     if "stage" in payload:
         payload["stage_updated_at"] = datetime.now(timezone.utc)
-    item = update_pipeline_item(db, item_id, payload)
+    item = update_pipeline_item(db, item_id, payload, team_id=current_user.team_id)
     if item is None:
         raise HTTPException(status_code=404, detail="Pipeline item not found")
     return _serialize_item(item)
 
 
 @router.delete("/{item_id}")
-def delete_pipeline_item_route(item_id: int, db: Session = Depends(get_db)):
-    if not delete_pipeline_item(db, item_id):
+def delete_pipeline_item_route(item_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    if not delete_pipeline_item(db, item_id, team_id=current_user.team_id):
         raise HTTPException(status_code=404, detail="Pipeline item not found")
     return {"ok": True}

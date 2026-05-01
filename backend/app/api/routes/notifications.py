@@ -3,6 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.auth import require_current_user
 from app.core.database import get_db
 from app.db.notification_state import dismiss_notification, get_notification_state, mark_notification_read
 from app.models.lead import Lead
@@ -18,13 +19,24 @@ router = APIRouter(prefix="/notifications", tags=["notifications"])
 
 
 @router.get("/", response_model=list[NotificationResponse])
-def list_notifications(db: Session = Depends(get_db)):
-    leads = db.query(Lead).all()
-    tasks = db.query(Task).all()
-    pipeline_items = db.query(PipelineItem).all()
-    mls_opportunities = db.query(MlsOpportunity).all()
-    mls_watch_summaries = evaluate_mls_watches(leads=leads)
-    mls_watch_events = list_watch_history()
+def list_notifications(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    leads = db.query(Lead).filter(Lead.team_id == current_user.team_id).all()
+    tasks = db.query(Task).filter(Task.team_id == current_user.team_id).all()
+    pipeline_items = db.query(PipelineItem).filter(PipelineItem.team_id == current_user.team_id).all()
+    mls_opportunities = db.query(MlsOpportunity).filter(MlsOpportunity.team_id == current_user.team_id).all()
+    mls_watch_summaries = evaluate_mls_watches(leads=leads, db=db, tasks=tasks)
+    team_lead_ids = {lead.id for lead in leads}
+    mls_watch_events = []
+    for event in list_watch_history():
+        lead_id = event.get("lead_id")
+        if lead_id is None:
+            mls_watch_events.append(event)
+            continue
+        try:
+            if int(lead_id) in team_lead_ids:
+                mls_watch_events.append(event)
+        except (TypeError, ValueError):
+            continue
     state = get_notification_state()
     notifications = []
     for notification in build_notifications(
@@ -44,8 +56,8 @@ def list_notifications(db: Session = Depends(get_db)):
 
 
 @router.post("/{notification_id}/read", response_model=NotificationResponse)
-def mark_notification_read_route(notification_id: str, db: Session = Depends(get_db)):
-    notifications = list_notifications(db)
+def mark_notification_read_route(notification_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    notifications = list_notifications(db, current_user)
     notification = next((item for item in notifications if item.id == notification_id), None)
     if notification is None:
         raise HTTPException(status_code=404, detail="Notification not found")
@@ -55,8 +67,8 @@ def mark_notification_read_route(notification_id: str, db: Session = Depends(get
 
 
 @router.post("/{notification_id}/dismiss")
-def dismiss_notification_route(notification_id: str, db: Session = Depends(get_db)):
-    notifications = list_notifications(db)
+def dismiss_notification_route(notification_id: str, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+    notifications = list_notifications(db, current_user)
     notification = next((item for item in notifications if item.id == notification_id), None)
     if notification is None:
         raise HTTPException(status_code=404, detail="Notification not found")

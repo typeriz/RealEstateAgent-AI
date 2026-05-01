@@ -270,7 +270,10 @@ def invalidate_deal_timeline_cache_for_related_entity(
         invalidate_deal_timeline_cache(lead_id=related_entity_id, team_id=team_id)
         return
     if normalized == "pipeline":
-        pipeline_item = db.query(PipelineItem).filter(PipelineItem.id == related_entity_id).first()
+        pipeline_query = db.query(PipelineItem).filter(PipelineItem.id == related_entity_id)
+        if team_id is not None:
+            pipeline_query = pipeline_query.filter(PipelineItem.team_id == team_id)
+        pipeline_item = pipeline_query.first()
         if pipeline_item and pipeline_item.lead_id:
             invalidate_deal_timeline_cache(lead_id=pipeline_item.lead_id, team_id=team_id)
 
@@ -1262,7 +1265,10 @@ def compute_deal_timeline(db: Session, *, lead_id: int, team_id: int | None = No
     lead = lead_query.first()
     if lead is None:
         raise ValueError("Lead not found.")
-    pipeline_items = db.query(PipelineItem).filter(PipelineItem.lead_id == lead.id).order_by(PipelineItem.stage_updated_at.asc()).all()
+    pipeline_query = db.query(PipelineItem).filter(PipelineItem.lead_id == lead.id)
+    if team_id is not None:
+        pipeline_query = pipeline_query.filter(PipelineItem.team_id == team_id)
+    pipeline_items = pipeline_query.order_by(PipelineItem.stage_updated_at.asc()).all()
     pipeline_ids = [item.id for item in pipeline_items]
 
     tasks = db.query(Task).filter((Task.related_entity_type == "lead") & (Task.related_entity_id == lead.id)).order_by(Task.due_date.asc()).all()

@@ -316,7 +316,14 @@ def serialize_agent(db: Session, team_id: int, agent: AgentUser, leads: list[Lea
     converted = [lead for lead in agent_leads if lead.status in {"appointment_set", "touring", "offer", "closed"}]
     appointments = [lead for lead in agent_leads if lead.status in {"appointment_set", "touring"}]
     response_gaps = [max((lead.last_contacted_at - lead.created_at).total_seconds() / 3600, 0) for lead in contacted if lead.created_at and lead.last_contacted_at]
-    pipeline_value = float(sum(item.deal_value or 0 for item in db.query(PipelineItem).filter(PipelineItem.lead_id.in_([lead.id for lead in agent_leads] or [-1])).all()))
+    pipeline_value = float(
+        sum(
+            item.deal_value or 0
+            for item in db.query(PipelineItem)
+            .filter(PipelineItem.team_id == team_id, PipelineItem.lead_id.in_([lead.id for lead in agent_leads] or [-1]))
+            .all()
+        )
+    )
     rules = resolve_policy_rules(db, team_id=team_id, agent_id=agent.id)
     return {
         "id": agent.id,
@@ -411,7 +418,14 @@ def build_team_control_center(db: Session, current_user: AuthenticatedUser) -> d
             "team_reply_rate": round((len(contacted) / len(leads)) * 100, 1) if leads else 0.0,
             "team_conversion_rate": round((len(converted) / len(leads)) * 100, 1) if leads else 0.0,
             "appointments_booked": len(appointments),
-            "pipeline_value": float(sum(item.deal_value or 0 for item in db.query(PipelineItem).filter(PipelineItem.lead_id.in_([lead.id for lead in leads] or [-1])).all())),
+            "pipeline_value": float(
+                sum(
+                    item.deal_value or 0
+                    for item in db.query(PipelineItem)
+                    .filter(PipelineItem.team_id == team.id, PipelineItem.lead_id.in_([lead.id for lead in leads] or [-1]))
+                    .all()
+                )
+            ),
             "automation_sent": len([entry for entry in audits if entry["decision"] == "auto_send"]),
             "automation_reviewed": len([entry for entry in audits if entry["event_type"] == "approval_decision"]),
         },

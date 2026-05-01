@@ -1,5 +1,6 @@
 from fastapi.testclient import TestClient
 from app.main import app
+from uuid import uuid4
 
 client = TestClient(app)
 
@@ -9,6 +10,63 @@ def _auth_headers(token: str) -> dict[str, str]:
 
 def _login(email: str, password: str) -> dict:
     response = client.post("/api/auth/login", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return response.json()
+
+
+def _register_broker(prefix: str) -> dict:
+    suffix = uuid4().hex[:8]
+    response = client.post(
+        "/api/auth/register",
+        json={
+            "username": f"{prefix}_{suffix}",
+            "full_name": f"{prefix.title()} Broker",
+            "email": f"{prefix}.{suffix}@example.com",
+            "password": "Password123!",
+            "team_name": f"{prefix.title()} Realty",
+            "role": "admin",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _create_lead(headers: dict[str, str]) -> dict:
+    response = client.post(
+        "/api/leads",
+        headers=headers,
+        json={
+            "name": f"Dashboard Tenant Lead {uuid4().hex[:6]}",
+            "lead_message": "Need a private tour this week.",
+            "property_address": f"{uuid4().hex[:8]} Dashboard Lane",
+            "agent_name": "Dashboard Broker",
+            "email": f"dashboard.{uuid4().hex[:8]}@example.com",
+            "stage": "new",
+            "source": "website",
+        },
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _create_listing(headers: dict[str, str]) -> dict:
+    response = client.post(
+        "/api/listings/",
+        headers=headers,
+        json={
+            "address": f"77 Dashboard Listing {uuid4().hex[:6]} Ave",
+            "price": 850000,
+            "property_type": "Condo",
+            "bedrooms": 2,
+            "bathrooms": 2,
+            "square_feet": 1320,
+            "city": "Newport Beach",
+            "neighborhood": "Balboa Peninsula",
+            "status": "available",
+            "gallery_images": ["https://example.com/dashboard-listing.jpg"],
+            "hoa_information": "Managed building",
+        },
+    )
     assert response.status_code == 200
     return response.json()
 
@@ -76,3 +134,56 @@ def test_dashboard_stats_only_count_owned_investments():
 
     assert broker_stats.json()["total_investments"] == broker_before + 1
     assert agent_stats.json()["total_investments"] == agent_before + 1
+
+
+def test_dashboard_stats_excludes_other_team_operational_data():
+    team_one = _register_broker("dash_alpha")
+    team_two = _register_broker("dash_beta")
+    team_one_headers = _auth_headers(team_one["access_token"])
+    team_two_headers = _auth_headers(team_two["access_token"])
+
+    baseline = client.get("/api/dashboard/stats", headers=team_one_headers)
+    assert baseline.status_code == 200
+    baseline_data = baseline.json()
+
+    other_lead = _create_lead(team_two_headers)
+    other_listing = _create_listing(team_two_headers)
+    other_pipeline = client.post(
+        "/api/pipeline",
+        headers=team_two_headers,
+        json={
+            "title": "Other team dashboard deal",
+            "stage": "lead",
+            "deal_value": 640000,
+            "lead_id": other_lead["id"],
+            "listing_id": other_listing["id"],
+        },
+    )
+    assert other_pipeline.status_code == 200
+    other_mls = client.post(
+        "/api/mls/opportunities/track",
+        headers=team_two_headers,
+        json={
+            "mls_id": f"dash-{uuid4().hex[:8]}",
+            "address": "122 Other Team MLS",
+            "city": "Houston",
+            "state": "Texas",
+            "status": "Active",
+            "property_type": "Residential",
+            "list_price": 725000,
+            "lead_ids": [other_lead["id"]],
+            "source_payload": {"provider": "test"},
+        },
+    )
+    assert other_mls.status_code == 200
+
+    after = client.get("/api/dashboard/stats", headers=team_one_headers)
+    assert after.status_code == 200
+    data = after.json()
+
+    assert data["total_leads"] == baseline_data["total_leads"]
+    assert data["total_listings"] == baseline_data["total_listings"]
+    assert all(item["id"] != other_lead["id"] for item in data["recent_leads"])
+    assert all(item["id"] != other_listing["id"] for item in data["featured_listings"])
+    assert all(item["id"] != other_pipeline.json()["id"] for item in data["pipeline_items"])
+    assert all(item.get("mls_id") != other_mls.json()["mls_id"] for item in data["mls_buyer_matches"])

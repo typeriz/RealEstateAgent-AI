@@ -1061,7 +1061,10 @@ def compute_transaction_coordinator_snapshot(db: Session, *, lead_id: int, team_
     runtime_policy = get_active_policy_runtime(db, lead.team_id or team_id)
     bundle = compute_deal_timeline(db, lead_id=lead_id, team_id=team_id)
     document_records = db.query(Document).filter(Document.lead_id == lead.id).order_by(Document.created_at.desc()).all()
-    pipeline_ids = [item.id for item in db.query(PipelineItem).filter(PipelineItem.lead_id == lead.id).all()]
+    pipeline_query = db.query(PipelineItem).filter(PipelineItem.lead_id == lead.id)
+    if team_id is not None:
+        pipeline_query = pipeline_query.filter(PipelineItem.team_id == team_id)
+    pipeline_ids = [item.id for item in pipeline_query.all()]
     tasks = _load_related_tasks(db, lead_id=lead.id, pipeline_ids=pipeline_ids)
     analyses: list[tuple[Document, Any, Any | None]] = []
     for document in document_records:

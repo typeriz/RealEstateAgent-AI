@@ -8,6 +8,7 @@ class PipelineItem(Base):
     __tablename__ = "pipeline_items"
 
     id = Column(Integer, primary_key=True, index=True)
+    team_id = Column(Integer, nullable=True, index=True)
     title = Column(String(255), nullable=False)
     stage = Column(String(24), nullable=False, default="lead")
     deal_value = Column(Integer, nullable=False, default=0)

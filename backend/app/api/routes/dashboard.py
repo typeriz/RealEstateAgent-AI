@@ -61,6 +61,22 @@ def _apply_notification_state(notifications: list[NotificationResponse]) -> list
     return enriched
 
 
+def _team_watch_events(events: list[dict], leads: list[Lead]) -> list[dict]:
+    team_lead_ids = {lead.id for lead in leads}
+    filtered = []
+    for event in events:
+        lead_id = event.get("lead_id")
+        if lead_id is None:
+            filtered.append(event)
+            continue
+        try:
+            if int(lead_id) in team_lead_ids:
+                filtered.append(event)
+        except (TypeError, ValueError):
+            continue
+    return filtered
+
+
 def _serialize_listing(listing: Listing) -> ListingCardResponse:
     insights, tags = compute_listing_insights(listing, [listing])
     return ListingCardResponse(
@@ -169,14 +185,14 @@ def _serialize_pipeline(item: PipelineItem, *, lead_heat_score: str | None = Non
 
 @router.get("/recommendations", response_model=list[RecommendationResponse])
 def get_dashboard_recommendations(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
-    listings = db.query(Listing).order_by(Listing.created_at.desc()).all()
-    leads = db.query(Lead).order_by(Lead.created_at.desc()).all()
-    tasks = db.query(Task).order_by(Task.due_date.asc()).all()
+    listings = db.query(Listing).filter(Listing.team_id == current_user.team_id).order_by(Listing.created_at.desc()).all()
+    leads = db.query(Lead).filter(Lead.team_id == current_user.team_id).order_by(Lead.created_at.desc()).all()
+    tasks = db.query(Task).filter(Task.team_id == current_user.team_id).order_by(Task.due_date.asc()).all()
     ensure_lead_sla_tasks(db=db, leads=leads, tasks=tasks)
-    tasks = db.query(Task).order_by(Task.due_date.asc()).all()
-    pipeline_items = db.query(PipelineItem).order_by(PipelineItem.updated_at.desc()).all()
-    mls_opportunities = db.query(MlsOpportunity).order_by(MlsOpportunity.updated_at.desc()).all()
-    mls_watch_summaries = evaluate_mls_watches(leads=leads)
+    tasks = db.query(Task).filter(Task.team_id == current_user.team_id).order_by(Task.due_date.asc()).all()
+    pipeline_items = db.query(PipelineItem).filter(PipelineItem.team_id == current_user.team_id).order_by(PipelineItem.updated_at.desc()).all()
+    mls_opportunities = db.query(MlsOpportunity).filter(MlsOpportunity.team_id == current_user.team_id).order_by(MlsOpportunity.updated_at.desc()).all()
+    mls_watch_summaries = evaluate_mls_watches(leads=leads, db=db, tasks=tasks)
 
     lead_map = {lead.id: lead for lead in leads}
     for lead in leads:
@@ -207,7 +223,7 @@ def get_dashboard_recommendations(db: Session = Depends(get_db), current_user=De
             current_probability=item.probability,
         )
 
-    watch_events = list_watch_history()
+    watch_events = _team_watch_events(list_watch_history(), leads)
     notifications = _apply_notification_state(
         build_notifications(
             leads=leads,
@@ -230,8 +246,8 @@ def get_dashboard_recommendations(db: Session = Depends(get_db), current_user=De
 
 @router.get("/stats", response_model=DashboardStats)
 def get_dashboard_stats(db: Session = Depends(get_db), current_user=Depends(require_current_user)) -> DashboardStats:
-    listings = db.query(Listing).order_by(Listing.created_at.desc()).all()
-    leads = db.query(Lead).order_by(Lead.created_at.desc()).all()
+    listings = db.query(Listing).filter(Listing.team_id == current_user.team_id).order_by(Listing.created_at.desc()).all()
+    leads = db.query(Lead).filter(Lead.team_id == current_user.team_id).order_by(Lead.created_at.desc()).all()
     investments = (
         db.query(Investment)
         .filter(
@@ -241,13 +257,13 @@ def get_dashboard_stats(db: Session = Depends(get_db), current_user=Depends(requ
         .order_by(Investment.created_at.desc())
         .all()
     )
-    tasks = db.query(Task).order_by(Task.due_date.asc()).all()
+    tasks = db.query(Task).filter(Task.team_id == current_user.team_id).order_by(Task.due_date.asc()).all()
     ensure_lead_sla_tasks(db=db, leads=leads, tasks=tasks)
-    tasks = db.query(Task).order_by(Task.due_date.asc()).all()
-    pipeline_items = db.query(PipelineItem).order_by(PipelineItem.updated_at.desc()).all()
-    mls_opportunities = db.query(MlsOpportunity).order_by(MlsOpportunity.updated_at.desc()).all()
+    tasks = db.query(Task).filter(Task.team_id == current_user.team_id).order_by(Task.due_date.asc()).all()
+    pipeline_items = db.query(PipelineItem).filter(PipelineItem.team_id == current_user.team_id).order_by(PipelineItem.updated_at.desc()).all()
+    mls_opportunities = db.query(MlsOpportunity).filter(MlsOpportunity.team_id == current_user.team_id).order_by(MlsOpportunity.updated_at.desc()).all()
     recent_entries = get_recent_history(limit=8)
-    mls_watch_summaries = evaluate_mls_watches(leads=leads)
+    mls_watch_summaries = evaluate_mls_watches(leads=leads, db=db, tasks=tasks)
 
     lead_map = {lead.id: lead for lead in leads}
     serialized_leads: list[LeadSummaryResponse] = []
@@ -279,7 +295,7 @@ def get_dashboard_stats(db: Session = Depends(get_db), current_user=Depends(requ
     ][:6]
     pipeline_snapshots = serialized_pipeline[:6]
     at_risk_deals = [item for item in serialized_pipeline if item.at_risk][:4]
-    watch_events = list_watch_history()
+    watch_events = _team_watch_events(list_watch_history(), leads)
     notifications = _apply_notification_state(
         build_notifications(
             leads=leads,
