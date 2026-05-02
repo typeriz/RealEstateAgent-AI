@@ -22,9 +22,12 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
 ### Transaction Coordinator Routing
 
 - Added deterministic TC intent detection for transaction coordinator status, missing documents, TC next actions, transaction-side handling, and closing prep.
+- Added named-lead contract date lookup routing for natural prompts such as "when is the Inspection Contingency Removal date for Joe".
 - TC prompts now call `getTransactionCoordinatorSnapshot` when lead/deal context is available.
+- TC prompts can resolve a lead name from the prompt when no lead page is currently selected.
 - No-context TC prompts now return a targeted clarification asking the user to open or name the lead/deal.
 - TC responses are query-focused: missing-document prompts emphasize missing items, deadline prompts emphasize obligations, risk prompts emphasize risks, and next-action prompts emphasize TC actions.
+- Contract-date responses place the matching transaction date at the top of the answer.
 - Marked `getTransactionCoordinatorSnapshot` as a read-only auto-executable tool so it is not incorrectly staged as a pending mutation.
 
 ### Finance Scenario Routing
@@ -84,6 +87,7 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
   - TC status prompt routes to `getTransactionCoordinatorSnapshot`
   - missing documents and TC next-action prompts route to TC snapshot
   - no-context TC prompt asks for lead/deal clarification
+  - named-lead inspection contingency date prompt routes to TC snapshot and returns the extracted date
   - finance multi-scenario prompt generates structured scenario payloads
   - missing finance property details prompts for required inputs
   - CRM memory recall covers black dog, dog, bald, Fremont schools, multiple matches, and no match
@@ -106,7 +110,9 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
 Passed:
 
 - `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_runtime_intent_routing.py`
-  - 10 passed
+  - 11 passed
+- `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_runtime_intent_routing.py backend/tests/test_transaction_coordinator.py`
+  - 17 passed
 - `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_assistant.py backend/tests/test_assistant_auto_mode.py backend/tests/test_crm_search.py backend/tests/test_transaction_coordinator.py backend/tests/test_downloads.py`
   - 95 passed
 - `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests`

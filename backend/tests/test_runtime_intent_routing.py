@@ -83,7 +83,7 @@ def _post_message(client: TestClient, token: str, session_id: str, content: str,
     return response.json()
 
 
-def _seed_tc_fixture(*, lead_id: int, team_id: int) -> None:
+def _seed_tc_fixture(*, lead_id: int, team_id: int) -> dict[str, str]:
     now = datetime.now(timezone.utc)
     inspection_date = (now + timedelta(days=3)).date().isoformat()
     closing_date = (now + timedelta(days=14)).date().isoformat()
@@ -116,6 +116,7 @@ def _seed_tc_fixture(*, lead_id: int, team_id: int) -> None:
             )
         )
         db.commit()
+    return {"inspection_date": inspection_date, "closing_date": closing_date}
 
 
 def _tc_action(payload: dict) -> dict:
@@ -172,6 +173,29 @@ def test_tc_prompt_without_lead_context_asks_for_targeted_clarification():
         assert payload["actions"] == []
         assert "lead" in payload["content"].lower()
         assert "transaction coordinator" in payload["content"].lower()
+        assert "give me the goal" not in payload["content"].lower()
+
+
+def test_named_lead_contract_date_prompt_routes_to_tc_snapshot():
+    with TestClient(app) as client:
+        auth = _login(client)
+        lead = _create_lead(client, auth["access_token"], f"Joe Contract {uuid4().hex[:6]}")
+        dates = _seed_tc_fixture(lead_id=lead["id"], team_id=auth["user"]["team_id"])
+        session_id = _create_session(client, auth["access_token"], route="/command-center")
+
+        payload = _post_message(
+            client,
+            auth["access_token"],
+            session_id,
+            "when is the Inspection Contingency Removal date for Joe",
+            {"route": "/command-center"},
+        )
+
+        action = _tc_action(payload)
+        assert action["status"] == "completed"
+        assert action["result_payload"]["lead_id"] == lead["id"]
+        assert dates["inspection_date"] in payload["content"]
+        assert "inspection" in payload["content"].lower()
         assert "give me the goal" not in payload["content"].lower()
 
 

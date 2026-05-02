@@ -2465,6 +2465,27 @@ def _lead_id_from_context(context: dict[str, Any]) -> int | None:
         return None
 
 
+def _is_deal_date_lookup_request(message: str, context: dict[str, Any]) -> bool:
+    del context
+    normalized = re.sub(r"\s+", " ", (message or "").strip().lower())
+    if not normalized:
+        return False
+    date_terms = ("when is", "what is the date", "what's the date", "date", "deadline", "due")
+    milestone_terms = (
+        "inspection contingency",
+        "inspection removal",
+        "contingency removal",
+        "loan contingency",
+        "appraisal contingency",
+        "close of escrow",
+        "closing date",
+        "possession date",
+        "key date",
+        "key dates",
+    )
+    return any(term in normalized for term in date_terms) and any(term in normalized for term in milestone_terms)
+
+
 def _is_transaction_coordinator_request(message: str, context: dict[str, Any]) -> bool:
     normalized = re.sub(r"\s+", " ", (message or "").strip().lower())
     if not normalized:
@@ -2488,6 +2509,8 @@ def _is_transaction_coordinator_request(message: str, context: dict[str, Any]) -
         return True
     if "transaction coordinator" in normalized and any(term in normalized for term in ("status", "missing", "next", "deadline", "risk", "closing", "prepare")):
         return True
+    if _is_deal_date_lookup_request(message, context):
+        return True
     if re.search(r"\bdocuments?\b.*\bmissing\b|\bmissing\b.*\bdocuments?\b", normalized):
         return _lead_id_from_context(context) is not None or any(term in normalized for term in ("deal", "transaction", "tc", "coordinator"))
     if re.search(r"\bdeadlines?\b.*\b(?:coming|matter|upcoming|transaction|deal)\b", normalized):
@@ -2495,10 +2518,56 @@ def _is_transaction_coordinator_request(message: str, context: dict[str, Any]) -
     return False
 
 
+def _lead_id_for_transaction_request(db: Session, message: str, context: dict[str, Any]) -> int | None:
+    lead_id = _lead_id_from_context(context)
+    if lead_id is not None:
+        return lead_id
+    reference = _extract_person_or_lead_reference(message)
+    if not reference:
+        return None
+    if reference.strip().lower() in {"closing", "the deal", "this deal", "deal", "transaction", "the transaction"}:
+        return None
+    lead = _find_lead_by_name_tokens(db, reference, context.get("team_id"))
+    return lead.id if lead is not None else None
+
+
+def _matching_transaction_obligations(snapshot: Any, query: str) -> list[Any]:
+    normalized = re.sub(r"\s+", " ", (query or "").strip().lower())
+    obligations = list(getattr(snapshot, "obligations", None) or [])
+    if not obligations:
+        return []
+    match_terms: list[str] = []
+    if "inspection" in normalized:
+        match_terms.append("inspection")
+    if "loan" in normalized:
+        match_terms.append("loan")
+    if "appraisal" in normalized:
+        match_terms.append("appraisal")
+    if "escrow" in normalized or "closing" in normalized:
+        match_terms.extend(["escrow", "closing"])
+    if not match_terms and "contingenc" in normalized:
+        match_terms.append("contingenc")
+    if not match_terms:
+        return []
+    matches: list[Any] = []
+    for obligation in obligations:
+        haystack = f"{getattr(obligation, 'title', '')} {getattr(obligation, 'description', '')}".lower()
+        if any(term in haystack for term in match_terms):
+            matches.append(obligation)
+    return matches
+
+
 def _transaction_coordinator_reply_for_query(snapshot: Any, query: str) -> str:
     normalized = re.sub(r"\s+", " ", (query or "").strip().lower())
     base = build_transaction_coordinator_answer(snapshot, query=query)
     prefix: list[str] = []
+    date_matches = _matching_transaction_obligations(snapshot, query)
+    if date_matches and any(term in normalized for term in ("when is", "date", "deadline", "due", "contingenc", "removal")):
+        prefix.append("Matching transaction date:")
+        for item in date_matches[:3]:
+            due = getattr(item, "due_date", None) or "Date not clear yet"
+            description = getattr(item, "description", "") or "Extracted from the current transaction signals."
+            prefix.append(f"- {item.title}: {due}. {description}")
     if re.search(r"\bmissing\b|\bdocuments?\b.*\bmissing\b", normalized) and getattr(snapshot, "missing_items", None):
         prefix.append("Missing items:")
         for item in list(snapshot.missing_items)[:4]:
@@ -2630,7 +2699,7 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     if daily_ops_plan:
         return daily_ops_plan
     if _is_transaction_coordinator_request(message, context):
-        lead_id = _lead_id_from_context(context)
+        lead_id = _lead_id_for_transaction_request(db, message, context)
         if lead_id is None:
             reply = (
                 "I can check transaction coordinator status, missing documents, deadlines, risks, and next actions, "
