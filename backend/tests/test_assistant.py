@@ -446,6 +446,125 @@ def test_assistant_new_leads_prompt_short_circuits_to_recent_leads_tool():
     assert any(item["id"] == lead_id for item in search_action["result_payload"]["items"])
 
 
+def test_assistant_answers_lead_status_question_from_crm():
+    suffix = uuid4().hex[:6]
+    lead_name = f"Status Lead {suffix}"
+    lead_id = _create_direct_lead(lead_name, team_id=1, status="contacted")
+    with SessionLocal() as db:
+        lead = db.query(Lead).filter(Lead.id == lead_id).first()
+        assert lead is not None
+        lead.heat_score = "warm"
+        lead.ai_summary = "Status lead is focused on Fremont and wants a quick next step."
+        lead.next_best_actions = [
+            {
+                "title": "Send pre-approval checklist",
+                "reason": "Financing status is not confirmed.",
+                "priority": "medium",
+            }
+        ]
+        db.commit()
+
+        plan = assistant_service._deterministic_plan(
+            db,
+            f"What's the status of {lead_name}?",
+            {"route": "/command-center", "team_id": 1},
+        )
+
+    assert lead_name in plan["reply"]
+    assert "contacted" in plan["reply"].lower()
+    assert "warm" in plan["reply"].lower()
+    assert "Send pre-approval checklist" in plan["reply"]
+    assert plan["actions"][0]["tool_name"] == "searchCRMIntelligence"
+    assert plan["actions"][0]["arguments"]["query"] == lead_name
+
+
+def test_assistant_answers_lead_portfolio_status_question_from_crm():
+    suffix = uuid4().hex[:6]
+    hot_name = f"Portfolio Hot {suffix}"
+    nurture_name = f"Portfolio Nurture {suffix}"
+    hot_lead_id = _create_direct_lead(hot_name, team_id=1, status="contacted")
+    nurture_lead_id = _create_direct_lead(nurture_name, team_id=1, status="nurturing")
+    with SessionLocal() as db:
+        hot_lead = db.query(Lead).filter(Lead.id == hot_lead_id).first()
+        nurture_lead = db.query(Lead).filter(Lead.id == nurture_lead_id).first()
+        assert hot_lead is not None
+        assert nurture_lead is not None
+        hot_lead.heat_score = "hot"
+        hot_lead.next_best_actions = [{"title": "Call this afternoon", "priority": "high"}]
+        nurture_lead.heat_score = "warm"
+        db.commit()
+
+        plan = assistant_service._deterministic_plan(
+            db,
+            "What's the status of my leads?",
+            {"route": "/command-center", "team_id": 1},
+        )
+
+    assert "lead" in plan["reply"].lower()
+    assert "contacted" in plan["reply"].lower()
+    assert "nurturing" in plan["reply"].lower()
+    assert hot_name in plan["reply"]
+    assert "Call this afternoon" in plan["reply"]
+    assert plan["actions"] == []
+
+
+def test_assistant_answers_hot_leads_question_from_crm():
+    suffix = uuid4().hex[:6]
+    hot_name = f"Hot Buyer {suffix}"
+    cold_name = f"Cold Buyer {suffix}"
+    hot_lead_id = _create_direct_lead(hot_name, team_id=1, status="qualified")
+    cold_lead_id = _create_direct_lead(cold_name, team_id=1, status="new")
+    with SessionLocal() as db:
+        hot_lead = db.query(Lead).filter(Lead.id == hot_lead_id).first()
+        cold_lead = db.query(Lead).filter(Lead.id == cold_lead_id).first()
+        assert hot_lead is not None
+        assert cold_lead is not None
+        hot_lead.heat_score = "hot"
+        cold_lead.heat_score = "cold"
+        db.commit()
+
+        plan = assistant_service._deterministic_plan(
+            db,
+            "Who are my hot leads?",
+            {"route": "/command-center", "team_id": 1},
+        )
+
+    assert hot_name in plan["reply"]
+    assert cold_name not in plan["reply"]
+    assert "hot" in plan["reply"].lower()
+    assert plan["actions"] == []
+
+
+def test_assistant_answers_follow_up_leads_question_from_crm():
+    suffix = uuid4().hex[:6]
+    due_name = f"Due Followup {suffix}"
+    idle_name = f"Idle Followup {suffix}"
+    due_lead_id = _create_direct_lead(due_name, team_id=1, status="contacted")
+    idle_lead_id = _create_direct_lead(idle_name, team_id=1, status="new")
+    with SessionLocal() as db:
+        due_lead = db.query(Lead).filter(Lead.id == due_lead_id).first()
+        idle_lead = db.query(Lead).filter(Lead.id == idle_lead_id).first()
+        assert due_lead is not None
+        assert idle_lead is not None
+        due_lead.heat_score = "warm"
+        due_lead.next_follow_up_at = datetime.now(timezone.utc) - timedelta(hours=2)
+        due_lead.next_best_actions = [{"title": "Confirm showing window", "priority": "medium"}]
+        idle_lead.heat_score = "cold"
+        db.commit()
+
+        plan = assistant_service._deterministic_plan(
+            db,
+            "Which leads need follow up?",
+            {"route": "/command-center", "team_id": 1},
+        )
+
+    assert due_name in plan["reply"]
+    assert idle_name not in plan["reply"]
+    assert "Confirm showing window" in plan["reply"]
+    assert "follow" in plan["reply"].lower()
+    assert plan["actions"] == []
+
+
 def test_assistant_stream_new_leads_prompt_short_circuits_to_recent_leads_tool():
     suffix = uuid4().hex[:6]
     _create_test_lead(f"Stream Recent Lead {suffix}", email=f"stream.recent.{suffix}@example.com")
@@ -753,6 +872,57 @@ def test_assistant_provider_models_lists_installed_ollama_models(monkeypatch):
     assert payload["models"] == ["glm-4.7-flash:latest", "gemma4:31b-xl-q8_0", "qwen3:14b"]
 
 
+def test_assistant_nvidia_provider_preferences_status_and_models(monkeypatch):
+    nvidia_model = "stepfun-ai/step-3.5-flash"
+    monkeypatch.setattr(assistant_llm.settings, "ai_provider", "nvidia")
+    monkeypatch.setitem(assistant_llm.settings.__dict__, "nvidia_api_key", "test-key")
+    monkeypatch.setitem(assistant_llm.settings.__dict__, "nvidia_base_url", "https://integrate.api.nvidia.com/v1")
+    monkeypatch.setitem(assistant_llm.settings.__dict__, "nvidia_model", nvidia_model)
+    monkeypatch.setattr(assistant_llm, "ollama_health_check", lambda: True)
+
+    try:
+        update_response = client.put(
+            "/api/assistant/preferences",
+            json={
+                "preferred_provider": "nvidia",
+                "preferred_model": nvidia_model,
+                "assistant_name": "Harbor",
+                "tone_style": "Concise and executive",
+                "confirm_high_risk_actions": True,
+            },
+        )
+
+        assert update_response.status_code == 200
+        updated = update_response.json()
+        assert updated["preferred_provider"] == "nvidia"
+        assert updated["preferred_model"] == nvidia_model
+
+        status_response = client.get("/api/assistant/providers/status")
+        assert status_response.status_code == 200
+        status_payload = status_response.json()
+        assert status_payload["selected_provider"] == "nvidia"
+        assert status_payload["selected_model"] == nvidia_model
+        assert any(
+            item["id"] == "nvidia" and item["label"] == "NVIDIA NIM" and item["model"] == nvidia_model
+            for item in status_payload["providers"]
+        )
+
+        models_response = client.get("/api/assistant/providers/models?provider=nvidia")
+        assert models_response.status_code == 200
+        assert models_response.json() == {"provider": "nvidia", "models": [nvidia_model]}
+    finally:
+        client.put(
+            "/api/assistant/preferences",
+            json={
+                "preferred_provider": "ollama",
+                "preferred_model": "glm-4.7-flash:latest",
+                "assistant_name": "Harbor",
+                "tone_style": "Concise and executive",
+                "confirm_high_risk_actions": True,
+            },
+        )
+
+
 def test_assistant_preferences_persist_selected_ollama_model():
     update_response = client.put(
         "/api/assistant/preferences",
@@ -784,7 +954,8 @@ def test_assistant_preferences_persist_selected_ollama_model():
     )
 
 
-def test_assistant_provider_status_normalizes_legacy_provider_to_ollama():
+def test_assistant_provider_status_normalizes_legacy_provider_to_ollama(monkeypatch):
+    monkeypatch.setattr(assistant_llm.settings, "ai_provider", "ollama")
     update_response = client.put(
         "/api/assistant/preferences",
         json={
@@ -838,6 +1009,8 @@ def test_assistant_provider_status_retires_previous_default_model():
 
 
 def test_assistant_stream_endpoint_uses_provider_stream(monkeypatch):
+    monkeypatch.setattr(assistant_llm.settings, "ai_provider", "ollama")
+
     async def fake_stream_json_response(*, provider: str, model: str, system_prompt: str, user_prompt: str, should_cancel=None):
         assert provider == "ollama"
         assert model == "glm-4.7-flash:latest"

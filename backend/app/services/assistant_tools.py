@@ -46,7 +46,6 @@ from app.services.california_real_estate_research import (
 )
 from app.services.downloads import (
     attach_download_to_draft,
-    get_latest_managed_download,
     get_managed_download,
     list_managed_downloads,
     search_managed_downloads,
@@ -513,7 +512,7 @@ class ToolDefinition:
 def normalize_route(route: str) -> str:
     if not route.startswith("/"):
         route = f"/{route}"
-    allowed_roots = {"/", "/dashboard", "/workspace", "/leads", "/pipeline", "/tasks", "/mls", "/calendar", "/mail", "/listings", "/notifications", "/automation", "/finance", "/downloads"}
+    allowed_roots = {"/", "/dashboard", "/workspace", "/leads", "/pipeline", "/tasks", "/mls", "/calendar", "/mail", "/listings", "/notifications", "/automation", "/finance", "/downloads", "/settings"}
     for root in sorted(allowed_roots, key=len, reverse=True):
         if route == root or route.startswith(f"{root}/") or route.startswith(f"{root}?"):
             return route
@@ -798,10 +797,15 @@ def _handle_create_calendar_event(db: Session, payload: CalendarEventToolInput, 
         related_entity_id=payload.related_entity_id if payload.related_entity_id is not None else related_entity_id,
     )
     event = created["event"]
+    duplicate_prevented = bool(created.get("duplicate_prevented"))
     return ToolExecutionResult(
         tool_name="createCalendarEvent",
-        title="Calendar event scheduled",
-        description=f"{event['title']} is scheduled on the calendar.",
+        title="Calendar event already exists" if duplicate_prevented else "Calendar event scheduled",
+        description=(
+            f"{event['title']} was already on the calendar, so I reused the existing event."
+            if duplicate_prevented
+            else f"{event['title']} is scheduled on the calendar."
+        ),
         status="completed",
         route=_calendar_route(event["id"]),
         entity_type="calendar_event",
@@ -810,6 +814,7 @@ def _handle_create_calendar_event(db: Session, payload: CalendarEventToolInput, 
             "event_id": event["id"],
             "starts_at": event["starts_at"],
             "ends_at": event["ends_at"],
+            "duplicate_prevented": duplicate_prevented,
             "workflow": {"type": "calendar.event", "event_id": event["id"]},
         },
     )
@@ -2329,8 +2334,110 @@ def _handle_get_transaction_coordinator_snapshot(
     )
 
 
+def _download_category_options(category: str | None) -> list[str | None]:
+    if not category:
+        return [None]
+    normalized = str(category).strip().lower()
+    if normalized == "spreadsheet":
+        return ["spreadsheet", "csv"]
+    return [normalized]
+
+
+def _download_matches_category(download: Any, category: str | None) -> bool:
+    if not category:
+        return True
+    return str(getattr(download, "category", "") or "").lower() in {item for item in _download_category_options(category) if item}
+
+
+def _list_downloads_by_requested_category(
+    db: Session,
+    *,
+    team_id: int | None,
+    user_id: int | None,
+    category: str | None,
+    source_label: str | None = None,
+    related_entity_type: str | None = None,
+    related_entity_id: int | None = None,
+    limit: int = 12,
+    sort: str = "newest",
+) -> list[Any]:
+    rows: list[Any] = []
+    for option in _download_category_options(category):
+        rows.extend(
+            list_managed_downloads(
+                db,
+                team_id=team_id,
+                user_id=user_id,
+                category=option,
+                source_label=source_label,
+                related_entity_type=related_entity_type,
+                related_entity_id=related_entity_id,
+                limit=limit,
+                sort=sort,
+            )
+        )
+    reverse = sort != "oldest"
+    rows.sort(key=lambda item: (item.created_at or datetime.min.replace(tzinfo=timezone.utc), item.id), reverse=reverse)
+    return rows[:limit]
+
+
+def _search_downloads_by_requested_category(
+    db: Session,
+    *,
+    query: str,
+    team_id: int | None,
+    user_id: int | None,
+    category: str | None,
+    source_label: str | None = None,
+    limit: int = 12,
+) -> list[Any]:
+    rows: list[Any] = []
+    for option in _download_category_options(category):
+        rows.extend(
+            search_managed_downloads(
+                db,
+                query=query,
+                team_id=team_id,
+                user_id=user_id,
+                category=option,
+                source_label=source_label,
+                limit=limit,
+            )
+        )
+    rows.sort(key=lambda item: (item.created_at or datetime.min.replace(tzinfo=timezone.utc), item.id), reverse=True)
+    return rows[:limit]
+
+
+def _latest_download_by_requested_category(
+    db: Session,
+    *,
+    team_id: int | None,
+    user_id: int | None,
+    category: str | None,
+    source_label: str | None = None,
+    related_entity_type: str | None = None,
+    related_entity_id: int | None = None,
+) -> Any | None:
+    rows = _list_downloads_by_requested_category(
+        db,
+        team_id=team_id,
+        user_id=user_id,
+        category=category,
+        source_label=source_label,
+        related_entity_type=related_entity_type,
+        related_entity_id=related_entity_id,
+        limit=1,
+        sort="newest",
+    )
+    return rows[0] if rows else None
+
+
+def _download_type_label(category: str | None) -> str:
+    return str(category or "file").replace("_", " ")
+
+
 def _handle_list_downloads(db: Session, payload: ListDownloadsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
-    rows = list_managed_downloads(
+    rows = _list_downloads_by_requested_category(
         db,
         team_id=context.get("team_id"),
         user_id=context.get("user_id"),
@@ -2353,7 +2460,7 @@ def _handle_list_downloads(db: Session, payload: ListDownloadsToolInput, context
 
 
 def _handle_search_downloads(db: Session, payload: SearchDownloadsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
-    rows = search_managed_downloads(
+    rows = _search_downloads_by_requested_category(
         db,
         query=payload.query,
         team_id=context.get("team_id"),
@@ -2374,7 +2481,7 @@ def _handle_search_downloads(db: Session, payload: SearchDownloadsToolInput, con
 
 
 def _handle_get_latest_download(db: Session, payload: GetLatestDownloadToolInput, context: dict[str, Any]) -> ToolExecutionResult:
-    download = get_latest_managed_download(
+    download = _latest_download_by_requested_category(
         db,
         team_id=context.get("team_id"),
         user_id=context.get("user_id"),
@@ -2384,7 +2491,7 @@ def _handle_get_latest_download(db: Session, payload: GetLatestDownloadToolInput
         related_entity_id=payload.related_entity_id,
     )
     if download is None and (payload.related_entity_type or payload.related_entity_id is not None):
-        download = get_latest_managed_download(
+        download = _latest_download_by_requested_category(
             db,
             team_id=context.get("team_id"),
             user_id=context.get("user_id"),
@@ -2392,10 +2499,11 @@ def _handle_get_latest_download(db: Session, payload: GetLatestDownloadToolInput
             source_label=payload.source_label,
         )
     if download is None:
+        type_label = _download_type_label(payload.category)
         return ToolExecutionResult(
             tool_name="getLatestDownload",
             title="No download found",
-            description="There are no matching files in the downloads shelf yet.",
+            description=f"There are no matching {type_label} files in the downloads shelf yet.",
             status="failed",
             route="/downloads",
         )
@@ -2475,9 +2583,12 @@ def _handle_review_current_page(db: Session, payload: ReviewCurrentPageToolInput
 
 def _resolve_download_for_attachment(db: Session, payload: AttachDownloadToEmailToolInput, context: dict[str, Any]):
     if payload.download_id:
-        return get_managed_download(db, payload.download_id, team_id=context.get("team_id"), user_id=context.get("user_id"))
+        download = get_managed_download(db, payload.download_id, team_id=context.get("team_id"), user_id=context.get("user_id"))
+        if download is None or not _download_matches_category(download, payload.category):
+            return None
+        return download
     if payload.query:
-        matches = search_managed_downloads(
+        matches = _search_downloads_by_requested_category(
             db,
             query=payload.query,
             team_id=context.get("team_id"),
@@ -2494,9 +2605,9 @@ def _resolve_download_for_attachment(db: Session, payload: AttachDownloadToEmail
             team_id=context.get("team_id"),
             user_id=context.get("user_id"),
         )
-        if active_download is not None:
+        if active_download is not None and _download_matches_category(active_download, payload.category):
             return active_download
-    download = get_latest_managed_download(
+    download = _latest_download_by_requested_category(
         db,
         team_id=context.get("team_id"),
         user_id=context.get("user_id"),
@@ -2506,7 +2617,7 @@ def _resolve_download_for_attachment(db: Session, payload: AttachDownloadToEmail
         related_entity_id=context.get("entity_id"),
     )
     if download is None:
-        download = get_latest_managed_download(
+        download = _latest_download_by_requested_category(
             db,
             team_id=context.get("team_id"),
             user_id=context.get("user_id"),
@@ -2519,10 +2630,11 @@ def _resolve_download_for_attachment(db: Session, payload: AttachDownloadToEmail
 def _handle_attach_download_to_email(db: Session, payload: AttachDownloadToEmailToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     download = _resolve_download_for_attachment(db, payload, context)
     if download is None:
+        type_label = _download_type_label(payload.category)
         return ToolExecutionResult(
             tool_name="attachDownloadToEmail",
             title="No matching file found",
-            description="I could not find a managed download that matches that request.",
+            description=f"I could not find a managed {type_label} download that matches that request.",
             status="failed",
             route="/downloads",
         )

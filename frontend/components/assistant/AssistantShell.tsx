@@ -17,8 +17,11 @@ import {
   updateRunOnTranscriptMessage,
 } from '@/lib/assistantRuntimeState';
 import {
+  ASSISTANT_DEFAULT_PROVIDER,
   ASSISTANT_DEFAULT_MODEL,
   ASSISTANT_DISPLAY_NAME,
+  ASSISTANT_NVIDIA_MODEL,
+  SUPPORTED_ASSISTANT_PROVIDER_IDS,
   normalizeAssistantPreferences,
   normalizeAssistantProviderStatus,
 } from '@/lib/assistantProvider';
@@ -44,13 +47,27 @@ import { DailyIntelligencePanel } from './DailyIntelligencePanel';
 import styles from './AssistantShell.module.css';
 
 const STORAGE_KEY = 'assistant-session-id';
-const ALLOWED_PROVIDER_IDS = new Set(['ollama']);
 const OLLAMA_DEFAULT_MODEL = ASSISTANT_DEFAULT_MODEL;
 type PopupTab = 'chat' | 'intelligence' | 'settings';
 
 function buildVisibleProviders(providerStatus: AssistantProviderStatus | null, preferredProvider?: string | null) {
   if (!providerStatus) return [];
-  return providerStatus.providers.filter((provider) => ALLOWED_PROVIDER_IDS.has(provider.id));
+  const visible = providerStatus.providers.filter((provider) => SUPPORTED_ASSISTANT_PROVIDER_IDS.has(provider.id));
+  if (preferredProvider && !visible.some((provider) => provider.id === preferredProvider)) {
+    const preferred = providerStatus.providers.find((provider) => provider.id === preferredProvider);
+    if (preferred) visible.push(preferred);
+  }
+  return visible;
+}
+
+function defaultModelForProvider(provider?: string | null) {
+  if (provider === 'nvidia') return ASSISTANT_NVIDIA_MODEL;
+  if (provider === 'fallback') return 'deterministic-fallback';
+  return OLLAMA_DEFAULT_MODEL;
+}
+
+function modelForVisibleProvider(providerStatus: AssistantProviderStatus | null, provider: string) {
+  return providerStatus?.providers.find((candidate) => candidate.id === provider)?.model || defaultModelForProvider(provider);
 }
 
 function providerDisplayLabel(providerStatus: AssistantProviderStatus | null) {
@@ -1000,11 +1017,16 @@ export default function AssistantShell() {
                   <label className={styles.field}>
                     <span>Provider</span>
                     <select
-                      value="ollama"
-                      onChange={() =>
+                      value={preferences.preferred_provider || providerStatus.selected_provider || ASSISTANT_DEFAULT_PROVIDER}
+                      onChange={(event) =>
                         setPreferences((current) => {
                           if (!current) return current;
-                          return { ...current, preferred_provider: 'ollama', preferred_model: current.preferred_model || OLLAMA_DEFAULT_MODEL };
+                          const provider = event.target.value;
+                          return {
+                            ...current,
+                            preferred_provider: provider,
+                            preferred_model: modelForVisibleProvider(providerStatus, provider),
+                          };
                         })
                       }
                     >
@@ -1017,7 +1039,7 @@ export default function AssistantShell() {
                   </label>
                   <label className={styles.field}>
                     <span>Model</span>
-                    <input value={(preferences.preferred_model ?? providerStatus.selected_model) || OLLAMA_DEFAULT_MODEL} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)} />
+                    <input value={(preferences.preferred_model ?? providerStatus.selected_model) || defaultModelForProvider(preferences.preferred_provider)} onChange={(event) => setPreferences((current) => current ? { ...current, preferred_model: event.target.value } : current)} />
                   </label>
                   <label className={styles.field}>
                     <span>Tone</span>

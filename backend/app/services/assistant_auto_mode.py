@@ -46,6 +46,7 @@ READ_ONLY_TOOLS = {
     "reviewManagedDownload",
     "reviewCurrentPage",
     "getDealTimeline",
+    "getTransactionCoordinatorSnapshot",
     "analyzeDocumentIntelligence",
     "compareDocumentToKnowledgeBase",
 }

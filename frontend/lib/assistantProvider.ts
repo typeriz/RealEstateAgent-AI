@@ -2,7 +2,14 @@ import type { AssistantPreferencePayload, AssistantProviderStatus } from '@/type
 
 export const ASSISTANT_DEFAULT_PROVIDER = 'ollama';
 export const ASSISTANT_DEFAULT_MODEL = 'glm-4.7-flash:latest';
+export const ASSISTANT_NVIDIA_PROVIDER = 'nvidia';
+export const ASSISTANT_NVIDIA_MODEL = 'stepfun-ai/step-3.5-flash';
 export const ASSISTANT_DISPLAY_NAME = 'Ziza';
+export const SUPPORTED_ASSISTANT_PROVIDER_IDS = new Set([
+  ASSISTANT_DEFAULT_PROVIDER,
+  ASSISTANT_NVIDIA_PROVIDER,
+  'fallback',
+]);
 
 function isRetiredOllamaModel(model?: string | null) {
   if (!model) return false;
@@ -35,12 +42,88 @@ function normalizeOllamaModel(provider?: string | null, model?: string | null) {
   return normalizedModel;
 }
 
+function normalizeProvider(provider?: string | null) {
+  const normalizedProvider = provider?.trim().toLowerCase();
+  if (normalizedProvider && SUPPORTED_ASSISTANT_PROVIDER_IDS.has(normalizedProvider)) {
+    return normalizedProvider;
+  }
+  return ASSISTANT_DEFAULT_PROVIDER;
+}
+
+function isSupportedProvider(provider?: string | null) {
+  const normalizedProvider = provider?.trim().toLowerCase();
+  return Boolean(normalizedProvider && SUPPORTED_ASSISTANT_PROVIDER_IDS.has(normalizedProvider));
+}
+
+function normalizeFallbackProvider(provider?: string | null) {
+  const normalizedProvider = provider?.trim().toLowerCase();
+  if (normalizedProvider && SUPPORTED_ASSISTANT_PROVIDER_IDS.has(normalizedProvider)) {
+    return normalizedProvider;
+  }
+  return 'fallback';
+}
+
+function normalizeProviderModel(provider?: string | null, model?: string | null) {
+  const normalizedProvider = normalizeProvider(provider);
+  const normalizedModel = model?.trim();
+  if (normalizedProvider === ASSISTANT_DEFAULT_PROVIDER) {
+    return normalizeOllamaModel(normalizedProvider, normalizedModel);
+  }
+  if (normalizedProvider === ASSISTANT_NVIDIA_PROVIDER) {
+    return normalizedModel || ASSISTANT_NVIDIA_MODEL;
+  }
+  return 'deterministic-fallback';
+}
+
+function defaultCapabilities(provider: string) {
+  if (provider === ASSISTANT_DEFAULT_PROVIDER) {
+    return {
+      supports_streaming: true,
+      supports_json_mode: false,
+      supports_native_tool_calling: false,
+    };
+  }
+  if (provider === ASSISTANT_NVIDIA_PROVIDER) {
+    return {
+      supports_streaming: true,
+      supports_json_mode: true,
+      supports_native_tool_calling: false,
+    };
+  }
+  return {
+    supports_streaming: false,
+    supports_json_mode: false,
+    supports_native_tool_calling: false,
+  };
+}
+
+function defaultProviderStatus(provider: string, selected: boolean, model?: string | null) {
+  const normalizedProvider = normalizeProvider(provider);
+  return {
+    id: normalizedProvider,
+    label: normalizedProvider === ASSISTANT_DEFAULT_PROVIDER
+      ? ASSISTANT_DISPLAY_NAME
+      : normalizedProvider === ASSISTANT_NVIDIA_PROVIDER
+        ? 'NVIDIA NIM'
+        : 'Deterministic Fallback',
+    configured: normalizedProvider !== ASSISTANT_NVIDIA_PROVIDER,
+    healthy: normalizedProvider !== ASSISTANT_NVIDIA_PROVIDER,
+    selected,
+    model: normalizeProviderModel(normalizedProvider, model),
+    capabilities: defaultCapabilities(normalizedProvider),
+  };
+}
+
 export function normalizeAssistantPreferences(preferences: AssistantPreferencePayload | null): AssistantPreferencePayload | null {
   if (!preferences) return preferences;
+  const preferredProvider = normalizeProvider(preferences.preferred_provider);
+  const preferredModel = isSupportedProvider(preferences.preferred_provider)
+    ? normalizeProviderModel(preferredProvider, preferences.preferred_model)
+    : ASSISTANT_DEFAULT_MODEL;
   return {
     ...preferences,
-    preferred_provider: ASSISTANT_DEFAULT_PROVIDER,
-    preferred_model: normalizeOllamaModel(preferences.preferred_provider, preferences.preferred_model),
+    preferred_provider: preferredProvider,
+    preferred_model: preferredModel,
     preferred_ollama_model: preferences.preferred_ollama_model
       ? normalizeOllamaModel(ASSISTANT_DEFAULT_PROVIDER, preferences.preferred_ollama_model)
       : preferences.preferred_ollama_model,
@@ -50,32 +133,40 @@ export function normalizeAssistantPreferences(preferences: AssistantPreferencePa
 
 export function normalizeAssistantProviderStatus(status: AssistantProviderStatus | null): AssistantProviderStatus | null {
   if (!status) return status;
-  const ollamaProvider = status.providers.find((provider) => provider.id === ASSISTANT_DEFAULT_PROVIDER);
-  const fallbackProvider = status.providers.find((provider) => provider.id === 'fallback');
+  const selectedProvider = normalizeProvider(status.selected_provider);
+  const selectedModel = isSupportedProvider(status.selected_provider)
+    ? normalizeProviderModel(selectedProvider, status.selected_model)
+    : ASSISTANT_DEFAULT_MODEL;
+  const providers = status.providers
+    .filter((provider) => SUPPORTED_ASSISTANT_PROVIDER_IDS.has(provider.id.trim().toLowerCase()))
+    .map((provider) => {
+      const providerId = normalizeProvider(provider.id);
+      return {
+        ...provider,
+        id: providerId,
+        label: providerId === ASSISTANT_DEFAULT_PROVIDER ? ASSISTANT_DISPLAY_NAME : provider.label,
+        selected: providerId === selectedProvider,
+        model: normalizeProviderModel(providerId, provider.model),
+        capabilities: provider.capabilities ?? defaultCapabilities(providerId),
+      };
+    });
+
+  if (!providers.some((provider) => provider.id === selectedProvider)) {
+    providers.unshift(defaultProviderStatus(selectedProvider, true, selectedModel));
+  }
+  if (providers.length === 0) {
+    providers.push(defaultProviderStatus(ASSISTANT_DEFAULT_PROVIDER, true, ASSISTANT_DEFAULT_MODEL));
+  }
+
   return {
     ...status,
-    selected_provider: ASSISTANT_DEFAULT_PROVIDER,
-    selected_model: normalizeOllamaModel(status.selected_provider, status.selected_model),
-    providers: [
-      ollamaProvider ? {
-        ...ollamaProvider,
-        label: ASSISTANT_DISPLAY_NAME,
-        selected: true,
-        model: normalizeOllamaModel(ollamaProvider.id, ollamaProvider.model),
-      } : {
-        id: ASSISTANT_DEFAULT_PROVIDER,
-        label: ASSISTANT_DISPLAY_NAME,
-        configured: true,
-        healthy: true,
-        selected: true,
-        model: ASSISTANT_DEFAULT_MODEL,
-        capabilities: {
-          supports_streaming: true,
-          supports_json_mode: false,
-          supports_native_tool_calling: false,
-        },
-      },
-      ...(fallbackProvider ? [{ ...fallbackProvider, selected: false }] : []),
-    ],
+    selected_provider: selectedProvider,
+    selected_model: selectedModel,
+    fallback_provider: normalizeFallbackProvider(status.fallback_provider),
+    providers: providers.map((provider) => ({
+      ...provider,
+      selected: provider.id === selectedProvider,
+      model: provider.id === selectedProvider ? selectedModel : provider.model,
+    })),
   };
 }

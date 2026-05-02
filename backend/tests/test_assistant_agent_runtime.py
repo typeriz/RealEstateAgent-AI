@@ -563,6 +563,42 @@ def test_agent_runtime_confirm_that_maps_to_existing_approval_run():
         assert not any(step["status"] == "waiting_approval" for step in run["steps"])
 
 
+def test_agent_runtime_cancel_that_cancels_existing_approval_run():
+    with TestClient(app) as tc:
+        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        token = broker["access_token"]
+        lead_id = _create_lead(tc, token)
+        session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
+
+        start = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Handle this lead",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert start.status_code == 200
+        assert start.json()["agent_run"]["status"] == "awaiting_approval"
+
+        follow_up = tc.post(
+            f"/api/assistant/sessions/{session_id}/messages",
+            headers=_auth_headers(token),
+            json={
+                "content": "Cancel that",
+                "context": {"route": f"/leads/{lead_id}", "entity_type": "lead", "entity_id": lead_id},
+            },
+        )
+        assert follow_up.status_code == 200
+        run = follow_up.json()["agent_run"]
+        assert run["status"] == "canceled"
+        assert run["pending_decision"] == {}
+
+        active_run = tc.get(f"/api/assistant/sessions/{session_id}/runs/active", headers=_auth_headers(token))
+        assert active_run.status_code == 200
+        assert active_run.json() is None
+
+
 def test_agent_runtime_confirm_that_ignores_stale_pending_target_and_finishes_run():
     with TestClient(app) as tc:
         broker = _login(tc, "riz@northstarrealty.ai", "Password123!")

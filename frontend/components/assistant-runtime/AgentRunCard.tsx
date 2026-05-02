@@ -21,6 +21,7 @@ function statusClass(status: AgentRun['status']) {
   if (status === 'awaiting_approval') return styles.waiting;
   if (status === 'completed') return styles.completed;
   if (status === 'stale') return styles.failed;
+  if (status === 'canceled') return styles.completed;
   return styles.failed;
 }
 
@@ -51,7 +52,9 @@ export default function AgentRunCard({ run, onDecision, onRetry }: Props) {
   const progressLabel = `${completedSteps}/${run.steps.length} steps`;
   const lifecycleNote = run.status === 'stale'
     ? 'This run is stale and will not continue until you start a fresh run.'
-    : null;
+    : run.status === 'canceled'
+      ? 'This run was canceled before the remaining staged actions executed.'
+      : null;
   const executedSteps = run.steps
     .filter((step) => ['completed', 'skipped'].includes(step.status))
     .map((step) => typeof step.result_payload.summary === 'string' ? step.result_payload.summary : step.title);

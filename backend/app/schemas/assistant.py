@@ -18,7 +18,7 @@ AgentGoalType = Literal[
     "review_missing_items",
     "create_follow_up_plan",
 ]
-AgentRunStatus = Literal["idle", "active", "awaiting_approval", "completed", "failed", "stale"]
+AgentRunStatus = Literal["idle", "active", "awaiting_approval", "completed", "failed", "stale", "canceled"]
 AgentStepType = Literal["inspect", "analyze", "tool", "approval", "summary"]
 AgentStepStatus = Literal["pending", "running", "completed", "waiting_approval", "skipped", "failed", "canceled"]
 AgentStepRiskLevel = Literal["low", "medium", "high"]

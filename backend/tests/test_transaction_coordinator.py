@@ -117,6 +117,40 @@ def _seed_pending_without_contract(*, lead_id: int, team_id: int) -> None:
         db.close()
 
 
+def _seed_purchase_agreement_with_disclosure_references(*, lead_id: int, team_id: int) -> None:
+    now = datetime.now(timezone.utc)
+    db = SessionLocal()
+    try:
+        db.add(
+            PipelineItem(
+                team_id=team_id,
+                title="Disclosure Reference Purchase",
+                stage="pending",
+                deal_value=980000,
+                lead_id=lead_id,
+                client_name="TC Buyer",
+                next_action="Verify disclosure references.",
+                stage_updated_at=now,
+            )
+        )
+        db.add(
+            Document(
+                id=uuid4().hex,
+                filename="purchase_agreement_with_disclosures.pdf",
+                lead_id=lead_id,
+                created_at=now,
+                extracted_text=(
+                    "Residential Purchase Agreement\n"
+                    "Disclosure package includes Transfer Disclosure Statement and Seller Property Questionnaire.\n"
+                    "Natural Hazard Disclosure not found in this excerpt.\n"
+                ),
+            )
+        )
+        db.commit()
+    finally:
+        db.close()
+
+
 def test_lead_transaction_coordinator_route_returns_snapshot():
     with TestClient(app) as client:
         broker = _login(client)
@@ -137,6 +171,26 @@ def test_lead_transaction_coordinator_route_returns_snapshot():
         assert payload["document_coverage"]["concepts"]
         assert payload["obligations"]
         assert "quick_actions" in payload
+
+
+def test_transaction_coordinator_respects_explicit_disclosure_text_and_negation():
+    with TestClient(app) as client:
+        broker = _login(client)
+        lead = _create_lead(client, broker["access_token"], f"TC Disclosure {uuid4().hex[:4]}")
+        _seed_purchase_agreement_with_disclosure_references(lead_id=lead["id"], team_id=broker["user"]["team_id"])
+
+        response = client.get(
+            f"/api/leads/{lead['id']}/transaction-coordinator",
+            headers=_auth_headers(broker["access_token"]),
+        )
+
+        assert response.status_code == 200
+        concepts = {item["concept"]: item for item in response.json()["document_coverage"]["concepts"]}
+        assert concepts["disclosure_package"]["status"] == "found"
+        assert concepts["tds"]["status"] == "found"
+        assert concepts["spq"]["status"] == "found"
+        assert concepts["nhd"]["status"] == "not_found"
+        assert concepts["nhd"]["should_verify"] is True
 
 
 def test_transactions_summary_route_returns_portfolio_rows():

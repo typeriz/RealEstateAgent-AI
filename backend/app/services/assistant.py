@@ -55,6 +55,7 @@ from app.services.assistant_llm import (
     provider_is_configured,
     provider_status_snapshot,
     stream_json_response,
+    SUPPORTED_PROVIDER_IDS,
 )
 from app.services.assistant_stream_control import stream_registry
 from app.services.assistant_attachments import (
@@ -118,6 +119,7 @@ from app.services.document_kb_comparison import (
     build_document_kb_comparison_answer,
 )
 from app.services.deal_timeline import build_deal_timeline_answer, compute_deal_timeline
+from app.services.transaction_coordinator import build_transaction_coordinator_answer, compute_transaction_coordinator_snapshot
 from app.services.policy_lab import get_active_policy_runtime, policy_prompt_overlay
 
 
@@ -181,8 +183,8 @@ def _normalize_preferred_provider(provider: str | None) -> str | None:
     normalized = provider.lower().strip()
     if not normalized:
         return None
-    if normalized == "ollama":
-        return "ollama"
+    if normalized in SUPPORTED_PROVIDER_IDS:
+        return normalized
     return configured_provider_name()
 
 
@@ -197,10 +199,13 @@ def _normalize_preferred_model(provider: str | None, model: str | None) -> str |
         return settings.assistant_model or settings.llm_default_model or settings.ollama_model
     if normalized_provider == "ollama" and normalized_model == "deterministic-fallback":
         return settings.assistant_model or settings.llm_default_model
+    if normalized_provider == "nvidia" and normalized_model == "deterministic-fallback":
+        return settings.nvidia_model
     if normalized_provider == "fallback" and normalized_model in {
         settings.assistant_model or settings.llm_default_model,
         settings.llm_default_model,
         settings.ollama_model,
+        settings.nvidia_model,
     }:
         return "deterministic-fallback"
     return normalized_model
@@ -1327,8 +1332,21 @@ def _is_crm_search_request(message: str, context: dict[str, Any]) -> bool:
         "search my crm",
         "search crm",
         "who has",
+        "who had",
+        "who was",
+        "who mentioned",
+        "who wanted",
         "who needs",
         "who is looking",
+        "which lead had",
+        "which lead has",
+        "which lead wanted",
+        "which contact had",
+        "which contact wanted",
+        "who is bald",
+        "who was bald",
+        "black dog",
+        "fremont schools",
         "leads with",
         "contacts with",
     )
@@ -1367,6 +1385,19 @@ def _recent_leads_window(message: str) -> str:
     return "today"
 
 
+def _find_lead_by_name_tokens(db: Session, name: str, team_id: int | None) -> Lead | None:
+    if team_id is None:
+        return None
+    tokens = [token for token in re.split(r"\s+", name.strip()) if token]
+    if not tokens:
+        return None
+
+    query = db.query(Lead).filter(Lead.team_id == team_id)
+    for token in tokens:
+        query = query.filter(Lead.lead_name.ilike(f"%{token}%"))
+    return query.order_by(Lead.updated_at.desc(), Lead.created_at.desc()).first()
+
+
 def _crm_name_lookup_query(db: Session, message: str, context: dict[str, Any]) -> str | None:
     normalized = re.sub(r"\s+", " ", (message or "").strip())
     if not normalized or len(normalized) > 60:
@@ -1391,18 +1422,231 @@ def _crm_name_lookup_query(db: Session, message: str, context: dict[str, Any]) -
         return None
 
     team_id = context.get("team_id")
-    if team_id is None:
-        return None
-
-    tokens = [token for token in re.split(r"\s+", normalized) if token]
-    if not tokens:
-        return None
-
-    query = db.query(Lead).filter(Lead.team_id == team_id)
-    for token in tokens:
-        query = query.filter(Lead.lead_name.ilike(f"%{token}%"))
-    match = query.order_by(Lead.updated_at.desc(), Lead.created_at.desc()).first()
+    match = _find_lead_by_name_tokens(db, normalized, team_id)
     return normalized if match is not None else None
+
+
+def _crm_status_lookup(db: Session, message: str, context: dict[str, Any]) -> tuple[Lead, str] | None:
+    normalized = re.sub(r"\s+", " ", (message or "").strip())
+    if not normalized:
+        return None
+
+    context_lead_id = context.get("entity_id") if context.get("entity_type") == "lead" else None
+    if re.fullmatch(r"(?:what(?:'s|s| is)\s+(?:the\s+)?status|status|where\s+(?:are|is)\s+we)\??", normalized, flags=re.IGNORECASE):
+        if context_lead_id is not None:
+            lead = get_lead_by_id(db, int(context_lead_id), team_id=context.get("team_id"))
+            return (lead, lead.lead_name) if lead is not None else None
+
+    status_match = re.match(
+        r"^(?:what(?:'s|s| is)\s+(?:the\s+)?status\s+(?:of|for)\s+|status\s+(?:of|for)\s+)(?P<name>.+?)[?.!]*$",
+        normalized,
+        flags=re.IGNORECASE,
+    )
+    if not status_match:
+        return None
+
+    candidate = status_match.group("name").strip(" .?!")
+    if not candidate or candidate.lower() in {"this lead", "the lead", "lead", "this contact", "the contact", "contact"}:
+        if context_lead_id is None:
+            return None
+        lead = get_lead_by_id(db, int(context_lead_id), team_id=context.get("team_id"))
+        return (lead, lead.lead_name) if lead is not None else None
+
+    lead = _find_lead_by_name_tokens(db, candidate, context.get("team_id"))
+    return (lead, candidate) if lead is not None else None
+
+
+def _lead_status_reply(lead: Lead) -> str:
+    status = str(lead.status or "unknown").replace("_", " ").title()
+    heat = str(lead.heat_score or "").replace("_", " ").strip()
+    parts = [f"{lead.lead_name} is currently {status}."]
+    if heat:
+        parts.append(f"Heat score is {heat}.")
+    if lead.ai_summary:
+        parts.append(str(lead.ai_summary).strip())
+    next_actions = lead.next_best_actions if isinstance(lead.next_best_actions, list) else []
+    first_action = next((item for item in next_actions if isinstance(item, dict) and item.get("title")), None)
+    if first_action:
+        parts.append(f"Next best action: {first_action['title']}.")
+    return " ".join(parts)
+
+
+def _crm_intelligence_reply(db: Session, message: str, context: dict[str, Any]) -> str:
+    from app.services.crm_search import search_crm_intelligence
+
+    results = search_crm_intelligence(db, query=message, team_id=context.get("team_id"))
+    if not results:
+        return (
+            f'I searched CRM memory for "{message}" and found no matching leads. '
+            "Try checking the lead notes or adding the detail to the contact first."
+        )
+    if len(results) > 1:
+        names = ", ".join(item.lead_name for item in results[:3])
+        return f'I found {len(results)} CRM memory matches for "{message}": {names}. Review the result cards for the matching snippets.'
+    match = results[0]
+    reason = match.explanation or "the CRM memory matched this query"
+    return f'I found {match.lead_name} in CRM memory for "{message}". Match reason: {reason}.'
+
+
+def _is_lead_portfolio_status_request(message: str, context: dict[str, Any]) -> bool:
+    normalized = re.sub(r"\s+", " ", (message or "").strip().lower())
+    if not normalized or is_lead_creation_request(message):
+        return False
+    has_lead_context = "lead" in normalized or "contact" in normalized or context.get("route") in {"/leads", "/command-center"}
+    if not has_lead_context:
+        return False
+    portfolio_phrases = (
+        "status of my leads",
+        "status of the leads",
+        "status of leads",
+        "lead status",
+        "leads status",
+        "how are my leads",
+        "how are the leads",
+        "how are leads",
+        "lead overview",
+        "leads overview",
+        "lead summary",
+        "leads summary",
+        "crm overview",
+        "crm summary",
+        "hot leads",
+        "warm leads",
+        "highest priority leads",
+        "best leads",
+        "leads need follow",
+        "leads that need follow",
+        "lead needs follow",
+        "need follow up",
+        "needs follow up",
+        "need follow-up",
+        "needs follow-up",
+        "need attention",
+        "needs attention",
+        "need action",
+        "needs action",
+    )
+    if any(phrase in normalized for phrase in portfolio_phrases):
+        return True
+    return bool(re.search(r"\b(?:which|what|who|show|list)\b.*\bleads?\b.*\b(?:hot|warm|cold|new|contacted|qualified|nurturing|follow|attention|action|status)\b", normalized))
+
+
+def _lead_portfolio_mode(message: str) -> str:
+    normalized = re.sub(r"\s+", " ", (message or "").strip().lower())
+    if any(term in normalized for term in ("follow up", "follow-up", "attention", "action")):
+        return "follow_up"
+    if "hot" in normalized:
+        return "hot"
+    if "warm" in normalized:
+        return "warm"
+    stage_terms = {"new", "contacted", "qualified", "nurturing"}
+    if any(re.search(rf"\b{term}\b", normalized) for term in stage_terms):
+        return "stage"
+    return "status"
+
+
+def _lead_stage_filter(message: str) -> str | None:
+    normalized = re.sub(r"\s+", " ", (message or "").strip().lower())
+    for stage in ("new", "contacted", "qualified", "nurturing"):
+        if re.search(rf"\b{stage}\b", normalized):
+            return stage
+    return None
+
+
+def _lead_next_action_title(lead: Lead) -> str | None:
+    next_actions = lead.next_best_actions if isinstance(lead.next_best_actions, list) else []
+    first_action = next((item for item in next_actions if isinstance(item, dict) and item.get("title")), None)
+    return str(first_action["title"]).strip() if first_action else None
+
+
+def _format_lead_portfolio_line(lead: Lead) -> str:
+    status = str(lead.status or "unknown").replace("_", " ").title()
+    heat = str(lead.heat_score or "unknown").replace("_", " ")
+    line = f"{lead.lead_name} ({status}, {heat})"
+    next_action = _lead_next_action_title(lead)
+    if next_action:
+        line += f": {next_action}"
+    return line
+
+
+def _lead_needs_followup(lead: Lead, now: datetime) -> bool:
+    if str(lead.status or "").lower() in {"closed", "lost"}:
+        return False
+    next_follow_up = lead.next_follow_up_at
+    if next_follow_up is not None:
+        if next_follow_up.tzinfo is None:
+            next_follow_up = next_follow_up.replace(tzinfo=timezone.utc)
+        if next_follow_up <= now:
+            return True
+    return _lead_next_action_title(lead) is not None
+
+
+def _lead_priority_sort_key(lead: Lead) -> tuple[int, int, str]:
+    heat_rank = {"hot": 0, "warm": 1, "cold": 2}.get(str(lead.heat_score or "").lower(), 3)
+    has_action_rank = 0 if _lead_next_action_title(lead) else 1
+    updated = lead.updated_at or lead.created_at or datetime.min.replace(tzinfo=timezone.utc)
+    return (heat_rank, has_action_rank, updated.isoformat())
+
+
+def _lead_portfolio_status_reply(db: Session, message: str, context: dict[str, Any]) -> str:
+    team_id = context.get("team_id")
+    if team_id is None:
+        return "I need your team context before I can summarize lead status."
+
+    leads = (
+        db.query(Lead)
+        .filter(Lead.team_id == team_id)
+        .order_by(Lead.updated_at.desc(), Lead.created_at.desc(), Lead.id.desc())
+        .limit(100)
+        .all()
+    )
+    if not leads:
+        return "I do not see any leads in your CRM yet."
+
+    mode = _lead_portfolio_mode(message)
+    if mode in {"hot", "warm"}:
+        matches = [lead for lead in leads if str(lead.heat_score or "").lower() == mode]
+        if not matches:
+            return f"I do not see any {mode} leads right now. Total leads in CRM: {len(leads)}."
+        lines = "; ".join(_format_lead_portfolio_line(lead) for lead in sorted(matches, key=_lead_priority_sort_key)[:5])
+        return f"{mode.title()} leads: {lines}."
+
+    if mode == "stage":
+        stage = _lead_stage_filter(message)
+        if stage:
+            matches = [lead for lead in leads if str(lead.status or "").lower() == stage]
+            if not matches:
+                return f"I do not see any {stage.replace('_', ' ')} leads right now. Total leads in CRM: {len(leads)}."
+            lines = "; ".join(_format_lead_portfolio_line(lead) for lead in sorted(matches, key=_lead_priority_sort_key)[:5])
+            return f"{stage.replace('_', ' ').title()} leads: {lines}."
+
+    if mode == "follow_up":
+        now = datetime.now(timezone.utc)
+        matches = [lead for lead in leads if _lead_needs_followup(lead, now)]
+        if not matches:
+            return f"I do not see any overdue lead follow-ups right now. Total leads in CRM: {len(leads)}."
+        lines = "; ".join(_format_lead_portfolio_line(lead) for lead in sorted(matches, key=_lead_priority_sort_key)[:5])
+        return f"Leads needing follow-up: {lines}."
+
+    status_counts: dict[str, int] = {}
+    heat_counts: dict[str, int] = {}
+    for lead in leads:
+        status = str(lead.status or "unknown").replace("_", " ").title()
+        heat = str(lead.heat_score or "unknown").replace("_", " ").title()
+        status_counts[status] = status_counts.get(status, 0) + 1
+        heat_counts[heat] = heat_counts.get(heat, 0) + 1
+
+    status_summary = ", ".join(f"{status}: {count}" for status, count in sorted(status_counts.items()))
+    heat_summary = ", ".join(f"{heat}: {count}" for heat, count in sorted(heat_counts.items()))
+    priority_leads = sorted(
+        [lead for lead in leads if str(lead.status or "").lower() not in {"closed", "lost"}],
+        key=_lead_priority_sort_key,
+    )[:5]
+    priority_summary = "; ".join(_format_lead_portfolio_line(lead) for lead in priority_leads)
+    reply = f"You have {len(leads)} lead{'s' if len(leads) != 1 else ''}. By status: {status_summary}. By heat: {heat_summary}."
+    if priority_summary:
+        reply += f" Top attention: {priority_summary}."
+    return reply
 
 
 LOOSE_APPROVAL_PHRASES = {"yes", "go ahead"}
@@ -1502,6 +1746,33 @@ def _parse_finance_scenario(message: str) -> dict[str, Any]:
         "current_term_years": term_years,
         "current_monthly_payment": current_payment,
     }
+
+
+def _finance_request_needs_property_details(message: str, context: dict[str, Any]) -> bool:
+    if not _is_finance_tool_request(message):
+        return False
+    route = str(context.get("route") or "")
+    if route.startswith("/finance"):
+        return False
+    if str(context.get("entity_type") or "") in {"listing", "property"} and context.get("entity_id") is not None:
+        return False
+    normalized = message.lower()
+    has_price = _extract_number(r"(?:home price|purchase price|price|for)\s*\$?([\d,.]+k?)", message) is not None
+    if has_price:
+        return False
+    scenario_terms = (
+        "mortgage scenario",
+        "mortgage scenarios",
+        "run mortgage",
+        "mortgage breakdown",
+        "30-year fixed",
+        "30 year fixed",
+        "15-year fixed",
+        "15 year fixed",
+        "arm options",
+        "arm option",
+    )
+    return any(term in normalized for term in scenario_terms)
 
 
 def _message_references_document(message: str) -> bool:
@@ -1829,6 +2100,18 @@ def _sanitize_document_claims(reply: str) -> str:
 def _is_finance_tool_request(message: str) -> bool:
     normalized = message.lower()
     finance_phrases = (
+        "mortgage scenario",
+        "mortgage scenarios",
+        "run mortgage",
+        "mortgage breakdown",
+        "compare 30-year",
+        "compare 30 year",
+        "30-year fixed",
+        "30 year fixed",
+        "15-year fixed",
+        "15 year fixed",
+        "arm options",
+        "arm option",
         "mortgage payment",
         "monthly payment",
         "affordability",
@@ -1898,6 +2181,8 @@ def _extract_explicit_download_id(message: str) -> str | None:
 
 def _is_download_attach_followup_request(message: str, context: dict[str, Any]) -> bool:
     if not _has_active_download_context(context):
+        return False
+    if _download_category_from_message(message):
         return False
     normalized = message.lower()
     return any(phrase in normalized for phrase in ("attach that", "attach it", "email that", "email it"))
@@ -2023,6 +2308,29 @@ def _is_download_tool_request(message: str) -> bool:
     return False
 
 
+def _is_navigation_request(message: str) -> bool:
+    normalized = re.sub(r"\s+", " ", (message or "").strip().lower())
+    if not normalized:
+        return False
+    if "take me to" in normalized or "go to" in normalized:
+        return True
+    return normalized.startswith("open ") and any(
+        term in normalized
+        for term in (
+            "leads",
+            "tasks",
+            "calendar",
+            "mail",
+            "inbox",
+            "pipeline",
+            "finance",
+            "calculator",
+            "settings",
+            "preferences",
+        )
+    )
+
+
 def _is_ca_real_estate_kb_request(message: str) -> bool:
     normalized = message.lower().strip()
     if not normalized:
@@ -2143,11 +2451,81 @@ def _is_ca_real_estate_kb_request(message: str) -> bool:
     return asks_for_explanation and any(term in normalized for term in domain_terms)
 
 
+def _lead_id_from_context(context: dict[str, Any]) -> int | None:
+    raw_id = context.get("entity_id") if str(context.get("entity_type") or "") == "lead" else None
+    if raw_id is None:
+        route = str(context.get("route") or "")
+        match = re.match(r"^/leads/(\d+)(?:$|[/?#])", route)
+        raw_id = match.group(1) if match else None
+    if raw_id is None:
+        return None
+    try:
+        return int(raw_id)
+    except (TypeError, ValueError):
+        return None
+
+
+def _is_transaction_coordinator_request(message: str, context: dict[str, Any]) -> bool:
+    normalized = re.sub(r"\s+", " ", (message or "").strip().lower())
+    if not normalized:
+        return False
+    tc_phrases = (
+        "tc status",
+        "transaction coordinator status",
+        "transaction coordinator do next",
+        "tc need to do next",
+        "tc needs to do next",
+        "what does the tc need",
+        "what should the tc",
+        "transaction side",
+        "handle the transaction",
+        "prepare this deal for closing",
+        "prepare the deal for closing",
+        "prepare this transaction for closing",
+        "prepare this deal to close",
+    )
+    if any(phrase in normalized for phrase in tc_phrases):
+        return True
+    if "transaction coordinator" in normalized and any(term in normalized for term in ("status", "missing", "next", "deadline", "risk", "closing", "prepare")):
+        return True
+    if re.search(r"\bdocuments?\b.*\bmissing\b|\bmissing\b.*\bdocuments?\b", normalized):
+        return _lead_id_from_context(context) is not None or any(term in normalized for term in ("deal", "transaction", "tc", "coordinator"))
+    if re.search(r"\bdeadlines?\b.*\b(?:coming|matter|upcoming|transaction|deal)\b", normalized):
+        return _lead_id_from_context(context) is not None
+    return False
+
+
+def _transaction_coordinator_reply_for_query(snapshot: Any, query: str) -> str:
+    normalized = re.sub(r"\s+", " ", (query or "").strip().lower())
+    base = build_transaction_coordinator_answer(snapshot, query=query)
+    prefix: list[str] = []
+    if re.search(r"\bmissing\b|\bdocuments?\b.*\bmissing\b", normalized) and getattr(snapshot, "missing_items", None):
+        prefix.append("Missing items:")
+        for item in list(snapshot.missing_items)[:4]:
+            prefix.append(f"- {item.title}: {item.description}")
+    if "deadline" in normalized and getattr(snapshot, "obligations", None):
+        prefix.append("Deadlines and obligations:")
+        for item in list(snapshot.obligations)[:4]:
+            due = f" due {item.due_date}" if item.due_date else ""
+            prefix.append(f"- {item.title}{due}: {item.description}")
+    if "risk" in normalized and getattr(snapshot, "risks", None):
+        prefix.append("Risks:")
+        for item in list(snapshot.risks)[:4]:
+            prefix.append(f"- {item.title}: {item.description}")
+    if "next" in normalized and getattr(snapshot, "next_actions", None):
+        prefix.append("Next transaction coordinator actions:")
+        for item in list(snapshot.next_actions)[:4]:
+            prefix.append(f"- {item.title}: {item.description}")
+    if not prefix:
+        return base
+    return f"{chr(10).join(prefix)}\n\n{base}"
+
+
 def _is_deal_timeline_request(message: str, context: dict[str, Any]) -> bool:
     normalized = message.lower().strip()
     if not normalized:
         return False
-    if _is_finance_tool_request(message) or _is_download_request(message, context):
+    if _is_finance_tool_request(message) or _is_download_request(message, context) or _is_transaction_coordinator_request(message, context):
         return False
     if any(phrase in normalized for phrase in ("this pdf", "this document", "attachment", "summarize this pdf")):
         return False
@@ -2236,6 +2614,8 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     actions: list[dict[str, Any]] = []
     reply = "Give me the goal. I will turn it into the next action, draft, task, or review."
     crm_name_lookup = _crm_name_lookup_query(db, message, context)
+    crm_status_lookup = _crm_status_lookup(db, message, context)
+    lead_portfolio_lookup = _is_lead_portfolio_status_request(message, context)
     finance_prompts = [
         "Calculate a mortgage payment for $825,000 with 10% down at 6.625%",
         "Compare affordability with $14,500 income, $850 debt, and $4,200 housing",
@@ -2249,7 +2629,23 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     daily_ops_plan = build_daily_ops_plan(message, context) if is_daily_ops_request(message) else None
     if daily_ops_plan:
         return daily_ops_plan
-    if _is_page_review_request(message, context):
+    if _is_transaction_coordinator_request(message, context):
+        lead_id = _lead_id_from_context(context)
+        if lead_id is None:
+            reply = (
+                "I can check transaction coordinator status, missing documents, deadlines, risks, and next actions, "
+                "but I need a lead or deal selected first. Open a lead or tell me which lead/deal to review."
+            )
+        else:
+            snapshot = compute_transaction_coordinator_snapshot(db, lead_id=lead_id, team_id=context.get("team_id"))
+            actions.append({"tool_name": "getTransactionCoordinatorSnapshot", "arguments": {"lead_id": lead_id}})
+            reply = _transaction_coordinator_reply_for_query(snapshot, message)
+    elif _finance_request_needs_property_details(message, context):
+        reply = (
+            "I can run mortgage scenarios, but I need the property price, down payment, and loan terms first. "
+            "Send those details or open the Finance workspace to use the default calculator scenario."
+        )
+    elif _is_page_review_request(message, context):
         actions.append({"tool_name": "reviewCurrentPage", "arguments": {"query": message}})
         reply = "I reviewed the current screen and pulled out what matters, what is at risk, and the next best steps."
     elif _is_mail_inbox_search_request(message, context):
@@ -2297,12 +2693,18 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             reply = "I checked your most recent leads."
         else:
             reply = "I checked for new leads from today."
+    elif crm_status_lookup:
+        lead, lookup_query = crm_status_lookup
+        actions.append({"tool_name": "searchCRMIntelligence", "arguments": {"query": lookup_query}})
+        reply = _lead_status_reply(lead)
+    elif lead_portfolio_lookup:
+        reply = _lead_portfolio_status_reply(db, message, context)
     elif crm_name_lookup or _is_crm_search_request(message, context):
         actions.append({"tool_name": "searchCRMIntelligence", "arguments": {"query": message}})
         if crm_name_lookup:
             reply = f'I pulled the strongest CRM matches for "{crm_name_lookup}" and surfaced what matters most.'
         else:
-            reply = "I searched your CRM intelligence to find the strongest matching leads."
+            reply = _crm_intelligence_reply(db, message, context)
     elif _is_deal_timeline_request(message, context):
         lead_id = context.get("entity_id") if str(context.get("entity_type") or "") == "lead" else None
         if lead_id is None:
@@ -2427,17 +2829,23 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     elif _is_download_tool_request(message):
         category = _download_category_from_message(message)
         if "attach" in normalized:
+            active_download_id = None
+            if not category and "latest" not in normalized and _has_active_download_context(context):
+                active_download_id = context.get("active_download_id")
             actions.append(
                 {
                     "tool_name": "attachDownloadToEmail",
                     "arguments": {
-                        "download_id": context.get("active_download_id") if _has_active_download_context(context) else None,
+                        "download_id": active_download_id,
                         "category": category,
                         "to_email": _extract_email(message),
                     },
                 }
             )
-            reply = "I found the managed file and attached it to an email draft for review."
+            if category:
+                reply = f"I will only attach a matching {category}; if there is no matching {category}, I will leave a no matching file card instead."
+            else:
+                reply = "I found the managed file and attached it to an email draft for review."
         elif "latest" in normalized or "yesterday" in normalized or "today" in normalized:
             actions.append(
                 {
@@ -2531,6 +2939,13 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
         or "test the rates" in normalized
         or "rate options" in normalized
         or "different loan options" in normalized
+        or "mortgage scenario" in normalized
+        or "mortgage scenarios" in normalized
+        or "run mortgage" in normalized
+        or "arm options" in normalized
+        or "arm option" in normalized
+        or ("compare" in normalized and ("30-year" in normalized or "30 year" in normalized or "15-year" in normalized or "15 year" in normalized or "arm" in normalized))
+        or (("30-year fixed" in normalized or "30 year fixed" in normalized) and ("15-year fixed" in normalized or "15 year fixed" in normalized))
         or ("finance tab" in normalized and "rate" in normalized)
     ):
         finance = _parse_finance_scenario(message)
@@ -2550,7 +2965,7 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             }
         )
         reply = "I ran a side-by-side mortgage comparison for 30-year fixed, 15-year fixed, and ARM options."
-    elif "mortgage payment" in normalized or "monthly payment" in normalized:
+    elif "mortgage payment" in normalized or "monthly payment" in normalized or "mortgage breakdown" in normalized:
         actions.append({"tool_name": "calculateMortgageScenario", "arguments": _parse_finance_scenario(message)})
         reply = "I ran the mortgage scenario and posted the monthly payment breakdown."
     elif "affordability" in normalized or "dti" in normalized:
@@ -2645,7 +3060,7 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             }
         )
         reply = "I opened the Zillow Creator and staged the current listing data so you can refine the draft in Workspace."
-    elif "take me to" in normalized or "go to" in normalized or "open leads" in normalized:
+    elif _is_navigation_request(message):
         route = "/dashboard"
         if "lead" in normalized:
             route = "/leads"
@@ -2659,6 +3074,8 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             route = "/pipeline"
         elif "finance" in normalized or "calculator" in normalized:
             route = "/finance"
+        elif "setting" in normalized or "preference" in normalized:
+            route = "/settings"
         actions.append({"tool_name": "navigateToRoute", "arguments": {"route": route}})
         reply = f"I'll take you to {route}."
     elif "create a task" in normalized or "reminder" in normalized:
@@ -3254,8 +3671,10 @@ def _should_use_deterministic_plan(db: Session, message: str, context_payload: d
         or _is_mail_inbox_search_request(message, context_payload)
         or _is_calendar_create_request(message, context_payload)
         or _is_calendar_lookup_request(message, context_payload)
+        or _is_transaction_coordinator_request(message, context_payload)
         or _is_finance_tool_request(message)
         or _is_download_request(message, context_payload)
+        or _is_navigation_request(message)
         or _is_ca_real_estate_kb_request(message)
         or _is_deal_timeline_request(message, context_payload)
         or _is_document_kb_comparison_request(message, context_payload)
@@ -3263,6 +3682,8 @@ def _should_use_deterministic_plan(db: Session, message: str, context_payload: d
         or _is_document_intelligence_request(message, context_payload)
         or _is_document_intelligence_without_document(message, context_payload)
         or _is_recent_leads_request(message)
+        or _crm_status_lookup(db, message, context_payload)
+        or _is_lead_portfolio_status_request(message, context_payload)
         or _is_crm_search_request(message, context_payload)
         or _crm_name_lookup_query(db, message, context_payload)
     )

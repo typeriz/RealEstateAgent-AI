@@ -22,6 +22,26 @@ function isFirstPartyUrl(rawUrl: string) {
   }
 }
 
+function isBenignNextRscAbort(request: {
+  failure(): { errorText?: string } | null;
+  method(): string;
+  resourceType(): string;
+  url(): string;
+}) {
+  if (request.method() !== 'GET' || request.resourceType() !== 'fetch') {
+    return false;
+  }
+  if (request.failure()?.errorText !== 'net::ERR_ABORTED') {
+    return false;
+  }
+
+  try {
+    return new URL(request.url()).searchParams.has('_rsc');
+  } catch {
+    return false;
+  }
+}
+
 export const test = base.extend({
   page: async ({ page, context }, use) => {
     const failures: string[] = [];
@@ -73,6 +93,9 @@ export const test = base.extend({
         return;
       }
       if (!isFirstPartyUrl(request.url())) {
+        return;
+      }
+      if (isBenignNextRscAbort(request)) {
         return;
       }
       failures.push(

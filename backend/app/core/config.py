@@ -60,6 +60,9 @@ class Settings(BaseSettings):
     
     openai_api_key: str | None = None
     openai_model: str | None = None
+    nvidia_api_key: str | None = None
+    nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
+    nvidia_model: str = "stepfun-ai/step-3.5-flash"
     moonshot_api_key: str | None = None
     moonshot_model: str = "kimi-k2-0711-preview"
     moonshot_base_url: str = "https://api.moonshot.ai/v1"

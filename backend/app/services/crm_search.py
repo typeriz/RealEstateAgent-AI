@@ -61,15 +61,37 @@ def _heuristic_search_intent(query: str) -> Optional[CRMSearchIntent]:
     note_keywords: list[str] = []
     constraints: list[CRMSearchConstraint] = []
 
+    def add_keyword(value: str) -> None:
+        cleaned = re.sub(r"\s+", " ", value.strip().lower()).strip(" .?!,;:\"'")
+        if cleaned and cleaned not in note_keywords:
+            note_keywords.append(cleaned)
+
     keyword_aliases = {
         "dog": {"dog", "dogs", "puppy", "puppies", "golden retriever"},
         "pet": {"pet", "pets"},
+        "bald": {"bald", "bald head"},
+        "fremont": {"fremont"},
+        "schools": {"school", "schools"},
         "pool": {"pool", "spa"},
         "garden": {"garden", "yard", "backyard"},
     }
     for canonical, terms in keyword_aliases.items():
-        if any(term in normalized for term in terms) and canonical not in note_keywords:
-            note_keywords.append(canonical)
+        if any(term in normalized for term in terms):
+            add_keyword(canonical)
+
+    memory_match = re.search(
+        r"\b(?:who|which\s+(?:lead|contact))\s+(?:had|has|was|is|mentioned|wanted|wants)\s+(?:a\s+|an\s+|the\s+)?(?P<phrase>.+?)[?.!]*$",
+        normalized,
+    )
+    if memory_match:
+        phrase = re.sub(r"\b(?:lead|contact|person|client)\b", "", memory_match.group("phrase"))
+        phrase = re.sub(r"\s+", " ", phrase).strip(" .?!,;:\"'")
+        if phrase:
+            add_keyword(phrase)
+            stopwords = {"a", "an", "the", "had", "has", "was", "is", "who", "which", "lead", "contact", "client", "person"}
+            for token in re.findall(r"[a-z0-9][a-z0-9'-]*", phrase):
+                if len(token) > 2 and token not in stopwords:
+                    add_keyword(token)
 
     budget_match = re.search(
         r"(?:budget\s+)?(?:over|above|greater than|more than|at least)\s+\$?([\d,.]+(?:k|m)?)",

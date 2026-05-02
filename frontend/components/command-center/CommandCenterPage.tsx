@@ -4,6 +4,11 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
+import {
+  ASSISTANT_DEFAULT_MODEL,
+  ASSISTANT_DEFAULT_PROVIDER,
+  ASSISTANT_NVIDIA_MODEL,
+} from '@/lib/assistantProvider';
 import { loadPinnedThreads, loadThreadLabels, togglePinnedThread } from '@/lib/commandCenterThreads';
 import { formatDateValue } from '@/lib/dates';
 import { formatCurrencyValue, useClientLocale } from '@/lib/locale';
@@ -11,6 +16,7 @@ import type {
   AssistantLearningInsights,
   AssistantPreferencePayload,
   AssistantProviderModels,
+  AssistantProviderStatus,
   Recommendation,
 } from '@/types/dashboard';
 import { useCommandCenter } from '@/hooks/useCommandCenter';
@@ -40,6 +46,26 @@ function formatSessionTimestamp(value?: string | null) {
 function formatBudget(value: number | null | undefined, locale: string) {
   if (!value) return 'Not captured';
   return formatCurrencyValue(value, locale);
+}
+
+function defaultModelForProvider(provider?: string | null) {
+  if (provider === 'nvidia') return ASSISTANT_NVIDIA_MODEL;
+  if (provider === 'fallback') return 'deterministic-fallback';
+  return ASSISTANT_DEFAULT_MODEL;
+}
+
+function providerLabel(providerStatus: AssistantProviderStatus | null, provider?: string | null) {
+  const providerId = provider || ASSISTANT_DEFAULT_PROVIDER;
+  const match = providerStatus?.providers.find((candidate) => candidate.id === providerId);
+  if (match?.label) return match.label;
+  if (providerId === 'nvidia') return 'NVIDIA NIM';
+  if (providerId === 'fallback') return 'Deterministic Fallback';
+  return 'Ziza';
+}
+
+function providerModel(providerStatus: AssistantProviderStatus | null, provider?: string | null) {
+  const providerId = provider || ASSISTANT_DEFAULT_PROVIDER;
+  return providerStatus?.providers.find((candidate) => candidate.id === providerId)?.model || defaultModelForProvider(providerId);
 }
 
 export default function CommandCenterPage() {
@@ -118,15 +144,16 @@ export default function CommandCenterPage() {
     setLearningInsights(reset);
   }
 
-  async function refreshAvailableModels() {
+  async function refreshAvailableModels(provider?: string | null) {
+    const providerId = provider?.trim() || sessionDraft?.preferred_provider?.trim() || providerStatus?.selected_provider || ASSISTANT_DEFAULT_PROVIDER;
     try {
       setModelsLoading(true);
-      const payload = await fetchJson<AssistantProviderModels>('/assistant/providers/models');
+      const payload = await fetchJson<AssistantProviderModels>(`/assistant/providers/models?provider=${encodeURIComponent(providerId)}`);
       const nextModels = Array.from(new Set((payload.models || []).map((model) => model.trim()).filter(Boolean)));
       setAvailableModels(nextModels);
       setModelsError(null);
     } catch (modelError) {
-      setModelsError(modelError instanceof Error ? modelError.message : 'Unable to load local Ollama models.');
+      setModelsError(modelError instanceof Error ? modelError.message : `Unable to load ${providerLabel(providerStatus, providerId)} models.`);
     } finally {
       setModelsLoading(false);
     }
@@ -155,6 +182,11 @@ export default function CommandCenterPage() {
     }
   }, [activeContextTab, availableModels.length, contextDrawerOpen, modelsLoading]);
 
+  useEffect(() => {
+    setAvailableModels([]);
+    setModelsError(null);
+  }, [sessionDraft?.preferred_provider]);
+
   async function updateRecommendationState(recommendation: Recommendation, status: 'done' | 'snoozed' | 'not_relevant') {
     try {
       setRecommendationActionError(null);
@@ -178,14 +210,19 @@ export default function CommandCenterPage() {
     }
   }
 
+  const draftProvider = sessionDraft?.preferred_provider?.trim() || providerStatus?.selected_provider || ASSISTANT_DEFAULT_PROVIDER;
+  const activeProvider = providerStatus?.selected_provider || preferences?.preferred_provider || ASSISTANT_DEFAULT_PROVIDER;
+  const activeProviderLabel = providerLabel(providerStatus, activeProvider);
+  const draftProviderLabel = providerLabel(providerStatus, draftProvider);
   const activeBackendModel = providerStatus?.selected_model?.trim() || preferences?.preferred_model?.trim() || null;
-  const activeModel = activeBackendModel || 'Ollama';
+  const activeModel = activeBackendModel || defaultModelForProvider(activeProvider);
   const draftModel = sessionDraft?.preferred_model?.trim() || activeBackendModel || '';
   const selectableModels = Array.from(new Set([draftModel, activeBackendModel || '', ...availableModels].filter(Boolean)));
+  const providerOptions = providerStatus?.providers || [];
   const contextPills = [
     ...(leadMemory ? [{ id: 'lead', label: 'Lead', value: leadMemory.name, type: 'lead' as const, active: true }] : []),
     { id: 'mode', label: 'Mode', value: 'Command Console', type: 'mode' as const, active: true },
-    { id: 'ollama', label: 'AI Status', value: `Local Ready (${activeModel})`, type: 'status' as const, active: true },
+    { id: 'ai-status', label: 'AI Status', value: `${activeProviderLabel} (${activeModel})`, type: 'status' as const, active: true },
   ];
   const contextSummaryCards = [
     { label: 'Thread', value: session?.title || 'Untitled chat' },
@@ -487,14 +524,45 @@ export default function CommandCenterPage() {
 
                         <div className={styles.settingsInfoGrid}>
                           <div className={styles.settingsInfoCard}>
-                            <span>Provider</span>
-                            <strong>Ollama</strong>
+                            <span>Active provider</span>
+                            <strong>{activeProviderLabel}</strong>
                           </div>
                           <div className={styles.settingsInfoCard}>
                             <span>Active model</span>
                             <strong>{activeModel}</strong>
                           </div>
                         </div>
+
+                        <label className={styles.settingsField}>
+                          <span>Provider</span>
+                          <select
+                            aria-label="Provider"
+                            value={draftProvider}
+                            onChange={(event) => {
+                              const provider = event.target.value;
+                              setSessionDraft((current) =>
+                                current
+                                  ? {
+                                      ...current,
+                                      preferred_provider: provider,
+                                      preferred_model: providerModel(providerStatus, provider),
+                                    }
+                                  : current,
+                              );
+                              setAvailableModels([]);
+                              void refreshAvailableModels(provider);
+                            }}
+                          >
+                            {providerOptions.map((provider) => (
+                              <option key={provider.id} value={provider.id}>
+                                {provider.label}{provider.configured ? '' : ' (unconfigured)'}
+                              </option>
+                            ))}
+                          </select>
+                          <div className={styles.settingsHelperText}>
+                            Choose the backend provider for new assistant replies.
+                          </div>
+                        </label>
 
                         <label className={styles.settingsField}>
                           <span>Model</span>
@@ -516,10 +584,10 @@ export default function CommandCenterPage() {
                           </select>
                           <div className={styles.settingsHelperText}>
                             {modelsLoading
-                              ? 'Loading installed Ollama models...'
+                              ? `Loading ${draftProviderLabel} models...`
                               : modelsError
                                 ? modelsError
-                                : 'Choose from the models installed on your local Ollama server. Changes apply when you save settings.'}
+                                : `Choose an available ${draftProviderLabel} model. Changes apply when you save settings.`}
                           </div>
                         </label>
 

@@ -1,0 +1,131 @@
+.page {
+  min-height: 100vh;
+  padding: 36px;
+  color: var(--text-primary, #101828);
+  background: var(--page-bg, #f6f8fb);
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  max-width: 1120px;
+  margin: 0 auto 28px;
+}
+
+.eyebrow {
+  display: block;
+  margin-bottom: 8px;
+  color: #4f46e5;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: uppercase;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 2.25rem;
+  line-height: 1.08;
+}
+
+.header p {
+  margin: 10px 0 0;
+  max-width: 620px;
+  color: var(--text-secondary, #475467);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.panel {
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 22px;
+  border: 1px solid rgba(16, 24, 40, 0.1);
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.06);
+}
+
+.panelHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panelHeader h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.25;
+}
+
+.panelHeader span {
+  flex: 0 0 auto;
+  padding: 4px 8px;
+  border: 1px solid rgba(79, 70, 229, 0.18);
+  border-radius: 999px;
+  color: #3730a3;
+  background: #eef2ff;
+  font-size: 0.76rem;
+  font-weight: 700;
+}
+
+.panel p {
+  margin: 0;
+  color: var(--text-secondary, #475467);
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.primaryLink,
+.secondaryLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.primaryLink {
+  flex: 0 0 auto;
+  color: #fff;
+  background: #1d2939;
+}
+
+.secondaryLink {
+  width: fit-content;
+  margin-top: auto;
+  border: 1px solid rgba(16, 24, 40, 0.14);
+  color: #1d2939;
+  background: #f9fafb;
+}
+
+@media (max-width: 900px) {
+  .page {
+    padding: 28px 20px;
+  }
+
+  .header {
+    flex-direction: column;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+}

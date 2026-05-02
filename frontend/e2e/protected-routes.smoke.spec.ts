@@ -26,6 +26,18 @@ test('finance workspace keeps keyboard access to shared command chrome', async (
   await expectPaletteToOpenAndRestore(page);
 });
 
+test('settings route loads instead of sending operators to a 404', async ({ page }) => {
+  await mockAuthenticatedApi(page, {});
+
+  await page.goto('/settings', { waitUntil: 'domcontentloaded' });
+
+  await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Assistant Runtime' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Provider Status' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Assistant Settings' })).toHaveAttribute('href', '/command-center');
+  await expectPaletteToOpenAndRestore(page);
+});
+
 test('dashboard triage keeps queue switching and shared command chrome accessible', async ({ page }) => {
   await mockAuthenticatedApi(page, {
     'GET /dashboard/stats': () =>

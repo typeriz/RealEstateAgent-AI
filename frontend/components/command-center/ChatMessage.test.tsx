@@ -254,6 +254,69 @@ describe('ChatMessage mortgage rendering', () => {
     expect(screen.getByText('Initial rate shown; payment may adjust after fixed period.')).toBeInTheDocument();
   });
 
+  it('renders batch mortgage scenario payloads with fixed and ARM cards', () => {
+    const message = baseMessage([
+      {
+        id: 'batch-finance',
+        tool_name: 'calculateMortgageScenario',
+        title: 'Mortgage scenarios compared',
+        description: 'Compared 4 scenarios.',
+        status: 'completed',
+        requires_confirmation: false,
+        route: '/finance',
+        result_payload: {
+          type: 'finance_scenarios',
+          scenarios: [
+            {
+              label: '30-Year Fixed',
+              scenario_type: 'fixed',
+              annual_rate_percent: 6.5,
+              loan_amount: 821000,
+              down_payment_percent: 31.6,
+              total_monthly_payment: 5122,
+              principal_and_interest: 5190,
+              taxes_and_insurance: 0,
+              monthly_hoa: 0,
+            },
+            {
+              label: '15-Year Fixed',
+              scenario_type: 'fixed',
+              annual_rate_percent: 6.1,
+              loan_amount: 821000,
+              down_payment_percent: 31.6,
+              total_monthly_payment: 7180,
+              principal_and_interest: 7050,
+              taxes_and_insurance: 0,
+              monthly_hoa: 0,
+            },
+            {
+              label: '5/6 ARM',
+              scenario_type: 'arm',
+              annual_rate_percent: 5.75,
+              loan_amount: 821000,
+              down_payment_percent: 31.6,
+              total_monthly_payment: 4860,
+              principal_and_interest: 4790,
+              taxes_and_insurance: 0,
+              monthly_hoa: 0,
+              arm_note: 'Initial rate shown; payment may adjust after fixed period.',
+            },
+          ],
+        },
+      },
+    ]);
+
+    render(<ChatMessage message={message} onAttachmentPrompt={jest.fn()} />);
+
+    expect(screen.getByText('Mortgage scenarios compared')).toBeInTheDocument();
+    expect(screen.getByText('30-Year Fixed')).toBeInTheDocument();
+    expect(screen.getByText('15-Year Fixed')).toBeInTheDocument();
+    expect(screen.getByText('5/6 ARM')).toBeInTheDocument();
+    expect(screen.getAllByText('P + I')).toHaveLength(3);
+    expect(screen.getAllByText('Taxes/Ins')).toHaveLength(3);
+    expect(screen.getByText('Initial rate shown; payment may adjust after fixed period.')).toBeInTheDocument();
+  });
+
   it('renders document comparison findings with statuses and evidence', () => {
     const message = baseMessage([
       {

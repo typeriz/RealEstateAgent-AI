@@ -1308,11 +1308,43 @@ def create_calendar_event(
     related_entity_type: str | None = None,
     related_entity_id: int | None = None,
 ) -> dict[str, Any]:
+    clean_title = title.strip()
+    start_value = starts_at if starts_at.tzinfo else starts_at.replace(tzinfo=timezone.utc)
+    end_value = ends_at if ends_at and ends_at.tzinfo else (ends_at.replace(tzinfo=timezone.utc) if ends_at else start_value + timedelta(hours=1))
+    if end_value <= start_value:
+        raise HTTPException(status_code=400, detail="Calendar event end time must be after the start time.")
+
+    duplicate_query = db.query(AssistantCalendarEvent).filter(
+        AssistantCalendarEvent.title == clean_title,
+        AssistantCalendarEvent.starts_at == start_value,
+        AssistantCalendarEvent.ends_at == end_value,
+        AssistantCalendarEvent.related_entity_type == related_entity_type,
+        AssistantCalendarEvent.related_entity_id == related_entity_id,
+        AssistantCalendarEvent.location == location,
+        AssistantCalendarEvent.status != "canceled",
+    )
+    if team_id is None:
+        duplicate_query = duplicate_query.filter(AssistantCalendarEvent.team_id.is_(None))
+    else:
+        duplicate_query = duplicate_query.filter(AssistantCalendarEvent.team_id == team_id)
+    if user_id is None:
+        duplicate_query = duplicate_query.filter(AssistantCalendarEvent.user_id.is_(None))
+    else:
+        duplicate_query = duplicate_query.filter(AssistantCalendarEvent.user_id == user_id)
+    existing_event = duplicate_query.order_by(AssistantCalendarEvent.created_at.desc(), AssistantCalendarEvent.id.desc()).first()
+    if existing_event is not None:
+        event_payload = _serialize_calendar_event_row(existing_event)
+        event_payload["duplicate_prevented"] = True
+        return {
+            "provider": existing_event.source or "assistant-local",
+            "account_email": None,
+            "duplicate_prevented": True,
+            "event": event_payload,
+        }
+
     connection = get_active_connection(db, provider, user_id=user_id)
     event_id = uuid4().hex
     external_event_id = None
-    start_value = starts_at if starts_at.tzinfo else starts_at.replace(tzinfo=timezone.utc)
-    end_value = ends_at if ends_at and ends_at.tzinfo else (ends_at.replace(tzinfo=timezone.utc) if ends_at else start_value + timedelta(hours=1))
     source = "assistant-local"
     web_link = None
     account_email = None
@@ -1366,7 +1398,7 @@ def create_calendar_event(
         user_id=user_id,
         related_entity_type=related_entity_type,
         related_entity_id=related_entity_id,
-        title=title,
+        title=clean_title,
         description=description,
         starts_at=start_value,
         ends_at=end_value,
@@ -1403,6 +1435,7 @@ def create_calendar_event(
     return {
         "provider": connection.provider if connection else "assistant-local",
         "account_email": account_email,
+        "duplicate_prevented": False,
         "event": _serialize_calendar_event_row(event),
     }
 

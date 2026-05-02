@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -62,7 +62,7 @@ from app.services.assistant_attachments import create_attachment, list_session_a
 from app.services.intelligence_brief import generate_daily_intelligence_brief
 from app.schemas.assistant_intelligence import DailyIntelligenceBrief
 from app.services.billing import require_billing_feature
-from app.services.assistant_llm import list_ollama_models
+from app.services.assistant_llm import list_models_for_provider
 
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
@@ -469,12 +469,19 @@ def get_assistant_provider_status(db: Session = Depends(get_db), current_user=De
 
 
 @router.get("/providers/models", response_model=AssistantProviderModelsResponse)
-def get_assistant_provider_models(db: Session = Depends(get_db), current_user=Depends(require_current_user)):
+def get_assistant_provider_models(
+    provider: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
     require_billing_feature(db, current_user, "ai_assistant")
+    selected_provider = (provider or "ollama").strip().lower() or "ollama"
     try:
-        return AssistantProviderModelsResponse(provider="ollama", models=list_ollama_models())
+        return AssistantProviderModelsResponse(provider=selected_provider, models=list_models_for_provider(selected_provider))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Unsupported assistant provider.") from exc
     except Exception as exc:
-        raise HTTPException(status_code=503, detail="Unable to load local Ollama models.") from exc
+        raise HTTPException(status_code=503, detail=f"Unable to load models for {selected_provider}.") from exc
 
 
 @router.get("/preferences", response_model=AssistantPreferenceResponse)

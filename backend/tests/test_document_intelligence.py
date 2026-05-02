@@ -133,6 +133,24 @@ def test_document_kb_comparison_treats_negated_disclosure_as_not_found():
     assert coverage["Natural Hazard Disclosure"].status == "not_found"
 
 
+def test_document_kb_comparison_does_not_cross_credit_disclosure_forms():
+    result = analyze_document_text_against_ca_real_estate_kb(
+        document_id="doc-disclosures",
+        filename="purchase_agreement.pdf",
+        raw_text=(
+            "Residential Purchase Agreement\n"
+            "Disclosure package includes Transfer Disclosure Statement and Seller Property Questionnaire.\n"
+            "Natural Hazard Disclosure not found in this excerpt.\n"
+        ),
+        query="Review this purchase agreement for deadlines, contingencies, closing terms, and coverage gaps.",
+    )
+
+    coverage = {item.concept: item for item in result.coverage}
+    assert coverage["Transfer Disclosure Statement"].status == "found"
+    assert coverage["Seller Property Questionnaire"].status == "found"
+    assert coverage["Natural Hazard Disclosure"].status == "not_found"
+
+
 def test_document_kb_comparison_does_not_overcredit_generic_title_aliases():
     result = analyze_document_text_against_ca_real_estate_kb(
         document_id="doc-title",

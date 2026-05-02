@@ -44,6 +44,60 @@ describe('assistantProvider normalization', () => {
     expect(normalized?.preferred_model).toBe('glm-4.7-flash:latest');
   });
 
+  it('preserves NVIDIA provider status and preferences', () => {
+    const model = 'stepfun-ai/step-3.5-flash';
+    const normalizedStatus = normalizeAssistantProviderStatus({
+      selected_provider: 'nvidia',
+      selected_model: model,
+      fallback_provider: 'fallback',
+      providers: [
+        {
+          id: 'ollama',
+          label: 'Ziza',
+          configured: true,
+          healthy: true,
+          selected: false,
+          model: 'glm-4.7-flash:latest',
+          capabilities: {
+            supports_streaming: true,
+            supports_json_mode: false,
+            supports_native_tool_calling: false,
+          },
+        },
+        {
+          id: 'nvidia',
+          label: 'NVIDIA NIM',
+          configured: true,
+          healthy: true,
+          selected: true,
+          model,
+          capabilities: {
+            supports_streaming: true,
+            supports_json_mode: true,
+            supports_native_tool_calling: false,
+          },
+        },
+      ],
+    });
+    const normalizedPreferences = normalizeAssistantPreferences({
+      preferred_provider: 'nvidia',
+      preferred_model: model,
+      preferred_ollama_model: 'glm-4.7-flash:latest',
+      assistant_name: 'Ziza',
+      tone_style: 'direct',
+      confirm_high_risk_actions: true,
+      assistant_auto_mode: 'assist',
+      learning_enabled: true,
+    });
+
+    expect(normalizedStatus?.selected_provider).toBe('nvidia');
+    expect(normalizedStatus?.selected_model).toBe(model);
+    expect(normalizedStatus?.providers.find((provider) => provider.id === 'nvidia')?.selected).toBe(true);
+    expect(normalizedPreferences?.preferred_provider).toBe('nvidia');
+    expect(normalizedPreferences?.preferred_model).toBe(model);
+    expect(normalizedPreferences?.preferred_ollama_model).toBe('glm-4.7-flash:latest');
+  });
+
   it('replaces retired local model selections with the new default model', () => {
     const normalizedStatus = normalizeAssistantProviderStatus({
       selected_provider: 'ollama',

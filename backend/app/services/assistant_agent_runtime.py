@@ -61,7 +61,7 @@ FOLLOW_UP_PATTERNS: list[tuple[AgentDecisionType, tuple[str, ...]]] = [
     ("confirm", ("confirm that", "confirm it", "do it", "send it", "approve it", "yes", "go ahead")),
     ("skip", ("skip the email", "skip it", "don't send", "do not send", "skip that", "skip that step")),
     ("safe_only", ("run the safe parts only", "only do the internal steps", "don't send anything yet", "safe parts only")),
-    ("cancel", ("cancel it", "cancel this", "stop this run", "never mind")),
+    ("cancel", ("cancel that", "cancel it", "cancel this", "stop this run", "never mind")),
 ]
 EXPLICIT_CONTINUE_PATTERNS = (
     "continue this run",
@@ -136,13 +136,13 @@ def _normalize_text(value: str | None) -> str:
 
 def _normalize_run_status_value(status: str | None) -> str:
     normalized = _normalize_text(status)
-    if normalized in {"active", "awaiting_approval", "completed", "failed", "stale", "idle"}:
+    if normalized in {"active", "awaiting_approval", "completed", "failed", "stale", "canceled", "idle"}:
         return normalized
     if normalized in {"planning", "running"}:
         return "active"
     if normalized == "waiting_approval":
         return "awaiting_approval"
-    if normalized in {"waiting_input", "canceled"}:
+    if normalized in {"waiting_input"}:
         return "failed"
     if normalized == "superseded":
         return "stale"
@@ -1262,6 +1262,9 @@ def _next_step_lines(run: AgentRun, steps: list[AgentRunStep]) -> list[str]:
     if run.status == "stale":
         items.append("This run is stale. Start a new run if you still want this work handled.")
         return _dedupe_lines(items, limit=3)
+    if run.status == "canceled":
+        items.append("This run was canceled before any remaining staged actions executed.")
+        return _dedupe_lines(items, limit=3)
     pending = _pending_approval_lines(steps)
     if pending:
         items.append(f"Review the staged approval item: {pending[0]}")
@@ -1325,6 +1328,8 @@ def _refresh_summary(db: Session, run: AgentRun) -> None:
         headline = f"Paused: {run.goal_text}"
     elif run.status == "stale":
         headline = f"Stale: {run.goal_text}"
+    elif run.status == "canceled":
+        headline = f"Canceled: {run.goal_text}"
     elif run.status == "failed":
         headline = f"Blocked: {run.goal_text}"
     else:
@@ -1741,9 +1746,9 @@ def decide_agent_run(
     decision = request.decision
     safe_only = bool((run.pending_decision or {}).get("safe_only"))
     if decision == "cancel":
-        run.status = "failed"
+        run.status = "canceled"
         run.completed_at = _now()
-        run.last_error = "This run was canceled before completion."
+        run.last_error = None
         for item in db.query(AgentRunStep).filter(AgentRunStep.run_id == run.id, AgentRunStep.status.in_(["pending", "running", "waiting_approval"])).all():
             item.status = "canceled"
             item.completed_at = _now()

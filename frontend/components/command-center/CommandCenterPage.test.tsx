@@ -193,7 +193,7 @@ describe('CommandCenterPage', () => {
     sendJson.mockReset();
     push.mockReset();
     fetchJson.mockImplementation((path: string) => {
-      if (path === '/assistant/providers/models') {
+      if (path === '/assistant/providers/models?provider=ollama') {
         return Promise.resolve({
           provider: 'ollama',
           models: ['glm-4.7-flash:latest', 'gemma4:31b-xl-q8_0', 'qwen3:14b'],
@@ -266,7 +266,7 @@ describe('CommandCenterPage', () => {
     expect(screen.getByText('Send pricing recap')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
-    await waitFor(() => expect(fetchJson).toHaveBeenCalledWith('/assistant/providers/models'));
+    await waitFor(() => expect(fetchJson).toHaveBeenCalledWith('/assistant/providers/models?provider=ollama'));
     expect(screen.getByLabelText('Learning loop enabled')).toBeInTheDocument();
     expect(screen.getByLabelText('Model')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reset learning' })).toBeInTheDocument();

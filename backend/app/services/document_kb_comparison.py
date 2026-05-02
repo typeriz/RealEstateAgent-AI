@@ -233,8 +233,6 @@ def _concept_aliases(group: list[CaliforniaRealEstateKbMatch]) -> tuple[str, ...
     aliases: list[str] = [concept_key]
     aliases.extend(_CONCEPT_ALIAS_OVERRIDES.get(concept_key, ()))
     aliases.extend(_normalize_text(alias) for alias in base_entry.aliases)
-    aliases.extend(_normalize_text(topic) for topic in base_entry.related_topics)
-    aliases.extend(_normalize_text(tag) for item in group for tag in item.entry.tags)
     deduped: list[str] = []
     for alias in aliases:
         clean = _normalize_text(alias)
@@ -274,7 +272,7 @@ def _extract_evidence_snippet(raw_text: str, normalized_text: str, aliases: tupl
 def _alias_occurrence_negated(normalized_text: str, alias: str) -> bool:
     for match in re.finditer(re.escape(alias), normalized_text):
         lookback = normalized_text[max(0, match.start() - 40):match.start()]
-        lookahead = normalized_text[match.end():min(len(normalized_text), match.end() + 35)]
+        lookahead = normalized_text[match.end():min(len(normalized_text), match.end() + 18)]
         if any(
             phrase in lookback or phrase in lookahead
             for phrase in (

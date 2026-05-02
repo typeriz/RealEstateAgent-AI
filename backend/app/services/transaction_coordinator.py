@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -44,6 +45,12 @@ _CONCEPT_LABELS = {
     "escrow_title_document": "Escrow / title documents",
 }
 _KEY_HEALTH_CONCEPTS = {"purchase_agreement", "disclosure_package", "tds", "spq", "nhd"}
+_EXPLICIT_TEXT_CONCEPT_ALIASES: dict[str, tuple[str, ...]] = {
+    "disclosure_package": ("disclosure package", "seller disclosure package"),
+    "tds": ("transfer disclosure statement", "tds"),
+    "spq": ("seller property questionnaire", "spq"),
+    "nhd": ("natural hazard disclosure", "nhd"),
+}
 
 
 @dataclass(frozen=True)
@@ -314,6 +321,40 @@ def _kb_concept_key(raw_concept: str) -> str | None:
     return None
 
 
+def _alias_occurrence_negated(normalized_text: str, alias: str) -> bool:
+    for match in re.finditer(re.escape(alias), normalized_text):
+        lookback = normalized_text[max(0, match.start() - 40):match.start()]
+        lookahead = normalized_text[match.end():min(len(normalized_text), match.end() + 18)]
+        if any(
+            phrase in lookback or phrase in lookahead
+            for phrase in (
+                " no ",
+                " not ",
+                " without ",
+                " missing ",
+                " absent ",
+                " unclear ",
+                " no clear ",
+                " not clearly ",
+                " omitted ",
+                " not included ",
+                " not provided ",
+            )
+        ):
+            return True
+    return False
+
+
+def _evidence_for_alias(raw_text: str, alias: str) -> str:
+    raw_lower = raw_text.lower()
+    index = raw_lower.find(alias)
+    if index < 0:
+        return ""
+    start = max(0, index - 90)
+    end = min(len(raw_text), index + len(alias) + 150)
+    return " ".join(raw_text[start:end].split())
+
+
 def _update_concept_status(
     bucket: dict[str, dict[str, Any]],
     *,
@@ -353,6 +394,34 @@ def _update_concept_status(
         current["should_verify"] = True
 
 
+def _apply_explicit_text_coverage(concepts: dict[str, dict[str, Any]], document: Document) -> None:
+    raw_text = document.extracted_text or ""
+    normalized = _normalize_text(raw_text)
+    if not normalized:
+        return
+
+    for concept, aliases in _EXPLICIT_TEXT_CONCEPT_ALIASES.items():
+        for alias in aliases:
+            normalized_alias = _normalize_text(alias)
+            if normalized_alias not in normalized:
+                continue
+            negated = _alias_occurrence_negated(normalized, normalized_alias)
+            _update_concept_status(
+                concepts,
+                concept=concept,
+                status="not_found" if negated else "found",
+                document_id=document.id,
+                document_name=document.filename,
+                evidence=_evidence_for_alias(raw_text, alias),
+                recommendation=(
+                    f"{_CONCEPT_LABELS[concept]} is referenced in a negated or unclear way. Verify the actual packet before treating it as present."
+                    if negated
+                    else None
+                ),
+            )
+            break
+
+
 def _load_related_tasks(db: Session, *, lead_id: int, pipeline_ids: list[int]) -> list[Task]:
     filters = [(Task.related_entity_type == "lead") & (Task.related_entity_id == lead_id)]
     if pipeline_ids:
@@ -381,6 +450,7 @@ def _build_document_coverage(
 
     for document, intelligence, kb_result in analyses:
         doc_type = str(intelligence.document_type)
+        _apply_explicit_text_coverage(concepts, document)
         if doc_type == "purchase_agreement":
             _update_concept_status(
                 concepts,
