@@ -43,6 +43,27 @@ def _is_agenda_request(normalized: str) -> bool:
     return any(phrase in normalized for phrase in explicit_phrases)
 
 
+def _is_priority_brief_request(normalized: str) -> bool:
+    explicit_phrases = (
+        "what's urgent",
+        "whats urgent",
+        "what is urgent",
+        "anything urgent",
+        "urgent coming up",
+        "urgent items",
+        "priority items",
+        "top priorities",
+        "what needs attention",
+        "what needs my attention",
+        "what should i focus on",
+    )
+    if any(phrase in normalized for phrase in explicit_phrases):
+        return True
+    has_priority_signal = any(term in normalized for term in ("urgent", "priority", "priorities", "high priority"))
+    has_time_or_attention_signal = any(term in normalized for term in ("coming up", "due", "today", "soon", "next", "attention"))
+    return has_priority_signal and has_time_or_attention_signal
+
+
 def _today_window() -> tuple[datetime, datetime]:
     start = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     return start, start + timedelta(days=1)
@@ -55,6 +76,7 @@ def is_daily_ops_request(message: str) -> bool:
         or "what's on my calendar" in normalized
         or "show my tasks" in normalized
         or _is_agenda_request(normalized)
+        or _is_priority_brief_request(normalized)
     )
 
 
@@ -254,6 +276,13 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
     if lead_reference == "__context__" and context.get("entity_type") != "lead":
         lead_reference = None
     lead_reference = _prefer_context_lead_reference(message, lead_reference, context)
+
+    if _is_priority_brief_request(normalized):
+        return {
+            "reply": "I checked your urgent and coming up priorities across the daily brief.",
+            "suggested_prompts": ["Show my tasks for today", "What is on my calendar today?", "What should I handle first?"],
+            "actions": [{"tool_name": "getDailyIntelligenceBrief", "arguments": {}}],
+        }
 
     if _is_agenda_request(normalized):
         start_at, end_at = _today_window()

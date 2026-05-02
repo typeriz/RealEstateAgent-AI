@@ -16,6 +16,7 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
 | Downloads | Requests for the latest spreadsheet could resolve or attach an active/latest PDF. |
 | Settings | `/settings` was exposed as a route expectation but could 404. |
 | Fallback quality | Missing context or no-result states were too vague and did not clearly say what was attempted or what was missing. |
+| Daily ops | Priority-brief phrasing such as "what's urgent coming up" could fall into generic goal-capture fallback instead of checking the daily intelligence brief. |
 
 ## Fixes Made
 
@@ -63,6 +64,7 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
 ### Fallback and Policy Quality
 
 - Updated the operator policy prompt so configured LLM mode and deterministic fallback share the same routing expectations for TC, finance, CRM memory, and downloads file types.
+- Daily priority phrasing such as "what's urgent", "what's urgent coming up", "anything urgent", and "what needs attention" now routes to `getDailyIntelligenceBrief`.
 - Specialized intents are now prioritized ahead of generic fallback:
   1. pending approval / confirmation / edit / cancel
   2. active runtime continuation
@@ -95,6 +97,7 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
   - spreadsheet attachment rejects active PDF mismatch
   - no spreadsheet available returns a no-matching-file failure
   - settings navigation routes to `/settings`
+  - urgent coming-up prompt routes to `getDailyIntelligenceBrief`
 - `frontend/components/command-center/ChatMessage.test.tsx`
   - renders fixed and ARM mortgage scenario cards from structured payloads
 - `frontend/e2e/protected-routes.smoke.spec.ts`
@@ -110,7 +113,9 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
 Passed:
 
 - `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_runtime_intent_routing.py`
-  - 11 passed
+  - 12 passed
+- `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_runtime_intent_routing.py backend/tests/test_assistant.py::test_assistant_agenda_prompt_short_circuits_to_combined_daily_ops backend/tests/test_assistant.py::test_assistant_stream_agenda_prompt_short_circuits_to_combined_daily_ops`
+  - 14 passed
 - `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_runtime_intent_routing.py backend/tests/test_transaction_coordinator.py`
   - 17 passed
 - `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_assistant.py backend/tests/test_assistant_auto_mode.py backend/tests/test_crm_search.py backend/tests/test_transaction_coordinator.py backend/tests/test_downloads.py`

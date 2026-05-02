@@ -199,6 +199,20 @@ def test_named_lead_contract_date_prompt_routes_to_tc_snapshot():
         assert "give me the goal" not in payload["content"].lower()
 
 
+def test_urgent_upcoming_prompt_routes_to_daily_intelligence_brief():
+    with TestClient(app) as client:
+        auth = _login(client)
+        session_id = _create_session(client, auth["access_token"], route="/command-center")
+
+        payload = _post_message(client, auth["access_token"], session_id, "whats urgent coming up", {"route": "/command-center"})
+
+        action = next(action for action in payload["actions"] if action["tool_name"] == "getDailyIntelligenceBrief")
+        assert action["status"] == "completed"
+        assert "urgent" in payload["content"].lower()
+        assert "coming up" in payload["content"].lower()
+        assert "give me the goal" not in payload["content"].lower()
+
+
 def test_finance_prompt_routes_to_multi_scenario_mortgage_cards_payload():
     with TestClient(app) as client:
         auth = _login(client)
