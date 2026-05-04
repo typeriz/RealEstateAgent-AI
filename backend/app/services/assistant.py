@@ -1139,10 +1139,15 @@ def _extract_number(pattern: str, message: str) -> float | None:
     match = re.search(pattern, message, flags=re.IGNORECASE)
     if not match:
         return None
-    raw = (match.group(1) or "").replace(",", "").replace("$", "").strip()
-    if raw.lower().endswith("k"):
-        return float(raw[:-1]) * 1000
-    return float(raw)
+    raw = (match.group(1) or "").replace(",", "").replace("$", "").strip(" .")
+    if not raw:
+        return None
+    try:
+        if raw.lower().endswith("k"):
+            return float(raw[:-1]) * 1000
+        return float(raw)
+    except ValueError:
+        return None
 
 
 def _extract_email(message: str) -> str | None:
@@ -1471,6 +1476,44 @@ def _lead_status_reply(lead: Lead) -> str:
     return " ".join(parts)
 
 
+def _crm_match_terms(match: Any) -> list[str]:
+    terms: list[str] = []
+    for reason in getattr(match, "match_reasons", []) or []:
+        raw_reason = str(getattr(reason, "reason", "") or "")
+        found_terms = re.findall(r"'([^']+)'", raw_reason)
+        for term in found_terms:
+            normalized = re.sub(r"\s+", " ", term.strip())
+            if normalized and normalized.lower() not in {existing.lower() for existing in terms}:
+                terms.append(normalized)
+    return terms[:4]
+
+
+def _crm_match_snippet(match: Any) -> str | None:
+    seen: set[str] = set()
+    for reason in getattr(match, "match_reasons", []) or []:
+        snippet = re.sub(r"\s+", " ", str(getattr(reason, "snippet", "") or "")).strip()
+        if not snippet:
+            continue
+        key = snippet.lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        if len(snippet) > 180:
+            snippet = snippet[:177].rstrip() + "..."
+        return snippet
+    return None
+
+
+def _format_short_list(items: list[str]) -> str:
+    if not items:
+        return ""
+    if len(items) == 1:
+        return items[0]
+    if len(items) == 2:
+        return f"{items[0]} and {items[1]}"
+    return f"{', '.join(items[:-1])}, and {items[-1]}"
+
+
 def _crm_intelligence_reply(db: Session, message: str, context: dict[str, Any]) -> str:
     from app.services.crm_search import search_crm_intelligence
 
@@ -1482,10 +1525,21 @@ def _crm_intelligence_reply(db: Session, message: str, context: dict[str, Any]) 
         )
     if len(results) > 1:
         names = ", ".join(item.lead_name for item in results[:3])
-        return f'I found {len(results)} CRM memory matches for "{message}": {names}. Review the result cards for the matching snippets.'
+        return (
+            f'I found {len(results)} CRM matches for "{message}": {names}. '
+            "The result cards include the matching notes so you can confirm the right lead."
+        )
     match = results[0]
-    reason = match.explanation or "the CRM memory matched this query"
-    return f'I found {match.lead_name} in CRM memory for "{message}". Match reason: {reason}.'
+    terms = _crm_match_terms(match)
+    snippet = _crm_match_snippet(match)
+    parts = [f"{match.lead_name} looks like the best match."]
+    if snippet:
+        parts.append(f'I found this in their notes: "{snippet}"')
+    elif terms:
+        parts.append(f"Their CRM record matches {_format_short_list(terms)}.")
+    else:
+        parts.append("Their CRM record matches that search.")
+    return " ".join(parts)
 
 
 def _is_lead_portfolio_status_request(message: str, context: dict[str, Any]) -> bool:
@@ -1675,6 +1729,124 @@ def _ambiguous_loose_approval_reply(message: str, pending_actions: list[Assistan
     return "I have more than one pending item. Tell me exactly what to approve, edit, or cancel instead of using a loose confirmation like 'yes' or 'go ahead'."
 
 
+def _pending_action_intent(message: str) -> str | None:
+    normalized = re.sub(r"\s+", " ", (message or "").strip().lower()).strip(" .?!")
+    if normalized in {"confirm that", "confirm it", "confirm this", "approve that", "approve it", "approve this", "do it"}:
+        return "confirm"
+    if normalized in {"cancel that", "cancel it", "cancel this", "discard that", "discard it", "never mind"}:
+        return "cancel"
+    if (
+        normalized.startswith("change it")
+        or normalized.startswith("change that")
+        or normalized.startswith("edit it")
+        or normalized.startswith("edit that")
+        or normalized.startswith("move it")
+        or normalized.startswith("move that")
+        or normalized.startswith("reschedule it")
+        or normalized.startswith("reschedule that")
+    ):
+        return "edit"
+    return None
+
+
+def _parse_iso_datetime(value: Any) -> datetime | None:
+    if value is None:
+        return None
+    if isinstance(value, datetime):
+        parsed = value
+    else:
+        try:
+            parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+def _time_only_update(message: str, existing: datetime | None) -> datetime | None:
+    if existing is None:
+        return None
+    match = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b", message, flags=re.IGNORECASE)
+    if not match:
+        return None
+    hour = int(match.group(1)) % 12
+    minute = int(match.group(2) or 0)
+    if match.group(3).lower() == "pm":
+        hour += 12
+    return existing.replace(hour=hour, minute=minute, second=0, microsecond=0)
+
+
+def _pending_action_updates(message: str, action: AssistantAction) -> dict[str, Any]:
+    current_payload = dict(action.input_payload or {})
+    parsed = _parse_relative_date(message)
+    if action.tool_name in {"createTask", "createReminder"}:
+        existing_due = _parse_iso_datetime(current_payload.get("due_date"))
+        target = parsed or _time_only_update(message, existing_due)
+        return {"due_date": target.isoformat()} if target is not None else {}
+    if action.tool_name == "createCalendarEvent":
+        existing_start = _parse_iso_datetime(current_payload.get("starts_at"))
+        existing_end = _parse_iso_datetime(current_payload.get("ends_at"))
+        target_start = parsed or _time_only_update(message, existing_start)
+        if target_start is None:
+            return {}
+        duration = (existing_end - existing_start) if existing_start is not None and existing_end is not None else timedelta(hours=1)
+        if duration.total_seconds() <= 0:
+            duration = timedelta(hours=1)
+        return {
+            "starts_at": target_start.isoformat(),
+            "ends_at": (target_start + duration).isoformat(),
+        }
+    return {}
+
+
+def _pending_action_followup_plan(db: Session, message: str, context: dict[str, Any]) -> dict[str, Any] | None:
+    intent = _pending_action_intent(message)
+    if intent is None:
+        return None
+    session_id = str(context.get("session_id") or "").strip()
+    if not session_id:
+        return None
+    pending_actions = _list_pending_confirmation_actions(db, session_id)
+    if not pending_actions:
+        return {
+            "reply": "I do not see a pending draft to update, confirm, or cancel. Create or open a draft first.",
+            "suggested_prompts": ["Create a follow-up task", "Schedule a showing", "Show pending approvals"],
+            "actions": [],
+        }
+    if len(pending_actions) > 1:
+        return {
+            "reply": "I found more than one pending draft. Tell me which task, event, email, or approval you want to update.",
+            "suggested_prompts": ["Show pending approvals", "Confirm the task draft", "Cancel the showing draft"],
+            "actions": [],
+        }
+    action = pending_actions[0]
+    if intent == "confirm":
+        return {
+            "reply": "I confirmed the pending draft.",
+            "suggested_prompts": ["Show my tasks for today", "Open calendar", "What should I handle next?"],
+            "actions": [{"tool_name": "confirmPendingAction", "arguments": {"action_id": action.id}}],
+        }
+    if intent == "cancel":
+        return {
+            "reply": "I cancelled the pending draft.",
+            "suggested_prompts": ["Create a follow-up task", "Schedule a showing", "What should I handle next?"],
+            "actions": [{"tool_name": "cancelPendingAction", "arguments": {"action_id": action.id}}],
+        }
+    updates = _pending_action_updates(message, action)
+    if not updates:
+        return {
+            "reply": "I found the pending draft, but I need the new time or field you want changed.",
+            "suggested_prompts": ["Change it to 2pm", "Move it to tomorrow at 10am", "Cancel that"],
+            "actions": [],
+        }
+    return {
+        "reply": "I updated the pending draft with your change.",
+        "suggested_prompts": ["Confirm that", "Cancel that", "Change it again"],
+        "actions": [{"tool_name": "updatePendingAction", "arguments": {"action_id": action.id, "updates": updates}}],
+    }
+
+
 def _extract_mail_search_query(message: str) -> str | None:
     patterns = (
         r"(?:emails?|messages?|mail)\s+from\s+(.+)$",
@@ -1817,6 +1989,10 @@ def _is_document_intelligence_request(message: str, context: dict[str, Any]) -> 
         "what disclosures",
         "what repairs",
         "what issues",
+        "what appears missing or unclear",
+        "missing or unclear",
+        "action items",
+        "action item",
         "create tasks from this",
         "create reminders from this",
     )
@@ -1857,6 +2033,8 @@ def _is_document_intelligence_without_document(message: str, context: dict[str, 
             "what matters",
             "explain this",
             "create tasks",
+            "action items",
+            "missing or unclear",
             "fees",
             "contingencies",
             "disclosures",
@@ -1870,6 +2048,11 @@ def _is_document_kb_comparison_request(message: str, context: dict[str, Any]) ->
     if not normalized or not _pdf_documents_from_context(context):
         return False
     if _is_finance_tool_request(message) or _is_download_request(message, context):
+        return False
+    if any(phrase in normalized for phrase in ("appears missing or unclear", "missing or unclear", "action items")) and not any(
+        term in normalized
+        for term in ("compare", "compare against", "california", "knowledge base", "disclosure concepts")
+    ):
         return False
 
     summary_only = any(term in normalized for term in ("summarize this", "summarise this", "summary", "summarize the document"))
@@ -1907,6 +2090,9 @@ def _is_document_kb_comparison_request(message: str, context: dict[str, Any]) ->
         "dti",
         "mortgage",
         "california",
+        "inspection",
+        "contingency",
+        "contingencies",
     )
 
     comparison_like = any(term in normalized for term in comparison_indicators)
@@ -2148,6 +2334,7 @@ def _is_page_review_request(message: str, context: dict[str, Any]) -> bool:
         "what matters most here",
         "what should i do here",
         "what should i do on this page",
+        "what should i do on this screen",
         "what else stands out here",
         "what stands out on this page",
     )
@@ -2168,6 +2355,18 @@ def _is_page_review_request(message: str, context: dict[str, Any]) -> bool:
 
 def _download_category_from_message(message: str) -> str | None:
     return infer_download_category_hint(message)
+
+
+def _download_created_window(message: str) -> tuple[datetime | None, datetime | None]:
+    normalized = message.lower()
+    now = _assistant_local_now()
+    if "today" in normalized:
+        start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        return start, start + timedelta(days=1)
+    if "yesterday" in normalized:
+        start = (now - timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        return start, start + timedelta(days=1)
+    return None, None
 
 
 def _has_active_download_context(context: dict[str, Any]) -> bool:
@@ -2203,7 +2402,7 @@ def _download_review_reference_from_message(message: str, context: dict[str, Any
         and str(context.get("route") or "").startswith("/downloads")
         and any(
         phrase in normalized_lower
-        for phrase in ("what else did you find", "what else matters", "compare that", "compare it", "summarize that", "summarize it", "review that", "review it")
+        for phrase in ("what else did you find", "what else matters", "compare that", "compare it", "summarize that", "summarize it", "review that", "review it", "is this file important")
         )
     ):
         return str(context.get("active_download_name") or context.get("active_download_query") or "").strip() or None
@@ -2228,6 +2427,8 @@ def _is_download_review_request(message: str, context: dict[str, Any]) -> bool:
     normalized = message.lower().strip()
     if not normalized or _pdf_documents_from_context(context):
         return False
+    if any(term in normalized for term in ("deal timeline", "this deal", "this lead", "transaction coordinator", "tc status")):
+        return False
     if _is_finance_tool_request(message):
         return False
     if not _has_active_download_context(context) and any(
@@ -2245,6 +2446,8 @@ def _is_download_review_request(message: str, context: dict[str, Any]) -> bool:
         "summarize",
         "summarise",
         "compare",
+        "important",
+        "is this file important",
         "what else did you find",
         "what else matters",
     )
@@ -2274,11 +2477,26 @@ def _is_download_review_request(message: str, context: dict[str, Any]) -> bool:
 
 
 def _is_download_request(message: str, context: dict[str, Any]) -> bool:
-    return _is_download_tool_request(message) or _is_download_review_request(message, context) or _is_download_attach_followup_request(message, context)
+    return (
+        _is_download_tool_request(message)
+        or _is_download_review_request(message, context)
+        or _is_download_attach_followup_request(message, context)
+        or _is_download_review_without_context(message, context)
+    )
+
+
+def _is_download_review_without_context(message: str, context: dict[str, Any]) -> bool:
+    normalized = message.lower().strip()
+    if _pdf_documents_from_context(context) or _has_active_download_context(context):
+        return False
+    return any(phrase in normalized for phrase in ("is this file important", "review this file", "summarize this file", "what matters in this file"))
 
 
 def _is_download_tool_request(message: str) -> bool:
     normalized = message.lower()
+    normalized_command = re.sub(r"\s+", " ", normalized).strip(" .?!")
+    if normalized_command in {"go to downloads", "open downloads", "open the downloads", "take me to downloads", "take me to the downloads"}:
+        return False
     download_phrases = (
         "downloads",
         "downloads shelf",
@@ -2296,6 +2514,8 @@ def _is_download_tool_request(message: str) -> bool:
         "attach the file",
         "send the latest report",
         "what files did i generate",
+        "files did i generate",
+        "generated today",
         "open the csv",
         "open the pdf",
     )
@@ -2327,6 +2547,8 @@ def _is_navigation_request(message: str) -> bool:
             "calculator",
             "settings",
             "preferences",
+            "downloads",
+            "download",
         )
     )
 
@@ -2475,6 +2697,8 @@ def _is_deal_date_lookup_request(message: str, context: dict[str, Any]) -> bool:
         "inspection contingency",
         "inspection removal",
         "contingency removal",
+        "remove contingencies",
+        "remove contingency",
         "loan contingency",
         "appraisal contingency",
         "close of escrow",
@@ -2490,6 +2714,8 @@ def _is_transaction_coordinator_request(message: str, context: dict[str, Any]) -
     normalized = re.sub(r"\s+", " ", (message or "").strip().lower())
     if not normalized:
         return False
+    if _pdf_documents_from_context(context):
+        return False
     tc_phrases = (
         "tc status",
         "transaction coordinator status",
@@ -2504,6 +2730,11 @@ def _is_transaction_coordinator_request(message: str, context: dict[str, Any]) -
         "prepare the deal for closing",
         "prepare this transaction for closing",
         "prepare this deal to close",
+        "what needs signatures",
+        "needs signatures",
+        "next deadline",
+        "still need from the seller",
+        "still need from the buyer",
     )
     if any(phrase in normalized for phrase in tc_phrases):
         return True
@@ -2511,9 +2742,9 @@ def _is_transaction_coordinator_request(message: str, context: dict[str, Any]) -
         return True
     if _is_deal_date_lookup_request(message, context):
         return True
-    if re.search(r"\bdocuments?\b.*\bmissing\b|\bmissing\b.*\bdocuments?\b", normalized):
+    if re.search(r"\b(?:documents?|docs?)\b.*\b(?:missing|need|still need)\b|\b(?:missing|need|still need)\b.*\b(?:documents?|docs?)\b", normalized):
         return _lead_id_from_context(context) is not None or any(term in normalized for term in ("deal", "transaction", "tc", "coordinator"))
-    if re.search(r"\bdeadlines?\b.*\b(?:coming|matter|upcoming|transaction|deal)\b", normalized):
+    if re.search(r"\bdeadlines?\b.*\b(?:matter|transaction|deal)\b", normalized):
         return _lead_id_from_context(context) is not None
     return False
 
@@ -2536,6 +2767,8 @@ def _matching_transaction_obligations(snapshot: Any, query: str) -> list[Any]:
     obligations = list(getattr(snapshot, "obligations", None) or [])
     if not obligations:
         return []
+    if "next deadline" in normalized:
+        return sorted(obligations, key=lambda item: str(getattr(item, "due_date", "") or ""))[:1]
     match_terms: list[str] = []
     if "inspection" in normalized:
         match_terms.append("inspection")
@@ -2545,7 +2778,7 @@ def _matching_transaction_obligations(snapshot: Any, query: str) -> list[Any]:
         match_terms.append("appraisal")
     if "escrow" in normalized or "closing" in normalized:
         match_terms.extend(["escrow", "closing"])
-    if not match_terms and "contingenc" in normalized:
+    if not match_terms and ("contingenc" in normalized or "remove contingencies" in normalized):
         match_terms.append("contingenc")
     if not match_terms:
         return []
@@ -2608,12 +2841,20 @@ def _is_deal_timeline_request(message: str, context: dict[str, Any]) -> bool:
         "what is coming up next",
         "coming up next",
         "what deadlines are approaching",
+        "what deadlines are coming up",
         "what is at risk",
         "what's at risk",
         "at risk",
+        "what's missing",
+        "what is missing",
         "what have i not done yet",
         "what should i do next",
         "what should we do next",
+        "what could go wrong",
+        "what could blow up",
+        "what's blocking this deal",
+        "what is blocking this deal",
+        "blocking this deal",
         "deal timeline",
         "deal status",
     )
@@ -2690,6 +2931,9 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
         "Compare affordability with $14,500 income, $850 debt, and $4,200 housing",
         "Create a proposal spreadsheet for a client and email it",
     ]
+    pending_followup_plan = _pending_action_followup_plan(db, message, context)
+    if pending_followup_plan:
+        return pending_followup_plan
     if is_lead_creation_request(message):
         return build_lead_creation_plan(db, message=message, context=context)
     crm_plan = build_crm_update_plan(db, message=message, context=context) if is_crm_update_request(message) else None
@@ -2803,6 +3047,8 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             if review_mode == "compare"
             else "I'm reviewing the matching managed download and will summarize what stands out."
         )
+    elif _is_download_review_without_context(message, context):
+        reply = "I can review a managed file, but I need an active file or a named download first. Open the file in Downloads or ask for the latest PDF/spreadsheet."
     elif _is_document_kb_comparison_without_document(message, context):
         reply = "I can compare a document against the California real estate knowledge base, but I need a PDF or document attached to do that review."
     elif _is_document_kb_comparison_request(message, context):
@@ -2915,6 +3161,15 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
                 reply = f"I will only attach a matching {category}; if there is no matching {category}, I will leave a no matching file card instead."
             else:
                 reply = "I found the managed file and attached it to an email draft for review."
+        elif "what files did i generate" in normalized or "files did i generate" in normalized:
+            created_since, created_before = _download_created_window(message)
+            arguments: dict[str, Any] = {"category": category, "limit": 12}
+            if created_since is not None:
+                arguments["created_since"] = created_since.isoformat()
+            if created_before is not None:
+                arguments["created_before"] = created_before.isoformat()
+            actions.append({"tool_name": "listDownloads", "arguments": arguments})
+            reply = "I pulled the matching generated files from Downloads for that time window."
         elif "latest" in normalized or "yesterday" in normalized or "today" in normalized:
             actions.append(
                 {
@@ -3141,6 +3396,8 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             route = "/mail"
         elif "pipeline" in normalized:
             route = "/pipeline"
+        elif "download" in normalized:
+            route = "/downloads"
         elif "finance" in normalized or "calculator" in normalized:
             route = "/finance"
         elif "setting" in normalized or "preference" in normalized:
@@ -3734,6 +3991,7 @@ def _finalize_assistant_turn(db: Session, session: AssistantSession, assistant_m
 def _should_use_deterministic_plan(db: Session, message: str, context_payload: dict[str, Any]) -> bool:
     return bool(
         is_crm_update_request(message)
+        or _pending_action_intent(message) is not None
         or is_daily_ops_request(message)
         or is_lead_creation_request(message)
         or _is_page_review_request(message, context_payload)
@@ -3877,6 +4135,21 @@ def post_session_message(
             },
         )
         db.commit()
+        _finalize_assistant_turn(db, session, assistant_message, context_payload)
+        return _serialize_message(db, assistant_message)
+
+    if active_run is None and _should_use_deterministic_plan(db, request.content, context_payload):
+        plan = _deterministic_plan(db, request.content, context_payload)
+        assistant_message = _persist_assistant_plan(
+            db,
+            session=session,
+            request=request,
+            context_summary=context_summary,
+            context_payload=context_payload,
+            provider="fallback",
+            model="deterministic-fallback",
+            plan=plan,
+        )
         _finalize_assistant_turn(db, session, assistant_message, context_payload)
         return _serialize_message(db, assistant_message)
 
@@ -4050,6 +4323,29 @@ async def stream_session_message(
 
     try:
         yield {"event": "start", "payload": {"session_id": session_id}}
+
+        if active_run is None and _should_use_deterministic_plan(db, request.content, context_payload):
+            yield {"event": "status", "payload": {"text": "Routing to the right operator tool..."}}
+            plan = _deterministic_plan(db, request.content, context_payload)
+            assistant_message = _persist_assistant_plan(
+                db,
+                session=session,
+                request=request,
+                context_summary=context_summary,
+                context_payload=context_payload,
+                provider="fallback",
+                model="deterministic-fallback",
+                plan=plan,
+            )
+            _finalize_assistant_turn(db, session, assistant_message, context_payload)
+            reply = assistant_message.content or ""
+            if reply:
+                for index in range(0, len(reply), 24):
+                    if stream_cancelled():
+                        return
+                    yield {"event": "delta", "payload": {"content": reply[index:index + 24]}}
+            yield {"event": "complete", "payload": _serialize_message(db, assistant_message).model_dump()}
+            return
 
         runtime_routing = classify_agent_runtime_request(db, session, request.content, context_payload)
         if runtime_routing.ambiguity_reply is not None:

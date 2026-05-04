@@ -49,6 +49,9 @@ READ_ONLY_TOOLS = {
     "getTransactionCoordinatorSnapshot",
     "analyzeDocumentIntelligence",
     "compareDocumentToKnowledgeBase",
+    "confirmPendingAction",
+    "cancelPendingAction",
+    "updatePendingAction",
 }
 
 LOW_RISK_MUTATIONS = {

@@ -17,6 +17,7 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
 | Settings | `/settings` was exposed as a route expectation but could 404. |
 | Fallback quality | Missing context or no-result states were too vague and did not clearly say what was attempted or what was missing. |
 | Daily ops | Priority-brief phrasing such as "what's urgent coming up" could fall into generic goal-capture fallback instead of checking the daily intelligence brief. |
+| Natural-language coverage | Common operator questions such as "what's due soon?", "what's waiting on me?", "what docs do we still need from the seller?", "is this file important?", and "what action items came from this PDF?" needed explicit regression coverage so they do not drift back to generic fallback. |
 
 ## Fixes Made
 
@@ -64,7 +65,9 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
 ### Fallback and Policy Quality
 
 - Updated the operator policy prompt so configured LLM mode and deterministic fallback share the same routing expectations for TC, finance, CRM memory, and downloads file types.
-- Daily priority phrasing such as "what's urgent", "what's urgent coming up", "anything urgent", and "what needs attention" now routes to `getDailyIntelligenceBrief`.
+- Daily priority phrasing such as "what's urgent", "what's urgent coming up", "anything urgent", "what's due soon", "what's overdue", "what's waiting on me", "what should I not miss", and "do I owe anyone anything" now routes to `getDailyIntelligenceBrief`.
+- Pending-card follow-ups such as "change it to 2pm", "confirm that", and "cancel that" now route through the pending-action tools instead of creating a fresh generic assistant response.
+- Streaming deterministic replies now still emit `delta` events before `complete`, so the Command Center keeps the same completion behavior for tool-routed answers.
 - Specialized intents are now prioritized ahead of generic fallback:
   1. pending approval / confirmation / edit / cancel
   2. active runtime continuation
@@ -83,21 +86,30 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
 - Exact duplicate local event requests now reuse the existing event and report `duplicate_prevented` instead of creating another calendar row.
 - Assistant calendar tool execution returns a failed card for invalid event duration and a completed duplicate-prevented result for repeated exact requests.
 
+### Test-Suite Isolation
+
+- The single-user seed tests now dispose stale SQLAlchemy connections and terminate other sessions to the isolated test database before truncating seed tables.
+- This removes a repeatable full-suite deadlock in the seed reset fixture without changing production seeding behavior.
+
 ## Tests Added or Updated
 
 - `backend/tests/test_runtime_intent_routing.py`
+  - daily ops prompt matrix covers urgency, attention-today, handle-first, agenda, tasks today, calendar today, due soon, overdue, owe-anyone, waiting-on-me, and not-miss phrasing
   - TC status prompt routes to `getTransactionCoordinatorSnapshot`
-  - missing documents and TC next-action prompts route to TC snapshot
+  - missing documents, seller/buyer document needs, signatures, transaction next-action, closing prep, and transaction-side prompts route to TC snapshot
   - no-context TC prompt asks for lead/deal clarification
   - named-lead inspection contingency date prompt routes to TC snapshot and returns the extracted date
+  - deal timeline/risk prompt matrix covers at-risk, missing, coming-up-next, not-done-yet, next-step, timeline summary, approaching deadlines, blocking, could-go-wrong, and could-blow-up phrasing
+  - document prompt matrix covers summarize, type, key dates, missing/unclear, create tasks, California comparison, inspection-contingency mention, important-file, and PDF action-item phrasing
+  - downloads prompt matrix covers latest download, latest spreadsheet, latest PDF, generated-today date filtering, latest-PDF review, spreadsheet attachment, no-spreadsheet failure, and ambiguous latest-file behavior
   - finance multi-scenario prompt generates structured scenario payloads
+  - finance affordability, closing-cost, and LTV prompts route to their calculators
   - missing finance property details prompts for required inputs
   - CRM memory recall covers black dog, dog, bald, Fremont schools, multiple matches, and no match
-  - latest spreadsheet resolves spreadsheet instead of PDF
-  - spreadsheet attachment rejects active PDF mismatch
-  - no spreadsheet available returns a no-matching-file failure
+  - CRM note append, recent leads, and new leads today route to CRM tools
+  - task/calendar creation, edit-before-confirm, confirm, cancel, showing scheduling/reschedule, and follow-up completion route through workflow tools
   - settings navigation routes to `/settings`
-  - urgent coming-up prompt routes to `getDailyIntelligenceBrief`
+  - page-help prompts route to `reviewCurrentPage`
 - `frontend/components/command-center/ChatMessage.test.tsx`
   - renders fixed and ARM mortgage scenario cards from structured payloads
 - `frontend/e2e/protected-routes.smoke.spec.ts`
@@ -107,34 +119,30 @@ The app is now routing the tested TC, finance, CRM memory, downloads, and settin
   - returns assistant failed-card metadata for zero-duration event creation
   - reuses exact duplicate calendar events
   - reports duplicate prevention through the assistant calendar tool
+- `backend/tests/test_seed_single_user_mode.py`
+  - hardens test database reset so full-suite runs do not deadlock on stale pooled connections
 
 ## Verification
 
-Passed:
+Latest verification for this natural-language expansion:
 
 - `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_runtime_intent_routing.py`
-  - 12 passed
-- `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_runtime_intent_routing.py backend/tests/test_assistant.py::test_assistant_agenda_prompt_short_circuits_to_combined_daily_ops backend/tests/test_assistant.py::test_assistant_stream_agenda_prompt_short_circuits_to_combined_daily_ops`
-  - 14 passed
-- `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_runtime_intent_routing.py backend/tests/test_transaction_coordinator.py`
-  - 17 passed
-- `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_assistant.py backend/tests/test_assistant_auto_mode.py backend/tests/test_crm_search.py backend/tests/test_transaction_coordinator.py backend/tests/test_downloads.py`
-  - 95 passed
+  - 19 passed, 6 warnings
+- `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_assistant.py::test_assistant_stream_endpoint_returns_complete_event backend/tests/test_assistant.py::test_assistant_document_comparison_can_stage_review_tasks`
+  - 2 passed, 6 warnings
+- `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_runtime_intent_routing.py backend/tests/test_assistant.py backend/tests/test_assistant_communication_tools.py backend/tests/test_assistant_auto_mode.py backend/tests/test_downloads.py`
+  - 123 passed, 6 warnings
+- `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_seed_single_user_mode.py`
+  - 2 passed, 6 warnings
 - `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests`
-  - 343 passed, 20 warnings
-- `PYTHONPATH=backend backend/.venv/bin/python -m pytest -s backend/tests/test_calendar_event_guards.py backend/tests/test_integrations.py backend/tests/test_assistant_communication_tools.py backend/tests/test_assistant.py`
-  - 122 passed, 6 warnings
-- `npm test -- --runInBand`
-  - 48 suites passed, 252 tests passed
+  - 352 passed, 20 warnings
 - `npm run build`
   - passed; `/settings` appears in the route map
-- `npm run qa:e2e`
-  - 16 passed
 
 Known non-blocking warnings:
 
 - Backend tests still show existing Python deprecation warnings for `imghdr` and SWIG-generated types.
-- Next.js build still recommends optional `sharp` for production image optimization.
+- Next.js build still recommends optional `sharp` for production image optimization and retried Google font downloads during this run.
 
 ## Remaining Limitations
 

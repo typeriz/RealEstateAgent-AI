@@ -417,6 +417,8 @@ def list_managed_downloads(
     source_label: str | None = None,
     related_entity_type: str | None = None,
     related_entity_id: int | None = None,
+    created_since: datetime | None = None,
+    created_before: datetime | None = None,
     limit: int = 40,
     sort: str = "newest",
 ) -> list[ManagedDownload]:
@@ -432,6 +434,10 @@ def list_managed_downloads(
         query = query.filter(ManagedDownload.related_entity_type == related_entity_type)
     if related_entity_id is not None:
         query = query.filter(ManagedDownload.related_entity_id == related_entity_id)
+    if created_since is not None:
+        query = query.filter(ManagedDownload.created_at >= created_since)
+    if created_before is not None:
+        query = query.filter(ManagedDownload.created_at < created_before)
     if sort == "oldest":
         query = query.order_by(ManagedDownload.created_at.asc(), ManagedDownload.id.asc())
     else:

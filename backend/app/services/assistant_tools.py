@@ -147,6 +147,8 @@ class ListDownloadsToolInput(BaseModel):
     source_label: str | None = None
     related_entity_type: str | None = None
     related_entity_id: int | None = None
+    created_since: datetime | None = None
+    created_before: datetime | None = None
     sort: Literal["newest", "oldest"] = "newest"
 
 
@@ -2358,6 +2360,8 @@ def _list_downloads_by_requested_category(
     source_label: str | None = None,
     related_entity_type: str | None = None,
     related_entity_id: int | None = None,
+    created_since: datetime | None = None,
+    created_before: datetime | None = None,
     limit: int = 12,
     sort: str = "newest",
 ) -> list[Any]:
@@ -2372,6 +2376,8 @@ def _list_downloads_by_requested_category(
                 source_label=source_label,
                 related_entity_type=related_entity_type,
                 related_entity_id=related_entity_id,
+                created_since=created_since,
+                created_before=created_before,
                 limit=limit,
                 sort=sort,
             )
@@ -2445,6 +2451,8 @@ def _handle_list_downloads(db: Session, payload: ListDownloadsToolInput, context
         source_label=payload.source_label,
         related_entity_type=payload.related_entity_type,
         related_entity_id=payload.related_entity_id,
+        created_since=payload.created_since,
+        created_before=payload.created_before,
         limit=payload.limit,
         sort=payload.sort,
     )

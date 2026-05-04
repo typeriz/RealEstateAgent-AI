@@ -56,6 +56,36 @@ def _parse_numeric_amount(raw: str) -> int:
     return int(float(cleaned) * multiplier)
 
 
+def _keyword_snippet(text: str | None, keyword: str, *, limit: int = 180) -> str | None:
+    cleaned = re.sub(r"\s+", " ", text or "").strip()
+    if not cleaned:
+        return None
+    normalized = cleaned.lower()
+    keyword_normalized = keyword.lower().strip()
+    match_index = normalized.find(keyword_normalized) if keyword_normalized else -1
+    if match_index < 0:
+        return cleaned[:limit].rstrip()
+
+    context_before = 35
+    context_after = max(90, limit - context_before)
+    start = max(0, match_index - context_before)
+    end = min(len(cleaned), match_index + len(keyword) + context_after)
+    if start > 0:
+        sentence_start = max(cleaned.rfind(". ", start, match_index), cleaned.rfind("; ", start, match_index))
+        if sentence_start >= start:
+            start = sentence_start + 2
+        else:
+            next_space = cleaned.find(" ", start, match_index)
+            if next_space > start:
+                start = next_space + 1
+    snippet = cleaned[start:end].strip()
+    if start > 0:
+        snippet = "... " + snippet
+    if end < len(cleaned):
+        snippet += " ..."
+    return snippet
+
+
 def _heuristic_search_intent(query: str) -> Optional[CRMSearchIntent]:
     normalized = query.lower()
     note_keywords: list[str] = []
@@ -280,13 +310,13 @@ def score_lead(db: Session, lead: Lead, intent: CRMSearchIntent) -> Tuple[float,
         if lead.notes and kw.lower() in lead.notes.lower():
             reason = f"Note mentioned '{kw}'"
             score += 10.0
-            reasons.append(CRMMatchReason(signal="note_memory", reason=reason, snippet=lead.notes[:100], score_contribution=10.0))
+            reasons.append(CRMMatchReason(signal="note_memory", reason=reason, snippet=_keyword_snippet(lead.notes, kw), score_contribution=10.0))
             
         # Check specific LeadNotes
         specific_notes = db.query(LeadNote).filter(LeadNote.lead_id == lead.id, LeadNote.content.ilike(f"%{kw}%")).all()
         for note in specific_notes:
             score += 8.0
-            reasons.append(CRMMatchReason(signal="note_memory", reason=f"CRM note mentioned '{kw}'", snippet=note.content[:100], score_contribution=8.0))
+            reasons.append(CRMMatchReason(signal="note_memory", reason=f"CRM note mentioned '{kw}'", snippet=_keyword_snippet(note.content, kw), score_contribution=8.0))
 
     # 2. Intelligence / Qualification Signals
     qual = lead.qualification_summary or {}

@@ -826,3 +826,32 @@
   border-color: var(--border-strong);
   box-shadow: var(--elevation-panel);
 }
+
+@media (max-width: 1120px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .messagePane {
+    max-height: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .statusStrip,
+  .setupChecklist {
+    grid-template-columns: 1fr;
+  }
+
+  .panelHeader,
+  .listHeader,
+  .utilityRow,
+  .readerMeta {
+    flex-wrap: wrap;
+  }
+
+  .attachmentCard {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+}

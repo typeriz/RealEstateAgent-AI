@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import re
 from typing import Any, Literal
 from uuid import uuid4
 
@@ -155,7 +156,11 @@ def generate_lead_studio_draft(
         fallback_body=fallback_body,
     )
     final_subject = ai_result.get("subject") if ai_result else subject
-    final_body = ai_result.get("body") if ai_result else fallback_body
+    final_body = _sanitize_studio_email_body(
+        ai_result.get("body") if ai_result else fallback_body,
+        goal=goal,
+        extra_instructions=extra_instructions,
+    )
     return GeneratedMessageResponse(
         id=f"lead-draft-{uuid4().hex[:10]}",
         type="email",
@@ -310,8 +315,6 @@ def _fallback_studio_copy(
     property_ref = lead.property_address or "the property"
     agent_name = lead.agent_name or "Your agent"
     stage = (lead.status or "new").replace("_", " ")
-    goal_line = f"\n\nGoal: {goal.strip()}" if goal and goal.strip() else ""
-    instructions_line = f"\n\nNotes: {extra_instructions.strip()}" if extra_instructions and extra_instructions.strip() else ""
 
     if draft_kind == "right_to_represent":
         subject = "How I can represent you through the process"
@@ -320,7 +323,7 @@ def _fallback_studio_copy(
             f"I wanted to give you a clear picture of how I support clients from search through negotiation and closing. "
             f"My role is to keep the process organized, protect your position, and help you move confidently when the right opportunity appears.\n\n"
             f"If it would be helpful, I can also walk you through what representation would look like specifically for your goals around {property_ref}."
-            f"{goal_line}{instructions_line}\n\n"
+            "\n\n"
             f"Best,\n{agent_name}"
         )
         return subject, body
@@ -332,7 +335,7 @@ def _fallback_studio_copy(
             f"Hi {lead_name},\n\n"
             f"Thanks for your message about {property_ref}. I saw your note regarding \"{latest_message}\" and wanted to follow up with the clearest next step. "
             f"I can help with details, timing, disclosures, pricing context, or scheduling depending on what you need most right now."
-            f"{goal_line}{instructions_line}\n\n"
+            "\n\n"
             f"Best,\n{agent_name}"
         )
         return subject, body
@@ -343,10 +346,40 @@ def _fallback_studio_copy(
         f"Thanks for reaching out. I wanted to introduce myself and make it easy to take the next step regarding {property_ref}. "
         f"I can help you evaluate options, answer questions, and keep the process moving without unnecessary friction.\n\n"
         f"From what I have so far, you look to be in the {stage} stage, so I can tailor the next move accordingly."
-        f"{goal_line}{instructions_line}\n\n"
+        "\n\n"
         f"Best,\n{agent_name}"
     )
     return subject, body
+
+
+_PRIVATE_STUDIO_METADATA_LINE = re.compile(
+    r"^\s*(?:tone|style|goal|draft\s+goal|draft\s+kind|extra\s+instructions?|instructions?|notes?)\s*:\s*.*$",
+    flags=re.IGNORECASE,
+)
+
+
+def _sanitize_studio_email_body(body: str, *, goal: str | None, extra_instructions: str | None) -> str:
+    private_values = {
+        value.strip().casefold()
+        for value in (goal, extra_instructions)
+        if isinstance(value, str) and value.strip()
+    }
+    sanitized_lines: list[str] = []
+    blank_seen = False
+    for raw_line in str(body or "").replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        stripped = raw_line.strip()
+        if _PRIVATE_STUDIO_METADATA_LINE.match(stripped):
+            continue
+        if stripped.casefold() in private_values:
+            continue
+        if not stripped:
+            if sanitized_lines and not blank_seen:
+                sanitized_lines.append("")
+            blank_seen = True
+            continue
+        sanitized_lines.append(raw_line.rstrip())
+        blank_seen = False
+    return "\n".join(sanitized_lines).strip()
 
 
 def _refine_studio_copy_with_ai(
@@ -369,7 +402,8 @@ def _refine_studio_copy_with_ai(
         "You write polished, natural real estate lead emails. Return JSON only in the shape "
         '{"subject":"...","body":"..."}. '
         "Rules: output email only; keep it practical and human; do not fabricate facts; avoid pushy sales language; "
-        "do not use markdown; keep it concise but complete; optimize for response and trust."
+        "do not use markdown; keep it concise but complete; optimize for response and trust. "
+        "Treat tone, goal, draft kind, and extra instructions as private drafting guidance; never include those labels or raw picker values in the email."
     )
     user_prompt = (
         f"Lead name: {lead.lead_name}\n"

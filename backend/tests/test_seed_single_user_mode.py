@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import text
 
 from app.core.config import settings
-from app.core.database import SessionLocal
+from app.core.database import SessionLocal, engine
 from app.db.models import User
 from app.db.seed import seed_core_data, seed_demo_data
 from app.models.agent_user import AgentUser
@@ -41,9 +41,18 @@ SEED_RESET_TABLES = [
 
 def _reset_seed_state() -> None:
     joined_tables = ", ".join(SEED_RESET_TABLES)
+    engine.dispose()
     with SessionLocal() as db:
+        db.execute(
+            text(
+                "SELECT pg_terminate_backend(pid) "
+                "FROM pg_stat_activity "
+                "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+            )
+        )
         db.execute(text(f"TRUNCATE TABLE {joined_tables} RESTART IDENTITY CASCADE"))
         db.commit()
+    engine.dispose()
 
 
 @pytest.fixture

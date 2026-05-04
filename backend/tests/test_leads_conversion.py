@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.core.config import settings
+from app.services.assistant_llm import AssistantLLMResult
 
 
 client = TestClient(app)
@@ -108,6 +109,67 @@ def test_lead_studio_draft_generation_uses_canonical_simple_reply_and_persists_m
         and (draft.get("metadata") or {}).get("studio_draft_kind") == "simple_reply"
         for draft in saved
     )
+
+
+def test_lead_studio_fallback_draft_uses_goal_as_private_guidance(monkeypatch):
+    monkeypatch.setattr("app.services.lead_communications.provider_is_configured", lambda provider: False)
+    lead_id = _seed_reference_lead()
+
+    response = client.post(
+        f"/api/leads/{lead_id}/studio-drafts/generate",
+        json={
+            "draft_kind": "simple_reply",
+            "tone": "friendly",
+            "goal": "Answer the lead naturally and move the conversation forward.",
+            "extra_instructions": "Use a short, calm CTA.",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()["body"]
+    assert "Goal:" not in body
+    assert "Tone:" not in body
+    assert "Style:" not in body
+    assert "Draft kind:" not in body
+    assert "Extra instructions:" not in body
+    assert "Answer the lead naturally and move the conversation forward." not in body
+    assert "Use a short, calm CTA." not in body
+
+
+def test_lead_studio_ai_draft_sanitizes_picker_metadata(monkeypatch):
+    def fake_generate_json_response(*, provider, model, system_prompt, user_prompt):
+        return AssistantLLMResult(
+            provider=provider,
+            model=model,
+            content=(
+                '{"subject":"Reply to lead","body":"Style: friendly\\nTone: friendly\\nGoal: Answer the lead naturally and move the conversation forward.\\n\\n'
+                'Hi Reference Lead,\\n\\nThanks for reaching out. I can help with the property details and next steps.\\n\\nBest,\\nAgent"}'
+            ),
+        )
+
+    monkeypatch.setattr("app.services.lead_communications.configured_provider_name", lambda: "nvidia")
+    monkeypatch.setattr("app.services.lead_communications.fallback_provider_name", lambda: "fallback")
+    monkeypatch.setattr("app.services.lead_communications.provider_is_configured", lambda provider: provider == "nvidia")
+    monkeypatch.setattr("app.services.lead_communications.model_for_provider", lambda provider: "test-model")
+    monkeypatch.setattr("app.services.lead_communications.generate_json_response", fake_generate_json_response)
+    lead_id = _seed_reference_lead()
+
+    response = client.post(
+        f"/api/leads/{lead_id}/studio-drafts/generate",
+        json={
+            "draft_kind": "simple_reply",
+            "tone": "friendly",
+            "goal": "Answer the lead naturally and move the conversation forward.",
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()["body"]
+    assert "Tone:" not in body
+    assert "Style:" not in body
+    assert "Goal:" not in body
+    assert "Answer the lead naturally and move the conversation forward." not in body
+    assert "Hi Reference Lead" in body
 
 
 def test_lead_studio_preset_suggestions_return_structured_cards():

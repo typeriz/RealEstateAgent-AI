@@ -42,6 +42,7 @@ backend/venv_win/
 
 # Local agent, browser, and evaluation artifacts
 .agents/
+.codex-run/
 .playwright-cli/
 logs/
 backend/tests/.tmp/

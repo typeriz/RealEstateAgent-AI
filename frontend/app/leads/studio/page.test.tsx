@@ -323,6 +323,7 @@ describe('LeadStudioPage', () => {
     const user = userEvent.setup();
     render(<LeadStudioPage />);
 
+    expect(await screen.findByText("Draft goal guides generation and won't be pasted into the email.")).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: 'Generate draft' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Generate draft' }));
 

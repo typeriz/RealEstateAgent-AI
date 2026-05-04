@@ -55,12 +55,24 @@ def _is_priority_brief_request(normalized: str) -> bool:
         "top priorities",
         "what needs attention",
         "what needs my attention",
+        "what should i handle first",
         "what should i focus on",
+        "what's due soon",
+        "whats due soon",
+        "what is due soon",
+        "what's overdue",
+        "whats overdue",
+        "what is overdue",
+        "do i owe anyone anything",
+        "what's waiting on me",
+        "whats waiting on me",
+        "what is waiting on me",
+        "what should i not miss",
     )
     if any(phrase in normalized for phrase in explicit_phrases):
         return True
-    has_priority_signal = any(term in normalized for term in ("urgent", "priority", "priorities", "high priority"))
-    has_time_or_attention_signal = any(term in normalized for term in ("coming up", "due", "today", "soon", "next", "attention"))
+    has_priority_signal = any(term in normalized for term in ("urgent", "priority", "priorities", "high priority", "overdue", "owe", "waiting"))
+    has_time_or_attention_signal = any(term in normalized for term in ("coming up", "due", "today", "soon", "next", "attention", "not miss"))
     return has_priority_signal and has_time_or_attention_signal
 
 
@@ -320,7 +332,7 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
         }
 
     if "complete" in normalized and "task" in normalized:
-        task_title = _task_title(message, lead_reference)
+        task_title = "follow" if "follow-up" in normalized or "follow up" in normalized else _task_title(message, lead_reference)
         return {
             "reply": "I'm marking that task complete.",
             "suggested_prompts": ["Show my tasks for today", "Create another task"],

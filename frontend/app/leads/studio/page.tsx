@@ -777,11 +777,15 @@ export default function LeadStudioPage() {
                     id="draft-goal"
                     name="draft-goal"
                     autoComplete="off"
+                    aria-describedby="draft-goal-help"
                     className={styles.textInput}
                     value={goal}
                     onChange={(event) => setGoal(event.target.value)}
                     placeholder="What this draft should accomplish…"
                   />
+                  <p id="draft-goal-help" className={styles.fieldHint}>
+                    Draft goal guides generation and won't be pasted into the email.
+                  </p>
                 </div>
               </div>
 
