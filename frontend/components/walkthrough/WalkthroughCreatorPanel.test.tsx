@@ -116,4 +116,64 @@ describe('WalkthroughCreatorPanel', () => {
     expect(sendJson).not.toHaveBeenCalled();
     expect(sendFormData).not.toHaveBeenCalled();
   });
+
+  it('shows capture guidance and processing quality summary for ready walkthroughs', async () => {
+    fetchJson.mockImplementation((path: string) => {
+      if (path === '/walkthroughs/config') {
+        return Promise.resolve({
+          enabled: true,
+          processing_enabled: true,
+          manual_splat_upload_enabled: true,
+          max_video_size_mb: 250,
+          frame_interval_seconds: 2,
+          max_frames: 300,
+          processor: 'local',
+        });
+      }
+      if (path.startsWith('/walkthroughs?')) {
+        return Promise.resolve({
+          items: [
+            {
+              id: 'walkthrough-ready',
+              title: 'Ready tour',
+              status: 'ready',
+              assets: [],
+              processing_job: {
+                id: 'job-ready',
+                status: 'ready',
+                processor_type: 'opensplat',
+                progress_percent: 100,
+                frame_count: 42,
+                metrics: {
+                  extracted_frame_count: 42,
+                  colmap_registered_images: 31,
+                  colmap_sparse_points: 1245,
+                  splat_output_size_bytes: 4800000,
+                  viewer_asset_format: 'ply',
+                  processing_duration_seconds: 84,
+                },
+                quality_estimate: 'fair',
+                quality_warnings: ['Generated, but reconstruction quality may be low.'],
+                next_recommended_step: 'Preview the walkthrough before sharing.',
+              },
+            },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+
+    render(<WalkthroughCreatorPanel />);
+
+    expect(await screen.findByText(/capture recipe/i)).toBeInTheDocument();
+    expect(screen.getByText(/overlap each room/i)).toBeInTheDocument();
+    expect(screen.getByText(/processing summary/i)).toBeInTheDocument();
+    expect(screen.getByText(/images registered/i)).toBeInTheDocument();
+    expect(screen.getByText('31')).toBeInTheDocument();
+    expect(screen.getByText(/sparse points/i)).toBeInTheDocument();
+    expect(screen.getByText('1,245')).toBeInTheDocument();
+    expect(screen.getByText(/quality estimate/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/fair/i).length).toBeGreaterThan(0);
+    expect(screen.getByText(/preview the walkthrough before sharing/i)).toBeInTheDocument();
+  });
 });

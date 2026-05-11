@@ -76,6 +76,21 @@
   background: #080c0b;
 }
 
+.fallbackNotice {
+  position: absolute;
+  z-index: 2;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(12, 17, 16, 0.82);
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.86rem;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
 .viewerNote {
   margin: 0;
   color: var(--text-secondary, var(--text-2));

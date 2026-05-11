@@ -2961,7 +2961,11 @@ def _kb_followup_plan_from_history(
 def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> dict[str, Any]:
     normalized = message.lower()
     actions: list[dict[str, Any]] = []
-    reply = "Give me the goal. I will turn it into the next action, draft, task, or review."
+    reply = (
+        "I'm not totally sure what you want me to do yet. I can help with tasks, calendar, leads, documents, "
+        "downloads, finance, or transaction coordination. Try something like \"show my week,\" \"check this deal's risks,\" "
+        "or \"create a follow-up task for Joe.\""
+    )
     crm_name_lookup = _crm_name_lookup_query(db, message, context)
     crm_status_lookup = _crm_status_lookup(db, message, context)
     lead_portfolio_lookup = _is_lead_portfolio_status_request(message, context)
@@ -3068,7 +3072,10 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
     elif _is_walkthrough_request(message, context):
         walkthrough_id = _extract_explicit_walkthrough_id(message) or _active_walkthrough_id(context)
         listing_context_id = context.get("entity_id") if str(context.get("entity_type") or "") in {"listing", "property"} else None
-        if walkthrough_id and "link to listing" not in normalized and any(term in normalized for term in ("share", "send", "tour link", "walkthrough link", "client link")):
+        if any(term in normalized for term in ("processor", "configured", "colmap", "opensplat", "ffmpeg", "toolchain", "health")):
+            actions.append({"tool_name": "getWalkthroughProcessorHealth", "arguments": {}})
+            reply = "I checked the local walkthrough processor toolchain and will report the actual configured or missing pieces."
+        elif walkthrough_id and "link to listing" not in normalized and any(term in normalized for term in ("share", "send", "tour link", "walkthrough link", "client link")):
             actions.append({"tool_name": "createWalkthroughShareLink", "arguments": {"walkthrough_id": walkthrough_id}})
             reply = "I created a controlled walkthrough share link."
         elif walkthrough_id and any(term in normalized for term in ("attach", "link to listing", "associate")):

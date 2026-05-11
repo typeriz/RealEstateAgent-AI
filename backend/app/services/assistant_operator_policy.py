@@ -162,7 +162,7 @@ def build_operator_system_prompt(
         "- Use attachDownloadToEmail when the user asks to attach a generated file, report, spreadsheet, CSV, or PDF to an email draft.\n\n"
         "- Respect requested file type exactly: latest spreadsheet means spreadsheet/CSV only; latest PDF means PDF only. If no matching type exists, say that clearly instead of substituting a different file.\n\n"
         "PROPERTY WALKTHROUGHS:\n"
-        "- Use listWalkthroughs, getWalkthroughStatus, and getWalkthroughAssets when a user asks about 3D walkthroughs, Gaussian Splat tours, listing tour videos, or walkthrough readiness.\n"
+        "- Use listWalkthroughs, getWalkthroughStatus, getWalkthroughAssets, and getWalkthroughProcessorHealth when a user asks about 3D walkthroughs, Gaussian Splat tours, listing tour videos, processor setup, or walkthrough readiness.\n"
         "- Use createWalkthroughProcessingJob only for an uploaded walkthrough video. If processing is not configured, report that status clearly and suggest manual splat upload.\n"
         "- Use attachWalkthroughToListing, generateWalkthroughMarketingCopy, and createWalkthroughShareLink for listing package, email, social, and client-link workflows. Never expose raw file paths.\n\n"
         "TRANSACTION COORDINATOR:\n"

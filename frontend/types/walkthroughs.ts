@@ -4,10 +4,30 @@ export type WalkthroughStatus =
   | 'queued'
   | 'processing'
   | 'frames_extracted'
+  | 'colmap_running'
+  | 'colmap_complete'
+  | 'splat_training'
   | 'splat_generated'
   | 'ready'
   | 'failed'
+  | 'ffmpeg_missing'
+  | 'colmap_missing'
+  | 'opensplat_missing'
   | 'processor_not_configured';
+
+export interface WalkthroughProcessorHealth {
+  status: string;
+  processing_enabled: boolean;
+  processor: string;
+  local_processor: string;
+  ffmpeg_available: boolean;
+  colmap_available: boolean;
+  opensplat_available: boolean;
+  storage_writable: boolean;
+  cuda_available: boolean;
+  cuda_required: boolean;
+  message: string;
+}
 
 export interface WalkthroughConfig {
   enabled: boolean;
@@ -17,6 +37,9 @@ export interface WalkthroughConfig {
   frame_interval_seconds: number;
   max_frames: number;
   processor: string;
+  local_processor?: string | null;
+  local_processor_output_format?: string | null;
+  processor_health?: WalkthroughProcessorHealth | null;
 }
 
 export interface WalkthroughProcessingJob {
@@ -30,6 +53,10 @@ export interface WalkthroughProcessingJob {
   error_message?: string | null;
   progress_percent: number;
   frame_count: number;
+  metrics?: Record<string, unknown>;
+  quality_estimate?: 'good' | 'fair' | 'poor' | 'unknown';
+  quality_warnings?: string[];
+  next_recommended_step?: string | null;
   created_at?: string | null;
   started_at?: string | null;
   completed_at?: string | null;
@@ -91,6 +118,13 @@ export interface WalkthroughViewerResponse {
   };
   viewer_asset?: WalkthroughViewerAsset | null;
   fallback_video_url?: string | null;
+  quality?: {
+    estimate?: 'good' | 'fair' | 'poor' | 'unknown';
+    warnings?: string[];
+    next_recommended_step?: string;
+    metrics?: Record<string, unknown>;
+    viewer_fallback_available?: boolean;
+  };
   message?: string | null;
 }
 

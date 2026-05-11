@@ -49,6 +49,13 @@ class Settings(BaseSettings):
     walkthrough_processor: str = "none"
     walkthrough_processing_enabled: bool = False
     walkthrough_manual_splat_upload_enabled: bool = True
+    walkthrough_local_processor: str = "opensplat"
+    walkthrough_colmap_binary: str = "colmap"
+    walkthrough_open_splat_binary: str = "opensplat"
+    walkthrough_local_processor_timeout_seconds: int = 7200
+    walkthrough_local_processor_max_frames: int = 300
+    walkthrough_local_processor_output_format: str = "ply"
+    walkthrough_cuda_required: bool = False
     walkthrough_local_processor_command: str | None = None
     walkthrough_external_processor_url: str | None = None
     walkthrough_share_link_ttl_hours: int = 168

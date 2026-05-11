@@ -51,6 +51,7 @@ from app.services.downloads import (
     search_managed_downloads,
     serialize_managed_download,
 )
+from app.services.gaussian_splat_processors import get_walkthrough_processor_health
 from app.services.walkthroughs import (
     attach_walkthrough_to_listing_or_lead,
     build_walkthrough_marketing_copy,
@@ -214,6 +215,10 @@ class GetWalkthroughAssetsToolInput(BaseModel):
     walkthrough_id: str
 
 
+class GetWalkthroughProcessorHealthToolInput(BaseModel):
+    pass
+
+
 class CreateWalkthroughProcessingJobToolInput(BaseModel):
     walkthrough_id: str
 
@@ -246,6 +251,8 @@ class NavigationToolInput(BaseModel):
 
 class ListTasksToolInput(BaseModel):
     due_today: bool = False
+    due_since: datetime | None = None
+    due_before: datetime | None = None
     status: TaskStatus | None = None
 
 
@@ -665,17 +672,25 @@ def _handle_list_tasks(db: Session, payload: ListTasksToolInput, context: dict[s
         due = task.due_date if task.due_date.tzinfo else task.due_date.replace(tzinfo=timezone.utc)
         if payload.due_today and due.date() != now.date():
             continue
+        if payload.due_since and due < (payload.due_since if payload.due_since.tzinfo else payload.due_since.replace(tzinfo=timezone.utc)):
+            continue
+        if payload.due_before and due >= (payload.due_before if payload.due_before.tzinfo else payload.due_before.replace(tzinfo=timezone.utc)):
+            continue
         if payload.status and task.status != payload.status:
             continue
         items.append({"id": task.id, "title": task.title, "due_date": due.isoformat(), "priority": task.priority, "status": task.status})
-    label = "today" if payload.due_today else "matching"
+    label = "today" if payload.due_today else "selected window" if payload.due_since or payload.due_before else "matching"
     return ToolExecutionResult(
         tool_name="listTasks",
         title=f"Tasks for {label}",
         description=f"Found {len(items)} tasks.",
         status="completed",
         route="/tasks",
-        result_payload={"items": items},
+        result_payload={
+            "items": items,
+            "due_since": payload.due_since.isoformat() if payload.due_since else None,
+            "due_before": payload.due_before.isoformat() if payload.due_before else None,
+        },
     )
 
 
@@ -2770,15 +2785,47 @@ def _handle_list_walkthroughs(db: Session, payload: ListWalkthroughsToolInput, c
 def _handle_get_walkthrough_status(db: Session, payload: GetWalkthroughStatusToolInput, context: dict[str, Any]) -> ToolExecutionResult:
     walkthrough = _load_walkthrough_for_tool(db, payload.walkthrough_id, context)
     item = serialize_walkthrough(db, walkthrough)
+    job = item.get("processing_job") or {}
+    assets = item.get("assets") or []
+    viewer_asset_ready = any(asset.get("asset_type") == "gaussian_splat" for asset in assets)
+    fallback_available = any(asset.get("asset_type") == "video" for asset in assets)
+    metrics = job.get("metrics") or {}
+    quality_estimate = job.get("quality_estimate") or "unknown"
+    next_step = job.get("next_recommended_step")
+    summary = {
+        "processor_used": job.get("processor_type"),
+        "job_status": job.get("status") or walkthrough.status,
+        "quality_estimate": quality_estimate,
+        "frame_count": job.get("frame_count") or metrics.get("extracted_frame_count"),
+        "registered_image_count": metrics.get("colmap_registered_images"),
+        "sparse_point_count": metrics.get("colmap_sparse_points"),
+        "viewer_asset_ready": viewer_asset_ready,
+        "fallback_video_available": fallback_available,
+        "next_recommended_step": next_step,
+    }
+    description_bits = [
+        f"{walkthrough.title} is {walkthrough.status}.",
+        f"Quality estimate: {quality_estimate}.",
+    ]
+    if metrics.get("colmap_registered_images") is not None and metrics.get("colmap_sparse_points") is not None:
+        description_bits.append(
+            f"COLMAP registered {metrics.get('colmap_registered_images')} images and produced {metrics.get('colmap_sparse_points')} sparse points."
+        )
+    if viewer_asset_ready:
+        description_bits.append("A managed viewer asset is ready.")
+    elif fallback_available:
+        description_bits.append("No splat asset is ready yet; source video fallback is available.")
+    if next_step:
+        description_bits.append(next_step)
     return ToolExecutionResult(
         tool_name="getWalkthroughStatus",
         title=f"Walkthrough status: {walkthrough.status}",
-        description=f"{walkthrough.title} is {walkthrough.status}.",
+        description=" ".join(description_bits),
         status="completed",
         route=_walkthrough_route(walkthrough.id),
         entity_type="walkthrough",
         entity_id=walkthrough.id,
-        result_payload={"walkthrough": item},
+        result_payload={"walkthrough": item, "summary": summary},
     )
 
 
@@ -2802,6 +2849,22 @@ def _handle_get_walkthrough_assets(db: Session, payload: GetWalkthroughAssetsToo
         entity_type="walkthrough",
         entity_id=walkthrough.id,
         result_payload={"items": items},
+    )
+
+
+def _handle_get_walkthrough_processor_health(
+    db: Session,
+    payload: GetWalkthroughProcessorHealthToolInput,
+    context: dict[str, Any],
+) -> ToolExecutionResult:
+    health = get_walkthrough_processor_health().to_dict()
+    return ToolExecutionResult(
+        tool_name="getWalkthroughProcessorHealth",
+        title=f"Walkthrough processor: {health['status']}",
+        description=health["message"],
+        status="completed",
+        route="/workspace/studio",
+        result_payload={"processor_health": health},
     )
 
 
@@ -2927,6 +2990,7 @@ TOOLS: dict[str, ToolDefinition] = {
     "listWalkthroughs": ToolDefinition("listWalkthroughs", ListWalkthroughsToolInput, _handle_list_walkthroughs, False),
     "getWalkthroughStatus": ToolDefinition("getWalkthroughStatus", GetWalkthroughStatusToolInput, _handle_get_walkthrough_status, False),
     "getWalkthroughAssets": ToolDefinition("getWalkthroughAssets", GetWalkthroughAssetsToolInput, _handle_get_walkthrough_assets, False),
+    "getWalkthroughProcessorHealth": ToolDefinition("getWalkthroughProcessorHealth", GetWalkthroughProcessorHealthToolInput, _handle_get_walkthrough_processor_health, False),
     "createWalkthroughProcessingJob": ToolDefinition("createWalkthroughProcessingJob", CreateWalkthroughProcessingJobToolInput, _handle_create_walkthrough_processing_job, False),
     "attachWalkthroughToListing": ToolDefinition("attachWalkthroughToListing", AttachWalkthroughToListingToolInput, _handle_attach_walkthrough_to_listing, False),
     "generateWalkthroughMarketingCopy": ToolDefinition("generateWalkthroughMarketingCopy", GenerateWalkthroughMarketingCopyToolInput, _handle_generate_walkthrough_marketing_copy, False),
@@ -3251,6 +3315,7 @@ def tool_manifest() -> list[dict[str, Any]]:
         "listWalkthroughs": "List property walkthrough jobs and assets by status, listing, or lead without exposing raw storage paths.",
         "getWalkthroughStatus": "Fetch the processing status and managed metadata for a property walkthrough.",
         "getWalkthroughAssets": "Fetch managed source video, frame, thumbnail, splat, and viewer assets for a property walkthrough.",
+        "getWalkthroughProcessorHealth": "Check whether ffmpeg, COLMAP, and the configured local Gaussian Splat processor are available.",
         "createWalkthroughProcessingJob": "Create an asynchronous processing job for an uploaded walkthrough video.",
         "attachWalkthroughToListing": "Attach a walkthrough to a listing or lead for reuse in listing marketing workflows.",
         "generateWalkthroughMarketingCopy": "Generate listing, email, or social copy that references a property walkthrough.",

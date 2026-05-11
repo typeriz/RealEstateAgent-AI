@@ -33,7 +33,7 @@ import styles from './WalkthroughCreatorPanel.module.css';
 
 const ACCEPTED_VIDEO_EXTENSIONS = ['.mp4', '.webm', '.mov'];
 const ACCEPTED_VIDEO_MIME = ['video/mp4', 'video/webm', 'video/quicktime', 'video/mov'];
-const TERMINAL_STATES = new Set(['ready', 'failed', 'processor_not_configured']);
+const TERMINAL_STATES = new Set(['ready', 'failed', 'processor_not_configured', 'ffmpeg_missing', 'colmap_missing', 'opensplat_missing']);
 
 type WalkthroughCreatorPanelProps = {
   listingId?: number | null;
@@ -69,19 +69,52 @@ function statusLabel(status: string) {
   return status.replace(/_/g, ' ');
 }
 
+function numericMetric(value: unknown) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value === 'string' && value.trim() !== '' && Number.isFinite(Number(value))) return Number(value);
+  return null;
+}
+
+function formatBytes(value: unknown) {
+  const bytes = numericMetric(value);
+  if (!bytes || bytes <= 0) return null;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
+function formatSeconds(value: unknown) {
+  const seconds = numericMetric(value);
+  if (!seconds || seconds <= 0) return null;
+  if (seconds >= 60) return `${Math.floor(seconds / 60)}m ${Math.round(seconds % 60)}s`;
+  return `${Math.round(seconds)}s`;
+}
+
 function statusMessage(walkthrough: PropertyWalkthrough | null) {
   if (!walkthrough) return 'Record or upload a walkthrough video to begin.';
   if (walkthrough.status === 'processor_not_configured') {
     const detail = walkthrough.processing_job?.error_message || 'Upload an existing splat asset or configure processing.';
     return `Processor not configured. The video was saved. ${detail}`;
   }
+  if (walkthrough.status === 'ffmpeg_missing') return 'ffmpeg is missing, so frames could not be extracted. The saved video remains available.';
+  if (walkthrough.status === 'colmap_missing') return 'COLMAP is missing, so local reconstruction cannot run yet. Frames are saved when extraction completed.';
+  if (walkthrough.status === 'opensplat_missing') return 'OpenSplat is missing, so splat generation cannot run yet. Upload an existing splat or install OpenSplat.';
   if (walkthrough.status === 'ready') return '3D walkthrough ready for listing, email, and social workflows.';
   if (walkthrough.status === 'failed') return walkthrough.processing_job?.error_message || 'Processing failed. The saved video remains available.';
   if (walkthrough.status === 'frames_extracted') return 'Frames extracted. Waiting for a configured Gaussian Splat processor.';
+  if (walkthrough.status === 'colmap_running') return 'Running COLMAP reconstruction from extracted walkthrough frames.';
+  if (walkthrough.status === 'colmap_complete') return 'COLMAP reconstruction complete. Preparing the Gaussian Splat processor.';
+  if (walkthrough.status === 'splat_training') return 'Training the local Gaussian Splat asset with the configured processor.';
+  if (walkthrough.status === 'splat_generated') return 'Splat asset generated. Registering the managed viewer asset.';
   if (walkthrough.status === 'processing') return 'Processing walkthrough frames and reconstruction inputs.';
   if (walkthrough.status === 'queued') return 'Processing job queued.';
   if (walkthrough.status === 'uploaded') return 'Video was saved. Submit for processing when ready.';
   return 'Draft ready for video capture.';
+}
+
+function qualityLabel(value?: string | null) {
+  if (!value || value === 'unknown') return 'Unknown';
+  return value.charAt(0).toUpperCase() + value.slice(1);
 }
 
 export default function WalkthroughCreatorPanel({
@@ -119,6 +152,31 @@ export default function WalkthroughCreatorPanel({
     () => activeWalkthrough?.assets.find((asset) => asset.asset_type === 'gaussian_splat') ?? null,
     [activeWalkthrough],
   );
+
+  const processingSummary = useMemo(() => {
+    const job = activeWalkthrough?.processing_job;
+    if (!job) return [];
+    const metrics = job.metrics ?? {};
+    const items: Array<{ label: string; value: string; tone?: 'warn' | 'good' }> = [];
+    const frames = numericMetric(metrics.extracted_frame_count ?? job.frame_count);
+    if (frames !== null) items.push({ label: 'Frames extracted', value: String(frames) });
+    const duration = formatSeconds(metrics.source_video_duration_seconds);
+    if (duration) items.push({ label: 'Video length', value: duration });
+    const registeredImages = numericMetric(metrics.colmap_registered_images);
+    if (registeredImages !== null) items.push({ label: 'Images registered', value: String(registeredImages) });
+    const sparsePoints = numericMetric(metrics.colmap_sparse_points);
+    if (sparsePoints !== null) items.push({ label: 'Sparse points', value: sparsePoints.toLocaleString() });
+    const outputSize = formatBytes(metrics.splat_output_size_bytes);
+    if (outputSize) items.push({ label: 'Output asset', value: `${String(metrics.viewer_asset_format || 'splat').toUpperCase()} · ${outputSize}` });
+    const processingTime = formatSeconds(metrics.processing_duration_seconds);
+    if (processingTime) items.push({ label: 'Processing time', value: processingTime });
+    items.push({
+      label: 'Quality estimate',
+      value: qualityLabel(job.quality_estimate),
+      tone: job.quality_estimate === 'good' ? 'good' : job.quality_estimate && job.quality_estimate !== 'unknown' ? 'warn' : undefined,
+    });
+    return items;
+  }, [activeWalkthrough]);
 
   const loadWalkthroughs = useCallback(async () => {
     const params = new URLSearchParams();
@@ -383,12 +441,18 @@ export default function WalkthroughCreatorPanel({
         </div>
       </div>
 
-      <div className={styles.guidance} aria-label="Capture guidance">
-        <span>Move slowly</span>
-        <span>Cover every room</span>
-        <span>Avoid rapid turns</span>
-        <span>Capture multiple angles</span>
-        <span>Keep lighting stable</span>
+      <div className={styles.guidanceCard} aria-label="Capture guidance">
+        <strong>Capture recipe</strong>
+        <div className={styles.guidance}>
+          <span>Move slowly</span>
+          <span>Keep the camera steady</span>
+          <span>Overlap each room</span>
+          <span>Avoid rapid turns</span>
+          <span>Use bright, even light</span>
+          <span>Skip blank or reflective sweeps</span>
+          <span>Prefer landscape</span>
+          <span>30-90 seconds</span>
+        </div>
       </div>
 
       <div className={styles.captureGrid}>
@@ -464,6 +528,9 @@ export default function WalkthroughCreatorPanel({
           <div>
             <strong>{activeWalkthrough ? statusLabel(activeWalkthrough.status) : 'Draft'}</strong>
             <p>{statusMessage(activeWalkthrough)}</p>
+            {!activeWalkthrough && config?.processor_health?.status && config.processor_health.status !== 'ready' ? (
+              <p className={styles.healthNote}>{config.processor_health.message}</p>
+            ) : null}
           </div>
           {activeWalkthrough?.status === 'ready' ? <CheckCircle size={26} weight="fill" /> : <WarningCircle size={26} weight="duotone" />}
         </div>
@@ -478,6 +545,40 @@ export default function WalkthroughCreatorPanel({
           <span style={{ width: `${Math.max(0, Math.min(progress, 100))}%` }} />
         </div>
       </div>
+
+      {activeWalkthrough?.processing_job ? (
+        <div className={styles.summaryCard} aria-label="Processing summary">
+          <div className={styles.summaryHeader}>
+            <div>
+              <span>Processing summary</span>
+              <strong>{qualityLabel(activeWalkthrough.processing_job.quality_estimate)} reconstruction estimate</strong>
+            </div>
+            <span className={styles.qualityBadge} data-quality={activeWalkthrough.processing_job.quality_estimate || 'unknown'}>
+              {qualityLabel(activeWalkthrough.processing_job.quality_estimate)}
+            </span>
+          </div>
+          {processingSummary.length > 0 ? (
+            <dl className={styles.metricsGrid}>
+              {processingSummary.map((item) => (
+                <div key={item.label} data-tone={item.tone || 'neutral'}>
+                  <dt>{item.label}</dt>
+                  <dd>{item.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+          {activeWalkthrough.processing_job.quality_warnings?.length ? (
+            <div className={styles.qualityNotes}>
+              {activeWalkthrough.processing_job.quality_warnings.slice(0, 2).map((warning) => (
+                <p key={warning}>{warning}</p>
+              ))}
+            </div>
+          ) : null}
+          {activeWalkthrough.processing_job.next_recommended_step ? (
+            <p className={styles.nextStep}>{activeWalkthrough.processing_job.next_recommended_step}</p>
+          ) : null}
+        </div>
+      ) : null}
 
       {error ? <div className={styles.errorBanner}>{error}</div> : null}
 

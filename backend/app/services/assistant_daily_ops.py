@@ -39,6 +39,13 @@ def _is_agenda_request(normalized: str) -> bool:
         "agenda for today",
         "agenda today",
         "show my agenda",
+        "what do i have going on",
+        "what do i have this week",
+        "what have i got this week",
+        "what's going on this week",
+        "whats going on this week",
+        "what is going on this week",
+        "what do i have coming up",
     )
     return any(phrase in normalized for phrase in explicit_phrases)
 
@@ -79,6 +86,16 @@ def _is_priority_brief_request(normalized: str) -> bool:
 def _today_window() -> tuple[datetime, datetime]:
     start = datetime.now(LOCAL_TZ).replace(hour=0, minute=0, second=0, microsecond=0)
     return start, start + timedelta(days=1)
+
+
+def _agenda_window(normalized: str) -> tuple[str, datetime, datetime, dict[str, Any]]:
+    if "this week" in normalized or "week" in normalized:
+        now = datetime.now(LOCAL_TZ)
+        start = (now - timedelta(days=now.weekday())).replace(hour=0, minute=0, second=0, microsecond=0)
+        end = start + timedelta(days=7)
+        return "this week", start, end, {"due_since": start.isoformat(), "due_before": end.isoformat()}
+    start, end = _today_window()
+    return "today", start, end, {"due_today": True}
 
 
 def is_daily_ops_request(message: str) -> bool:
@@ -297,9 +314,9 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
         }
 
     if _is_agenda_request(normalized):
-        start_at, end_at = _today_window()
+        label, start_at, end_at, task_arguments = _agenda_window(normalized)
         return {
-            "reply": "Here is your agenda for today.",
+            "reply": f"Here is what you have going on {label}.",
             "suggested_prompts": ["Show my tasks for today", "What is on my calendar today?", "Any new leads?"],
             "actions": [
                 {
@@ -312,7 +329,7 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
                 },
                 {
                     "tool_name": "listTasks",
-                    "arguments": {"due_today": True},
+                    "arguments": task_arguments,
                 },
             ],
         }

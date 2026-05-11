@@ -12,9 +12,15 @@ WalkthroughStatus = Literal[
     "queued",
     "processing",
     "frames_extracted",
+    "colmap_running",
+    "colmap_complete",
+    "splat_training",
     "splat_generated",
     "ready",
     "failed",
+    "ffmpeg_missing",
+    "colmap_missing",
+    "opensplat_missing",
     "processor_not_configured",
 ]
 
@@ -50,6 +56,10 @@ class WalkthroughProcessingJobResponse(BaseModel):
     error_message: str | None = None
     progress_percent: int = 0
     frame_count: int = 0
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    quality_estimate: Literal["good", "fair", "poor", "unknown"] = "unknown"
+    quality_warnings: list[str] = Field(default_factory=list)
+    next_recommended_step: str | None = None
     created_at: str | None = None
     started_at: str | None = None
     completed_at: str | None = None
@@ -108,6 +118,7 @@ class WalkthroughViewerResponse(BaseModel):
     walkthrough: dict[str, Any]
     viewer_asset: WalkthroughViewerAssetResponse | None = None
     fallback_video_url: str | None = None
+    quality: dict[str, Any] = Field(default_factory=dict)
     message: str | None = None
 
 
@@ -119,6 +130,23 @@ class WalkthroughConfigResponse(BaseModel):
     frame_interval_seconds: float
     max_frames: int
     processor: str
+    local_processor: str | None = None
+    local_processor_output_format: str | None = None
+    processor_health: dict[str, Any] | None = None
+
+
+class WalkthroughProcessorHealthResponse(BaseModel):
+    status: str
+    processing_enabled: bool
+    processor: str
+    local_processor: str
+    ffmpeg_available: bool
+    colmap_available: bool
+    opensplat_available: bool
+    storage_writable: bool
+    cuda_available: bool
+    cuda_required: bool
+    message: str
 
 
 class WalkthroughShareResponse(BaseModel):

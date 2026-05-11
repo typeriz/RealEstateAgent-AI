@@ -12,6 +12,23 @@ type GaussianSplatViewerProps = {
   viewer: WalkthroughViewerResponse;
 };
 
+const SUPPORTED_VIEWER_FORMATS = new Set(['splat', 'ksplat', 'ply']);
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string) {
+  return new Promise<T>((resolve, reject) => {
+    const handle = window.setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise
+      .then((value) => {
+        window.clearTimeout(handle);
+        resolve(value);
+      })
+      .catch((error) => {
+        window.clearTimeout(handle);
+        reject(error);
+      });
+  });
+}
+
 export default function GaussianSplatViewer({ viewer }: GaussianSplatViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const viewerRef = useRef<{ stop?: () => void; dispose?: () => void } | null>(null);
@@ -27,6 +44,12 @@ export default function GaussianSplatViewer({ viewer }: GaussianSplatViewerProps
       if (!viewer.viewer_asset || !containerRef.current) {
         setState(viewer.fallback_video_url ? 'fallback' : 'error');
         setMessage(viewer.message || 'No supported Gaussian Splat asset is attached yet.');
+        return;
+      }
+      const assetFormat = (viewer.viewer_asset.asset_format || '').toLowerCase();
+      if (!SUPPORTED_VIEWER_FORMATS.has(assetFormat)) {
+        setState(viewer.fallback_video_url ? 'fallback' : 'error');
+        setMessage(`The generated ${assetFormat || 'asset'} format is not supported by this browser viewer. Showing the source video when available.`);
         return;
       }
       if (typeof window === 'undefined' || !window.WebGLRenderingContext) {
@@ -52,17 +75,22 @@ export default function GaussianSplatViewer({ viewer }: GaussianSplatViewerProps
           initialCameraLookAt: [0, 0, 0],
         });
         viewerRef.current = splatViewer;
-        await splatViewer.addSplatScene(objectUrl, {
-          format: viewer.viewer_asset.asset_format,
-          showLoadingUI: false,
-        });
+        await withTimeout(
+          splatViewer.addSplatScene(objectUrl, {
+            format: viewer.viewer_asset.asset_format,
+            showLoadingUI: false,
+          }),
+          30000,
+          'The 3D viewer took too long to load the generated asset.',
+        );
         if (cancelled) return;
         splatViewer.start();
         setState('ready');
       } catch (error) {
         if (cancelled) return;
         setState(viewer.fallback_video_url ? 'fallback' : 'error');
-        setMessage(error instanceof Error ? error.message : 'The 3D walkthrough could not be loaded.');
+        const detail = error instanceof Error ? error.message : 'The generated asset could not be loaded.';
+        setMessage(`${detail} Showing the source video fallback when available.`);
       }
     }
 
@@ -129,7 +157,10 @@ export default function GaussianSplatViewer({ viewer }: GaussianSplatViewerProps
       <div className={styles.viewport} ref={containerRef}>
         {state === 'loading' ? <div className={styles.state}>Loading splat asset...</div> : null}
         {state === 'fallback' && videoUrl ? (
-          <video className={styles.fallbackVideo} src={videoUrl} controls playsInline />
+          <>
+            <div className={styles.fallbackNotice}>{message || 'Showing source video fallback.'}</div>
+            <video className={styles.fallbackVideo} src={videoUrl} controls playsInline />
+          </>
         ) : null}
         {state === 'fallback' && !videoUrl ? (
           <div className={styles.state}>
@@ -140,7 +171,10 @@ export default function GaussianSplatViewer({ viewer }: GaussianSplatViewerProps
         {state === 'error' ? <div className={styles.state}>{message || 'The walkthrough viewer could not load.'}</div> : null}
       </div>
 
-      {message && state !== 'error' ? <p className={styles.viewerNote}>{message}</p> : null}
+      {viewer.quality?.estimate && viewer.quality.estimate !== 'unknown' ? (
+        <p className={styles.viewerNote}>Quality estimate: {viewer.quality.estimate}. {viewer.quality.next_recommended_step}</p>
+      ) : null}
+      {message && state !== 'error' && state !== 'fallback' ? <p className={styles.viewerNote}>{message}</p> : null}
     </div>
   );
 }

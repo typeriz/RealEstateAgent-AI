@@ -48,6 +48,7 @@ READ_ONLY_TOOLS = {
     "listWalkthroughs",
     "getWalkthroughStatus",
     "getWalkthroughAssets",
+    "getWalkthroughProcessorHealth",
     "getDealTimeline",
     "getTransactionCoordinatorSnapshot",
     "analyzeDocumentIntelligence",

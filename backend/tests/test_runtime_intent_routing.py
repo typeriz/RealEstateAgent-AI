@@ -295,6 +295,14 @@ def test_natural_language_daily_ops_matrix_routes_to_specific_tools():
         _assert_action(agenda, "What's on my agenda today?", "searchCalendarEvents", {"completed"})
         _assert_action(agenda, "What's on my agenda today?", "listTasks", {"completed"})
 
+        week = _post_message(client, auth["access_token"], session_id, "what do i have going on this week", {"route": "/command-center"})
+        week_calendar = _assert_action(week, "what do i have going on this week", "searchCalendarEvents", {"completed"})
+        week_tasks = _assert_action(week, "what do i have going on this week", "listTasks", {"completed"})
+        assert week_calendar["result_payload"]["start_at"]
+        assert week_calendar["result_payload"]["end_at"]
+        assert "this week" in week["content"].lower()
+        assert week_tasks["result_payload"]["items"] is not None
+
         tasks = _post_message(client, auth["access_token"], session_id, "Show my tasks for today.", {"route": "/command-center"})
         _assert_action(tasks, "Show my tasks for today.", "listTasks", {"completed"})
 
@@ -681,6 +689,22 @@ def test_finance_prompt_without_property_details_asks_for_specific_inputs():
         assert "price" in payload["content"].lower()
         assert "down payment" in payload["content"].lower()
         assert "loan" in payload["content"].lower()
+
+
+def test_unclear_prompt_gets_human_clarification_instead_of_generic_goal_copy():
+    with TestClient(app) as client:
+        auth = _login(client)
+        session_id = _create_session(client, auth["access_token"], route="/command-center")
+
+        payload = _post_message(client, auth["access_token"], session_id, "zorb the escrow bananas", {"route": "/command-center"})
+
+        assert payload["actions"] == []
+        content = payload["content"].lower()
+        assert "give me the goal" not in content
+        assert "not sure" in content or "i can help" in content
+        assert "task" in content
+        assert "calendar" in content
+        assert "lead" in content
 
 
 def _seed_memory_lead(*, team_id: int, author_id: int | None, note: str) -> int:

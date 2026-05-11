@@ -18,10 +18,12 @@ from app.schemas.walkthroughs import (
     WalkthroughCreateRequest,
     WalkthroughMarketingCopyRequest,
     WalkthroughMarketingCopyResponse,
+    WalkthroughProcessorHealthResponse,
     WalkthroughShareRequest,
     WalkthroughShareResponse,
     WalkthroughViewerResponse,
 )
+from app.services.gaussian_splat_processors import get_walkthrough_processor_health
 from app.services.walkthroughs import (
     attach_manual_splat_asset,
     attach_video_to_walkthrough,
@@ -66,6 +68,11 @@ def _load_walkthrough_or_404(db: Session, walkthrough_id: str, current_user) -> 
 @router.get("/config", response_model=WalkthroughConfigResponse)
 def get_walkthrough_config() -> WalkthroughConfigResponse:
     return WalkthroughConfigResponse(**walkthrough_config_payload())
+
+
+@router.get("/processor-health", response_model=WalkthroughProcessorHealthResponse)
+def get_walkthrough_processor_health_route() -> WalkthroughProcessorHealthResponse:
+    return WalkthroughProcessorHealthResponse(**get_walkthrough_processor_health().to_dict())
 
 
 @router.post("", response_model=PropertyWalkthroughResponse)

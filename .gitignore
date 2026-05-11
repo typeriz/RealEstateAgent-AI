@@ -38,6 +38,7 @@ frontend/frontend-dev.log
 frontend/playwright-report/
 frontend/test-results/
 backend/downloads/
+backend/walkthroughs/
 backend/venv_win/
 
 # Local agent, browser, and evaluation artifacts
