@@ -6,7 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api.routes import assistant, auth, automation, billing, dashboard, downloads, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team, transactions
+from app.api.routes import assistant, auth, automation, billing, dashboard, downloads, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team, transactions, walkthroughs
 from app.core.config import PRIVATE_DEV_CORS_ORIGIN_REGEX, settings
 from app.core.database import SessionLocal, initialize_database
 from app.db.seed import seed_core_data, seed_demo_data
@@ -50,6 +50,9 @@ from app.models import (
     Task,
     Document,
     ManagedDownload,
+    PropertyWalkthrough,
+    WalkthroughAsset,
+    WalkthroughProcessingJob,
     PolicyBundle,
     PolicyBundleActivation,
     PolicyEvalRun,
@@ -112,6 +115,8 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(billing.router, prefix="/api")
 app.include_router(dashboard.router, prefix="/api")
 app.include_router(downloads.router, prefix="/api")
+app.include_router(walkthroughs.public_router, prefix="/api")
+app.include_router(walkthroughs.router, prefix="/api")
 app.include_router(notifications.router, prefix="/api")
 app.include_router(tasks.router, prefix="/api")
 app.include_router(pipeline.router, prefix="/api")

@@ -16,6 +16,7 @@ PUBLIC_PREFIXES = (
     "/api/integrations/mail/gmail/callback",
     "/api/integrations/mail/outlook/callback",
     "/api/integrations/mail/proposals/",
+    "/api/walkthroughs/shared/",
     "/api/integrations/sms/inbound",
     "/api/integrations/sms/twilio/webhook",
 )

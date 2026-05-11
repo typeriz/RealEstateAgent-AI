@@ -51,6 +51,16 @@ from app.services.downloads import (
     search_managed_downloads,
     serialize_managed_download,
 )
+from app.services.walkthroughs import (
+    attach_walkthrough_to_listing_or_lead,
+    build_walkthrough_marketing_copy,
+    create_walkthrough_processing_job,
+    create_walkthrough_share_link,
+    get_walkthrough,
+    list_property_walkthroughs,
+    serialize_walkthrough,
+    serialize_walkthrough_asset,
+)
 from app.services.document_intelligence import (
     analyze_document_intelligence,
     serialize_document_intelligence,
@@ -187,6 +197,41 @@ class ReviewManagedDownloadToolInput(BaseModel):
     download_id: str | None = None
     mode: Literal["auto", "summary", "compare"] = "auto"
     category_hint: str | None = None
+
+
+class ListWalkthroughsToolInput(BaseModel):
+    limit: int = Field(default=10, ge=1, le=25)
+    listing_id: int | None = None
+    lead_id: int | None = None
+    status: str | None = None
+
+
+class GetWalkthroughStatusToolInput(BaseModel):
+    walkthrough_id: str
+
+
+class GetWalkthroughAssetsToolInput(BaseModel):
+    walkthrough_id: str
+
+
+class CreateWalkthroughProcessingJobToolInput(BaseModel):
+    walkthrough_id: str
+
+
+class AttachWalkthroughToListingToolInput(BaseModel):
+    walkthrough_id: str
+    listing_id: int | None = None
+    lead_id: int | None = None
+
+
+class GenerateWalkthroughMarketingCopyToolInput(BaseModel):
+    walkthrough_id: str
+    channel: Literal["listing", "email", "social"] = "listing"
+
+
+class CreateWalkthroughShareLinkToolInput(BaseModel):
+    walkthrough_id: str
+    expires_in_hours: int = Field(default=168, ge=1, le=24 * 30)
 
 
 class ReviewCurrentPageToolInput(BaseModel):
@@ -2685,6 +2730,172 @@ def _handle_attach_download_to_email(db: Session, payload: AttachDownloadToEmail
     )
 
 
+def _walkthrough_route(walkthrough_id: str | None = None) -> str:
+    return f"/workspace/studio?walkthrough={walkthrough_id}" if walkthrough_id else "/workspace/studio"
+
+
+def _load_walkthrough_for_tool(db: Session, walkthrough_id: str, context: dict[str, Any]):
+    walkthrough = get_walkthrough(
+        db,
+        walkthrough_id,
+        team_id=context.get("team_id"),
+        user_id=context.get("user_id"),
+    )
+    if walkthrough is None:
+        raise HTTPException(status_code=404, detail="Walkthrough not found")
+    return walkthrough
+
+
+def _handle_list_walkthroughs(db: Session, payload: ListWalkthroughsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    rows = list_property_walkthroughs(
+        db,
+        team_id=context.get("team_id"),
+        user_id=context.get("user_id"),
+        listing_id=payload.listing_id,
+        lead_id=payload.lead_id,
+        status=payload.status,
+        limit=payload.limit,
+    )
+    items = [serialize_walkthrough(db, row) for row in rows]
+    return ToolExecutionResult(
+        tool_name="listWalkthroughs",
+        title="Property walkthroughs",
+        description=f"Found {len(items)} walkthroughs.",
+        status="completed",
+        route="/workspace/studio",
+        result_payload={"items": items},
+    )
+
+
+def _handle_get_walkthrough_status(db: Session, payload: GetWalkthroughStatusToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    walkthrough = _load_walkthrough_for_tool(db, payload.walkthrough_id, context)
+    item = serialize_walkthrough(db, walkthrough)
+    return ToolExecutionResult(
+        tool_name="getWalkthroughStatus",
+        title=f"Walkthrough status: {walkthrough.status}",
+        description=f"{walkthrough.title} is {walkthrough.status}.",
+        status="completed",
+        route=_walkthrough_route(walkthrough.id),
+        entity_type="walkthrough",
+        entity_id=walkthrough.id,
+        result_payload={"walkthrough": item},
+    )
+
+
+def _handle_get_walkthrough_assets(db: Session, payload: GetWalkthroughAssetsToolInput, context: dict[str, Any]) -> ToolExecutionResult:
+    walkthrough = _load_walkthrough_for_tool(db, payload.walkthrough_id, context)
+    from app.models.property_walkthrough import WalkthroughAsset
+
+    rows = (
+        db.query(WalkthroughAsset)
+        .filter(WalkthroughAsset.walkthrough_id == walkthrough.id)
+        .order_by(WalkthroughAsset.created_at.asc(), WalkthroughAsset.id.asc())
+        .all()
+    )
+    items = [serialize_walkthrough_asset(db, row) for row in rows]
+    return ToolExecutionResult(
+        tool_name="getWalkthroughAssets",
+        title="Walkthrough assets",
+        description=f"Found {len(items)} managed assets for {walkthrough.title}.",
+        status="completed",
+        route=_walkthrough_route(walkthrough.id),
+        entity_type="walkthrough",
+        entity_id=walkthrough.id,
+        result_payload={"items": items},
+    )
+
+
+def _handle_create_walkthrough_processing_job(
+    db: Session,
+    payload: CreateWalkthroughProcessingJobToolInput,
+    context: dict[str, Any],
+) -> ToolExecutionResult:
+    walkthrough = _load_walkthrough_for_tool(db, payload.walkthrough_id, context)
+    job = create_walkthrough_processing_job(db, walkthrough=walkthrough)
+    db.refresh(walkthrough)
+    return ToolExecutionResult(
+        tool_name="createWalkthroughProcessingJob",
+        title="Walkthrough processing job created",
+        description=f"{walkthrough.title} is {walkthrough.status}.",
+        status="completed",
+        route=_walkthrough_route(walkthrough.id),
+        entity_type="walkthrough",
+        entity_id=walkthrough.id,
+        result_payload={"walkthrough": serialize_walkthrough(db, walkthrough), "processing_job_id": job.id},
+    )
+
+
+def _handle_attach_walkthrough_to_listing(
+    db: Session,
+    payload: AttachWalkthroughToListingToolInput,
+    context: dict[str, Any],
+) -> ToolExecutionResult:
+    walkthrough = _load_walkthrough_for_tool(db, payload.walkthrough_id, context)
+    walkthrough = attach_walkthrough_to_listing_or_lead(
+        db,
+        walkthrough=walkthrough,
+        listing_id=payload.listing_id,
+        lead_id=payload.lead_id,
+    )
+    return ToolExecutionResult(
+        tool_name="attachWalkthroughToListing",
+        title="Walkthrough attached",
+        description=f"Attached {walkthrough.title} to the selected listing or lead.",
+        status="completed",
+        route=f"/listings/{walkthrough.listing_id}" if walkthrough.listing_id else _walkthrough_route(walkthrough.id),
+        entity_type="walkthrough",
+        entity_id=walkthrough.id,
+        result_payload={"walkthrough": serialize_walkthrough(db, walkthrough)},
+    )
+
+
+def _handle_generate_walkthrough_marketing_copy(
+    db: Session,
+    payload: GenerateWalkthroughMarketingCopyToolInput,
+    context: dict[str, Any],
+) -> ToolExecutionResult:
+    walkthrough = _load_walkthrough_for_tool(db, payload.walkthrough_id, context)
+    copy_payload = build_walkthrough_marketing_copy(db, walkthrough, channel=payload.channel)
+    return ToolExecutionResult(
+        tool_name="generateWalkthroughMarketingCopy",
+        title="Walkthrough marketing copy",
+        description=f"Generated {payload.channel} copy for {walkthrough.title}.",
+        status="completed",
+        route=_walkthrough_route(walkthrough.id),
+        entity_type="walkthrough",
+        entity_id=walkthrough.id,
+        result_payload={"copy": copy_payload, "walkthrough": serialize_walkthrough(db, walkthrough, include_assets=False)},
+    )
+
+
+def _handle_create_walkthrough_share_link(
+    db: Session,
+    payload: CreateWalkthroughShareLinkToolInput,
+    context: dict[str, Any],
+) -> ToolExecutionResult:
+    walkthrough = _load_walkthrough_for_tool(db, payload.walkthrough_id, context)
+    token, expires_at = create_walkthrough_share_link(
+        db,
+        walkthrough=walkthrough,
+        expires_in_hours=payload.expires_in_hours,
+    )
+    public_url = f"{settings.frontend_base_url}/walkthroughs/tour/{token}"
+    return ToolExecutionResult(
+        tool_name="createWalkthroughShareLink",
+        title="Walkthrough share link",
+        description=f"Created a controlled share link for {walkthrough.title}.",
+        status="completed",
+        route=_walkthrough_route(walkthrough.id),
+        entity_type="walkthrough",
+        entity_id=walkthrough.id,
+        result_payload={
+            "walkthrough_id": walkthrough.id,
+            "public_url": public_url,
+            "expires_at": expires_at.isoformat(),
+        },
+    )
+
+
 TOOLS: dict[str, ToolDefinition] = {
     "getDocumentContent": ToolDefinition("getDocumentContent", GetDocumentContentToolInput, _handle_get_document_content, False),
     "getDealTimeline": ToolDefinition("getDealTimeline", GetDealTimelineToolInput, _handle_get_deal_timeline, False),
@@ -2713,6 +2924,13 @@ TOOLS: dict[str, ToolDefinition] = {
     "reviewManagedDownload": ToolDefinition("reviewManagedDownload", ReviewManagedDownloadToolInput, _handle_review_managed_download, False),
     "reviewCurrentPage": ToolDefinition("reviewCurrentPage", ReviewCurrentPageToolInput, _handle_review_current_page, False),
     "attachDownloadToEmail": ToolDefinition("attachDownloadToEmail", AttachDownloadToEmailToolInput, _handle_attach_download_to_email, False),
+    "listWalkthroughs": ToolDefinition("listWalkthroughs", ListWalkthroughsToolInput, _handle_list_walkthroughs, False),
+    "getWalkthroughStatus": ToolDefinition("getWalkthroughStatus", GetWalkthroughStatusToolInput, _handle_get_walkthrough_status, False),
+    "getWalkthroughAssets": ToolDefinition("getWalkthroughAssets", GetWalkthroughAssetsToolInput, _handle_get_walkthrough_assets, False),
+    "createWalkthroughProcessingJob": ToolDefinition("createWalkthroughProcessingJob", CreateWalkthroughProcessingJobToolInput, _handle_create_walkthrough_processing_job, False),
+    "attachWalkthroughToListing": ToolDefinition("attachWalkthroughToListing", AttachWalkthroughToListingToolInput, _handle_attach_walkthrough_to_listing, False),
+    "generateWalkthroughMarketingCopy": ToolDefinition("generateWalkthroughMarketingCopy", GenerateWalkthroughMarketingCopyToolInput, _handle_generate_walkthrough_marketing_copy, False),
+    "createWalkthroughShareLink": ToolDefinition("createWalkthroughShareLink", CreateWalkthroughShareLinkToolInput, _handle_create_walkthrough_share_link, False),
     "createListing": ToolDefinition("createListing", CreateListingToolInput, _handle_create_listing, False),
     "navigateToRoute": ToolDefinition("navigateToRoute", NavigationToolInput, _handle_navigate, False),
     "listTasks": ToolDefinition("listTasks", ListTasksToolInput, _handle_list_tasks, False),
@@ -3030,6 +3248,13 @@ def tool_manifest() -> list[dict[str, Any]]:
         "reviewManagedDownload": "Resolve a managed download from the downloads shelf, read supported contents, and return a lightweight chat review or shortlist of likely matches.",
         "reviewCurrentPage": "Review the user's current visible app page using the captured page snapshot and return a concise summary, findings, and next best actions.",
         "attachDownloadToEmail": "Attach a managed download to an existing or new email draft without exposing raw storage paths.",
+        "listWalkthroughs": "List property walkthrough jobs and assets by status, listing, or lead without exposing raw storage paths.",
+        "getWalkthroughStatus": "Fetch the processing status and managed metadata for a property walkthrough.",
+        "getWalkthroughAssets": "Fetch managed source video, frame, thumbnail, splat, and viewer assets for a property walkthrough.",
+        "createWalkthroughProcessingJob": "Create an asynchronous processing job for an uploaded walkthrough video.",
+        "attachWalkthroughToListing": "Attach a walkthrough to a listing or lead for reuse in listing marketing workflows.",
+        "generateWalkthroughMarketingCopy": "Generate listing, email, or social copy that references a property walkthrough.",
+        "createWalkthroughShareLink": "Create a controlled public tour link for a walkthrough without exposing raw storage paths.",
     }
     return [
         {

@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 
 import ToastStack from '@/components/ui/ToastStack';
+import WalkthroughCreatorPanel from '@/components/walkthrough/WalkthroughCreatorPanel';
 import { useToastStack } from '@/hooks/useToastStack';
 import { fetchJson, sendJson } from '@/lib/api';
 import type { 
@@ -374,6 +375,11 @@ export default function NewListingPage() {
           )}
         </aside>
       </div>
+
+      <WalkthroughCreatorPanel
+        propertyAddress={form.address}
+        title="Create 3D walkthrough"
+      />
     </main>
   );
 }

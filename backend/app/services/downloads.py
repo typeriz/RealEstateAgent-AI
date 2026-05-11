@@ -3,6 +3,8 @@ from __future__ import annotations
 import base64
 import mimetypes
 import re
+import shutil
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -67,6 +69,16 @@ TC_ANALYZABLE_MIME_TYPES = {
 }
 
 
+@dataclass(frozen=True)
+class ManagedDownloadTarget:
+    download_id: str
+    safe_filename: str
+    detected_mime: str
+    detected_category: str
+    relative_path: Path
+    absolute_path: Path
+
+
 def ensure_downloads_dir() -> Path:
     DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
     return DOWNLOADS_DIR
@@ -99,6 +111,39 @@ def _category_from_name(filename: str, mime_type: str | None = None) -> str:
     if lowered.endswith((".doc", ".docx", ".txt", ".md", ".rtf")):
         return "document"
     return "report"
+
+
+def _prepare_download_target(
+    *,
+    filename: str,
+    mime_type: str | None = None,
+    category: str | None = None,
+    team_id: int | None = None,
+    user_id: int | None = None,
+) -> ManagedDownloadTarget:
+    root = ensure_downloads_dir()
+    download_id = uuid4().hex
+    safe_filename = _safe_name(filename, fallback=f"download-{download_id}")
+    detected_mime = mime_type or mimetypes.guess_type(safe_filename)[0] or "application/octet-stream"
+    detected_category = category or _category_from_name(safe_filename, detected_mime)
+    team_segment = f"team-{team_id}" if team_id is not None else "team-shared"
+    user_segment = f"user-{user_id}" if user_id is not None else "user-system"
+    date_segment = datetime.now(timezone.utc).strftime("%Y/%m")
+    relative_dir = Path(team_segment) / user_segment / date_segment
+    extension = Path(safe_filename).suffix
+    stored_name = f"{download_id}-{_safe_name(Path(safe_filename).stem, fallback='file')}{extension}"
+    relative_path = relative_dir / stored_name
+    absolute_path = (root / relative_path).resolve()
+    if absolute_path.parent != root and root not in absolute_path.parents:
+        raise HTTPException(status_code=400, detail="Invalid download storage path")
+    return ManagedDownloadTarget(
+        download_id=download_id,
+        safe_filename=safe_filename,
+        detected_mime=detected_mime,
+        detected_category=detected_category,
+        relative_path=relative_path,
+        absolute_path=absolute_path,
+    )
 
 
 def normalize_download_tags(tags: list[str] | tuple[str, ...] | str | None) -> list[str]:
@@ -360,33 +405,25 @@ def create_managed_download(
     document_id: str | None = None,
     tc_ingest_status: str = "not_requested",
 ) -> ManagedDownload:
-    root = ensure_downloads_dir()
-    download_id = uuid4().hex
-    safe_filename = _safe_name(filename, fallback=f"download-{download_id}")
-    detected_mime = mime_type or mimetypes.guess_type(safe_filename)[0] or "application/octet-stream"
-    detected_category = category or _category_from_name(safe_filename, detected_mime)
-    team_segment = f"team-{team_id}" if team_id is not None else "team-shared"
-    user_segment = f"user-{user_id}" if user_id is not None else "user-system"
-    date_segment = datetime.now(timezone.utc).strftime("%Y/%m")
-    relative_dir = Path(team_segment) / user_segment / date_segment
-    extension = Path(safe_filename).suffix
-    stored_name = f"{download_id}-{_safe_name(Path(safe_filename).stem, fallback='file')}{extension}"
-    relative_path = relative_dir / stored_name
-    absolute_path = (root / relative_path).resolve()
-    if absolute_path.parent != root and root not in absolute_path.parents:
-        raise HTTPException(status_code=400, detail="Invalid download storage path")
-    absolute_path.parent.mkdir(parents=True, exist_ok=True)
-    absolute_path.write_bytes(content)
-
-    row = ManagedDownload(
-        id=download_id,
+    target = _prepare_download_target(
+        filename=filename,
+        mime_type=mime_type,
+        category=category,
         team_id=team_id,
         user_id=user_id,
-        filename=safe_filename,
+    )
+    target.absolute_path.parent.mkdir(parents=True, exist_ok=True)
+    target.absolute_path.write_bytes(content)
+
+    row = ManagedDownload(
+        id=target.download_id,
+        team_id=team_id,
+        user_id=user_id,
+        filename=target.safe_filename,
         original_filename=original_filename,
-        mime_type=detected_mime,
+        mime_type=target.detected_mime,
         file_size=len(content),
-        category=detected_category,
+        category=target.detected_category,
         source_label=source_label,
         created_by=created_by,
         related_entity_type=related_entity_type,
@@ -394,7 +431,65 @@ def create_managed_download(
         document_id=document_id,
         tc_ingest_status=tc_ingest_status,
         tags=normalize_download_tags(tags),
-        storage_path=relative_path.as_posix(),
+        storage_path=target.relative_path.as_posix(),
+        assistant_accessible=assistant_accessible,
+    )
+    db.add(row)
+    db.commit()
+    db.refresh(row)
+    return row
+
+
+def create_managed_download_from_local_file(
+    db: Session,
+    *,
+    filename: str,
+    source_path: Path,
+    mime_type: str | None = None,
+    original_filename: str | None = None,
+    source_label: str = "assistant_generated",
+    created_by: str | None = "assistant",
+    category: str | None = None,
+    team_id: int | None = None,
+    user_id: int | None = None,
+    related_entity_type: str | None = None,
+    related_entity_id: int | None = None,
+    tags: list[str] | None = None,
+    assistant_accessible: bool = True,
+    move: bool = False,
+) -> ManagedDownload:
+    source = source_path.resolve()
+    if not source.exists() or not source.is_file():
+        raise HTTPException(status_code=404, detail="Source file not found")
+    target = _prepare_download_target(
+        filename=filename,
+        mime_type=mime_type,
+        category=category,
+        team_id=team_id,
+        user_id=user_id,
+    )
+    target.absolute_path.parent.mkdir(parents=True, exist_ok=True)
+    if move:
+        shutil.move(source.as_posix(), target.absolute_path.as_posix())
+    else:
+        shutil.copyfile(source, target.absolute_path)
+    file_size = target.absolute_path.stat().st_size
+
+    row = ManagedDownload(
+        id=target.download_id,
+        team_id=team_id,
+        user_id=user_id,
+        filename=target.safe_filename,
+        original_filename=original_filename,
+        mime_type=target.detected_mime,
+        file_size=file_size,
+        category=target.detected_category,
+        source_label=source_label,
+        created_by=created_by,
+        related_entity_type=related_entity_type,
+        related_entity_id=related_entity_id,
+        tags=normalize_download_tags(tags),
+        storage_path=target.relative_path.as_posix(),
         assistant_accessible=assistant_accessible,
     )
     db.add(row)

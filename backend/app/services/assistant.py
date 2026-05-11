@@ -2369,6 +2369,45 @@ def _download_created_window(message: str) -> tuple[datetime | None, datetime | 
     return None, None
 
 
+def _extract_explicit_walkthrough_id(message: str) -> str | None:
+    match = re.search(r"\b(?:walkthrough|tour)\s+([0-9a-f]{32})\b", message, flags=re.IGNORECASE)
+    return match.group(1) if match else None
+
+
+def _active_walkthrough_id(context: dict[str, Any]) -> str | None:
+    if str(context.get("entity_type") or "") == "walkthrough" and context.get("entity_id"):
+        return str(context.get("entity_id"))
+    if context.get("active_walkthrough_id"):
+        return str(context.get("active_walkthrough_id"))
+    return None
+
+
+def _is_walkthrough_request(message: str, context: dict[str, Any]) -> bool:
+    normalized = message.lower()
+    terms = (
+        "walkthrough",
+        "3d tour",
+        "3d walkthrough",
+        "gaussian splat",
+        "splat asset",
+        "listing tour",
+        "tour link",
+    )
+    if any(term in normalized for term in terms):
+        return True
+    return bool(_active_walkthrough_id(context)) and any(
+        phrase in normalized
+        for phrase in (
+            "is it ready",
+            "is the tour ready",
+            "attach it to the listing",
+            "generate listing copy from this",
+            "generate social copy from this",
+            "send the link",
+        )
+    )
+
+
 def _has_active_download_context(context: dict[str, Any]) -> bool:
     return bool(str(context.get("active_download_id") or "").strip())
 
@@ -3026,6 +3065,37 @@ def _deterministic_plan(db: Session, message: str, context: dict[str, Any]) -> d
             timeline = compute_deal_timeline(db, lead_id=int(lead_id), team_id=context.get("team_id"))
             actions.append({"tool_name": "getDealTimeline", "arguments": {"lead_id": int(lead_id)}})
             reply = build_deal_timeline_answer(timeline, query=message)
+    elif _is_walkthrough_request(message, context):
+        walkthrough_id = _extract_explicit_walkthrough_id(message) or _active_walkthrough_id(context)
+        listing_context_id = context.get("entity_id") if str(context.get("entity_type") or "") in {"listing", "property"} else None
+        if walkthrough_id and "link to listing" not in normalized and any(term in normalized for term in ("share", "send", "tour link", "walkthrough link", "client link")):
+            actions.append({"tool_name": "createWalkthroughShareLink", "arguments": {"walkthrough_id": walkthrough_id}})
+            reply = "I created a controlled walkthrough share link."
+        elif walkthrough_id and any(term in normalized for term in ("attach", "link to listing", "associate")):
+            arguments: dict[str, Any] = {"walkthrough_id": walkthrough_id}
+            if listing_context_id is not None:
+                arguments["listing_id"] = int(listing_context_id)
+            actions.append({"tool_name": "attachWalkthroughToListing", "arguments": arguments})
+            reply = "I attached the walkthrough to the active listing context."
+        elif walkthrough_id and any(term in normalized for term in ("copy", "caption", "description", "marketing")):
+            channel = "social" if "social" in normalized or "caption" in normalized else "email" if "email" in normalized else "listing"
+            actions.append({"tool_name": "generateWalkthroughMarketingCopy", "arguments": {"walkthrough_id": walkthrough_id, "channel": channel}})
+            reply = "I generated marketing copy using the walkthrough metadata and readiness state."
+        elif walkthrough_id and any(term in normalized for term in ("process", "generate", "create job", "reconstruct")):
+            actions.append({"tool_name": "createWalkthroughProcessingJob", "arguments": {"walkthrough_id": walkthrough_id}})
+            reply = "I created a walkthrough processing job and will report the real configured or unconfigured state."
+        elif walkthrough_id and any(term in normalized for term in ("asset", "video", "file", "splat")):
+            actions.append({"tool_name": "getWalkthroughAssets", "arguments": {"walkthrough_id": walkthrough_id}})
+            reply = "I pulled the managed walkthrough assets without exposing raw storage paths."
+        elif walkthrough_id:
+            actions.append({"tool_name": "getWalkthroughStatus", "arguments": {"walkthrough_id": walkthrough_id}})
+            reply = "I checked the walkthrough processing status."
+        else:
+            arguments = {"limit": 10}
+            if listing_context_id is not None:
+                arguments["listing_id"] = int(listing_context_id)
+            actions.append({"tool_name": "listWalkthroughs", "arguments": arguments})
+            reply = "I pulled the matching property walkthroughs and their current processing states."
     elif _is_download_review_request(message, context):
         review_mode = _download_review_mode_from_message(message)
         reference = _download_review_reference_from_message(message, context)

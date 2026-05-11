@@ -41,6 +41,17 @@ class Settings(BaseSettings):
     frontend_base_url: str = "http://localhost:3000"
     backend_base_url: str = "http://localhost:8000"
     downloads_dir: str | None = None
+    walkthroughs_enabled: bool = True
+    walkthrough_storage_dir: str | None = None
+    walkthrough_max_video_size_mb: int = 250
+    walkthrough_frame_interval_seconds: float = 2.0
+    walkthrough_max_frames: int = 300
+    walkthrough_processor: str = "none"
+    walkthrough_processing_enabled: bool = False
+    walkthrough_manual_splat_upload_enabled: bool = True
+    walkthrough_local_processor_command: str | None = None
+    walkthrough_external_processor_url: str | None = None
+    walkthrough_share_link_ttl_hours: int = 168
     app_timezone: str = "America/Los_Angeles"
     seed_demo_data: bool = True
     single_user_mode: bool = True
