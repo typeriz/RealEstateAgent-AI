@@ -11,7 +11,6 @@ import RecommendationCard from '@/components/ui/RecommendationCard';
 import ScoreBadge from '@/components/ui/ScoreBadge';
 import TimelineItem from '@/components/ui/TimelineItem';
 import ToastStack from '@/components/ui/ToastStack';
-import WalkthroughCreatorPanel from '@/components/walkthrough/WalkthroughCreatorPanel';
 import { useToastStack } from '@/hooks/useToastStack';
 import { persistAssistantWorkflow } from '@/lib/assistantWorkflow';
 import { fetchJson, sendJson, updateJson } from '@/lib/api';
@@ -432,12 +431,6 @@ export default function ListingDetailPage() {
           </button>
         </article>
       </section>
-
-      <WalkthroughCreatorPanel
-        listingId={listing.id}
-        propertyAddress={listing.address}
-        title="3D listing walkthrough"
-      />
 
       <section className={styles.grid}>
         <section className={styles.section}>

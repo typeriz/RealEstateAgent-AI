@@ -25,7 +25,7 @@ def _register_broker(prefix: str) -> dict:
             "username": f"{prefix}_{suffix}",
             "full_name": f"{prefix.title()} Broker",
             "email": f"{prefix}.{suffix}@example.com",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
             "team_name": f"{prefix.title()} Realty",
             "role": "admin",
         },

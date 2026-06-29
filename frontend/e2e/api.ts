@@ -34,10 +34,10 @@ type SmokeAuthOptions = {
 const DEFAULT_SMOKE_AUTH_USER: SmokeAuthUser = {
   id: 7,
   username: 'riz',
-  full_name: 'Riz Aziz',
-  email: 'riz@northstarrealty.ai',
+  full_name: 'Demo Agent',
+  email: 'demo.owner@example.test',
   team_id: 1,
-  team_name: 'Northstar Realty',
+  team_name: 'Demo Realty',
   role: 'admin',
   is_active: true,
 };

@@ -7,6 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 
 def _resolve_cli(name: str) -> list[str]:
     force = os.environ.get("CLI_ANYTHING_FORCE_INSTALLED", "").strip() == "1"
@@ -24,8 +26,18 @@ def _resolve_cli(name: str) -> list[str]:
 class TestCLIRealEstateAgentAI:
     CLI_BASE = _resolve_cli("cli-anything-realestateagent-ai")
     BASE_URL = os.environ.get("REA_CLI_TEST_BASE_URL", "http://127.0.0.1:8000/api")
-    EMAIL = os.environ.get("REA_CLI_TEST_EMAIL", "riz@northstarrealty.ai")
-    PASSWORD = os.environ.get("REA_CLI_TEST_PASSWORD", "Password123!")
+    EMAIL = os.environ.get("REA_CLI_TEST_EMAIL")
+    PASSWORD = os.environ.get("REA_CLI_TEST_PASSWORD")
+
+    def _auth_credentials(self) -> tuple[str, str]:
+        if not self.EMAIL or not self.PASSWORD:
+            pytest.skip("Set REA_CLI_TEST_EMAIL and REA_CLI_TEST_PASSWORD to run authenticated CLI E2E tests.")
+        return self.EMAIL, self.PASSWORD
+
+    def _login(self, session_file: Path) -> tuple[str, str]:
+        email, password = self._auth_credentials()
+        self._run(["auth", "login", "--email", email, "--password", password], session_file=session_file)
+        return email, password
 
     def _run(self, args: list[str], *, session_file: Path | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
         command = list(self.CLI_BASE) + ["--base-url", self.BASE_URL]
@@ -46,9 +58,10 @@ class TestCLIRealEstateAgentAI:
         assert payload["status"] == "ok"
 
     def test_login_and_me(self, tmp_path: Path):
+        email, password = self._auth_credentials()
         session_file = tmp_path / "session.json"
         login = self._run(
-            ["--json", "auth", "login", "--email", self.EMAIL, "--password", self.PASSWORD],
+            ["--json", "auth", "login", "--email", email, "--password", password],
             session_file=session_file,
         )
         login_payload = json.loads(login.stdout)
@@ -56,11 +69,11 @@ class TestCLIRealEstateAgentAI:
         me = self._run(["--json", "auth", "me"], session_file=session_file)
         me_payload = json.loads(me.stdout)
         assert me_payload["authenticated"] is True
-        assert me_payload["user"]["email"] == self.EMAIL
+        assert me_payload["user"]["email"] == email
 
     def test_leads_and_tasks_json(self, tmp_path: Path):
         session_file = tmp_path / "session.json"
-        self._run(["auth", "login", "--email", self.EMAIL, "--password", self.PASSWORD], session_file=session_file)
+        self._login(session_file)
         leads = self._run(["--json", "leads", "list"], session_file=session_file)
         leads_payload = json.loads(leads.stdout)
         assert isinstance(leads_payload, list)
@@ -70,7 +83,7 @@ class TestCLIRealEstateAgentAI:
 
     def test_downloads_list_and_fetch(self, tmp_path: Path):
         session_file = tmp_path / "session.json"
-        self._run(["auth", "login", "--email", self.EMAIL, "--password", self.PASSWORD], session_file=session_file)
+        self._login(session_file)
         listing = self._run(["--json", "downloads", "list"], session_file=session_file)
         payload = json.loads(listing.stdout)
         items = payload["items"]
@@ -88,7 +101,7 @@ class TestCLIRealEstateAgentAI:
 
     def test_assistant_page_review(self, tmp_path: Path):
         session_file = tmp_path / "session.json"
-        self._run(["auth", "login", "--email", self.EMAIL, "--password", self.PASSWORD], session_file=session_file)
+        self._login(session_file)
         context = {
             "route": "/workspace",
             "page_context": {
@@ -123,7 +136,7 @@ class TestCLIRealEstateAgentAI:
 
     def test_mail_status_and_draft_roundtrip(self, tmp_path: Path):
         session_file = tmp_path / "session.json"
-        self._run(["auth", "login", "--email", self.EMAIL, "--password", self.PASSWORD], session_file=session_file)
+        self._login(session_file)
         status = self._run(["--json", "mail", "status"], session_file=session_file)
         status_payload = json.loads(status.stdout)
         assert "providers" in status_payload

@@ -28,6 +28,16 @@ class UserCreate(BaseModel):
     team_name: str | None = Field(default=None, min_length=2, max_length=200)
     role: Literal["admin", "broker", "team_lead", "agent"] = "admin"
 
+class SetupStatusResponse(BaseModel):
+    needs_setup: bool
+
+class OwnerSetupRequest(BaseModel):
+    username: str = Field(..., min_length=2, max_length=100)
+    full_name: str = Field(..., min_length=2, max_length=200)
+    email: str
+    password: str = Field(..., min_length=8, max_length=200)
+    team_name: str | None = Field(default=None, min_length=2, max_length=200)
+
 class InviteCreateRequest(BaseModel):
     email: str
     role: Literal["team_lead", "agent"] = "agent"

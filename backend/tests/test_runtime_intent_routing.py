@@ -20,7 +20,7 @@ def _auth_headers(token: str) -> dict[str, str]:
 
 
 def _login(client: TestClient) -> dict:
-    response = client.post("/api/auth/login", json={"email": "riz@northstarrealty.ai", "password": "Password123!"})
+    response = client.post("/api/auth/login", json={"email": "demo.owner@example.test", "password": "OpenSourceDemoPass!42"})
     assert response.status_code == 200
     return response.json()
 
@@ -33,7 +33,7 @@ def _register_broker(client: TestClient) -> dict:
             "username": f"qa_routing_{suffix}",
             "full_name": "QA Routing Broker",
             "email": f"qa.routing.{suffix}@example.com",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
             "team_name": f"QA Routing {suffix}",
             "role": "admin",
         },
@@ -50,7 +50,7 @@ def _create_lead(client: TestClient, token: str, name: str, *, stage: str = "off
             "name": name,
             "lead_message": "Runtime routing regression lead.",
             "property_address": "456 QA Closing Way",
-            "agent_name": "Riz Broker",
+            "agent_name": "Demo Owner",
             "email": f"{uuid4().hex[:8]}@example.com",
             "stage": stage,
             "source": "qa-routing",
@@ -694,9 +694,20 @@ def test_finance_prompt_without_property_details_asks_for_specific_inputs():
 def test_unclear_prompt_gets_human_clarification_instead_of_generic_goal_copy():
     with TestClient(app) as client:
         auth = _login(client)
-        session_id = _create_session(client, auth["access_token"], route="/command-center")
+        token = auth["access_token"]
+        preference_response = client.put(
+            "/api/assistant/preferences",
+            headers=_auth_headers(token),
+            json={
+                "assistant_auto_mode": "assist",
+                "preferred_provider": "fallback",
+                "preferred_model": "deterministic-fallback",
+            },
+        )
+        assert preference_response.status_code == 200
+        session_id = _create_session(client, token, route="/command-center")
 
-        payload = _post_message(client, auth["access_token"], session_id, "zorb the escrow bananas", {"route": "/command-center"})
+        payload = _post_message(client, token, session_id, "zorb the escrow bananas", {"route": "/command-center"})
 
         assert payload["actions"] == []
         content = payload["content"].lower()
@@ -726,7 +737,7 @@ def _create_memory_lead(db, *, team_id: int):
         lead_name=f"Memory Joe {suffix}",
         lead_message="Runtime memory test.",
         property_address="",
-        agent_name="Riz Broker",
+        agent_name="Demo Owner",
         email=f"memory.{suffix}@example.com",
         status="contacted",
         source="qa-routing",

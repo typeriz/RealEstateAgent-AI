@@ -36,10 +36,6 @@ jest.mock('@/components/ui/ToastStack', () => function ToastStack() {
   return null;
 });
 
-jest.mock('@/components/walkthrough/WalkthroughCreatorPanel', () => function WalkthroughCreatorPanel() {
-  return <section aria-label="Walkthrough Creator" />;
-});
-
 jest.mock('@/lib/api', () => ({
   fetchJson: jest.fn(),
   sendJson: jest.fn(),

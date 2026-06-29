@@ -93,7 +93,7 @@ const leads = [
     property_address: '123 Ocean View Ave',
     latest_message_preview: 'Any updates?',
     ai_summary: 'High intent buyer',
-    email: 'riz@northstarrealty.ai',
+    email: 'demo.owner@example.test',
     phone: '555-111-2222',
     source: 'Referral',
     created_at: '2026-04-01T10:00:00Z',

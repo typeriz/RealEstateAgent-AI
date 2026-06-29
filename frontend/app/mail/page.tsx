@@ -1545,7 +1545,7 @@ export default function MailPage() {
                     name="brokerage_label"
                     value={signature.brokerage_label || ''}
                     onChange={(event) => setSignature((current) => ({ ...current, brokerage_label: event.target.value }))}
-                    placeholder="Northstar Realty"
+                    placeholder="Your Brokerage"
                   />
                 </label>
               </div>

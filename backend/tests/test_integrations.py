@@ -27,7 +27,7 @@ def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _login(email: str = "riz@northstarrealty.ai", password: str = "Password123!") -> dict:
+def _login(email: str = "demo.owner@example.test", password: str = "OpenSourceDemoPass!42") -> dict:
     response = client.post("/api/auth/login", json={"email": email, "password": password})
     assert response.status_code == 200
     return response.json()
@@ -154,23 +154,23 @@ def test_mail_signature_crud_and_logo_upload():
         headers=headers,
         json={
             "sign_off": "Best regards,",
-            "name": "Riz Aziz",
+            "name": "Demo Agent",
             "title": "Realtor",
             "mls_id": "CA DRE 01234567",
             "phone": "555-111-2222",
-            "brokerage_label": "Northstar Realty",
+            "brokerage_label": "Demo Realty",
         },
     )
     assert update_response.status_code == 200
     updated = update_response.json()
     assert updated["sign_off"] == "Best regards,"
-    assert updated["name"] == "Riz Aziz"
+    assert updated["name"] == "Demo Agent"
     assert updated["title"] == "Realtor"
     assert updated["mls_id"] == "CA DRE 01234567"
     assert updated["phone"] == "555-111-2222"
-    assert updated["brokerage_label"] == "Northstar Realty"
+    assert updated["brokerage_label"] == "Demo Realty"
     assert "Best regards," in updated["text_preview"]
-    assert "Northstar Realty" in updated["html_preview"]
+    assert "Demo Realty" in updated["html_preview"]
 
     logo_response = client.post(
         "/api/integrations/mail/signature/logo",
@@ -196,11 +196,11 @@ def test_send_email_draft_appends_signature_for_gmail(monkeypatch):
         headers=headers,
         json={
             "sign_off": "Best regards,",
-            "name": "Riz Aziz",
+            "name": "Demo Agent",
             "title": "Realtor",
             "mls_id": "CA DRE 01234567",
             "phone": "555-111-2222",
-            "brokerage_label": "Northstar Realty",
+            "brokerage_label": "Demo Realty",
         },
     )
     assert update_response.status_code == 200
@@ -242,10 +242,10 @@ def test_send_email_draft_appends_signature_for_gmail(monkeypatch):
     html_text = html_part.get_content()
     assert "Hello from the app" in plain_text
     assert "Best regards," in plain_text
-    assert "Riz Aziz" in plain_text
+    assert "Demo Agent" in plain_text
     assert "CA DRE 01234567" in plain_text
     assert "agent@example.com" in plain_text
-    assert "Northstar Realty" in html_text
+    assert "Demo Realty" in html_text
     assert "<br" in html_text
 
 
@@ -1123,7 +1123,7 @@ def test_mail_proposal_download():
     unauthorized_download = client.get(download_path)
     assert unauthorized_download.status_code == 401
 
-    other_user = _login("marcus@northstarrealty.ai", "Password123!")
+    other_user = _login("demo.agent@example.test", "OpenSourceDemoPass!42")
     forbidden_download = client.get(download_path, headers=_auth_headers(other_user["access_token"]))
     assert forbidden_download.status_code == 404
 

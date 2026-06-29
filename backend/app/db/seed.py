@@ -220,17 +220,6 @@ INVESTMENT_SEED = [
 
 def seed_core_data(db: Session) -> None:
     team = ensure_team_control_seed(db)
-    if db.query(User).count() == 0:
-        seed_users = [
-            User(username="riz", full_name="Riz Broker", email="riz@northstarrealty.ai", team_id=team.id, role="broker", hashed_password=get_password_hash("Password123!"), is_active=True, is_superuser=True),
-        ] if settings.single_user_mode else [
-            User(username="riz", full_name="Riz Broker", email="riz@northstarrealty.ai", team_id=team.id, role="broker", hashed_password=get_password_hash("Password123!"), is_active=True, is_superuser=True),
-            User(username="sarah", full_name="Sarah Chen", email="sarah@northstarrealty.ai", team_id=team.id, role="team_lead", hashed_password=get_password_hash("Password123!"), is_active=True),
-            User(username="marcus", full_name="Marcus Hill", email="marcus@northstarrealty.ai", team_id=team.id, role="agent", hashed_password=get_password_hash("Password123!"), is_active=True),
-            User(username="ava", full_name="Ava Patel", email="ava@northstarrealty.ai", team_id=team.id, role="agent", hashed_password=get_password_hash("Password123!"), is_active=True),
-        ]
-        db.add_all(seed_users)
-        db.commit()
     initialize_team_billing(
         db,
         team.id,
@@ -240,6 +229,19 @@ def seed_core_data(db: Session) -> None:
 
 def seed_demo_data(db: Session) -> None:
     seed_core_data(db)
+    team = ensure_team_control_seed(db, seed_default_agents=True)
+    if db.query(User).count() == 0:
+        demo_password_hash = get_password_hash("OpenSourceDemoPass!42")
+        seed_users = [
+            User(username="demo-owner", full_name="Demo Owner", email="demo.owner@example.test", team_id=team.id, role="broker", hashed_password=demo_password_hash, is_active=True, is_superuser=True),
+        ] if settings.single_user_mode else [
+            User(username="demo-owner", full_name="Demo Owner", email="demo.owner@example.test", team_id=team.id, role="broker", hashed_password=demo_password_hash, is_active=True, is_superuser=True),
+            User(username="demo-lead", full_name="Demo Team Lead", email="demo.lead@example.test", team_id=team.id, role="team_lead", hashed_password=demo_password_hash, is_active=True),
+            User(username="demo-agent", full_name="Demo Agent", email="demo.agent@example.test", team_id=team.id, role="agent", hashed_password=demo_password_hash, is_active=True),
+            User(username="demo-associate", full_name="Demo Associate", email="demo.associate@example.test", team_id=team.id, role="agent", hashed_password=demo_password_hash, is_active=True),
+        ]
+        db.add_all(seed_users)
+        db.commit()
     default_user = db.query(User).order_by(User.id.asc()).first()
     broker = db.query(User).filter(User.role == "broker").order_by(User.id.asc()).first()
     owner = broker or default_user

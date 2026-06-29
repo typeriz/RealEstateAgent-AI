@@ -18,7 +18,7 @@ def _auth_headers(token: str) -> dict[str, str]:
 def _login_token() -> str:
     response = client.post(
         "/api/auth/login",
-        json={"email": "riz@northstarrealty.ai", "password": "Password123!"},
+        json={"email": "demo.owner@example.test", "password": "OpenSourceDemoPass!42"},
     )
     assert response.status_code == 200
     return response.json()["access_token"]

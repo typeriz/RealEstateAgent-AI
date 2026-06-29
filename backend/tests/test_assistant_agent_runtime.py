@@ -36,7 +36,7 @@ def _register_broker(tc: TestClient, prefix: str) -> dict:
             "username": f"{prefix}_{suffix}",
             "full_name": f"{prefix.title()} Broker",
             "email": f"{prefix}.{suffix}@example.com",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
             "team_name": f"{prefix.title()} Realty",
             "role": "admin",
         },
@@ -51,7 +51,7 @@ def _create_direct_lead(*, team_id: int, name: str) -> int:
             lead_name=name,
             lead_message="Runtime context scoping test",
             property_address="123 Runtime Lane",
-            agent_name="Riz Broker",
+            agent_name="Demo Owner",
             email=f"{uuid4().hex[:8]}@example.com",
             status="contacted",
             source="website",
@@ -72,7 +72,7 @@ def _create_lead(tc: TestClient, token: str) -> int:
             "name": f"Jamie Buyer {suffix}",
             "lead_message": "I want help reviewing the next steps on this property.",
             "property_address": "123 Runtime Lane",
-            "agent_name": "Riz Broker",
+            "agent_name": "Demo Owner",
             "email": f"jamie.{suffix}@example.com",
             "phone": "555-0101",
             "stage": "contacted",
@@ -107,7 +107,7 @@ def _fast_followup_generation(monkeypatch):
 
 def test_agent_runtime_handle_lead_creates_waiting_run():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -143,7 +143,7 @@ def test_agent_runtime_handle_lead_creates_waiting_run():
 
 def test_agent_runtime_safe_only_decision_completes_run():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -180,7 +180,7 @@ def test_agent_runtime_safe_only_decision_completes_run():
 
 def test_build_goal_context_ignores_foreign_team_lead_entity():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         foreign_broker = _register_broker(tc, "runtime_scope")
         foreign_lead_id = _create_direct_lead(
             team_id=foreign_broker["user"]["team_id"],
@@ -215,7 +215,7 @@ def test_build_goal_context_ignores_foreign_team_lead_entity():
 
 def test_agent_runtime_natural_language_followup_controls_active_run():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -250,7 +250,7 @@ def test_agent_runtime_natural_language_followup_controls_active_run():
 
 def test_agent_runtime_document_goal_waits_for_document_context():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         session_id = _create_session(tc, token, route="/command-center")
 
@@ -305,7 +305,7 @@ def test_handle_lead_pack_builds_structured_metadata():
 
 def test_agent_runtime_summary_includes_rich_sections_after_safe_only():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -360,7 +360,7 @@ def test_agent_runtime_summary_preserves_structured_document_next_steps():
 
 def test_agent_runtime_change_it_keeps_run_waiting_for_approval():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -396,7 +396,7 @@ def test_agent_runtime_change_it_keeps_run_waiting_for_approval():
 
 def test_agent_runtime_does_not_trap_unrelated_follow_up_messages():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -428,7 +428,7 @@ def test_agent_runtime_does_not_trap_unrelated_follow_up_messages():
 
 def test_agent_runtime_returns_clarification_for_ambiguous_same_scope_follow_up():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -460,7 +460,7 @@ def test_agent_runtime_returns_clarification_for_ambiguous_same_scope_follow_up(
 
 def test_agent_runtime_new_request_supersedes_previous_active_run():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -500,7 +500,7 @@ def test_agent_runtime_new_request_supersedes_previous_active_run():
 
 def test_agent_runtime_expires_idle_runs_as_stale():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -533,7 +533,7 @@ def test_agent_runtime_expires_idle_runs_as_stale():
 
 def test_agent_runtime_confirm_that_maps_to_existing_approval_run():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -565,7 +565,7 @@ def test_agent_runtime_confirm_that_maps_to_existing_approval_run():
 
 def test_agent_runtime_cancel_that_cancels_existing_approval_run():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -601,7 +601,7 @@ def test_agent_runtime_cancel_that_cancels_existing_approval_run():
 
 def test_agent_runtime_confirm_that_ignores_stale_pending_target_and_finishes_run():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -645,7 +645,7 @@ def test_agent_runtime_confirm_that_ignores_stale_pending_target_and_finishes_ru
 
 def test_agent_runtime_continue_message_keeps_run_paused_when_approval_is_still_required():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -678,7 +678,7 @@ def test_agent_runtime_continue_message_keeps_run_paused_when_approval_is_still_
 
 def test_agent_runtime_reuses_recent_identical_run_for_duplicate_prompt():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)
@@ -712,7 +712,7 @@ def test_agent_runtime_reuses_recent_identical_run_for_duplicate_prompt():
 
 def test_agent_runtime_ambiguous_context_reference_requires_choice():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _create_lead(tc, token)
         session_id = _create_session(tc, token, route=f"/leads/{lead_id}", entity_type="lead", entity_id=lead_id)

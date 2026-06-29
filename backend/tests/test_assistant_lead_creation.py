@@ -33,7 +33,7 @@ def test_extracts_lowercase_lead_details_from_natural_language():
 
 def test_assistant_creates_lead_from_chat_message():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         email = f"john.{uuid4().hex[:8]}@example.com"
         phone = _random_phone()
@@ -84,7 +84,7 @@ def test_assistant_creates_lead_from_chat_message():
 
 def test_assistant_prioritizes_lead_creation_when_message_also_mentions_memory():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         email = f"rzwan.{uuid4().hex[:8]}@example.com"
         phone = _random_phone()
@@ -135,7 +135,7 @@ def test_assistant_prioritizes_lead_creation_when_message_also_mentions_memory()
 
 def test_assistant_handles_duplicate_email_by_opening_existing_lead():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         email = f"duplicate.{uuid4().hex[:8]}@example.com"
         phone = _random_phone()
@@ -184,7 +184,7 @@ def test_assistant_handles_duplicate_email_by_opening_existing_lead():
 
 def test_assistant_requires_name_for_lead_creation():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
 
         session_response = client.post(

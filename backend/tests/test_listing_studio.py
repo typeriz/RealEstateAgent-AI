@@ -16,7 +16,7 @@ def _login(email: str, password: str) -> dict:
     return response.json()
 
 
-client.headers.update(_auth_headers(_login("riz@northstarrealty.ai", "Password123!")["access_token"]))
+client.headers.update(_auth_headers(_login("demo.owner@example.test", "OpenSourceDemoPass!42")["access_token"]))
 
 TINY_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wn7xS8AAAAASUVORK5CYII="
 

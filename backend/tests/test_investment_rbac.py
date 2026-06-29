@@ -31,7 +31,7 @@ def _register_broker(prefix: str) -> dict:
             "username": f"{prefix}_{suffix}",
             "full_name": f"{prefix.title()} Broker",
             "email": f"{prefix}.{suffix}@example.com",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
             "team_name": f"{prefix.title()} Realty",
             "role": "admin",
         },
@@ -54,7 +54,7 @@ def _analysis_payload() -> dict:
 
 
 def test_investment_analysis_persists_owner_and_team_scope():
-    login = _login("riz@northstarrealty.ai", "Password123!")
+    login = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
     response = client.post(
         "/api/investments/analyze",
         headers=_auth_headers(login["access_token"]),
@@ -71,8 +71,8 @@ def test_investment_analysis_persists_owner_and_team_scope():
 
 
 def test_investments_are_user_private_within_team():
-    broker = _login("riz@northstarrealty.ai", "Password123!")
-    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    broker = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
+    agent = _login("demo.agent@example.test", "OpenSourceDemoPass!42")
 
     create_response = client.post(
         "/api/investments/analyze",
@@ -122,7 +122,7 @@ def test_cross_team_investment_access_is_blocked():
 
 
 def test_legacy_investments_with_null_ownership_are_hidden():
-    login = _login("riz@northstarrealty.ai", "Password123!")
+    login = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
 
     with SessionLocal() as db:
         db.execute(

@@ -69,7 +69,7 @@ def _maybe_confirm_action(client: TestClient, token: str, session_id: str, actio
 
 def test_update_lead_email_from_chat():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         unique_name = f"Victor Pine {uuid4().hex[:4]}"
         lead = _create_lead(client, token, unique_name, f"john.old.{uuid4().hex[:6]}@example.com")
@@ -87,7 +87,7 @@ def test_update_lead_email_from_chat():
 
 def test_append_note_to_lead_from_chat():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         unique_name = f"Keira Belmont {uuid4().hex[:4]}"
         lead = _create_lead(client, token, unique_name)
@@ -103,7 +103,7 @@ def test_append_note_to_lead_from_chat():
 
 def test_add_in_memory_routes_to_lead_note_in_context():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         unique_name = f"Rzwan Aziz {uuid4().hex[:4]}"
         lead = _create_lead(client, token, unique_name)
@@ -128,24 +128,24 @@ def test_add_in_memory_routes_to_lead_note_in_context():
 
 def test_assign_lead_owner_from_chat():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         unique_name = f"Elena Cross {uuid4().hex[:4]}"
         lead = _create_lead(client, token, unique_name)
         session_id = _create_session(client, token)
 
-        payload = _send_message(client, token, session_id, f"Assign {unique_name} to Marcus")
+        payload = _send_message(client, token, session_id, f"Assign {unique_name} to Demo Agent")
         action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
         assert action["tool_name"] == "assignLeadOwner"
-        assert "assigned to Marcus" in action["description"]
+        assert "assigned to Demo Agent" in action["description"]
 
         lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
-        assert lead_response.json()["assigned_agent_email"] == "marcus@northstarrealty.ai"
+        assert lead_response.json()["assigned_agent_email"] == "demo.agent@example.test"
 
 
 def test_add_and_remove_tags_from_chat():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         unique_name = f"Marin Vale {uuid4().hex[:4]}"
         lead = _create_lead(client, token, unique_name)
@@ -170,7 +170,7 @@ def test_add_and_remove_tags_from_chat():
 
 def test_move_lead_stage_from_chat():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         unique_name = f"Nadia Stone {uuid4().hex[:4]}"
         lead = _create_lead(client, token, unique_name)
@@ -186,7 +186,7 @@ def test_move_lead_stage_from_chat():
 
 def test_ambiguous_lead_match_is_blocked():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         _create_lead(client, token, "John Carpenter", f"jc.{uuid4().hex[:6]}@example.com")
         _create_lead(client, token, "John Carver", f"jv.{uuid4().hex[:6]}@example.com")
@@ -199,7 +199,7 @@ def test_ambiguous_lead_match_is_blocked():
 
 def test_invalid_email_update_is_rejected():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         unique_name = f"Logan Hart {uuid4().hex[:4]}"
         _create_lead(client, token, unique_name)
@@ -212,7 +212,7 @@ def test_invalid_email_update_is_rejected():
 
 def test_invalid_owner_assignment_is_rejected():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         unique_name = f"Jason Cole {uuid4().hex[:4]}"
         _create_lead(client, token, unique_name)
@@ -225,26 +225,26 @@ def test_invalid_owner_assignment_is_rejected():
 
 def test_agent_cannot_reassign_lead_owner():
     with TestClient(app) as client:
-        agent = _login(client, "marcus@northstarrealty.ai", "Password123!")
+        agent = _login(client, "demo.agent@example.test", "OpenSourceDemoPass!42")
         token = agent["access_token"]
         unique_name = f"Broker Scoped Lead {uuid4().hex[:4]}"
         _create_lead(client, token, unique_name)
         session_id = _create_session(client, token)
 
-        payload = _send_message(client, token, session_id, f"Assign {unique_name} to Sarah")
+        payload = _send_message(client, token, session_id, f"Assign {unique_name} to Demo Team Lead")
         action = _maybe_confirm_action(client, token, session_id, payload["actions"][0])
         assert "only brokers or team leads" in action["description"].lower()
 
 
 def test_multi_action_assignment_and_stage_update():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         unique_name = f"Priya Dalton {uuid4().hex[:4]}"
         lead = _create_lead(client, token, unique_name)
         session_id = _create_session(client, token)
 
-        payload = _send_message(client, token, session_id, f"Assign {unique_name} to Marcus and move her to Qualified")
+        payload = _send_message(client, token, session_id, f"Assign {unique_name} to Demo Agent and move her to Qualified")
         tool_names = [action["tool_name"] for action in payload["actions"]]
         assert "assignLeadOwner" in tool_names
         assert "updateLeadStage" in tool_names
@@ -253,13 +253,13 @@ def test_multi_action_assignment_and_stage_update():
 
         lead_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(token))
         updated = lead_response.json()
-        assert updated["assigned_agent_email"] == "marcus@northstarrealty.ai"
+        assert updated["assigned_agent_email"] == "demo.agent@example.test"
         assert updated["stage"] == "qualified"
 
 
 def test_this_lead_context_note_update():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead = _create_lead(client, token, "Context Lead")
         session_id = _create_session(client, token, context={"entity_type": "lead", "entity_id": lead["id"], "route": f"/leads/{lead['id']}"})

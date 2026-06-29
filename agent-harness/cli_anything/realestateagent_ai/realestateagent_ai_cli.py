@@ -15,8 +15,6 @@ from .utils.repl_skin import ReplSkin
 
 
 DEFAULT_BASE_URL = "http://127.0.0.1:8000/api"
-DEFAULT_LOGIN_EMAIL = "riz@northstarrealty.ai"
-DEFAULT_LOGIN_PASSWORD = "Password123!"
 
 
 def _json_dump(data: Any) -> str:
@@ -258,8 +256,8 @@ def auth() -> None:
 
 
 @auth.command("login")
-@click.option("--email", default=DEFAULT_LOGIN_EMAIL, show_default=True, prompt=False, help="User email.")
-@click.option("--password", default=DEFAULT_LOGIN_PASSWORD, show_default=False, prompt=False, hide_input=False, help="User password.")
+@click.option("--email", envvar="REA_CLI_EMAIL", required=True, prompt=False, help="User email. Can also be set with REA_CLI_EMAIL.")
+@click.option("--password", envvar="REA_CLI_PASSWORD", required=True, prompt=False, hide_input=False, help="User password. Can also be set with REA_CLI_PASSWORD.")
 @pass_cli
 def auth_login(ctx: CLIContext, email: str, password: str) -> None:
     payload = ctx.api.post("/auth/login", json_body={"email": email, "password": password})

@@ -16,7 +16,7 @@ def _login(email: str, password: str) -> dict:
     return response.json()
 
 
-client.headers.update(_auth_headers(_login("riz@northstarrealty.ai", "Password123!")["access_token"]))
+client.headers.update(_auth_headers(_login("demo.owner@example.test", "OpenSourceDemoPass!42")["access_token"]))
 
 def test_search_crm_intelligence_endpoint():
     # 1. Ensure we have some test data via the API or direct DB if needed

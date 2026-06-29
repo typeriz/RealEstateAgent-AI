@@ -46,13 +46,23 @@ services:
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-realestate_ai}:${POSTGRES_PASSWORD:-your_secure_password_here}@db:5432/${POSTGRES_DB:-realestate_ai_db}
       REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
-      SECRET_KEY: ${SECRET_KEY:-your_secret_key}
-      JWT_SECRET: ${JWT_SECRET:-your_jwt_secret}
+      SECRET_KEY: ${SECRET_KEY:-change-this-to-a-long-random-value-before-deploying}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
-      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
-      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
-      LLM_API_KEY: ${LLM_API_KEY}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      SINGLE_USER_MODE: ${SINGLE_USER_MODE:-true}
       LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      AI_PROVIDER: ${AI_PROVIDER:-ollama}
+      AI_FALLBACK_PROVIDER: ${AI_FALLBACK_PROVIDER:-fallback}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.1:8b}
+      OPENAI_COMPATIBLE_BASE_URL: ${OPENAI_COMPATIBLE_BASE_URL:-http://host.docker.internal:1234/v1}
+      OPENAI_COMPATIBLE_API_KEY: ${OPENAI_COMPATIBLE_API_KEY:-}
+      OPENAI_COMPATIBLE_MODEL: ${OPENAI_COMPATIBLE_MODEL:-local-model}
+      OPENAI_COMPATIBLE_LABEL: ${OPENAI_COMPATIBLE_LABEL:-OpenAI-compatible}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-3-5-sonnet-latest}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       DEBUG: ${DEBUG:-false}
     ports:
       - "8000:8000"
@@ -84,22 +94,6 @@ services:
     volumes:
       - ./frontend:/app
       - /app/node_modules
-    networks:
-      - realestate_network
-
-  # pgAdmin (Database Admin)
-  pgadmin:
-    image: dpage/pgadmin4:latest
-    container_name: realestate_ai_pgadmin
-    restart: unless-stopped
-    environment:
-      PGADMIN_DEFAULT_EMAIL: admin@realestate.ai
-      PGADMIN_DEFAULT_PASSWORD: admin
-      PGADMIN_CONFIG_SERVER_MODE: 'False'
-    ports:
-      - "5050:80"
-    depends_on:
-      - db
     networks:
       - realestate_network
 

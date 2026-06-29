@@ -9,6 +9,7 @@ from app.core.auth import get_authenticated_user_from_token
 from app.core.database import SessionLocal
 PUBLIC_PREFIXES = (
     "/api/health",
+    "/api/auth/setup/",
     "/api/auth/login",
     "/api/auth/register",
     "/api/auth/invites/",
@@ -16,7 +17,6 @@ PUBLIC_PREFIXES = (
     "/api/integrations/mail/gmail/callback",
     "/api/integrations/mail/outlook/callback",
     "/api/integrations/mail/proposals/",
-    "/api/walkthroughs/shared/",
     "/api/integrations/sms/inbound",
     "/api/integrations/sms/twilio/webhook",
 )

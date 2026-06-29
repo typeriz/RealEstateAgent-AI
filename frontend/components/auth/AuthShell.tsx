@@ -13,7 +13,7 @@ import styles from '@/app/layout.module.css';
 export default function AuthShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { loading, isAuthenticated } = useAuth();
-  const isPublic = pathname === '/login' || pathname.startsWith('/invite/') || pathname.startsWith('/walkthroughs/tour/');
+  const isPublic = pathname === '/login' || pathname.startsWith('/invite/');
 
   if (loading && !isPublic) {
     return <div className={styles.frame} aria-live="polite">Loading session…</div>;

@@ -26,8 +26,8 @@ test('login submits on the first click and surfaces invalid credential errors', 
 
   await page.goto('/login', { waitUntil: 'domcontentloaded' });
 
-  await page.getByLabel('Email').fill('riz@northstarrealty.ai');
-  await page.getByLabel('Password').fill('Password123!');
+  await page.getByLabel('Email').fill('demo.owner@example.test');
+  await page.getByLabel('Password').fill('OpenSourceDemoPass!42');
   await page.getByRole('button', { name: 'Sign In' }).click();
 
   await expect.poll(() => loginAttempts).toBe(1);

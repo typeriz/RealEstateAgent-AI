@@ -37,11 +37,11 @@ describe('AuthShell', () => {
     window.localStorage.setItem('reauth-token', 'stale-token');
     window.localStorage.setItem('reauth-user', JSON.stringify({
       id: 7,
-      username: 'riz',
-      full_name: 'Riz',
-      email: 'riz@northstarrealty.ai',
+      username: 'demo-owner',
+      full_name: 'Demo Owner',
+      email: 'demo.owner@example.test',
       team_id: 1,
-      team_name: 'Northstar Realty',
+      team_name: 'Demo Realty',
       role: 'admin',
       is_active: true,
     }));
@@ -75,7 +75,7 @@ describe('AuthShell', () => {
     });
 
     expect(window.localStorage.getItem('reauth-token')).toBe('stale-token');
-    expect(window.localStorage.getItem('reauth-user')).toContain('northstarrealty.ai');
+    expect(window.localStorage.getItem('reauth-user')).toContain('demo.owner@example.test');
     expect(replaceMock).not.toHaveBeenCalledWith('/login');
   });
 
@@ -83,11 +83,11 @@ describe('AuthShell', () => {
     window.localStorage.setItem('reauth-token', 'expired-token');
     window.localStorage.setItem('reauth-user', JSON.stringify({
       id: 7,
-      username: 'riz',
-      full_name: 'Riz',
-      email: 'riz@northstarrealty.ai',
+      username: 'demo-owner',
+      full_name: 'Demo Owner',
+      email: 'demo.owner@example.test',
       team_id: 1,
-      team_name: 'Northstar Realty',
+      team_name: 'Demo Realty',
       role: 'admin',
       is_active: true,
     }));

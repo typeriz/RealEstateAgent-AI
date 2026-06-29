@@ -1,12 +1,18 @@
 import type { AssistantPreferencePayload, AssistantProviderStatus } from '@/types/dashboard';
 
 export const ASSISTANT_DEFAULT_PROVIDER = 'ollama';
-export const ASSISTANT_DEFAULT_MODEL = 'glm-4.7-flash:latest';
+export const ASSISTANT_DEFAULT_MODEL = 'llama3.1:8b';
+export const ASSISTANT_OPENAI_COMPATIBLE_PROVIDER = 'openai_compatible';
+export const ASSISTANT_OPENAI_COMPATIBLE_MODEL = 'local-model';
+export const ASSISTANT_ANTHROPIC_PROVIDER = 'anthropic';
+export const ASSISTANT_ANTHROPIC_MODEL = 'claude-3-5-sonnet-latest';
 export const ASSISTANT_NVIDIA_PROVIDER = 'nvidia';
 export const ASSISTANT_NVIDIA_MODEL = 'stepfun-ai/step-3.5-flash';
 export const ASSISTANT_DISPLAY_NAME = 'Ziza';
 export const SUPPORTED_ASSISTANT_PROVIDER_IDS = new Set([
   ASSISTANT_DEFAULT_PROVIDER,
+  ASSISTANT_OPENAI_COMPATIBLE_PROVIDER,
+  ASSISTANT_ANTHROPIC_PROVIDER,
   ASSISTANT_NVIDIA_PROVIDER,
   'fallback',
 ]);
@@ -69,6 +75,12 @@ function normalizeProviderModel(provider?: string | null, model?: string | null)
   if (normalizedProvider === ASSISTANT_DEFAULT_PROVIDER) {
     return normalizeOllamaModel(normalizedProvider, normalizedModel);
   }
+  if (normalizedProvider === ASSISTANT_OPENAI_COMPATIBLE_PROVIDER) {
+    return normalizedModel || ASSISTANT_OPENAI_COMPATIBLE_MODEL;
+  }
+  if (normalizedProvider === ASSISTANT_ANTHROPIC_PROVIDER) {
+    return normalizedModel || ASSISTANT_ANTHROPIC_MODEL;
+  }
   if (normalizedProvider === ASSISTANT_NVIDIA_PROVIDER) {
     return normalizedModel || ASSISTANT_NVIDIA_MODEL;
   }
@@ -77,6 +89,20 @@ function normalizeProviderModel(provider?: string | null, model?: string | null)
 
 function defaultCapabilities(provider: string) {
   if (provider === ASSISTANT_DEFAULT_PROVIDER) {
+    return {
+      supports_streaming: true,
+      supports_json_mode: false,
+      supports_native_tool_calling: false,
+    };
+  }
+  if (provider === ASSISTANT_OPENAI_COMPATIBLE_PROVIDER) {
+    return {
+      supports_streaming: true,
+      supports_json_mode: true,
+      supports_native_tool_calling: false,
+    };
+  }
+  if (provider === ASSISTANT_ANTHROPIC_PROVIDER) {
     return {
       supports_streaming: true,
       supports_json_mode: false,
@@ -97,15 +123,19 @@ function defaultCapabilities(provider: string) {
   };
 }
 
+function defaultProviderLabel(provider: string) {
+  if (provider === ASSISTANT_DEFAULT_PROVIDER) return ASSISTANT_DISPLAY_NAME;
+  if (provider === ASSISTANT_OPENAI_COMPATIBLE_PROVIDER) return 'OpenAI-compatible';
+  if (provider === ASSISTANT_ANTHROPIC_PROVIDER) return 'Anthropic';
+  if (provider === ASSISTANT_NVIDIA_PROVIDER) return 'NVIDIA NIM';
+  return 'Deterministic Fallback';
+}
+
 function defaultProviderStatus(provider: string, selected: boolean, model?: string | null) {
   const normalizedProvider = normalizeProvider(provider);
   return {
     id: normalizedProvider,
-    label: normalizedProvider === ASSISTANT_DEFAULT_PROVIDER
-      ? ASSISTANT_DISPLAY_NAME
-      : normalizedProvider === ASSISTANT_NVIDIA_PROVIDER
-        ? 'NVIDIA NIM'
-        : 'Deterministic Fallback',
+    label: defaultProviderLabel(normalizedProvider),
     configured: normalizedProvider !== ASSISTANT_NVIDIA_PROVIDER,
     healthy: normalizedProvider !== ASSISTANT_NVIDIA_PROVIDER,
     selected,

@@ -19,7 +19,7 @@ def _auth_headers(token: str) -> dict[str, str]:
 
 
 def _login(client: TestClient) -> dict:
-    response = client.post("/api/auth/login", json={"email": "riz@northstarrealty.ai", "password": "Password123!"})
+    response = client.post("/api/auth/login", json={"email": "demo.owner@example.test", "password": "OpenSourceDemoPass!42"})
     assert response.status_code == 200
     return response.json()
 
@@ -32,7 +32,7 @@ def _create_lead(client: TestClient, token: str, name: str, *, stage: str = "off
             "name": name,
             "lead_message": "Need help with a purchase in the next 30 days.",
             "property_address": "123 Elm Street",
-            "agent_name": "Riz Broker",
+            "agent_name": "Demo Owner",
             "email": f"{uuid4().hex[:8]}@example.com",
             "stage": stage,
             "source": "website",

@@ -19,7 +19,7 @@ def _login(email: str, password: str) -> dict:
     return response.json()
 
 
-client.headers.update(_auth_headers(_login("riz@northstarrealty.ai", "Password123!")["access_token"]))
+client.headers.update(_auth_headers(_login("demo.owner@example.test", "OpenSourceDemoPass!42")["access_token"]))
 
 
 def test_recent_history_supports_kind_and_search_filters(tmp_path, monkeypatch):

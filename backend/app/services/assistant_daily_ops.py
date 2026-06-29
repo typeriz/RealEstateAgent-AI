@@ -316,7 +316,7 @@ def build_daily_ops_plan(message: str, context: dict[str, Any]) -> dict[str, Any
     if _is_agenda_request(normalized):
         label, start_at, end_at, task_arguments = _agenda_window(normalized)
         return {
-            "reply": f"Here is what you have going on {label}.",
+            "reply": f"Here is your agenda for {label}.",
             "suggested_prompts": ["Show my tasks for today", "What is on my calendar today?", "Any new leads?"],
             "actions": [
                 {

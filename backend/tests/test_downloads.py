@@ -18,7 +18,7 @@ def _auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def _login(email: str = "riz@northstarrealty.ai", password: str = "Password123!") -> dict:
+def _login(email: str = "demo.owner@example.test", password: str = "OpenSourceDemoPass!42") -> dict:
     response = client.post("/api/auth/login", json={"email": email, "password": password})
     assert response.status_code == 200
     return response.json()
@@ -32,7 +32,7 @@ def _register_broker(prefix: str) -> dict:
             "username": f"{prefix}_{suffix}",
             "full_name": f"{prefix.title()} Broker",
             "email": f"{prefix}.{suffix}@example.com",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
             "team_name": f"{prefix.title()} Realty",
             "role": "admin",
         },
@@ -70,7 +70,7 @@ def _first_lead_id(headers: dict[str, str]) -> int:
     if leads:
         return int(leads[0]["id"])
 
-    return _create_lead_for_email("riz@northstarrealty.ai", name="TC Upload Fixture")
+    return _create_lead_for_email("demo.owner@example.test", name="TC Upload Fixture")
 
 
 def test_downloads_route_lists_managed_finance_exports():

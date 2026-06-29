@@ -20,6 +20,8 @@ import {
   ASSISTANT_DEFAULT_PROVIDER,
   ASSISTANT_DEFAULT_MODEL,
   ASSISTANT_DISPLAY_NAME,
+  ASSISTANT_OPENAI_COMPATIBLE_MODEL,
+  ASSISTANT_ANTHROPIC_MODEL,
   ASSISTANT_NVIDIA_MODEL,
   SUPPORTED_ASSISTANT_PROVIDER_IDS,
   normalizeAssistantPreferences,
@@ -61,6 +63,8 @@ function buildVisibleProviders(providerStatus: AssistantProviderStatus | null, p
 }
 
 function defaultModelForProvider(provider?: string | null) {
+  if (provider === 'openai_compatible') return ASSISTANT_OPENAI_COMPATIBLE_MODEL;
+  if (provider === 'anthropic') return ASSISTANT_ANTHROPIC_MODEL;
   if (provider === 'nvidia') return ASSISTANT_NVIDIA_MODEL;
   if (provider === 'fallback') return 'deterministic-fallback';
   return OLLAMA_DEFAULT_MODEL;

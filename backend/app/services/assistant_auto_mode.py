@@ -45,10 +45,6 @@ READ_ONLY_TOOLS = {
     "getDownloadsForEntity",
     "reviewManagedDownload",
     "reviewCurrentPage",
-    "listWalkthroughs",
-    "getWalkthroughStatus",
-    "getWalkthroughAssets",
-    "getWalkthroughProcessorHealth",
     "getDealTimeline",
     "getTransactionCoordinatorSnapshot",
     "analyzeDocumentIntelligence",
@@ -66,10 +62,6 @@ LOW_RISK_MUTATIONS = {
     "completeLeadTask",
     "attachNoteToContact",
     "attachDownloadToEmail",
-    "createWalkthroughProcessingJob",
-    "attachWalkthroughToListing",
-    "generateWalkthroughMarketingCopy",
-    "createWalkthroughShareLink",
     "createLeadFollowup",
 }
 

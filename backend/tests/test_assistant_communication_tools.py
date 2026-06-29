@@ -67,7 +67,7 @@ def _create_lead(tc: TestClient, token: str, name: str, *, email: str | None = N
             "name": name,
             "lead_message": "Assistant communication test lead",
             "property_address": "",
-            "agent_name": "Riz Broker",
+            "agent_name": "Demo Owner",
             "email": email,
             "phone": phone,
             "stage": "new",
@@ -87,7 +87,7 @@ def _create_lead(tc: TestClient, token: str, name: str, *, email: str | None = N
 def test_deterministic_plan_routes_sms_to_sendLeadMessage():
     """Typing 'send a text to the lead' should produce a sendLeadMessage action with channel=sms."""
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _get_first_lead_id(tc, token)
         session_id = _create_auth_session(tc, token)
@@ -117,7 +117,7 @@ def test_deterministic_plan_routes_sms_to_sendLeadMessage():
 def test_deterministic_plan_routes_email_to_sendLeadMessage():
     """Typing 'email the lead about...' should produce a sendLeadMessage action with channel=email."""
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _get_first_lead_id(tc, token)
         session_id = _create_auth_session(tc, token)
@@ -140,7 +140,7 @@ def test_deterministic_plan_routes_email_to_sendLeadMessage():
 
 def test_command_center_parses_named_email_subject_and_body():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_name = f"Parser Lead {uuid4().hex[:6]}"
         _create_lead(tc, token, lead_name, email=f"{uuid4().hex[:8]}@example.com")
@@ -168,7 +168,7 @@ def test_command_center_parses_named_email_subject_and_body():
 
 def test_command_center_parses_send_name_a_email_pattern():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_name = f"Alt Parser {uuid4().hex[:6]}"
         _create_lead(tc, token, lead_name, email=f"{uuid4().hex[:8]}@example.com")
@@ -195,7 +195,7 @@ def test_command_center_parses_send_name_a_email_pattern():
 
 def test_command_center_parses_create_email_pattern():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_name = f"Create Email {uuid4().hex[:6]}"
         _create_lead(tc, token, lead_name, email=f"{uuid4().hex[:8]}@example.com")
@@ -223,7 +223,7 @@ def test_command_center_parses_create_email_pattern():
 
 def test_command_center_parses_draft_email_pattern():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_name = f"Draft Email {uuid4().hex[:6]}"
         _create_lead(tc, token, lead_name, email=f"{uuid4().hex[:8]}@example.com")
@@ -268,9 +268,9 @@ def test_command_center_keeps_resolved_lead_context_for_follow_up_email(monkeypa
     )
 
     with TestClient(app) as tc:
-        _login(tc, "riz@northstarrealty.ai", "Password123!")
+        _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         with SessionLocal() as db:
-            user = db.query(User).filter(User.email == "riz@northstarrealty.ai").first()
+            user = db.query(User).filter(User.email == "demo.owner@example.test").first()
             assert user is not None
             name = f"Pronoun Lead {uuid4().hex[:6]}"
             lead = create_lead(
@@ -279,7 +279,7 @@ def test_command_center_keeps_resolved_lead_context_for_follow_up_email(monkeypa
                     "lead_name": name,
                     "lead_message": "Assistant communication test lead",
                     "property_address": "",
-                    "agent_name": "Riz Broker",
+                    "agent_name": "Demo Owner",
                     "email": f"{uuid4().hex[:8]}@example.com",
                     "status": "new",
                     "source": "website",
@@ -360,7 +360,7 @@ def test_command_center_keeps_resolved_lead_context_for_follow_up_email(monkeypa
 def test_schedule_call_creates_calendar_event():
     """'Schedule a call' should hit createCalendarEvent (not just showings/appointments)."""
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         session_id = _create_auth_session(tc, token, route="/calendar")
 
@@ -390,7 +390,7 @@ def test_schedule_call_creates_calendar_event():
 def test_schedule_meeting_creates_calendar_event():
     """'Schedule a meeting' should hit createCalendarEvent."""
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         session_id = _create_auth_session(tc, token, route="/calendar")
 
@@ -418,7 +418,7 @@ def test_schedule_meeting_creates_calendar_event():
 def test_schedule_consultation_creates_calendar_event():
     """'Schedule a consultation' should hit createCalendarEvent and stay approval-driven."""
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         session_id = _create_auth_session(tc, token, route="/calendar")
 
@@ -452,7 +452,7 @@ def test_schedule_consultation_creates_calendar_event():
 def test_deterministic_plan_routes_complete_task():
     """Typing 'complete the follow-up task' should produce a completeLeadTask action."""
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _get_first_lead_id(tc, token)
         session_id = _create_auth_session(tc, token)
@@ -481,7 +481,7 @@ def test_deterministic_plan_routes_complete_task():
 def test_deterministic_plan_routes_reschedule_event():
     """Typing 'reschedule the showing to Friday' should produce a rescheduleLeadEvent action."""
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _get_first_lead_id(tc, token)
         session_id = _create_auth_session(tc, token)
@@ -510,7 +510,7 @@ def test_deterministic_plan_routes_reschedule_event():
 def test_create_lead_triggers_post_lead_workflow():
     """Creating a lead via the assistant should run the post-lead-create workflow."""
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         email = f"wf.{uuid4().hex[:8]}@example.com"
         # Generate random 10-digit phone
@@ -549,7 +549,7 @@ def test_create_lead_triggers_post_lead_workflow():
 
 def test_pending_action_edit_route_persists_preview_updates():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _get_first_lead_id(tc, token)
         session_id = _create_auth_session(tc, token, route="/command-center")
@@ -585,7 +585,7 @@ def test_pending_action_edit_route_persists_preview_updates():
 
 def test_pending_action_cancel_route_clears_staged_action_state():
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _get_first_lead_id(tc, token)
         session_id = _create_auth_session(tc, token, route="/command-center")
@@ -618,7 +618,7 @@ def test_pending_action_cancel_route_clears_staged_action_state():
 @pytest.mark.parametrize("phrase", ["yes", "go ahead"])
 def test_loose_approval_phrases_require_clarification_when_multiple_pending_items_exist(phrase: str):
     with TestClient(app) as tc:
-        broker = _login(tc, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(tc, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         lead_id = _get_first_lead_id(tc, token)
         session_id = _create_auth_session(tc, token, route="/command-center")

@@ -49,9 +49,9 @@ You may still see those routes in documentation or code references, but they are
 
 ## Getting Started
 
-### 1. Sign in
+### 1. Create the owner account or sign in
 
-Open `/login`, sign in, and land in the main app shell.
+Open `/login`. On a fresh self-hosted install with no users, the page shows a one-time owner setup form. Create your owner account, then use the same page for normal sign-in after setup is complete.
 
 ### 2. Learn the core navigation model
 

@@ -18,7 +18,7 @@ from app.models.pipeline import PipelineItem
 from app.models.team import Team
 from app.models.team_sequence import TeamSequence
 
-DEFAULT_TEAM_SLUG = "northstar-realty"
+DEFAULT_TEAM_SLUG = "local-workspace"
 
 
 def default_policy_rules() -> dict[str, object]:
@@ -39,22 +39,22 @@ def default_policy_rules() -> dict[str, object]:
     }
 
 
-def ensure_team_control_seed(db: Session) -> Team:
+def ensure_team_control_seed(db: Session, *, seed_default_agents: bool = False) -> Team:
     team = db.query(Team).filter(Team.slug == DEFAULT_TEAM_SLUG).first()
     if team is None:
-        team = Team(name="Northstar Realty Control", slug=DEFAULT_TEAM_SLUG, brand_label="Broker Control Center")
+        team = Team(name="Local Workspace", slug=DEFAULT_TEAM_SLUG, brand_label="Personal Workspace")
         db.add(team)
         db.commit()
         db.refresh(team)
 
-    if not db.query(AgentUser).filter(AgentUser.team_id == team.id).count():
+    if seed_default_agents and not db.query(AgentUser).filter(AgentUser.team_id == team.id).count():
         seed_agents = [
-            AgentUser(team_id=team.id, name="Riz Broker", email="riz@northstarrealty.ai", role="admin", inherited_automation=False),
+            AgentUser(team_id=team.id, name="Demo Owner", email="demo.owner@example.test", role="admin", inherited_automation=False),
         ] if settings.single_user_mode else [
-            AgentUser(team_id=team.id, name="Riz Broker", email="riz@northstarrealty.ai", role="admin", inherited_automation=False),
-            AgentUser(team_id=team.id, name="Sarah Chen", email="sarah@northstarrealty.ai", role="team_lead", inherited_automation=False, policy_override={"allowed_automation_mode": "safe_auto_send", "safe_auto_send_enabled": True}),
-            AgentUser(team_id=team.id, name="Marcus Hill", email="marcus@northstarrealty.ai", role="agent"),
-            AgentUser(team_id=team.id, name="Ava Patel", email="ava@northstarrealty.ai", role="agent"),
+            AgentUser(team_id=team.id, name="Demo Owner", email="demo.owner@example.test", role="admin", inherited_automation=False),
+            AgentUser(team_id=team.id, name="Demo Team Lead", email="demo.lead@example.test", role="team_lead", inherited_automation=False, policy_override={"allowed_automation_mode": "safe_auto_send", "safe_auto_send_enabled": True}),
+            AgentUser(team_id=team.id, name="Demo Agent", email="demo.agent@example.test", role="agent"),
+            AgentUser(team_id=team.id, name="Demo Associate", email="demo.associate@example.test", role="agent"),
         ]
         db.add_all(seed_agents)
         db.commit()

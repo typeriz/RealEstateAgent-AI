@@ -84,7 +84,7 @@ def _send_message(client: TestClient, token: str, session_id: str, content: str,
 
 def test_create_follow_up_task_from_chat():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         name = f"Marin Task {uuid4().hex[:4]}"
         lead = _create_lead(client, token, name)
@@ -103,7 +103,7 @@ def test_create_follow_up_task_from_chat():
 
 def test_schedule_calendar_event_from_chat():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         name = f"Marin Event {uuid4().hex[:4]}"
         lead = _create_lead(client, token, name)
@@ -128,7 +128,7 @@ def test_schedule_calendar_event_from_chat():
 
 def test_send_sms_from_chat_and_confirm():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         name = f"Marin Sms {uuid4().hex[:4]}"
         lead = _create_lead(client, token, name, phone="510-555-1212")
@@ -166,7 +166,7 @@ def test_send_email_from_lead_route(monkeypatch):
     )
 
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         name = f"Marin Email {uuid4().hex[:4]}"
         lead = _create_lead(client, token, name, email="lead@example.com")
@@ -185,7 +185,7 @@ def test_send_email_from_lead_route(monkeypatch):
 
 def test_post_create_workflow_generates_task_and_draft():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         _reset_automation_preferences(client, token)
         name = f"Workflow Lead {uuid4().hex[:4]}"
@@ -220,7 +220,7 @@ def test_prepare_priority_action_returns_explicit_review_preview(monkeypatch):
     )
 
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         session_id = _create_session(client, token)
 
@@ -241,7 +241,7 @@ def test_prepare_priority_action_returns_explicit_review_preview(monkeypatch):
 
 def test_delete_assistant_session_removes_it_from_session_list():
     with TestClient(app) as client:
-        broker = _login(client, "riz@northstarrealty.ai", "Password123!")
+        broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
         session_id = _create_session(client, token)
 

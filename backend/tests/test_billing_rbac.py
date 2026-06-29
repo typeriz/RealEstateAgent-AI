@@ -36,7 +36,7 @@ def _register_broker(prefix: str) -> dict:
             "username": f"{prefix}_{suffix}",
             "full_name": f"{prefix.title()} Broker",
             "email": f"{prefix}.{suffix}@example.com",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
             "team_name": f"{prefix.title()} Realty",
             "role": "admin",
         },
@@ -46,7 +46,7 @@ def _register_broker(prefix: str) -> dict:
 
 
 def test_seeded_broker_team_has_team_plan_on_billing_overview():
-    login = _login("riz@northstarrealty.ai", "Password123!")
+    login = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
     response = client.get("/api/billing/overview", headers=_auth_headers(login["access_token"]))
     assert response.status_code == 200
     overview = response.json()
@@ -70,7 +70,7 @@ def test_free_broker_cannot_open_team_control_or_automation():
 
 
 def test_team_lead_can_open_team_control():
-    broker = _login("riz@northstarrealty.ai", "Password123!")
+    broker = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
     invite_response = client.post(
         "/api/auth/invites",
         headers=_auth_headers(broker["access_token"]),
@@ -84,7 +84,7 @@ def test_team_lead_can_open_team_control():
         json={
             "full_name": "Tina Team Lead",
             "username": f"team_lead_{uuid4().hex[:6]}",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
         },
     )
     assert accept_response.status_code == 200

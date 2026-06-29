@@ -19,17 +19,18 @@ def _login(email: str, password: str) -> dict:
     return response.json()
 
 
-client.headers.update(_auth_headers(_login("riz@northstarrealty.ai", "Password123!")["access_token"]))
+client.headers.update(_auth_headers(_login("demo.owner@example.test", "OpenSourceDemoPass!42")["access_token"]))
 
 
 def _unique(text: str) -> str:
     return f"{text} {uuid4().hex[:8]}"
 
 
-def _create_lead(*, name: str, stage: str = "new") -> dict:
+def _create_lead(*, name: str, stage: str = "new", headers: dict[str, str] | None = None) -> dict:
     slug = uuid4().hex[:8]
     response = client.post(
         "/api/leads",
+        headers=headers,
         json={
             "name": name,
             "phone": f"555-{slug[:4]}",
@@ -73,7 +74,7 @@ def _register_broker(prefix: str) -> dict:
             "username": f"{prefix}_{slug}",
             "full_name": f"{prefix.title()} Broker",
             "email": f"{prefix}.{slug}@example.com",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
             "team_name": f"{prefix.title()} Realty",
             "role": "admin",
         },
@@ -179,7 +180,7 @@ def test_lead_reply_route_requires_authentication():
 
 
 def test_authenticated_agent_reply_route_stamps_team_and_assignment():
-    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    agent = _login("demo.agent@example.test", "OpenSourceDemoPass!42")
     response = client.post(
         "/api/leads/reply",
         headers=_auth_headers(agent["access_token"]),
@@ -210,9 +211,9 @@ def test_authenticated_agent_reply_route_stamps_team_and_assignment():
 
 
 def test_lead_list_filters_stage_search_and_agent_scope():
-    broker = _login("riz@northstarrealty.ai", "Password123!")
+    broker = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
     broker_headers = _auth_headers(broker["access_token"])
-    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    agent = _login("demo.agent@example.test", "OpenSourceDemoPass!42")
     agent_headers = _auth_headers(agent["access_token"])
     other_team = _register_broker("leadscope")
 
@@ -254,7 +255,7 @@ def test_lead_list_filters_stage_search_and_agent_scope():
             "name": _unique("Agent Needle"),
             "lead_message": "Assigned to Marcus.",
             "property_address": "103 Agent Scope St",
-            "agent_name": "Marcus Hill",
+            "agent_name": "Demo Agent",
             "email": f"agent-{uuid4().hex[:6]}@example.com",
             "stage": "new",
             "source": "website",
@@ -368,9 +369,11 @@ def test_mls_tracking_and_lead_attachment_routes():
 
 
 def test_mls_watch_evaluation_and_outreach_draft():
-    lead_id = _create_lead(name=_unique("Watch Lead"))["id"]
+    headers = _auth_headers(_login("demo.owner@example.test", "OpenSourceDemoPass!42")["access_token"])
+    lead_id = _create_lead(name=_unique("Watch Lead"), headers=headers)["id"]
     saved = client.post(
         "/api/workspace/views",
+        headers=headers,
         json={
             "name": _unique("Houston active watch"),
             "route": "mls",
@@ -380,21 +383,22 @@ def test_mls_watch_evaluation_and_outreach_draft():
     assert saved.status_code == 200
     watch_id = saved.json()["id"]
 
-    watch_eval = client.get("/api/mls/watches/evaluate")
+    watch_eval = client.get("/api/mls/watches/evaluate", headers=headers)
     assert watch_eval.status_code == 200
-    refresh = client.post(f"/api/mls/watches/{watch_id}/refresh")
+    refresh = client.post(f"/api/mls/watches/{watch_id}/refresh", headers=headers)
     assert refresh.status_code == 200
 
-    matches = client.get(f"/api/mls/lead-matches/{lead_id}")
+    matches = client.get(f"/api/mls/lead-matches/{lead_id}", headers=headers)
     assert matches.status_code == 200
 
-    history = client.get("/api/mls/watches/history")
+    history = client.get("/api/mls/watches/history", headers=headers)
     assert history.status_code == 200
 
     if matches.json():
         first_match = matches.json()[0]
         outreach = client.post(
             "/api/mls/outreach-draft",
+            headers=headers,
             json={
                 "lead_id": lead_id,
                 "mls_id": first_match["mls_id"],

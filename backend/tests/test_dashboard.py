@@ -22,7 +22,7 @@ def _register_broker(prefix: str) -> dict:
             "username": f"{prefix}_{suffix}",
             "full_name": f"{prefix.title()} Broker",
             "email": f"{prefix}.{suffix}@example.com",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
             "team_name": f"{prefix.title()} Realty",
             "role": "admin",
         },
@@ -72,7 +72,7 @@ def _create_listing(headers: dict[str, str]) -> dict:
 
 
 def test_dashboard_stats():
-    login = _login("riz@northstarrealty.ai", "Password123!")
+    login = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
     response = client.get("/api/dashboard/stats", headers=_auth_headers(login["access_token"]))
     assert response.status_code == 200
     data = response.json()
@@ -93,8 +93,8 @@ def test_dashboard_stats():
 
 
 def test_dashboard_stats_only_count_owned_investments():
-    broker = _login("riz@northstarrealty.ai", "Password123!")
-    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    broker = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
+    agent = _login("demo.agent@example.test", "OpenSourceDemoPass!42")
 
     baseline_broker = client.get("/api/dashboard/stats", headers=_auth_headers(broker["access_token"]))
     baseline_agent = client.get("/api/dashboard/stats", headers=_auth_headers(agent["access_token"]))

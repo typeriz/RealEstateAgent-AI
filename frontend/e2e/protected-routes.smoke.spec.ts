@@ -387,7 +387,7 @@ test('billing workspace keeps plan controls and shared command chrome accessible
     'GET /billing/overview': () =>
       json({
         team_id: 1,
-        team_name: 'Northstar Realty',
+        team_name: 'Demo Realty',
         subscription: {
           plan_type: 'growth',
           plan_label: 'Growth',
@@ -463,7 +463,7 @@ test('billing workspace keeps plan controls and shared command chrome accessible
 
   await page.goto('/billing', { waitUntil: 'domcontentloaded' });
 
-  await expect(page.getByRole('heading', { name: 'Northstar Realty' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Demo Realty' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Manage Billing' })).toBeVisible();
   await expect(page.getByText('Broker and team plans are coming later. Right now the product is focused on the solo agent workflow.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Start Agent plan' })).toBeVisible();
@@ -548,7 +548,7 @@ test('workspace operations desk keeps queue switching and studio access accessib
           property_address: '123 Ocean View Ave',
           latest_message_preview: 'Any updates?',
           ai_summary: 'High intent buyer',
-          email: 'riz@northstarrealty.ai',
+          email: 'demo.owner@example.test',
           phone: '555-111-2222',
           source: 'Referral',
           created_at: '2026-04-01T10:00:00Z',
@@ -581,7 +581,7 @@ test('workspace operations desk keeps queue switching and studio access accessib
             property_address: '123 Ocean View Ave',
             latest_message_preview: 'Any updates?',
             ai_summary: 'High intent buyer',
-            email: 'riz@northstarrealty.ai',
+            email: 'demo.owner@example.test',
             phone: '555-111-2222',
             source: 'Referral',
             created_at: '2026-04-01T10:00:00Z',

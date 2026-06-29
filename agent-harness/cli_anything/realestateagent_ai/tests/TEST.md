@@ -50,9 +50,7 @@
 The E2E suite will exercise the installed CLI against the real local backend.
 
 - Real backend URL: `http://127.0.0.1:8000/api`
-- Auth credentials default to the local seeded broker user:
-  - email: `riz@northstarrealty.ai`
-  - password: `Password123!`
+- Auth credentials must be provided with `REA_CLI_TEST_EMAIL` and `REA_CLI_TEST_PASSWORD`.
 - Output verification:
   - JSON decodes successfully
   - expected top-level keys exist

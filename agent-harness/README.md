@@ -16,7 +16,7 @@ pip install -e .
 ## Quick start
 
 ```powershell
-cli-anything-realestateagent-ai auth login --email riz@northstarrealty.ai --password Password123!
+cli-anything-realestateagent-ai auth login --email <owner-email> --password <owner-password>
 cli-anything-realestateagent-ai health
 cli-anything-realestateagent-ai leads list
 cli-anything-realestateagent-ai assistant ask "What's on this page?" --context-json "{\"route\": \"/workspace\", \"page_context\": {\"page_key\": \"workspace\", \"page_title\": \"Workspace\", \"visible_text\": [\"Listing draft\"]}}"

@@ -488,26 +488,26 @@ describe('MailPage', () => {
   it('loads signature settings, saves updates, and keeps the composer body separate', async () => {
     signatureResponse = {
       sign_off: 'Best regards,',
-      name: 'Riz Aziz',
+      name: 'Demo Agent',
       title: 'Realtor',
       mls_id: 'CA DRE 01234567',
       phone: '555-111-2222',
-      brokerage_label: 'Northstar Realty',
+      brokerage_label: 'Demo Realty',
       sender_email: 'agent@example.com',
-      text_preview: 'Best regards,\nRiz Aziz\nRealtor\nCA DRE 01234567\n555-111-2222\nNorthstar Realty\nagent@example.com',
-      html_preview: '<p>Best regards,<br>Riz Aziz</p>',
+      text_preview: 'Best regards,\nDemo Agent\nRealtor\nCA DRE 01234567\n555-111-2222\nDemo Realty\nagent@example.com',
+      html_preview: '<p>Best regards,<br>Demo Agent</p>',
       logo: null,
     };
     updateJson.mockResolvedValueOnce({
       sign_off: 'Warmly,',
-      name: 'Riz Aziz',
+      name: 'Demo Agent',
       title: 'Realtor',
       mls_id: 'CA DRE 01234567',
       phone: '555-111-2222',
-      brokerage_label: 'Northstar Realty',
+      brokerage_label: 'Demo Realty',
       sender_email: 'agent@example.com',
-      text_preview: 'Warmly,\nRiz Aziz',
-      html_preview: '<p>Warmly,<br>Riz Aziz</p>',
+      text_preview: 'Warmly,\nDemo Agent',
+      html_preview: '<p>Warmly,<br>Demo Agent</p>',
       logo: null,
     });
 
@@ -521,7 +521,7 @@ describe('MailPage', () => {
     expect(await screen.findByDisplayValue('Best regards,')).toBeInTheDocument();
     const nameField = screen.getByLabelText('Signature name');
     await user.clear(nameField);
-    await user.type(nameField, 'Riz Aziz');
+    await user.type(nameField, 'Demo Agent');
     const signOffField = screen.getByLabelText('Sign-off');
     await user.clear(signOffField);
     await user.type(signOffField, 'Warmly,');
@@ -531,11 +531,11 @@ describe('MailPage', () => {
     expect(updateJson.mock.calls[0]?.[0]).toBe('/integrations/mail/signature');
     expect(updateJson.mock.calls[0]?.[1]).toEqual({
       sign_off: 'Warmly,',
-      name: 'Riz Aziz',
+      name: 'Demo Agent',
       title: 'Realtor',
       mls_id: 'CA DRE 01234567',
       phone: '555-111-2222',
-      brokerage_label: 'Northstar Realty',
+      brokerage_label: 'Demo Realty',
       clear_logo: false,
     });
     expect(bodyField).toHaveValue('Original mail body');
@@ -545,15 +545,15 @@ describe('MailPage', () => {
   it('rewrites signature logo preview URLs through the active API origin', async () => {
     signatureResponse = {
       sign_off: 'Best regards,',
-      name: 'Riz Aziz',
+      name: 'Demo Agent',
       title: 'Realtor',
       mls_id: 'CA DRE 01234567',
       phone: null,
       brokerage_label: null,
       sender_email: 'agent@example.com',
-      text_preview: 'Best regards,\nRiz Aziz',
+      text_preview: 'Best regards,\nDemo Agent',
       html_preview:
-        '<div><p>Best regards,<br>Riz Aziz</p><img src="http://localhost:8000/api/downloads/logo-1/file" alt="Signature logo" /></div>',
+        '<div><p>Best regards,<br>Demo Agent</p><img src="http://localhost:8000/api/downloads/logo-1/file" alt="Signature logo" /></div>',
       logo: {
         id: 'logo-1',
         filename: 'logo.png',

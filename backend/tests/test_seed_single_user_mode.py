@@ -73,7 +73,7 @@ def single_user_seed_mode(monkeypatch) -> Iterator[None]:
                 seed_core_data(db)
 
 
-def test_seed_core_data_single_user_mode_creates_one_default_user(single_user_seed_mode):
+def test_seed_core_data_single_user_mode_creates_no_default_user(single_user_seed_mode):
     with SessionLocal() as db:
         seed_core_data(db)
 
@@ -82,14 +82,9 @@ def test_seed_core_data_single_user_mode_creates_one_default_user(single_user_se
         agent_users = db.query(AgentUser).order_by(AgentUser.id.asc()).all()
         subscription = db.query(Subscription).filter(Subscription.team_id == team.id).one()
 
-    assert len(users) == 1
-    assert users[0].username == "riz"
-    assert users[0].email == "riz@northstarrealty.ai"
-    assert users[0].team_id == team.id
-
-    assert len(agent_users) == 1
-    assert agent_users[0].email == "riz@northstarrealty.ai"
-    assert agent_users[0].team_id == team.id
+    assert team.slug == "local-workspace"
+    assert users == []
+    assert agent_users == []
 
     assert subscription.seat_count == 1
     assert subscription.plan_type == "power_agent"

@@ -40,7 +40,6 @@ from .subscription import Subscription
 from .usage_record import UsageRecord
 from .document import Document
 from .managed_download import ManagedDownload
-from .property_walkthrough import PropertyWalkthrough, WalkthroughAsset, WalkthroughProcessingJob
 from .policy_lab import (
     PolicyBundle,
     PolicyBundleActivation,
@@ -90,9 +89,6 @@ __all__ = [
     "UsageRecord",
     "Document",
     "ManagedDownload",
-    "PropertyWalkthrough",
-    "WalkthroughAsset",
-    "WalkthroughProcessingJob",
     "PolicyBundle",
     "PolicyBundleActivation",
     "PolicyEvalRun",

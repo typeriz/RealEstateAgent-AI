@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -31,11 +32,82 @@ from app.schemas.auth import (
     InviteResponse,
     LoginRequest,
     LoginResponse,
+    OwnerSetupRequest,
+    SetupStatusResponse,
     UserCreate,
 )
-from app.services.billing import PLAN_FREE, PLAN_TEAM_BROKER, initialize_team_billing
+from app.services.billing import PLAN_FREE, PLAN_POWER_AGENT, PLAN_TEAM_BROKER, initialize_team_billing
+from app.services.team_control import create_agent_user
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+
+
+def _workspace_slug(value: str) -> str:
+    normalized = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")
+    return normalized or "local-workspace"
+
+
+def _unique_workspace_slug(db: Session, base_name: str) -> str:
+    base_slug = _workspace_slug(base_name)
+    slug = base_slug
+    suffix = 2
+    while db.query(Team).filter(Team.slug == slug).first() is not None:
+        slug = f"{base_slug}-{suffix}"
+        suffix += 1
+    return slug
+
+
+def _first_available_team(db: Session) -> Team | None:
+    return db.query(Team).order_by(Team.id.asc()).first()
+
+
+def _create_session_response(db: Session, user: User) -> LoginResponse:
+    access_token = create_access_token({"email": user.email, "team_id": user.team_id, "role": user.role})
+    create_db_session(db, user=user, token=access_token, expires_at=datetime.now(timezone.utc) + timedelta(hours=12))
+    return LoginResponse(access_token=access_token, token_type="bearer", user=serialize_user(db, user))
+
+
+@router.get("/setup/status", response_model=SetupStatusResponse)
+def setup_status(db: Session = Depends(get_db)):
+    return SetupStatusResponse(needs_setup=db.query(User).count() == 0)
+
+
+@router.post("/setup/owner", response_model=LoginResponse)
+def setup_owner(request: OwnerSetupRequest, db: Session = Depends(get_db)):
+    if db.query(User).count() > 0:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Owner setup has already been completed.")
+
+    team_name = (request.team_name or f"{request.full_name}'s Workspace").strip()
+    team = _first_available_team(db)
+    if team is None:
+        team = Team(name=team_name, slug=_unique_workspace_slug(db, team_name), brand_label=team_name)
+        db.add(team)
+        db.commit()
+        db.refresh(team)
+    else:
+        team.name = team_name
+        team.brand_label = team_name
+        db.commit()
+        db.refresh(team)
+
+    user = User(
+        username=request.username.strip().lower(),
+        full_name=request.full_name.strip(),
+        email=request.email.lower().strip(),
+        team_id=team.id,
+        role="broker",
+        hashed_password=get_password_hash(request.password),
+        is_active=True,
+        is_superuser=True,
+    )
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+
+    create_agent_user(db, team.id, name=user.full_name or user.username, email=user.email, role="admin")
+    initialize_team_billing(db, team.id, plan_type=PLAN_POWER_AGENT if settings.single_user_mode else PLAN_FREE)
+    log_user_registration(user.id, user.username)
+    return _create_session_response(db, user)
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -45,10 +117,8 @@ def login(request: LoginRequest, http_request: Request, db: Session = Depends(ge
         client_host = http_request.client.host if http_request.client else "unknown"
         log_login_failure(request.email, client_host)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials", headers={"WWW-Authenticate": "Bearer"})
-    access_token = create_access_token({"email": user.email, "team_id": user.team_id, "role": user.role})
-    create_db_session(db, user=user, token=access_token, expires_at=datetime.now(timezone.utc) + timedelta(hours=12))
     log_login_success(user.id, user.username)
-    return LoginResponse(access_token=access_token, token_type="bearer", user=serialize_user(db, user))
+    return _create_session_response(db, user)
 
 
 @router.post("/register", response_model=LoginResponse)

@@ -2,10 +2,15 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from app.main import app
+from app.core.config import settings
 from app.core.database import SessionLocal
+from app.db.seed import seed_demo_data
+from app.db.models import User
 from app.models.listing import Listing
 
 
@@ -22,6 +27,71 @@ def _login(email: str, password: str) -> dict:
     return response.json()
 
 
+def _clear_users_for_first_run_setup() -> None:
+    with SessionLocal() as db:
+        db.execute(text("TRUNCATE TABLE users RESTART IDENTITY CASCADE"))
+        db.commit()
+
+
+@pytest.fixture
+def empty_first_run_user_table(monkeypatch):
+    monkeypatch.setattr("app.core.config.settings.single_user_mode", True)
+    monkeypatch.setattr("app.core.config.settings.seed_demo_data", False)
+    _clear_users_for_first_run_setup()
+    try:
+        yield
+    finally:
+        _clear_users_for_first_run_setup()
+        settings.single_user_mode = False
+        settings.seed_demo_data = True
+        with SessionLocal() as db:
+            seed_demo_data(db)
+
+
+def test_first_run_setup_status_reports_empty_user_table(empty_first_run_user_table):
+
+    response = client.get("/api/auth/setup/status")
+
+    assert response.status_code == 200
+    assert response.json() == {"needs_setup": True}
+
+
+def test_first_run_owner_creation_creates_only_owner_when_empty(empty_first_run_user_table):
+
+    response = client.post(
+        "/api/auth/setup/owner",
+        json={
+            "username": "local_owner",
+            "full_name": "Local Owner",
+            "email": "owner@example.com",
+            "password": "LocalOwnerPass!42",
+            "team_name": "Local Workspace",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["token_type"] == "bearer"
+    assert payload["user"]["email"] == "owner@example.com"
+    assert payload["user"]["role"] == "admin"
+
+    with SessionLocal() as db:
+        users = db.query(User).order_by(User.id.asc()).all()
+    assert [user.email for user in users] == ["owner@example.com"]
+
+    second_response = client.post(
+        "/api/auth/setup/owner",
+        json={
+            "username": "second_owner",
+            "full_name": "Second Owner",
+            "email": "second@example.com",
+            "password": "LocalOwnerPass!42",
+            "team_name": "Second Workspace",
+        },
+    )
+    assert second_response.status_code == 409
+
+
 def _register_broker(prefix: str) -> dict:
     suffix = uuid4().hex[:8]
     response = client.post(
@@ -30,7 +100,7 @@ def _register_broker(prefix: str) -> dict:
             "username": f"{prefix}_{suffix}",
             "full_name": f"{prefix.title()} Broker",
             "email": f"{prefix}.{suffix}@example.com",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
             "team_name": f"{prefix.title()} Realty",
             "role": "admin",
         },
@@ -81,13 +151,13 @@ def _create_listing(headers: dict[str, str]) -> dict:
 
 
 def test_login_me_logout_revokes_session():
-    login = _login("riz@northstarrealty.ai", "Password123!")
+    login = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
     token = login["access_token"]
     assert login["user"]["role"] == "admin"
 
     me_response = client.get("/api/auth/me", headers=_auth_headers(token))
     assert me_response.status_code == 200
-    assert me_response.json()["user"]["email"] == "riz@northstarrealty.ai"
+    assert me_response.json()["user"]["email"] == "demo.owner@example.test"
     assert me_response.json()["user"]["role"] == "admin"
     assert me_response.json()["user"] == login["user"]
 
@@ -100,7 +170,7 @@ def test_login_me_logout_revokes_session():
 
 
 def test_broker_invite_accept_flow_joins_same_team():
-    broker = _login("riz@northstarrealty.ai", "Password123!")
+    broker = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
     invite_response = client.post(
         "/api/auth/invites",
         headers=_auth_headers(broker["access_token"]),
@@ -119,7 +189,7 @@ def test_broker_invite_accept_flow_joins_same_team():
         json={
             "full_name": "Invited Agent",
             "username": f"invite_agent_{uuid4().hex[:6]}",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
         },
     )
     assert accept_response.status_code == 200
@@ -129,13 +199,13 @@ def test_broker_invite_accept_flow_joins_same_team():
 
 
 def test_agent_cannot_access_broker_policy_route():
-    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    agent = _login("demo.agent@example.test", "OpenSourceDemoPass!42")
     response = client.get("/api/team/policy", headers=_auth_headers(agent["access_token"]))
     assert response.status_code == 403
 
 
 def test_agent_cannot_access_team_control_center():
-    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    agent = _login("demo.agent@example.test", "OpenSourceDemoPass!42")
     response = client.get("/api/team/control-center", headers=_auth_headers(agent["access_token"]))
     assert response.status_code == 403
 
@@ -379,18 +449,18 @@ def test_sequence_templates_require_authenticated_team_lead_or_broker():
     unauthenticated = client.get("/api/leads/sequence-templates")
     assert unauthenticated.status_code == 401
 
-    agent = _login("marcus@northstarrealty.ai", "Password123!")
+    agent = _login("demo.agent@example.test", "OpenSourceDemoPass!42")
     forbidden = client.get("/api/leads/sequence-templates", headers=_auth_headers(agent["access_token"]))
     assert forbidden.status_code == 403
 
-    broker = _login("riz@northstarrealty.ai", "Password123!")
+    broker = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
     allowed = client.get("/api/leads/sequence-templates", headers=_auth_headers(broker["access_token"]))
     assert allowed.status_code == 200
 
 
 def test_single_user_mode_disables_registration_invites_and_team_agent_creation(monkeypatch):
     monkeypatch.setattr("app.core.config.settings.single_user_mode", True)
-    broker = _login("riz@northstarrealty.ai", "Password123!")
+    broker = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
 
     register_response = client.post(
         "/api/auth/register",
@@ -398,7 +468,7 @@ def test_single_user_mode_disables_registration_invites_and_team_agent_creation(
             "username": f"solo_{uuid4().hex[:8]}",
             "full_name": "Solo Operator",
             "email": f"solo.{uuid4().hex[:8]}@example.com",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
             "team_name": "Solo Realty",
             "role": "admin",
         },
@@ -420,7 +490,7 @@ def test_single_user_mode_disables_registration_invites_and_team_agent_creation(
         json={
             "full_name": "Invited Agent",
             "username": f"invite_agent_{uuid4().hex[:6]}",
-            "password": "Password123!",
+            "password": "OpenSourceDemoPass!42",
         },
     )
     assert accept_invite_response.status_code == 404
@@ -439,7 +509,7 @@ def test_single_user_mode_disables_registration_invites_and_team_agent_creation(
 
 def test_single_user_mode_disables_direct_team_routes(monkeypatch):
     monkeypatch.setattr("app.core.config.settings.single_user_mode", True)
-    broker = _login("riz@northstarrealty.ai", "Password123!")
+    broker = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
 
     control_center_response = client.get(
         "/api/team/control-center",

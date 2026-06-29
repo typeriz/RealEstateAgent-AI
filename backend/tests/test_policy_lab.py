@@ -29,7 +29,7 @@ def _login(email: str, password: str) -> dict:
     return response.json()
 
 
-_AUTH = _login("riz@northstarrealty.ai", "Password123!")
+_AUTH = _login("demo.owner@example.test", "OpenSourceDemoPass!42")
 client.headers.update(_auth_headers(_AUTH["access_token"]))
 
 

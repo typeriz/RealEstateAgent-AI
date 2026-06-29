@@ -7,6 +7,8 @@ import { fetchJson, sendJson, updateJson } from '@/lib/api';
 import {
   ASSISTANT_DEFAULT_MODEL,
   ASSISTANT_DEFAULT_PROVIDER,
+  ASSISTANT_OPENAI_COMPATIBLE_MODEL,
+  ASSISTANT_ANTHROPIC_MODEL,
   ASSISTANT_NVIDIA_MODEL,
 } from '@/lib/assistantProvider';
 import { loadPinnedThreads, loadThreadLabels, togglePinnedThread } from '@/lib/commandCenterThreads';
@@ -49,6 +51,8 @@ function formatBudget(value: number | null | undefined, locale: string) {
 }
 
 function defaultModelForProvider(provider?: string | null) {
+  if (provider === 'openai_compatible') return ASSISTANT_OPENAI_COMPATIBLE_MODEL;
+  if (provider === 'anthropic') return ASSISTANT_ANTHROPIC_MODEL;
   if (provider === 'nvidia') return ASSISTANT_NVIDIA_MODEL;
   if (provider === 'fallback') return 'deterministic-fallback';
   return ASSISTANT_DEFAULT_MODEL;
@@ -58,6 +62,8 @@ function providerLabel(providerStatus: AssistantProviderStatus | null, provider?
   const providerId = provider || ASSISTANT_DEFAULT_PROVIDER;
   const match = providerStatus?.providers.find((candidate) => candidate.id === providerId);
   if (match?.label) return match.label;
+  if (providerId === 'openai_compatible') return 'OpenAI-compatible';
+  if (providerId === 'anthropic') return 'Anthropic';
   if (providerId === 'nvidia') return 'NVIDIA NIM';
   if (providerId === 'fallback') return 'Deterministic Fallback';
   return 'Ziza';

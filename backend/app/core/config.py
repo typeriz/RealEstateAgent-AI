@@ -41,60 +41,47 @@ class Settings(BaseSettings):
     frontend_base_url: str = "http://localhost:3000"
     backend_base_url: str = "http://localhost:8000"
     downloads_dir: str | None = None
-    walkthroughs_enabled: bool = True
-    walkthrough_storage_dir: str | None = None
-    walkthrough_max_video_size_mb: int = 250
-    walkthrough_frame_interval_seconds: float = 2.0
-    walkthrough_max_frames: int = 300
-    walkthrough_processor: str = "none"
-    walkthrough_processing_enabled: bool = False
-    walkthrough_manual_splat_upload_enabled: bool = True
-    walkthrough_local_processor: str = "opensplat"
-    walkthrough_colmap_binary: str = "colmap"
-    walkthrough_open_splat_binary: str = "opensplat"
-    walkthrough_local_processor_timeout_seconds: int = 7200
-    walkthrough_local_processor_max_frames: int = 300
-    walkthrough_local_processor_output_format: str = "ply"
-    walkthrough_cuda_required: bool = False
-    walkthrough_local_processor_command: str | None = None
-    walkthrough_external_processor_url: str | None = None
-    walkthrough_share_link_ttl_hours: int = 168
     app_timezone: str = "America/Los_Angeles"
-    seed_demo_data: bool = True
+    seed_demo_data: bool = False
     single_user_mode: bool = True
 
     # LLM configuration
     ai_provider: str = "ollama"
-    ai_fallback_provider: str = "ollama"
+    ai_fallback_provider: str = "fallback"
     llm_provider: str = "ollama"
     
     # Model Concept: Default (Light) vs Heavy
-    llm_default_model: str = "glm-4.7-flash:latest"
-    llm_heavy_model: str = "glm-4.7-flash:latest"
+    llm_default_model: str = "llama3.1:8b"
+    llm_heavy_model: str = "llama3.1:8b"
     
     # Active Models
-    llm_model: str = "glm-4.7-flash:latest"
-    assistant_model: str | None = "glm-4.7-flash:latest"
+    llm_model: str = "llama3.1:8b"
+    assistant_model: str | None = "llama3.1:8b"
     
     openai_api_key: str | None = None
     openai_model: str | None = None
+    openai_compatible_api_key: str | None = None
+    openai_compatible_base_url: str = "http://127.0.0.1:1234/v1"
+    openai_compatible_model: str = "local-model"
+    openai_compatible_label: str = "OpenAI-compatible"
     nvidia_api_key: str | None = None
     nvidia_base_url: str = "https://integrate.api.nvidia.com/v1"
     nvidia_model: str = "stepfun-ai/step-3.5-flash"
     moonshot_api_key: str | None = None
     moonshot_model: str = "kimi-k2-0711-preview"
     moonshot_base_url: str = "https://api.moonshot.ai/v1"
-    ollama_base_url: str = "http://172.19.208.1:11434"
-    ollama_model: str = "glm-4.7-flash:latest"
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "llama3.1:8b"
     ollama_timeout_seconds: int = 120
     assistant_request_timeout_seconds: int = 120
     assistant_default_name: str = "Ziza"
     assistant_default_tone: str = "executive, warm, concise"
     anthropic_api_key: str | None = None
+    anthropic_base_url: str = "https://api.anthropic.com/v1"
     anthropic_model: str = "claude-3-5-sonnet-latest"
     simplyrets_base_url: str = "https://api.simplyrets.com"
-    simplyrets_user: str = "simplyrets"
-    simplyrets_password: str = "simplyrets"
+    simplyrets_user: str = ""
+    simplyrets_password: str = ""
     google_oauth_client_id: str | None = None
     google_oauth_client_secret: str | None = None
     google_oauth_redirect_uri: str | None = None
