@@ -88,6 +88,7 @@ def send_lead_message(
             body=message_body,
             provider=provider,
             metadata={"origin": "assistant" if context.get("session_id") else "lead-thread"},
+            team_id=context.get("team_id"),
         )
         return {
             "channel": "sms",

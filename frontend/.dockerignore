@@ -1,0 +1,14 @@
+.env
+.env.*
+!.env.example
+node_modules/
+.next/
+.swc/
+out/
+output/
+coverage/
+playwright-report/
+test-results/
+*.log
+*.tsbuildinfo
+.codex/

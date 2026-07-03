@@ -102,7 +102,7 @@ def test_assistant_prioritizes_lead_creation_when_message_also_mentions_memory()
             headers=_auth_headers(token),
             json={
                 "content": (
-                    f"add lead Rzwan Aziz phone {phone} email {email} "
+                    f"add lead Jordan Avery phone {phone} email {email} "
                     "add in memory had a bald head from the open house budget is 1.6 million"
                 ),
                 "context": {"route": "/command-center"},
@@ -127,7 +127,7 @@ def test_assistant_prioritizes_lead_creation_when_message_also_mentions_memory()
         lead_response = client.get(f"/api{confirmed_action['route']}", headers=_auth_headers(token))
         assert lead_response.status_code == 200
         lead = lead_response.json()
-        assert lead["name"] == "Rzwan Aziz"
+        assert lead["name"] == "Jordan Avery"
         assert lead["email"] == email
         assert lead["budget"] == 1600000
         assert any("bald head" in note["content"].lower() for note in (lead.get("crm_notes") or []))

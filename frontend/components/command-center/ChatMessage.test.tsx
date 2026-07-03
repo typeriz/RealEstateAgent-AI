@@ -79,7 +79,7 @@ describe('ChatMessage mortgage rendering', () => {
         result_payload: {
           channel: 'email',
           subject: 'Follow-up for rzwan aziz',
-          body: 'whats up riz!',
+          body: 'whats up Jordan!',
           execution: {
             risk: 'high',
             auto_mode: 'assist',

@@ -85,7 +85,7 @@ const listings = [
 const leads = [
   {
     id: 1,
-    name: 'Rzwan Aziz',
+    name: 'Jordan Avery',
     stage: 'active',
     heat_score: 'hot',
     reply_needed: true,
@@ -142,7 +142,7 @@ const stats = {
     {
       id: 1,
       title: '123 Ocean View Ave escrow',
-      client_name: 'Rzwan Aziz',
+      client_name: 'Jordan Avery',
       stage: 'offer',
       deal_value: 1250000,
       at_risk: true,

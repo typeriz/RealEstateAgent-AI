@@ -105,7 +105,7 @@ def test_add_in_memory_routes_to_lead_note_in_context():
     with TestClient(app) as client:
         broker = _login(client, "demo.owner@example.test", "OpenSourceDemoPass!42")
         token = broker["access_token"]
-        unique_name = f"Rzwan Aziz {uuid4().hex[:4]}"
+        unique_name = f"Jordan Avery {uuid4().hex[:4]}"
         lead = _create_lead(client, token, unique_name)
         session_id = _create_session(client, token, context={"entity_type": "lead", "entity_id": lead["id"]})
 

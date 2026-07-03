@@ -33,7 +33,7 @@ type SmokeAuthOptions = {
 
 const DEFAULT_SMOKE_AUTH_USER: SmokeAuthUser = {
   id: 7,
-  username: 'riz',
+  username: 'demo_agent',
   full_name: 'Demo Agent',
   email: 'demo.owner@example.test',
   team_id: 1,

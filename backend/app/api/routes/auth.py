@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import re
+import hmac
 from datetime import datetime, timedelta, timezone
+from ipaddress import ip_address
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.audit import log_login_failure, log_login_success, log_user_registration
@@ -40,6 +44,7 @@ from app.services.billing import PLAN_FREE, PLAN_POWER_AGENT, PLAN_TEAM_BROKER, 
 from app.services.team_control import create_agent_user
 
 router = APIRouter(prefix="/auth", tags=["authentication"])
+OWNER_SETUP_LOCK_ID = 738_190_421
 
 
 def _workspace_slug(value: str) -> str:
@@ -67,42 +72,89 @@ def _create_session_response(db: Session, user: User) -> LoginResponse:
     return LoginResponse(access_token=access_token, token_type="bearer", user=serialize_user(db, user))
 
 
+def _is_local_development_request(request: Request) -> bool:
+    if not settings.is_development:
+        return False
+    host = (request.client.host if request.client else "").strip().strip("[]").lower()
+    if host in {"localhost", "127.0.0.1", "::1", "testclient"}:
+        return True
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def _require_owner_setup_authorized(request: Request, provided_token: str | None) -> None:
+    expected = (settings.setup_token or "").strip()
+    if expected:
+        candidate = (provided_token or "").strip()
+        if not candidate or not hmac.compare_digest(candidate, expected):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Invalid setup token")
+        return
+    if _is_local_development_request(request):
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Owner setup requires SETUP_TOKEN outside local development.",
+    )
+
+
+def _acquire_owner_setup_lock(db: Session) -> None:
+    bind = db.get_bind()
+    if bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": OWNER_SETUP_LOCK_ID})
+
+
 @router.get("/setup/status", response_model=SetupStatusResponse)
 def setup_status(db: Session = Depends(get_db)):
     return SetupStatusResponse(needs_setup=db.query(User).count() == 0)
 
 
 @router.post("/setup/owner", response_model=LoginResponse)
-def setup_owner(request: OwnerSetupRequest, db: Session = Depends(get_db)):
-    if db.query(User).count() > 0:
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Owner setup has already been completed.")
+def setup_owner(
+    request: OwnerSetupRequest,
+    http_request: Request,
+    x_setup_token: str | None = Header(default=None, alias="X-Setup-Token"),
+    db: Session = Depends(get_db),
+):
+    _require_owner_setup_authorized(http_request, x_setup_token)
+    try:
+        _acquire_owner_setup_lock(db)
+        if db.query(User).count() > 0:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Owner setup has already been completed.")
 
-    team_name = (request.team_name or f"{request.full_name}'s Workspace").strip()
-    team = _first_available_team(db)
-    if team is None:
-        team = Team(name=team_name, slug=_unique_workspace_slug(db, team_name), brand_label=team_name)
-        db.add(team)
-        db.commit()
-        db.refresh(team)
-    else:
-        team.name = team_name
-        team.brand_label = team_name
-        db.commit()
-        db.refresh(team)
+        team_name = (request.team_name or f"{request.full_name}'s Workspace").strip()
+        team = _first_available_team(db)
+        if team is None:
+            team = Team(name=team_name, slug=_unique_workspace_slug(db, team_name), brand_label=team_name)
+            db.add(team)
+            db.flush()
+        else:
+            team.name = team_name
+            team.brand_label = team_name
+            db.flush()
 
-    user = User(
-        username=request.username.strip().lower(),
-        full_name=request.full_name.strip(),
-        email=request.email.lower().strip(),
-        team_id=team.id,
-        role="broker",
-        hashed_password=get_password_hash(request.password),
-        is_active=True,
-        is_superuser=True,
-    )
-    db.add(user)
-    db.commit()
-    db.refresh(user)
+        user = User(
+            username=request.username.strip().lower(),
+            full_name=request.full_name.strip(),
+            email=request.email.lower().strip(),
+            team_id=team.id,
+            role="broker",
+            hashed_password=get_password_hash(request.password),
+            is_active=True,
+            is_superuser=True,
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+    except HTTPException:
+        db.rollback()
+        raise
+    except IntegrityError as exc:
+        db.rollback()
+        if db.query(User).count() > 0:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Owner setup has already been completed.") from exc
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Owner account could not be created.") from exc
 
     create_agent_user(db, team.id, name=user.full_name or user.username, email=user.email, role="admin")
     initialize_team_billing(db, team.id, plan_type=PLAN_POWER_AGENT if settings.single_user_mode else PLAN_FREE)

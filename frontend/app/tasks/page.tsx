@@ -1,4 +1,4 @@
-﻿'use client';
+'use client';
 
 import Link from 'next/link';
 import { KeyboardEvent, useEffect, useMemo, useState } from 'react';
@@ -716,7 +716,7 @@ export default function TasksPage() {
                 <div className={styles.formStack}>
                   <div className={styles.fieldGroup}>
                     <label className={styles.fieldLabel}>Task title</label>
-                    <input aria-label="Task title" className={styles.input} placeholder="Confirm showing time with Rzwan Aziz" value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} />
+                    <input aria-label="Task title" className={styles.input} placeholder="Confirm showing time with Jordan Avery" value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} />
                   </div>
                   <div className={styles.formGrid}>
                     <div className={styles.fieldGroup}>

@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.api.routes import integrations as integrations_route
 from app.core.config import settings
+from app.core.crypto import ENCRYPTED_SECRET_PREFIX, decrypt_secret
 from app.models.assistant_calendar_event import AssistantCalendarEvent
 from app.models.assistant_proposal_sheet import AssistantProposalSheet
 from app.models.integration_connection import IntegrationConnection
@@ -92,6 +93,41 @@ def test_mail_callback_redirects_after_token_exchange(monkeypatch):
 
     assert response.status_code == 302
     assert response.headers["location"] == "http://localhost:3000/mail?provider=gmail&status=connected"
+
+
+def test_mail_oauth_tokens_are_encrypted_and_legacy_plaintext_still_reads(monkeypatch):
+    auth = _login()
+    monkeypatch.setattr(
+        mail_integrations,
+        "_get_provider_identity",
+        lambda provider, access_token: {"provider_account_id": "acct-1", "account_email": "agent@example.com"},
+    )
+
+    with SessionLocal() as db:
+        db.query(IntegrationConnection).delete()
+        connection = mail_integrations.upsert_connection(
+            db,
+            "gmail",
+            {
+                "access_token": "access-token",
+                "refresh_token": "refresh-token",
+                "token_type": "Bearer",
+                "scope": "gmail.readonly",
+            },
+            user_id=auth["user"]["id"],
+        )
+
+        assert connection.access_token.startswith(ENCRYPTED_SECRET_PREFIX)
+        assert connection.refresh_token.startswith(ENCRYPTED_SECRET_PREFIX)
+        assert decrypt_secret(connection.access_token) == "access-token"
+        assert mail_integrations._bearer_headers(connection) == {"Authorization": "Bearer access-token"}
+
+        connection.access_token = "legacy-plaintext-token"
+        db.commit()
+        assert mail_integrations._bearer_headers(connection) == {"Authorization": "Bearer legacy-plaintext-token"}
+
+        db.query(IntegrationConnection).delete()
+        db.commit()
 
 
 def test_mail_draft_save_and_send(monkeypatch):
@@ -850,7 +886,7 @@ def test_fetch_messages_reads_gmail_sent_folder(monkeypatch):
                 "snippet": "Checking in on the showing.",
                 "payload": {
                     "headers": [
-                        {"name": "To", "value": "Typeriz <typeriz@gmail.com>"},
+                        {"name": "To", "value": "Demo Client <client@example.test>"},
                         {"name": "Subject", "value": "Test sent folder"},
                         {"name": "Date", "value": "Tue, 31 Mar 2026 10:15:00 -0700"},
                     ],
@@ -873,7 +909,7 @@ def test_fetch_messages_reads_gmail_sent_folder(monkeypatch):
     payload = mail_integrations.fetch_messages(None, user_id=77, folder="sent")
 
     assert observed["calls"][0]["params"]["labelIds"] == "SENT"
-    assert payload["messages"][0]["from"] == "Typeriz <typeriz@gmail.com>"
+    assert payload["messages"][0]["from"] == "Demo Client <client@example.test>"
     assert payload["messages"][0]["web_link"] == "https://mail.google.com/mail/u/0/#sent/sent-1"
     assert payload["messages"][0]["attachments"][0]["filename"] == "disclosure.pdf"
     assert payload["messages"][0]["attachments"][0]["id"] == "gmail-part:2"
@@ -893,7 +929,7 @@ def test_save_mail_attachment_to_downloads_uses_stable_gmail_attachment_id(monke
                     "threadId": "thread-1",
                     "payload": {
                         "headers": [
-                            {"name": "From", "value": "Rzwan Aziz <typeriz@gmail.com>"},
+                            {"name": "From", "value": "Jordan Avery <client@example.test>"},
                             {"name": "Subject", "value": "Testing download"},
                         ],
                         "parts": [
@@ -1230,6 +1266,19 @@ def test_sms_inbound_sync_attaches_to_lead_timeline():
     assert detail_response.status_code == 200
     detail = detail_response.json()
     assert any(message["channel"] == "text" and "tomorrow after 5" in message["content"] for message in detail["conversation_messages"])
+
+
+def test_sms_inbound_requires_configured_secret_outside_development(monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "lead_webhook_secret", None)
+
+    response = client.post(
+        "/api/integrations/sms/inbound",
+        json={"from_phone": "5557778888", "body": "This should not be accepted.", "provider": "local"},
+    )
+
+    assert response.status_code == 503
+    assert "LEAD_WEBHOOK_SECRET" in response.json()["detail"]
 
 
 def test_twilio_webhook_status_sync_uses_shared_secret():

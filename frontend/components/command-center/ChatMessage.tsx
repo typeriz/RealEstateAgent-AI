@@ -1,8 +1,9 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 
+import { fetchBlob, openBlobFile } from '@/lib/api';
 import { dispatchAssistantWorkflow, persistAssistantWorkflow, type AssistantWorkflow } from '@/lib/assistantWorkflow';
 import { formatAttachmentSize } from '@/lib/commandCenter';
 import { formatTimeValue } from '@/lib/dates';
@@ -230,12 +231,47 @@ function deriveDocumentSummary(attachment: AssistantAttachment) {
   };
 }
 
+function AttachmentImagePreview({ attachment }: { attachment: AssistantAttachment }) {
+  const [blobUrl, setBlobUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    let objectUrl: string | null = null;
+
+    fetchBlob(attachment.url)
+      .then((blob) => {
+        if (cancelled) return;
+        objectUrl = URL.createObjectURL(blob);
+        setBlobUrl(objectUrl);
+      })
+      .catch(() => {
+        if (!cancelled) setBlobUrl(null);
+      });
+
+    return () => {
+      cancelled = true;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [attachment.url]);
+
+  if (!blobUrl) {
+    return (
+      <div className={styles.imagePreviewFallback}>
+        <span>IMG</span>
+        <small>{formatAttachmentSize(attachment.size_bytes)}</small>
+      </div>
+    );
+  }
+
+  return <img src={blobUrl} alt={attachment.file_name} />;
+}
+
 function attachmentCard(attachment: AssistantAttachment, onAttachmentPrompt?: (prompt: string) => void) {
   const title = attachment.original_filename || attachment.file_name;
   const documentSummary = attachment.kind === 'pdf' ? deriveDocumentSummary(attachment) : null;
   const preview = attachment.kind === 'image' ? (
     <div className={styles.attachmentPreview}>
-      <img src={attachment.url} alt={attachment.file_name} />
+      <AttachmentImagePreview attachment={attachment} />
     </div>
   ) : (
     <div className={styles.attachmentPreview}>
@@ -247,7 +283,17 @@ function attachmentCard(attachment: AssistantAttachment, onAttachmentPrompt?: (p
   );
 
   return (
-    <a key={attachment.id} className={styles.attachmentCard} href={attachment.url} target="_blank" rel="noreferrer">
+    <a
+      key={attachment.id}
+      className={styles.attachmentCard}
+      href={attachment.url}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(event) => {
+        event.preventDefault();
+        void openBlobFile(attachment.url, title);
+      }}
+    >
       {preview}
       <div className={styles.attachmentBody}>
         <div className={styles.attachmentTitle}>{title}</div>
@@ -273,14 +319,14 @@ function attachmentCard(attachment: AssistantAttachment, onAttachmentPrompt?: (p
         <div className={styles.attachmentChipRow}>
           {attachment.kind === 'pdf' ? (
             <>
-              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); onAttachmentPrompt?.(`Summarize this PDF: ${title}`); }}>Summarize this PDF</button>
-              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); onAttachmentPrompt?.(`Create tasks from this file: ${title}`); }}>Create tasks from this file</button>
-              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); onAttachmentPrompt?.(`Compare this document to the California real estate knowledge base: ${title}`); }}>Compare to CA guidance</button>
+              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onAttachmentPrompt?.(`Summarize this PDF: ${title}`); }}>Summarize this PDF</button>
+              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onAttachmentPrompt?.(`Create tasks from this file: ${title}`); }}>Create tasks from this file</button>
+              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onAttachmentPrompt?.(`Compare this document to the California real estate knowledge base: ${title}`); }}>Compare to CA guidance</button>
             </>
           ) : (
             <>
-              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); onAttachmentPrompt?.(`Review this image and suggest marketing copy: ${title}`); }}>Review image</button>
-              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); onAttachmentPrompt?.(`Generate listing copy from this image: ${title}`); }}>Generate copy</button>
+              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onAttachmentPrompt?.(`Review this image and suggest marketing copy: ${title}`); }}>Review image</button>
+              <button type="button" className={styles.inlineMetaChipButton} onClick={(event) => { event.preventDefault(); event.stopPropagation(); onAttachmentPrompt?.(`Generate listing copy from this image: ${title}`); }}>Generate copy</button>
             </>
           )}
         </div>

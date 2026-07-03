@@ -44,6 +44,7 @@ class Settings(BaseSettings):
     app_timezone: str = "America/Los_Angeles"
     seed_demo_data: bool = False
     single_user_mode: bool = True
+    setup_token: str | None = None
 
     # LLM configuration
     ai_provider: str = "ollama"

@@ -22,6 +22,7 @@ try:
 except ImportError:  # pragma: no cover - optional fallback dependency
     pdfplumber = None
 
+from app.core.config import BACKEND_DIR
 from app.models.assistant_attachment import AssistantAttachment
 from app.models.document import Document
 from app.services.listing_media import STATIC_DIR
@@ -30,7 +31,8 @@ from app.services.listing_media import STATIC_DIR
 logger = logging.getLogger(__name__)
 
 
-ATTACHMENT_DIR = STATIC_DIR / "uploads" / "assistant"
+ATTACHMENT_DIR = BACKEND_DIR / "private_uploads" / "assistant"
+LEGACY_ATTACHMENT_DIR = STATIC_DIR / "uploads" / "assistant"
 MAX_ATTACHMENT_BYTES = 15 * 1024 * 1024
 MAX_ATTACHMENT_CAPTION_CHARS = 255
 ALLOWED_IMAGE_TYPES = {"jpeg", "png", "webp", "gif"}
@@ -158,10 +160,11 @@ async def create_attachment(
         raise HTTPException(status_code=400, detail="Attachments must be 15 MB or smaller.")
 
     kind, extension = _detect_kind_and_extension(raw, upload)
+    attachment_id = uuid4().hex
     stored_filename = f"{uuid4().hex}.{extension}"
     target = ATTACHMENT_DIR / stored_filename
     file_written = False
-    public_url = f"{public_base_url.rstrip('/')}/uploads/assistant/{stored_filename}"
+    public_url = f"{public_base_url.rstrip('/')}/api/assistant/sessions/{session_id}/attachments/{attachment_id}/file"
     try:
         target.write_bytes(raw)
         file_written = True
@@ -185,7 +188,7 @@ async def create_attachment(
                     derived_caption = "This document appears to be scanned. OCR may be required."
 
         attachment = AssistantAttachment(
-            id=uuid4().hex,
+            id=attachment_id,
             session_id=session_id,
             message_id=message_id,
             user_id=user_id,
@@ -241,6 +244,26 @@ def list_session_attachments(db: Session, session_id: str) -> list[AssistantAtta
         .order_by(AssistantAttachment.created_at.asc())
         .all()
     )
+
+
+def get_session_attachment(db: Session, *, session_id: str, attachment_id: str) -> AssistantAttachment | None:
+    return (
+        db.query(AssistantAttachment)
+        .filter(AssistantAttachment.session_id == session_id, AssistantAttachment.id == attachment_id)
+        .first()
+    )
+
+
+def resolve_attachment_file_path(attachment: AssistantAttachment) -> Path:
+    filename = Path(attachment.stored_filename).name
+    for base_dir in (ATTACHMENT_DIR, LEGACY_ATTACHMENT_DIR):
+        base = base_dir.resolve()
+        candidate = (base / filename).resolve()
+        if not candidate.is_relative_to(base):
+            continue
+        if candidate.is_file():
+            return candidate
+    raise HTTPException(status_code=404, detail="Attachment file not found")
 
 
 def list_message_attachments(db: Session, message_id: str) -> list[AssistantAttachment]:

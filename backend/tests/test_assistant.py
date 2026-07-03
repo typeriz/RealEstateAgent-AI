@@ -320,7 +320,7 @@ def test_assistant_stream_consultation_short_circuits_to_calendar_confirmation()
     response = client.post(
         f"/api/assistant/sessions/{session_id}/messages/stream",
         json={
-            "content": "Schedule a consultation with Rzwan Aziz Friday at 3pm",
+            "content": "Schedule a consultation with Jordan Avery Friday at 3pm",
             "context": {"route": "/command-center"},
         },
     )
@@ -329,7 +329,7 @@ def test_assistant_stream_consultation_short_circuits_to_calendar_confirmation()
     assert "event: complete" in response.text
     assert "createCalendarEvent" in response.text
     assert "pending_confirmation" in response.text
-    assert "Buyer consultation with Rzwan Aziz" in response.text
+    assert "Buyer consultation with Jordan Avery" in response.text
     assert "Ziza is thinking..." not in response.text
 
 
@@ -1197,13 +1197,13 @@ def test_assistant_searches_connected_calendar_for_person_question(monkeypatch):
 def test_assistant_creates_calendar_event_from_natural_language_request():
     plan = assistant_service._deterministic_plan(
         SessionLocal(),
-        "Create a calendar event for tomorrow a meeting with Rzwan Aziz at 2pm",
+        "Create a calendar event for tomorrow a meeting with Jordan Avery at 2pm",
         {"route": "/command-center"},
     )
     assert "prepared meeting with rzwan aziz" in plan["reply"].lower()
     assert plan["actions"][0]["tool_name"] == "createCalendarEvent"
-    assert plan["actions"][0]["arguments"]["title"] == "Meeting with Rzwan Aziz"
-    assert plan["actions"][0]["arguments"]["lead_reference"] == "Rzwan Aziz"
+    assert plan["actions"][0]["arguments"]["title"] == "Meeting with Jordan Avery"
+    assert plan["actions"][0]["arguments"]["lead_reference"] == "Jordan Avery"
     assert "T14:00:00" in plan["actions"][0]["arguments"]["starts_at"]
     assert plan["actions"][0]["arguments"]["starts_at"].endswith("-07:00")
 
@@ -1211,11 +1211,11 @@ def test_assistant_creates_calendar_event_from_natural_language_request():
 def test_assistant_creates_calendar_event_with_duration_and_location():
     plan = assistant_service._deterministic_plan(
         SessionLocal(),
-        "Create a calendar event for tomorrow a meeting with Rzwan Aziz at the office at 2pm for 30 minutes",
+        "Create a calendar event for tomorrow a meeting with Jordan Avery at the office at 2pm for 30 minutes",
         {"route": "/command-center"},
     )
     assert plan["actions"][0]["tool_name"] == "createCalendarEvent"
-    assert plan["actions"][0]["arguments"]["title"] == "Meeting with Rzwan Aziz"
+    assert plan["actions"][0]["arguments"]["title"] == "Meeting with Jordan Avery"
     assert plan["actions"][0]["arguments"]["location"] == "the office"
     assert "T14:30:00" in plan["actions"][0]["arguments"]["ends_at"]
 
@@ -1223,13 +1223,13 @@ def test_assistant_creates_calendar_event_with_duration_and_location():
 def test_assistant_creates_consultation_event_from_natural_language_request():
     plan = assistant_service._deterministic_plan(
         SessionLocal(),
-        "Schedule a consultation with Rzwan Aziz Friday at 3pm",
+        "Schedule a consultation with Jordan Avery Friday at 3pm",
         {"route": "/command-center"},
     )
     assert "prepared buyer consultation with rzwan aziz" in plan["reply"].lower()
     assert plan["actions"][0]["tool_name"] == "createCalendarEvent"
-    assert plan["actions"][0]["arguments"]["title"] == "Buyer consultation with Rzwan Aziz"
-    assert plan["actions"][0]["arguments"]["lead_reference"] == "Rzwan Aziz"
+    assert plan["actions"][0]["arguments"]["title"] == "Buyer consultation with Jordan Avery"
+    assert plan["actions"][0]["arguments"]["lead_reference"] == "Jordan Avery"
     assert "T15:00:00" in plan["actions"][0]["arguments"]["starts_at"]
 
 
@@ -1350,7 +1350,18 @@ def test_assistant_attachment_upload_and_message_linking():
     assert upload_response.status_code == 200
     attachment = upload_response.json()["attachment"]
     assert attachment["kind"] == "image"
-    assert attachment["url"].endswith(".png")
+    assert f"/api/assistant/sessions/{session_id}/attachments/{attachment['id']}/file" in attachment["url"]
+
+    attachment_path = attachment["url"].replace("http://testserver", "")
+    file_response = client.get(attachment_path)
+    assert file_response.status_code == 200
+    assert file_response.content.startswith(b"\x89PNG")
+
+    blocked_file_response = client.get(attachment_path, headers={"Authorization": ""})
+    assert blocked_file_response.status_code == 401
+
+    public_static_response = client.get(f"/uploads/assistant/{attachment['stored_filename']}")
+    assert public_static_response.status_code == 404
 
     message_response = client.post(
         f"/api/assistant/sessions/{session_id}/messages",

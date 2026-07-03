@@ -271,7 +271,7 @@ describe('MailPage', () => {
       messages: [
         {
           id: 'sent-1',
-          from_: 'Typeriz <typeriz@gmail.com>',
+          from_: 'Demo Client <client@example.test>',
           subject: 'Test sent folder',
           preview: 'Following up with the sent mailbox.',
           received_at: '2026-03-31T18:10:25Z',
@@ -284,7 +284,7 @@ describe('MailPage', () => {
 
     await user.click(await screen.findByRole('button', { name: /Sent/i }));
     expect(await screen.findAllByText('Test sent folder')).toHaveLength(2);
-    expect(screen.getAllByText('typeriz@gmail.com')).toHaveLength(2);
+    expect(screen.getAllByText('client@example.test')).toHaveLength(2);
   });
 
   it('renders provider attachments and saves them into Downloads', async () => {
@@ -308,7 +308,7 @@ describe('MailPage', () => {
       messages: [
         {
           id: 'msg-attachment',
-          from_: 'Rzwan Aziz <typeriz@gmail.com>',
+          from_: 'Jordan Avery <client@example.test>',
           subject: 'Testing download',
           preview: 'Please review the attached disclosure.',
           received_at: '2026-04-02T13:51:00Z',
@@ -685,7 +685,7 @@ describe('MailPage', () => {
       messages: [
         {
           id: 'msg-1',
-          from_: 'Rzwan Aziz &lt;typeriz@gmail.com&gt;',
+          from_: 'Jordan Avery &lt;client@example.test&gt;',
           subject: 'Re: test email',
           preview: 'Ok Got it On Mon, Mar 30, 2026 at 11:56 AM &lt;ziza.mailer@gmail.com&gt; wrote: hi Riz, im testing my email out',
           received_at: '2026-03-30T19:10:25Z',
@@ -695,8 +695,8 @@ describe('MailPage', () => {
 
     render(<MailPage />);
 
-    expect((await screen.findAllByText('Rzwan Aziz')).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getAllByText('typeriz@gmail.com').length).toBeGreaterThanOrEqual(1);
+    expect((await screen.findAllByText('Jordan Avery')).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText('client@example.test').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Ok Got it')[0]).toBeInTheDocument();
     expect(screen.queryByText(/&lt;ziza\.mailer@gmail\.com&gt;/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/On Mon, Mar 30, 2026/i)).not.toBeInTheDocument();

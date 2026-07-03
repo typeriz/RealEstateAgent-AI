@@ -508,6 +508,7 @@ def send_sms(request: SmsSendRequest, db: Session = Depends(get_db), current_use
             to_phone=request.to_phone,
             body=request.body,
             provider=request.provider,
+            team_id=current_user.team_id,
         )
     else:
         payload = send_sms_message(to_phone=request.to_phone, body=request.body, provider=request.provider)
@@ -515,7 +516,12 @@ def send_sms(request: SmsSendRequest, db: Session = Depends(get_db), current_use
 
 
 @router.post("/sms/inbound", response_model=SmsSendResponse)
-async def sync_inbound_sms(request: Request, db: Session = Depends(get_db)):
+async def sync_inbound_sms(
+    request: Request,
+    x_webhook_secret: str | None = Header(default=None, alias="X-Webhook-Secret"),
+    db: Session = Depends(get_db),
+):
+    validate_shared_webhook_secret(x_webhook_secret, request=request)
     content_type = request.headers.get("content-type", "").lower()
     if "application/x-www-form-urlencoded" in content_type or "multipart/form-data" in content_type:
         form = await request.form()
@@ -551,9 +557,9 @@ async def sync_twilio_webhook(
 ):
     raw_body = await request.body()
     if x_webhook_secret:
-        validate_shared_webhook_secret(x_webhook_secret)
+        validate_shared_webhook_secret(x_webhook_secret, request=request)
     else:
-        validate_twilio_signature(x_twilio_signature or request.headers.get("X-Twilio-Signature"), str(request.url), raw_body)
+        validate_twilio_signature(x_twilio_signature or request.headers.get("X-Twilio-Signature"), str(request.url), raw_body, request=request)
 
     form = await request.form()
     body = str(form.get("Body") or "")

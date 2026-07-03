@@ -1,4 +1,4 @@
-﻿import '@testing-library/jest-dom';
+import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -40,7 +40,7 @@ describe('CalendarPage', () => {
         return Promise.resolve([
           {
             id: 99,
-            name: 'Rzwan Aziz',
+            name: 'Jordan Avery',
             stage: 'touring',
             next_follow_up_at: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
             last_contacted_at: null,
@@ -56,7 +56,7 @@ describe('CalendarPage', () => {
           events: [
             {
               id: 'evt-1',
-              title: 'Meeting with Rzwan Aziz',
+              title: 'Meeting with Jordan Avery',
               starts_at: new Date().toISOString(),
               ends_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
               location: 'Conference Room',
@@ -82,12 +82,12 @@ describe('CalendarPage', () => {
     const user = userEvent.setup();
     render(<CalendarPage />);
 
-    expect((await screen.findAllByText('Meeting with Rzwan Aziz')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Meeting with Jordan Avery')).length).toBeGreaterThan(0);
     await user.click(screen.getByRole('button', { name: 'Tasks' }));
 
     expect(screen.getByRole('button', { name: 'Tasks' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByText('Confirm disclosures').length).toBeGreaterThan(0);
-    expect(screen.queryAllByText('Meeting with Rzwan Aziz')).toHaveLength(0);
+    expect(screen.queryAllByText('Meeting with Jordan Avery')).toHaveLength(0);
 
     await user.click(screen.getByRole('button', { name: /Upcoming/i }));
     expect(screen.getByRole('button', { name: /Upcoming/i })).toHaveAttribute('aria-pressed', 'true');
@@ -97,7 +97,7 @@ describe('CalendarPage', () => {
     const user = userEvent.setup();
     render(<CalendarPage />);
 
-    expect((await screen.findAllByText('Meeting with Rzwan Aziz')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Meeting with Jordan Avery')).length).toBeGreaterThan(0);
     await user.click(screen.getAllByRole('button', { name: /Open day/i })[0]);
 
     expect(screen.getByRole('button', { name: 'Clear day focus' })).toBeInTheDocument();
@@ -201,7 +201,7 @@ describe('CalendarPage', () => {
     let events = [
       {
         id: 'evt-1',
-        title: 'Meeting with Rzwan Aziz',
+        title: 'Meeting with Jordan Avery',
         starts_at: new Date().toISOString(),
         ends_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
         location: 'Conference Room',
@@ -229,8 +229,8 @@ describe('CalendarPage', () => {
     const user = userEvent.setup();
     render(<CalendarPage />);
 
-    expect(await screen.findByRole('button', { name: 'Delete Meeting with Rzwan Aziz' })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Delete Meeting with Rzwan Aziz' }));
+    expect(await screen.findByRole('button', { name: 'Delete Meeting with Jordan Avery' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Delete Meeting with Jordan Avery' }));
 
     await waitFor(() =>
       expect(fetchJson).toHaveBeenCalledWith('/integrations/calendar/events/evt-1?provider=gmail', { method: 'DELETE' }),

@@ -137,6 +137,7 @@ def run_sequence_automation(db: Session, *, limit: int = 50, team_id: int | None
                     body=draft_payload["body"],
                     provider=None,
                     metadata={"automation": True, "template_id": template.id, "draft_id": draft_payload["id"], "auto_sent": True},
+                    team_id=lead.team_id,
                 )
                 draft_payload["status"] = "sent"
                 lead.last_contacted_at = now

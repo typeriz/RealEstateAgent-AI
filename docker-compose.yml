@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # PostgreSQL Database
   db:
@@ -8,13 +6,13 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-realestate_ai}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-your_secure_password_here}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your .env before starting Compose}
       POSTGRES_DB: ${POSTGRES_DB:-realestate_ai_db}
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./scripts/init-db.sql:/docker-entrypoint-initdb.d/init.sql
     ports:
-      - "5432:5432"
+      - "${DATA_PORT_BIND_IP:-127.0.0.1}:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-realestate_ai} -d ${POSTGRES_DB:-realestate_ai_db}"]
       interval: 10s
@@ -28,11 +26,14 @@ services:
     image: redis:7-alpine
     container_name: realestate_ai_redis
     restart: unless-stopped
-    command: redis-server --appendonly yes
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command: >
+      sh -c 'if [ -n "$$REDIS_PASSWORD" ]; then redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"; else redis-server --appendonly yes; fi'
     volumes:
       - redis_data:/data
     ports:
-      - "6379:6379"
+      - "${DATA_PORT_BIND_IP:-127.0.0.1}:6379:6379"
     networks:
       - realestate_network
 
@@ -44,9 +45,11 @@ services:
     container_name: realestate_ai_backend
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://${POSTGRES_USER:-realestate_ai}:${POSTGRES_PASSWORD:-your_secure_password_here}@db:5432/${POSTGRES_DB:-realestate_ai_db}
-      REDIS_URL: redis://:${REDIS_PASSWORD:-}@redis:6379/0
-      SECRET_KEY: ${SECRET_KEY:-change-this-to-a-long-random-value-before-deploying}
+      APP_ENV: ${APP_ENV:-production}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-realestate_ai}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in your .env before starting Compose}@db:5432/${POSTGRES_DB:-realestate_ai_db}
+      REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:-}@redis:6379/0}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY to a long random value in your .env before starting Compose}
+      SETUP_TOKEN: ${SETUP_TOKEN:-}
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
       SINGLE_USER_MODE: ${SINGLE_USER_MODE:-true}
@@ -61,6 +64,8 @@ services:
       OPENAI_COMPATIBLE_LABEL: ${OPENAI_COMPATIBLE_LABEL:-OpenAI-compatible}
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-3-5-sonnet-latest}
+      LEAD_WEBHOOK_SECRET: ${LEAD_WEBHOOK_SECRET:-}
+      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       DEBUG: ${DEBUG:-false}
@@ -86,7 +91,7 @@ services:
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api}
       NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
-      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY}
+      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
     ports:
       - "3000:3000"
     depends_on:

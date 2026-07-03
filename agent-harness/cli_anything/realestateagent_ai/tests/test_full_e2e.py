@@ -147,7 +147,7 @@ class TestCLIRealEstateAgentAI:
                 "drafts",
                 "create",
                 "--to-email",
-                "typeriz@gmail.com",
+                "client@example.test",
                 "--subject",
                 "CLI draft test",
                 "--body",

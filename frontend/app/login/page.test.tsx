@@ -64,7 +64,7 @@ describe('LoginPage', () => {
       token_type: 'bearer',
       user: {
         id: 1,
-        username: 'riz',
+        username: 'demo_agent',
         email: 'demo.owner@example.test',
         role: 'admin',
         is_active: true,

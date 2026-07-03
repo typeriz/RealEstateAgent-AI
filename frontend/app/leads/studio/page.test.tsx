@@ -48,7 +48,7 @@ jest.mock('@/components/ui/ToastStack', () => function ToastStack() {
 
 const primaryLeadSummary = {
   id: 1,
-  name: 'Rzwan Aziz',
+  name: 'Jordan Avery',
   phone: '510-410-7863',
   email: 'rzwan@example.com',
   budget: 1700000,
@@ -288,7 +288,7 @@ describe('LeadStudioPage', () => {
     render(<LeadStudioPage />);
 
     expect(await screen.findByRole('heading', { name: 'Lead Studio' })).toBeInTheDocument();
-    expect(screen.getByText('Rzwan Aziz')).toBeInTheDocument();
+    expect(screen.getByText('Jordan Avery')).toBeInTheDocument();
     expect(fetchJson).not.toHaveBeenCalledWith('/leads/analytics/studio-metrics');
     expect(fetchJson).not.toHaveBeenCalledWith('/leads/1/studio-metrics');
 
@@ -306,7 +306,7 @@ describe('LeadStudioPage', () => {
 
     expect(await screen.findByRole('button', { name: 'Representation pitch' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Representation pitch' }));
-    await waitFor(() => expect(screen.getByDisplayValue('Representation options for Rzwan Aziz')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByDisplayValue('Representation options for Jordan Avery')).toBeInTheDocument());
     expect(screen.getByLabelText('Tone')).toHaveValue('professional');
     expect(screen.getByLabelText('Draft goal')).toHaveValue('Explain representation clearly and build confidence.');
 
@@ -408,7 +408,7 @@ describe('LeadStudioPage', () => {
     expect(persistAssistantWorkflow).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'mail.compose',
-        subject: 'Introduction for Rzwan Aziz',
+        subject: 'Introduction for Jordan Avery',
       }),
     );
     expect(sendJson).toHaveBeenCalledWith(

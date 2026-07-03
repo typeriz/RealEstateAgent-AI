@@ -60,7 +60,7 @@ jest.mock('@/components/leads/ReplySuggestions', () => function ReplySuggestions
 function buildLeadSummary(overrides: Record<string, unknown> = {}) {
   return {
     id: 1,
-    name: 'Rzwan Aziz',
+    name: 'Jordan Avery',
     phone: '510-410-7863',
     email: 'rzwan@example.com',
     budget: 1700000,
@@ -217,7 +217,7 @@ describe('LeadsPage', () => {
             recommendation_type: 'reply',
             related_entity_type: 'lead',
             related_entity_id: 1,
-            entity_label: 'Rzwan Aziz',
+            entity_label: 'Jordan Avery',
             action_path: '/calendar',
             suggested_prompt: 'Draft a showing confirmation.',
             source_signals: ['Reply needed'],
@@ -350,11 +350,11 @@ describe('LeadsPage', () => {
 
     await screen.findByText('Amber Farooqui');
     await user.click(screen.getByRole('button', { name: 'Reply Needed' }));
-    expect(screen.getAllByText('Rzwan Aziz').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Jordan Avery').length).toBeGreaterThan(0);
     expect(screen.queryByText('Amber Farooqui')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Hot' }));
-    expect(screen.getAllByText('Rzwan Aziz').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Jordan Avery').length).toBeGreaterThan(0);
     expect(screen.queryByText('Quiet Lead')).not.toBeInTheDocument();
   });
 
@@ -366,7 +366,7 @@ describe('LeadsPage', () => {
     await user.click(screen.getAllByRole('button', { name: /New Lead|Add First Lead/ })[0]);
     expect(await screen.findByText('Add a new inquiry without leaving the queue')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('checkbox', { name: 'Select Rzwan Aziz' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select Jordan Avery' }));
     expect(screen.getByText('Create Follow-Up Tasks')).toBeInTheDocument();
   });
 
@@ -374,7 +374,7 @@ describe('LeadsPage', () => {
     const user = userEvent.setup();
     render(<LeadsPage />);
 
-    expect(await screen.findByRole('heading', { level: 2, name: 'Rzwan Aziz' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Jordan Avery' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Draft' }));
     await user.click(screen.getAllByRole('button', { name: 'Open Lead Studio' })[0]);
 
@@ -405,7 +405,7 @@ describe('LeadsPage', () => {
     const user = userEvent.setup();
     render(<LeadsPage />);
 
-    expect(await screen.findByRole('heading', { level: 2, name: 'Rzwan Aziz' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'Jordan Avery' })).toBeInTheDocument();
     await user.click(screen.getByText('Amber Farooqui'));
 
     await waitFor(() => expect(screen.getByRole('heading', { level: 2, name: 'Amber Farooqui' })).toBeInTheDocument());
@@ -415,7 +415,7 @@ describe('LeadsPage', () => {
     const user = userEvent.setup();
     render(<LeadsPage />);
 
-    const activeRow = await screen.findByRole('button', { name: 'Open lead Rzwan Aziz' });
+    const activeRow = await screen.findByRole('button', { name: 'Open lead Jordan Avery' });
     expect(activeRow).toHaveAttribute('aria-pressed', 'true');
 
     const amberRow = screen.getByRole('button', { name: 'Open lead Amber Farooqui' });
@@ -436,7 +436,7 @@ describe('LeadsPage', () => {
     expect(await screen.findByRole('heading', { level: 2, name: 'Amber Farooqui' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Open lead Amber Farooqui' })).toHaveAttribute('aria-pressed', 'true');
 
-    await user.click(screen.getByRole('button', { name: 'Open lead Rzwan Aziz' }));
+    await user.click(screen.getByRole('button', { name: 'Open lead Jordan Avery' }));
 
     await waitFor(() => expect(replace).toHaveBeenCalledWith(
       '/leads?sort=a_z&lead=1',

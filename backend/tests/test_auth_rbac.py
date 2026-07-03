@@ -92,6 +92,25 @@ def test_first_run_owner_creation_creates_only_owner_when_empty(empty_first_run_
     assert second_response.status_code == 409
 
 
+def test_first_run_owner_setup_requires_setup_token_outside_local_development(empty_first_run_user_table, monkeypatch):
+    monkeypatch.setattr(settings, "app_env", "production")
+    monkeypatch.setattr(settings, "setup_token", "setup-secret")
+    payload = {
+        "username": "token_owner",
+        "full_name": "Token Owner",
+        "email": "token-owner@example.com",
+        "password": "LocalOwnerPass!42",
+        "team_name": "Token Workspace",
+    }
+
+    blocked_response = client.post("/api/auth/setup/owner", json=payload)
+    assert blocked_response.status_code == 403
+
+    allowed_response = client.post("/api/auth/setup/owner", headers={"X-Setup-Token": "setup-secret"}, json=payload)
+    assert allowed_response.status_code == 200
+    assert allowed_response.json()["user"]["email"] == "token-owner@example.com"
+
+
 def _register_broker(prefix: str) -> dict:
     suffix = uuid4().hex[:8]
     response = client.post(
@@ -278,6 +297,37 @@ def test_cross_team_lead_access_is_blocked():
 
     cross_team_response = client.get(f"/api/leads/{lead['id']}", headers=_auth_headers(team_one["access_token"]))
     assert cross_team_response.status_code == 404
+
+
+def test_cross_team_lead_draft_follow_up_is_blocked(monkeypatch):
+    from app.api.routes import leads as leads_route
+
+    monkeypatch.setattr(leads_route, "require_billing_feature", lambda *args, **kwargs: None)
+    monkeypatch.setattr(leads_route, "track_usage_and_enforce_limit", lambda *args, **kwargs: None)
+    team_one = _register_broker("draft_alpha")
+    team_two = _register_broker("draft_beta")
+    lead = _create_lead(_auth_headers(team_two["access_token"]), name="Beta Draft Lead")
+
+    response = client.post(f"/api/leads/{lead['id']}/draft-follow-up", headers=_auth_headers(team_one["access_token"]))
+
+    assert response.status_code == 404
+
+
+def test_cross_team_approval_queue_resolution_is_blocked(monkeypatch):
+    from app.api.routes import team as team_route
+
+    monkeypatch.setattr(team_route, "require_billing_feature", lambda *args, **kwargs: None)
+    team_one = _register_broker("approval_alpha")
+    team_two = _register_broker("approval_beta")
+    lead = _create_lead(_auth_headers(team_two["access_token"]), name="Beta Approval Lead")
+
+    response = client.post(
+        f"/api/team/approval-queue/{lead['id']}/draft-1",
+        headers=_auth_headers(team_one["access_token"]),
+        json={"action": "reject", "resolver_name": "Alpha Broker"},
+    )
+
+    assert response.status_code == 404
 
 
 def test_cross_team_listing_access_is_blocked_and_owned_listing_is_team_scoped():

@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session, object_session
 
 from app.core.config import settings
+from app.core.crypto import decrypt_secret, encrypt_secret
 from app.db.lead_interactions_dao import create_lead_interaction, get_interactions_for_lead
 from app.models.assistant_calendar_event import AssistantCalendarEvent
 from app.models.assistant_email_draft import AssistantEmailDraft
@@ -176,8 +177,30 @@ def exchange_code_for_token(provider: ProviderName, code: str) -> dict[str, Any]
     return response.json()
 
 
+def _connection_token(connection: IntegrationConnection, stored_value: str | None) -> str | None:
+    try:
+        return decrypt_secret(stored_value)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail=f"{connection.provider.title()} needs to be reconnected. The saved session could not be decrypted.",
+        ) from exc
+
+
+def _connection_access_token(connection: IntegrationConnection) -> str:
+    access_token = _connection_token(connection, connection.access_token)
+    if not access_token:
+        raise HTTPException(status_code=409, detail=f"{connection.provider.title()} needs to be reconnected.")
+    return access_token
+
+
+def _connection_refresh_token(connection: IntegrationConnection) -> str | None:
+    return _connection_token(connection, connection.refresh_token)
+
+
 def refresh_access_token(db: Session, connection: IntegrationConnection) -> IntegrationConnection:
-    if not connection.refresh_token:
+    refresh_token = _connection_refresh_token(connection)
+    if not refresh_token:
         raise HTTPException(
             status_code=409,
             detail=f"{connection.provider.title()} needs to be reconnected. The saved session no longer has a refresh token.",
@@ -190,7 +213,7 @@ def refresh_access_token(db: Session, connection: IntegrationConnection) -> Inte
     config = MAIL_PROVIDER_CONFIG[connection.provider]  # type: ignore[index]
     payload = {
         "client_id": client_id,
-        "refresh_token": connection.refresh_token,
+        "refresh_token": refresh_token,
         "grant_type": "refresh_token",
         "redirect_uri": redirect_uri,
     }
@@ -210,8 +233,8 @@ def refresh_access_token(db: Session, connection: IntegrationConnection) -> Inte
         )
 
     token_payload = response.json()
-    connection.access_token = token_payload.get("access_token") or connection.access_token
-    connection.refresh_token = token_payload.get("refresh_token") or connection.refresh_token
+    connection.access_token = encrypt_secret(token_payload.get("access_token")) or connection.access_token
+    connection.refresh_token = encrypt_secret(token_payload.get("refresh_token")) or connection.refresh_token
     connection.token_type = token_payload.get("token_type") or connection.token_type
     connection.scopes = token_payload.get("scope") or connection.scopes
     connection.expires_at = _serialize_expiry(token_payload.get("expires_in")) or connection.expires_at
@@ -916,7 +939,7 @@ def upsert_connection(db: Session, provider: ProviderName, token_payload: dict[s
         existing = IntegrationConnection(
             provider=provider,
             user_id=user_id,
-            access_token=access_token,
+            access_token=encrypt_secret(access_token) or access_token,
             created_at=now,
             updated_at=now,
             is_active=True,
@@ -925,8 +948,8 @@ def upsert_connection(db: Session, provider: ProviderName, token_payload: dict[s
 
     existing.provider_account_id = identity.get("provider_account_id")
     existing.account_email = identity.get("account_email")
-    existing.access_token = access_token
-    existing.refresh_token = token_payload.get("refresh_token") or existing.refresh_token
+    existing.access_token = encrypt_secret(access_token) or access_token
+    existing.refresh_token = encrypt_secret(token_payload.get("refresh_token")) or existing.refresh_token
     existing.token_type = token_payload.get("token_type")
     existing.scopes = token_payload.get("scope") or " ".join(MAIL_PROVIDER_CONFIG[provider]["scopes"])  # type: ignore[index]
     existing.expires_at = _serialize_expiry(token_payload.get("expires_in"))
@@ -966,7 +989,7 @@ def list_provider_statuses(db: Session, *, user_id: int | None = None) -> list[d
 
 
 def _bearer_headers(connection: IntegrationConnection) -> dict[str, str]:
-    return {"Authorization": f"Bearer {connection.access_token}"}
+    return {"Authorization": f"Bearer {_connection_access_token(connection)}"}
 
 
 def _iso(value: Any) -> str | None:

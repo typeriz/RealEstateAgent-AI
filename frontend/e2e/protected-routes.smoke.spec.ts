@@ -540,7 +540,7 @@ test('workspace operations desk keeps queue switching and studio access accessib
       json([
         {
           id: 1,
-          name: 'Rzwan Aziz',
+          name: 'Jordan Avery',
           stage: 'active',
           heat_score: 'hot',
           reply_needed: true,
@@ -573,7 +573,7 @@ test('workspace operations desk keeps queue switching and studio access accessib
         hot_leads: [
           {
             id: 1,
-            name: 'Rzwan Aziz',
+            name: 'Jordan Avery',
             stage: 'active',
             heat_score: 'hot',
             reply_needed: true,
@@ -591,7 +591,7 @@ test('workspace operations desk keeps queue switching and studio access accessib
           {
             id: 1,
             title: '123 Ocean View Ave escrow',
-            client_name: 'Rzwan Aziz',
+            client_name: 'Jordan Avery',
             stage: 'offer',
             deal_value: 1250000,
             at_risk: true,

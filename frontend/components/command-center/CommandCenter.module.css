@@ -1709,7 +1709,22 @@
   letter-spacing: 0.1em;
 }
 
+.imagePreviewFallback {
+  min-height: 120px;
+  display: grid;
+  place-items: center;
+  gap: 6px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+
 .pdfPreview small {
+  color: var(--text-3);
+  font-size: 0.72rem;
+  letter-spacing: normal;
+}
+
+.imagePreviewFallback small {
   color: var(--text-3);
   font-size: 0.72rem;
   letter-spacing: normal;

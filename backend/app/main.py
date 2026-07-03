@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes import assistant, auth, automation, billing, dashboard, downloads, health, history, integrations, investments, leads, listings, mls, notifications, pipeline, proactive, recommendations, saved_views, tasks, team, transactions
 from app.core.config import PRIVATE_DEV_CORS_ORIGIN_REGEX, settings
@@ -66,6 +67,14 @@ ensure_upload_dir()
 ensure_downloads_dir()
 
 
+class PublicUploadStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        normalized = path.replace("\\", "/")
+        if normalized == "assistant" or normalized.startswith("assistant/"):
+            raise StarletteHTTPException(status_code=404)
+        return await super().get_response(path, scope)
+
+
 def initialize_schema() -> None:
     initialize_database()
 
@@ -98,7 +107,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.mount("/uploads", StaticFiles(directory=STATIC_DIR / "uploads"), name="uploads")
+app.mount("/uploads", PublicUploadStaticFiles(directory=STATIC_DIR / "uploads"), name="uploads")
 
 app.include_router(health.router, prefix="/api")
 app.include_router(assistant.router, prefix="/api")

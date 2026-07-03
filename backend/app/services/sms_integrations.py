@@ -80,11 +80,11 @@ def _normalize_phone(phone: str | None) -> str:
     return raw
 
 
-def find_lead_by_phone(db: Session, phone: str | None):
+def find_lead_by_phone(db: Session, phone: str | None, *, team_id: int | None = None):
     needle = _normalize_phone(phone)
     if not needle:
         return None
-    for lead in get_all_leads(db):
+    for lead in get_all_leads(db, team_id=team_id):
         if _normalize_phone(lead.phone) == needle:
             return lead
     return None
@@ -101,8 +101,9 @@ def sync_sms_timeline(
     provider: str | None = None,
     external_id: str | None = None,
     metadata: dict[str, Any] | None = None,
+    team_id: int | None = None,
 ) -> dict[str, Any]:
-    lead = get_lead_by_id(db, lead_id) if lead_id else find_lead_by_phone(db, from_phone or to_phone)
+    lead = get_lead_by_id(db, lead_id, team_id=team_id) if lead_id else find_lead_by_phone(db, from_phone or to_phone, team_id=team_id)
     if lead is None:
         raise HTTPException(status_code=404, detail="No lead found for the provided phone number.")
 

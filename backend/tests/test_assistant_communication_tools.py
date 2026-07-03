@@ -426,7 +426,7 @@ def test_schedule_consultation_creates_calendar_event():
             f"/api/assistant/sessions/{session_id}/messages",
             headers=_auth_headers(token),
             json={
-                "content": "Schedule a consultation with Rzwan Aziz Friday at 3pm",
+                "content": "Schedule a consultation with Jordan Avery Friday at 3pm",
                 "context": {"route": "/calendar"},
             },
         )

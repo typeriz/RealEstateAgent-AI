@@ -352,7 +352,7 @@ def resolve_review_queue_item(
         if lead.team_id:
             track_usage_and_enforce_limit(db, lead.team_id, METRIC_AUTO_MESSAGES)
         if channel == "text" and lead.phone:
-            sync_sms_timeline(db, lead_id=lead.id, direction="outbound", to_phone=lead.phone, body=body, provider=provider, metadata={"automation": True, "approved_by_agent": True, "draft_id": draft_id})
+            sync_sms_timeline(db, lead_id=lead.id, direction="outbound", to_phone=lead.phone, body=body, provider=provider, metadata={"automation": True, "approved_by_agent": True, "draft_id": draft_id}, team_id=lead.team_id)
         else:
             create_lead_interaction(
                 db,

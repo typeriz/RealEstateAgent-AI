@@ -4,7 +4,7 @@ import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Body, Depends, File, Form, HTTPException, Query, Request, UploadFile
-from fastapi.responses import StreamingResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -58,7 +58,7 @@ from app.services.assistant import (
     reset_learning,
 )
 from app.services.assistant_agent_runtime import decide_agent_run, get_active_run_response, get_run_response
-from app.services.assistant_attachments import create_attachment, list_session_attachments
+from app.services.assistant_attachments import create_attachment, get_session_attachment, list_session_attachments, resolve_attachment_file_path
 from app.services.intelligence_brief import generate_daily_intelligence_brief
 from app.schemas.assistant_intelligence import DailyIntelligenceBrief
 from app.services.billing import require_billing_feature
@@ -222,6 +222,29 @@ def get_assistant_session_attachments(session_id: str, db: Session = Depends(get
         )
         for attachment in list_session_attachments(db, session_id)
     ]
+
+
+@router.get("/sessions/{session_id}/attachments/{attachment_id}/file")
+def get_assistant_attachment_file(
+    session_id: str,
+    attachment_id: str,
+    db: Session = Depends(get_db),
+    current_user=Depends(require_current_user),
+):
+    require_billing_feature(db, current_user, "ai_assistant")
+    session = get_session_response(db, session_id, user_id=current_user.id, team_id=current_user.team_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Assistant session not found")
+    attachment = get_session_attachment(db, session_id=session_id, attachment_id=attachment_id)
+    if attachment is None:
+        raise HTTPException(status_code=404, detail="Assistant attachment not found")
+    return FileResponse(
+        resolve_attachment_file_path(attachment),
+        media_type=attachment.content_type or "application/octet-stream",
+        filename=attachment.original_filename or attachment.stored_filename,
+        headers={"Cache-Control": "private, no-store"},
+        content_disposition_type="inline",
+    )
 
 
 @router.post("/sessions/{session_id}/messages", response_model=AssistantMessageResponse)

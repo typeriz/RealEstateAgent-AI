@@ -226,9 +226,9 @@ async def ingest_source_webhook(
         raise HTTPException(status_code=404, detail="Unsupported lead source")
     raw_body = await request.body()
     if normalized_source == "facebook":
-        validate_facebook_signature(x_hub_signature_256, raw_body)
+        validate_facebook_signature(x_hub_signature_256, raw_body, request=request)
     else:
-        validate_shared_webhook_secret(x_webhook_secret)
+        validate_shared_webhook_secret(x_webhook_secret, request=request)
     payload = await request.json()
     lead = ingest_inbound_lead(
         db,
@@ -561,11 +561,12 @@ def send_lead_message_route(
 
 @router.post("/{lead_id}/draft-follow-up", response_model=LeadReplyResponse)
 def draft_follow_up_route(lead_id: int, db: Session = Depends(get_db), current_user=Depends(require_current_user)):
-    require_billing_feature(db, current_user, "smart_drafts")
-    track_usage_and_enforce_limit(db, current_user.team_id, METRIC_AI_MESSAGES)
-    lead = get_lead_by_id(db, lead_id)
+    lead = get_lead_by_id(db, lead_id, team_id=current_user.team_id)
     if lead is None:
         raise HTTPException(status_code=404, detail="Lead not found")
+    _ensure_lead_access(lead, current_user)
+    require_billing_feature(db, current_user, "smart_drafts")
+    track_usage_and_enforce_limit(db, current_user.team_id, METRIC_AI_MESSAGES)
 
     reply = generate_lead_reply(
         LeadReplyRequest(

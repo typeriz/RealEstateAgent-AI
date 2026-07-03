@@ -143,11 +143,11 @@ def resolve_team_approval_queue(
     db: Session = Depends(get_db),
     current_user=Depends(require_roles("broker", "team_lead")),
 ):
-    require_billing_feature(db, current_user, "approvals")
     action_map = {"approve": "approve_send", "reject": "discard", "edit": "approve_send", "pause": "pause_automation"}
-    lead = get_lead_by_id(db, lead_id)
+    lead = get_lead_by_id(db, lead_id, team_id=current_user.team_id)
     if lead is None:
         raise HTTPException(status_code=404, detail="Lead not found")
+    require_billing_feature(db, current_user, "approvals")
     if request.edited_body:
         drafts = list(lead.followup_drafts or [])
         for draft in drafts:
