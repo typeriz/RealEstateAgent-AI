@@ -15,6 +15,32 @@ The app is single-user-first by default. A fresh database does not include demo 
 
 User documentation lives in [docs/user-manual.md](docs/user-manual.md).
 
+## Screenshots
+
+These screenshots use temporary demo records captured from an isolated local database. Fresh installs still start with no users, no default credentials, and `SEED_DEMO_DATA=false`.
+
+### Workspace Examples
+
+| Command Center | Daily Triage |
+| --- | --- |
+| <img src="docs/assets/screenshots/workspace-command-center.png" alt="Command Center in Black Chrome theme" width="100%"> | <img src="docs/assets/screenshots/workspace-dashboard.png" alt="Daily triage dashboard in Black Chrome theme" width="100%"> |
+| Listings Workspace | Leads |
+| <img src="docs/assets/screenshots/workspace-listings.png" alt="Listings workspace in Black Chrome theme" width="100%"> | <img src="docs/assets/screenshots/workspace-leads.png" alt="Lead CRM in Black Chrome theme" width="100%"> |
+| Transactions | Finance |
+| <img src="docs/assets/screenshots/workspace-transactions.png" alt="Transactions workspace in Black Chrome theme" width="100%"> | <img src="docs/assets/screenshots/workspace-finance.png" alt="Finance calculators in Black Chrome theme" width="100%"> |
+
+### Theme Options
+
+| Dark | Graphite |
+| --- | --- |
+| <img src="docs/assets/screenshots/theme-dark-command-center.png" alt="Command Center using the Dark theme" width="100%"> | <img src="docs/assets/screenshots/theme-graphite-command-center.png" alt="Command Center using the Graphite theme" width="100%"> |
+| Slate | Black Chrome |
+| <img src="docs/assets/screenshots/theme-slate-command-center.png" alt="Command Center using the Slate theme" width="100%"> | <img src="docs/assets/screenshots/theme-chrome-command-center.png" alt="Command Center using the Black Chrome theme" width="100%"> |
+| Wine | Light |
+| <img src="docs/assets/screenshots/theme-wine-command-center.png" alt="Command Center using the Wine theme" width="100%"> | <img src="docs/assets/screenshots/theme-light-command-center.png" alt="Command Center using the Light theme" width="100%"> |
+| Black |  |
+| <img src="docs/assets/screenshots/theme-black-command-center.png" alt="Command Center using the Black theme" width="100%"> |  |
+
 ## Tech Stack
 
 - Frontend: Next.js 14, React 18, TypeScript, CSS Modules, Jest, Playwright
