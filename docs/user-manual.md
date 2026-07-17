@@ -1,4 +1,4 @@
-# RealEstateAgent AI User Manual
+﻿# RealEstateAgent AI User Manual
 
 This handbook is for a solo realtor using the current single-user build of RealEstateAgent AI. It explains what each part of the app is for, how to use the assistant well, what kinds of questions to ask, and how to automate work using the features that are live today.
 
@@ -6,6 +6,7 @@ This handbook is for a solo realtor using the current single-user build of RealE
 
 - [Overview](#overview)
 - [Getting Started](#getting-started)
+- [Connecting Your Own LLM](#connecting-your-own-llm)
 - [Feature Guide by Surface](#feature-guide-by-surface)
   - [Command Center](#command-center)
   - [Today](#today)
@@ -73,6 +74,19 @@ Think of the app as a few core work areas:
 
 - Use **Command Center** if you already know what you want to ask or do.
 - Use **Today** if you want the app to tell you what needs attention first.
+
+## Connecting Your Own LLM
+
+If you want the assistant to use your own API key or self-hosted model, open **Assistant â†’ Settings â†’ Brain & connection**.
+
+1. Pick a provider such as Ollama, OpenAI, Anthropic, NVIDIA NIM, or an OpenAI-compatible endpoint.
+2. Enter the API key if the provider needs one.
+3. Enter the base URL when you are using Ollama or a custom gateway.
+4. Choose a model from the list or type a custom model ID.
+5. Click **Test connection** first.
+6. If the test passes, click **Save & activate**.
+
+The assistant will use that saved connection for your account right away. If you remove it later, the app falls back to the server default.
 
 ## Feature Guide by Surface
 
@@ -167,7 +181,7 @@ Think of the app as a few core work areas:
 
 **Important gotchas**
 
-- ask for a specific output, such as “write a first reply” or “create three next steps”
+- ask for a specific output, such as â€œwrite a first replyâ€ or â€œcreate three next stepsâ€
 - if you want better message drafts, tell the assistant the tone and channel
 
 ### Workspace and Listings
@@ -248,7 +262,7 @@ Think of the app as a few core work areas:
 
 **What the assistant can help with there**
 
-- answer “what’s on my agenda today?”
+- answer â€œwhatâ€™s on my agenda today?â€
 - schedule a showing
 - create a new event
 - help coordinate follow-up timing
@@ -380,7 +394,7 @@ Think of the app as a few core work areas:
 **What the assistant can help with there**
 
 - summarize a property
-- compare an MLS listing to a client’s needs
+- compare an MLS listing to a clientâ€™s needs
 - suggest next steps for a tracked opportunity
 
 **Important gotchas**
@@ -431,35 +445,35 @@ Think of the app as a few core work areas:
 
 Good:
 
-- “Summarize this lead and tell me the next three actions.”
-- “Draft a warm first-response email for this buyer.”
-- “Read this PDF, extract deadlines, and create tasks.”
-- “Compare a 30-year fixed with a 5/1 ARM for this client.”
+- â€œSummarize this lead and tell me the next three actions.â€
+- â€œDraft a warm first-response email for this buyer.â€
+- â€œRead this PDF, extract deadlines, and create tasks.â€
+- â€œCompare a 30-year fixed with a 5/1 ARM for this client.â€
 
 Weaker:
 
-- “Lead?”
-- “What about this file?”
-- “Help with finance.”
+- â€œLead?â€
+- â€œWhat about this file?â€
+- â€œHelp with finance.â€
 
 ### Choose the right type of request
 
 Use these patterns:
 
-- **Summary**: “Summarize this lead.”
-- **Decision help**: “What is at risk on this transaction?”
-- **Drafting**: “Write a follow-up text in a friendly tone.”
-- **Actioning**: “Create tasks from this document.”
-- **Planning**: “Give me a plan for today.”
+- **Summary**: â€œSummarize this lead.â€
+- **Decision help**: â€œWhat is at risk on this transaction?â€
+- **Drafting**: â€œWrite a follow-up text in a friendly tone.â€
+- **Actioning**: â€œCreate tasks from this document.â€
+- **Planning**: â€œGive me a plan for today.â€
 
 ### Tell it the channel, tone, and audience when drafting
 
 Examples:
 
-- “Draft a short text.”
-- “Write a professional email.”
-- “Make it warm, direct, and easy to reply to.”
-- “This is for a first-time buyer.”
+- â€œDraft a short text.â€
+- â€œWrite a professional email.â€
+- â€œMake it warm, direct, and easy to reply to.â€
+- â€œThis is for a first-time buyer.â€
 
 ### Use attachments when the answer depends on a file
 
@@ -501,55 +515,55 @@ Use these when you already know the shape of the task and want to move faster.
 
 ### Daily overview questions
 
-- “What should I focus on today?”
-- “What is urgent right now?”
-- “What is on my agenda today?”
-- “Show me my highest-priority work.”
+- â€œWhat should I focus on today?â€
+- â€œWhat is urgent right now?â€
+- â€œWhat is on my agenda today?â€
+- â€œShow me my highest-priority work.â€
 
 ### Lead follow-up questions
 
-- “Summarize this lead and tell me what to do next.”
-- “Draft a first-response email for this buyer.”
-- “Write a text follow-up for this lead.”
-- “Turn this conversation into next steps.”
-- “What is blocking this lead from moving forward?”
+- â€œSummarize this lead and tell me what to do next.â€
+- â€œDraft a first-response email for this buyer.â€
+- â€œWrite a text follow-up for this lead.â€
+- â€œTurn this conversation into next steps.â€
+- â€œWhat is blocking this lead from moving forward?â€
 
 ### Document analysis questions
 
-- “Summarize this PDF.”
-- “Extract the deadlines from this document.”
-- “What follow-up tasks should I create from this file?”
-- “Compare these two documents and tell me what changed.”
-- “What looks missing or unclear in this packet?”
+- â€œSummarize this PDF.â€
+- â€œExtract the deadlines from this document.â€
+- â€œWhat follow-up tasks should I create from this file?â€
+- â€œCompare these two documents and tell me what changed.â€
+- â€œWhat looks missing or unclear in this packet?â€
 
 ### Finance and proposal questions
 
-- “Compare a 30-year fixed and a 5/1 ARM for this client.”
-- “Estimate the monthly payment for this scenario.”
-- “Help me build a buyer financing proposal.”
-- “Explain this mortgage option in simple language I can send to a client.”
+- â€œCompare a 30-year fixed and a 5/1 ARM for this client.â€
+- â€œEstimate the monthly payment for this scenario.â€
+- â€œHelp me build a buyer financing proposal.â€
+- â€œExplain this mortgage option in simple language I can send to a client.â€
 
 ### Mail and calendar questions
 
-- “Draft a reply to this email.”
-- “Summarize this thread and write a next response.”
-- “Schedule a showing for Thursday afternoon.”
-- “Create a calendar event for this follow-up.”
-- “What is on my calendar this week?”
+- â€œDraft a reply to this email.â€
+- â€œSummarize this thread and write a next response.â€
+- â€œSchedule a showing for Thursday afternoon.â€
+- â€œCreate a calendar event for this follow-up.â€
+- â€œWhat is on my calendar this week?â€
 
 ### MLS and listing questions
 
-- “Summarize this MLS listing for my buyer.”
-- “What are the strongest options for this client?”
-- “Turn this listing into a short client-ready intro.”
-- “Create a task to review this MLS property.”
+- â€œSummarize this MLS listing for my buyer.â€
+- â€œWhat are the strongest options for this client?â€
+- â€œTurn this listing into a short client-ready intro.â€
+- â€œCreate a task to review this MLS property.â€
 
 ### Task and reminder questions
 
-- “Create tasks from this document.”
-- “Make me a reminder to follow up tomorrow.”
-- “Turn this lead summary into a checklist.”
-- “What overdue tasks matter most?”
+- â€œCreate tasks from this document.â€
+- â€œMake me a reminder to follow up tomorrow.â€
+- â€œTurn this lead summary into a checklist.â€
+- â€œWhat overdue tasks matter most?â€
 
 ## How to Automate Work Today
 
@@ -559,10 +573,10 @@ The current solo build does not use the full brokerage automation console as par
 
 Use the same high-value prompts repeatedly:
 
-- “Summarize this lead and tell me what I should do next.”
-- “Read this document, extract deadlines, and create tasks.”
-- “Draft a follow-up email in a warm tone.”
-- “Build a mortgage comparison and proposal summary.”
+- â€œSummarize this lead and tell me what I should do next.â€
+- â€œRead this document, extract deadlines, and create tasks.â€
+- â€œDraft a follow-up email in a warm tone.â€
+- â€œBuild a mortgage comparison and proposal summary.â€
 
 These are fast ways to standardize your work without needing a visible automation center.
 
@@ -608,35 +622,35 @@ The dedicated `/automation` workspace is intentionally unavailable in the curren
 
 ## Practical Workflows
 
-### Review today’s agenda and urgent work
+### Review todayâ€™s agenda and urgent work
 
 1. Open **Today** or **Command Center**.
-2. Ask: “What should I focus on today?” or “What is on my agenda today?”
+2. Ask: â€œWhat should I focus on today?â€ or â€œWhat is on my agenda today?â€
 3. Review the returned priorities.
-4. Ask for a plan if needed: “Turn this into my top five actions.”
+4. Ask for a plan if needed: â€œTurn this into my top five actions.â€
 
 ### Summarize a lead and draft follow-up
 
 1. Open the lead in **Leads**.
 2. Launch the assistant from context or open **Command Center**.
-3. Ask: “Summarize this lead and tell me what I should do next.”
-4. Follow with: “Draft a friendly follow-up text.”
-5. Refine tone if needed: “Make it shorter and warmer.”
+3. Ask: â€œSummarize this lead and tell me what I should do next.â€
+4. Follow with: â€œDraft a friendly follow-up text.â€
+5. Refine tone if needed: â€œMake it shorter and warmer.â€
 
 ### Upload a document, extract deadlines, and create tasks
 
 1. Open **Command Center**.
 2. Upload the file.
-3. Ask: “Read this document, extract deadlines, and create tasks.”
+3. Ask: â€œRead this document, extract deadlines, and create tasks.â€
 4. Review the result.
-5. If needed, follow with: “Now summarize the missing items in plain English.”
+5. If needed, follow with: â€œNow summarize the missing items in plain English.â€
 
 ### Build a mortgage comparison and proposal
 
 1. Open **Finance** or start in **Command Center**.
-2. Ask: “Compare a 30-year fixed and a 5/1 ARM for a buyer at $825,000 with 10% down.”
+2. Ask: â€œCompare a 30-year fixed and a 5/1 ARM for a buyer at $825,000 with 10% down.â€
 3. Refine as needed.
-4. Follow with: “Turn this into a client-ready proposal summary.”
+4. Follow with: â€œTurn this into a client-ready proposal summary.â€
 5. Reuse related output through **Downloads** or **Mail** if you want to send it.
 
 ### Save an MLS search, track an opportunity, and attach it to a lead
@@ -651,7 +665,7 @@ The dedicated `/automation` workspace is intentionally unavailable in the curren
 ### Find and reuse a generated file from Downloads
 
 1. Open **Downloads** or use **Command Center**.
-2. Ask: “Find my latest proposal file.”
+2. Ask: â€œFind my latest proposal file.â€
 3. Open or review the file.
 4. If you want to send it, move into **Mail** and attach the managed file to a draft.
 

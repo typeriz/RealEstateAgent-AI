@@ -1,4 +1,4 @@
-# RealEstateAgent AI
+﻿# RealEstateAgent AI
 
 RealEstateAgent AI is a self-hostable real estate operations workspace built with Next.js and FastAPI. It combines CRM, listings, tasks, mail/calendar integrations, managed files, finance tools, transaction monitoring, and a local-first AI assistant.
 
@@ -14,6 +14,7 @@ The app is single-user-first by default. A fresh database does not include demo 
 - LLM support for Ollama, generic OpenAI-compatible servers, Anthropic, and deterministic fallback mode.
 
 User documentation lives in [docs/user-manual.md](docs/user-manual.md).
+Provider setup instructions live in [docs/llm-provider-connections.md](docs/llm-provider-connections.md).
 
 ## Screenshots
 
@@ -40,6 +41,12 @@ These screenshots use temporary demo records captured from an isolated local dat
 | <img src="docs/assets/screenshots/theme-wine-command-center.png" alt="Command Center using the Wine theme" width="100%"> | <img src="docs/assets/screenshots/theme-light-command-center.png" alt="Command Center using the Light theme" width="100%"> |
 | Black |  |
 | <img src="docs/assets/screenshots/theme-black-command-center.png" alt="Command Center using the Black theme" width="100%"> |  |
+
+### LLM Connection Setup
+
+| Brain & connection |
+| --- |
+| <img src="docs/assets/screenshots/llm-provider-connections.png" alt="Assistant Settings showing the Brain & connection setup flow" width="100%"> |
 
 ## Tech Stack
 
