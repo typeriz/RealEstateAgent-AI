@@ -72,16 +72,22 @@ def _create_session_response(db: Session, user: User) -> LoginResponse:
     return LoginResponse(access_token=access_token, token_type="bearer", user=serialize_user(db, user))
 
 
-def _is_local_development_request(request: Request) -> bool:
-    if not settings.is_development:
-        return False
-    host = (request.client.host if request.client else "").strip().strip("[]").lower()
+def _is_trusted_local_host(host: str) -> bool:
+    host = host.strip().strip("[]").lower()
     if host in {"localhost", "127.0.0.1", "::1", "testclient"}:
         return True
     try:
-        return ip_address(host).is_loopback
+        address = ip_address(host)
     except ValueError:
         return False
+    return address.is_loopback or address.is_private or address.is_link_local or address.is_reserved
+
+
+def _is_local_development_request(request: Request) -> bool:
+    if not settings.is_development:
+        return False
+    host = request.client.host if request.client else ""
+    return _is_trusted_local_host(host)
 
 
 def _require_owner_setup_authorized(request: Request, provided_token: str | None) -> None:

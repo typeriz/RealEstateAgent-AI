@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from app.main import app
+from app.api.routes.auth import _is_trusted_local_host
 from app.core.config import settings
 from app.core.database import SessionLocal
 from app.db.seed import seed_demo_data
@@ -109,6 +110,12 @@ def test_first_run_owner_setup_requires_setup_token_outside_local_development(em
     allowed_response = client.post("/api/auth/setup/owner", headers={"X-Setup-Token": "setup-secret"}, json=payload)
     assert allowed_response.status_code == 200
     assert allowed_response.json()["user"]["email"] == "token-owner@example.com"
+
+
+def test_local_dev_host_detection_allows_private_wsl_addresses():
+    assert _is_trusted_local_host("172.19.210.134") is True
+    assert _is_trusted_local_host("127.0.0.1") is True
+    assert _is_trusted_local_host("8.8.8.8") is False
 
 
 def _register_broker(prefix: str) -> dict:
